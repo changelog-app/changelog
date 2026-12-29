@@ -392,7 +392,7 @@ class ScreenshotExportTests(unittest.TestCase):
             self.assertIn(f"{name} came from {test}, not ", log)
         # A gap; a page the plan names, `timeline` being another job's; a gap below one.
         for more, planned in ((["quick-log-light-4"], ""), ([], "quick-log-light-3,timeline-dark-2"),
-                              (["quick-log-light-4"], "quick-log-light-4,save-failed-today-light-ax5-2")):
+                              (["quick-log-light-4"], "quick-log-light-4,save-failed-today-light-ax5-1")):
             code, log, _ = self.export([*names, *more], PLANNED=planned)
             self.assertEqual(code, 1)
             self.assertIn("(scripts/screenshot-sets): quick-log-light-3 is missing.", log)

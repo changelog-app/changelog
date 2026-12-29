@@ -301,8 +301,8 @@ extension CareEvent {
       case .note: "Note"
       case .nursingStart(let side): side.map { "Start nursing, \($0.rawValue)" } ?? "Start nursing"
       case .nursingSwitch(_, let side): "Switch to \(side.rawValue)"
-      case .nursingStop, .pumpStop: "Stop \(failureSubject)"
-      case .pumpStart: "Start pumping"
+      case .nursingStop: "Stop \(failureSubject)"
+      case .pumpStart, .pumpStop: "Pump"
       case .pumpAmount(_, let amount): "Add \(amount.formattedValue(in: unit)) \(unit.displayName)"
       case .pump(let amount, let duration):
         Entry.pump(end: date, amount: amount, duration: duration).logTitle(in: unit, spoken: true)

@@ -227,17 +227,12 @@ extension EntryEditor {
   }
 
   @ViewBuilder private var pumpFields: some View {
-    Toggle("Pump has ended", isOn: $draft.hasEnd)
-    if draft.hasEnd {
-      DatePicker("Ended", selection: minuteSelection($draft.end))
-      Toggle("Include duration", isOn: $draft.hasDuration)
-      if draft.hasDuration {
-        DatePicker("Start", selection: minuteSelection($draft.date))
-      }
-      amountFields
-    } else {
+    DatePicker("Ended", selection: minuteSelection($draft.end))
+    Toggle("Include duration", isOn: $draft.hasDuration)
+    if draft.hasDuration {
       DatePicker("Start", selection: minuteSelection($draft.date))
     }
+    amountFields
   }
 
   @ViewBuilder private var nursingFields: some View {

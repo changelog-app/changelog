@@ -35,7 +35,7 @@ extension QuickLogScreenshotTests {
     let cancel = app.buttons["Cancel"].firstMatch
     let screens = [
       ("bottle", "bottle"), ("diaper", "diaper"), ("nursing", "nursing-start"),
-      ("pump", "pump-start"),
+      ("pump", "pump"),
     ]
     for (kind, screen) in screens {
       if kind != "bottle" { tapWhenEnabled(app.buttons["logAnything"]) }
@@ -43,18 +43,13 @@ extension QuickLogScreenshotTests {
       if kind == "diaper" { tapWhenEnabled(app.buttons["Mixed"]) }
       if kind == "nursing" { tapWhenEnabled(app.buttons["Both"]) }
       revealLogSheetControl(when, in: sheet)
+      if kind == "pump" { XCTAssertEqual(when.label, "Ended") }
       try captureScreen(screen)
       if kind == "bottle" {
         for _ in 0..<3 { tapWhenEnabled(app.buttons["whenEarlier"]) }
         tapWhenEnabled(when)
         revealLogSheetControl(app.pickerWheels.firstMatch, in: sheet)
         try captureScreen("wheel")
-      }
-      if kind == "pump" {
-        tapWhenEnabled(app.buttons["Past pump"])
-        XCTAssertTrue(when.wait(for: \.label, toEqual: "Ended", timeout: Self.busyTimeout))
-        revealLogSheetControl(when, in: sheet)
-        try captureScreen("pump-past")
       }
       tapWhenEnabled(cancel)
       XCTAssertTrue(cancel.waitForNonExistence(timeout: Self.busyTimeout))

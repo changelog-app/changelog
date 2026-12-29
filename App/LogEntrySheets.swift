@@ -84,12 +84,11 @@ struct BottleEntrySheet: View {
 
 struct PumpEntrySheet: View {
   enum Mode {
-    case past, choice
-    case afterStop(stop: CareEvent, start: Date)
+    case log
     case addAmount(targetID: UUID, entry: TimelineEntry)
   }
 
-  let mode: Mode
+  var mode = Mode.log
   let store: QuickLogStore
   @AppStorage("bottleVolumeUnit") private var unit = VolumeUnit.milliliters
   @Environment(\.locale) private var locale
@@ -98,56 +97,33 @@ struct PumpEntrySheet: View {
   @State private var initialized = false
   @State private var amount = ""
   @State private var minutes: Int?
-  @State private var startTime = LogTimeSelection.now
   @State private var endTime = LogTimeSelection.now
-  @State private var past = false
   @State private var editingAmount = false
 
   var body: some View {
-    LogSheet(title: title, store: store, canCancel: !isAfterStop) {
-      if case .choice = mode {
-        SessionLogMode(past: $past, pastTitle: "Past pump")
-      }
-      if case .afterStop(let stop, let start) = mode {
-        PumpStopNote(start: start, end: stop.date) { save(.stopUndone(stopID: stop.id)) }
-      }
+    LogSheet(title: "Pump", store: store, canCancel: true) {
       if case .addAmount(_, let entry) = mode, case .pump(let end, _, _) = entry.value {
         Text("Ended \(end.formatted(date: .abbreviated, time: .shortened))")
           .font(Pebble.TypeStyle.rowSubtitle).foregroundStyle(palette.textSecondary)
       }
-      if !isStart {
-        AmountControl(
-          amount: $amount, unit: $unit, validation: validation,
-          caption: isPast ? "Total from both sides." : nil, fieldID: "pumpAmount",
-          editing: $editingAmount)
-      }
-      if isPast {
+      AmountControl(
+        amount: $amount, unit: $unit, validation: validation,
+        caption: logs ? "Total from both sides." : nil, fieldID: "pumpAmount",
+        editing: $editingAmount)
+      if logs {
         LogTimeStepper.LogDurationControl(minutes: $minutes)
         LogTimeStepper(
           store: store, field: .ended, selection: $endTime, duration: minutes, issue: timeIssue)
-      } else if isStart {
-        LogTimeStepper(store: store, field: .started, selection: $startTime, issue: timeIssue)
       }
     } actions: {
       TimelineView(.everyMinute) { _ in
         let now = LogSheetClock.shown(store)
         SheetPrimaryButton(
-          title: isStart ? "Start pumping" : isPast ? "Log pump" : "Add amount",
-          id: isStart ? "startPump" : isPast ? "savePump" : "addPumpAmount",
+          title: logs ? "Log pump" : "Add amount", id: logs ? "savePump" : "addPumpAmount",
           enabled: store.phase == .ready
-            && (isStart || (isPast && validation == .empty) || validation.volume != nil)
-            && (!(isStart || isPast) || timeIssue(selection.date(at: now), now, nil) == nil)
+            && ((logs && validation == .empty) || validation.volume != nil)
+            && (!logs || timeIssue(endTime.date(at: now), now, nil) == nil)
         ) { submit() }
-      }
-      if isAfterStop {
-        Button(action: dismiss.callAsFunction) {
-          Text("Not now").font(Pebble.TypeStyle.pillLabel)
-            .foregroundStyle(palette.textSecondary)
-            .frame(maxWidth: .infinity, minHeight: Pebble.Size.SheetSecondary.height)
-            .contentShape(Rectangle())
-        }
-        .accessibilityIdentifier("skipPumpAmount")
-        .disabled(store.phase == .working)
       }
     }
     .onChange(of: store.phase, initial: true) {
@@ -158,28 +134,11 @@ struct PumpEntrySheet: View {
     }
   }
 
-  private var title: String { if case .past = mode { "Log a past pump" } else { "Pump" } }
-  private var isStart: Bool { if case .choice = mode { !past } else { false } }
-  private var isPast: Bool {
-    switch mode {
-    case .past: true
-    case .choice: past
-    default: false
-    }
-  }
-  private var isAfterStop: Bool { if case .afterStop = mode { true } else { false } }
-  private var selection: LogTimeSelection { isStart ? startTime : endTime }
-  private var pumpKind: CareEvent.Kind {
-    isStart
-      ? .pumpStart
-      : .pump(amount: validation.volume, duration: minutes.map { TimeInterval($0 * 60) })
-  }
+  private var logs: Bool { if case .log = mode { true } else { false } }
+  private var duration: TimeInterval? { minutes.map { TimeInterval($0 * 60) } }
 
   private func timeIssue(_ date: Date, _ now: Date, _ through: Date?) -> String? {
-    let entry: Entry =
-      isStart
-      ? .pumping(start: date)
-      : .pump(end: date, amount: validation.volume, duration: minutes.map { TimeInterval($0 * 60) })
+    let entry = Entry.pump(end: date, amount: validation.volume, duration: duration)
     return store.logSessionIssue(for: entry, through: through, now: now)?.logSheetMessage
   }
 
@@ -190,13 +149,11 @@ struct PumpEntrySheet: View {
   private func submit() {
     let volume = validation.volume
     switch mode {
-    case .past, .choice:
+    case .log:
       let now = LogSheetClock.now
-      let date = selection.date(at: now)
+      let date = endTime.date(at: now)
       guard timeIssue(date, now, nil) == nil else { return }
-      save(pumpKind, at: date)
-    case .afterStop(let stop, _):
-      if let volume { save(.pumpAmount(stopID: stop.id, amount: volume)) }
+      save(.pump(amount: volume, duration: duration), at: date)
     case .addAmount(let targetID, _):
       if let volume { save(.pumpAmount(stopID: targetID, amount: volume)) }
     }
@@ -209,51 +166,6 @@ struct PumpEntrySheet: View {
         dismiss()
       }
     }
-  }
-}
-
-private struct PumpStopNote: View {
-  let start: Date
-  let end: Date
-  let undo: () -> Void
-  @Environment(\.pebblePalette) private var palette
-  @Environment(\.dynamicTypeSize) private var typeSize
-
-  var body: some View {
-    let layout =
-      typeSize.isAccessibilitySize
-      ? AnyLayout(VStackLayout(alignment: .leading, spacing: 12))
-      : AnyLayout(HStackLayout(spacing: 12))
-    let seconds = end.timeIntervalSince(start)
-    layout {
-      Image(systemName: "checkmark")
-        .foregroundStyle(palette.chipGlyph)
-        .accessibilityHidden(true)
-      VStack(alignment: .leading, spacing: 4) {
-        Text("Pump saved, \(FeedText.pastDuration(seconds: seconds))")
-          .font(Pebble.TypeStyle.rowTitle)
-          .accessibilityLabel(
-            "Pump saved, \(FeedText.pastDuration(seconds: seconds, spoken: true))")
-        Text("\(interval). Add the amount now or later.")
-          .font(Pebble.TypeStyle.rowSubtitle).foregroundStyle(palette.textSecondary)
-      }
-      .frame(maxWidth: .infinity, alignment: .leading)
-      .accessibilityElement(children: .combine)
-      Button(action: undo) {
-        Label("Undo", systemImage: "arrow.uturn.backward")
-          .font(Pebble.TypeStyle.pillLabel)
-          .padding(.horizontal, 12).frame(minHeight: 44)
-      }
-      .buttonStyle(PebbleButtonStyle())
-      .accessibilityIdentifier("undoStop")
-    }
-  }
-
-  private var interval: String {
-    let formatter = DateIntervalFormatter()
-    formatter.dateStyle = .none
-    formatter.timeStyle = .short
-    return formatter.string(from: start, to: end)
   }
 }
 

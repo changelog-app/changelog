@@ -24,12 +24,12 @@ AI agents, mostly GitHub Copilot, write the code through an automated "factory" 
 ## What works today
 
 - Today shows a running timer or the last feed, the latest entries and an estimate of the next feed from an interval you set. The estimate is labeled as one and never raises an alarm.
-- Log bottles (breast milk or formula, in mL or fl oz), wet, dirty or mixed diapers, nursing with a side and mid-feed switching, and pumping by timer or after the fact. The + button opens one picker for all six kinds of entry, growth and notes included. The bottle, diaper, nursing and pump sheets start at Now and step back five minutes at a time when you're logging late.
+- Log bottles (breast milk or formula, in mL or fl oz), wet, dirty or mixed diapers, nursing with a side and mid-feed switching, and pumping. The + button opens one picker for all six kinds of entry, growth and notes included. The bottle, diaper, nursing and pump sheets start at Now and step back five minutes at a time when you're logging late.
 - Timeline lists each day's entries under a day line. You can edit any entry. Swipe one left to delete it, or delete it from the editor, which asks first. Both can be undone.
 - Trends charts feeding, diapers, pumping and growth by week or month, with the matching entries below. Tap a day to see only its entries. Growth covers weight, length and head size, in metric or imperial units.
-- Two Home Screen widgets. Care times shows feed and diaper times in three sizes, with an opt-in Lock Screen version. Quick log repeats your last bottle, logs a mixed diaper, and starts and stops nursing or pumping. For separate Wet and Dirty buttons, edit the widget.
-- A running nursing or pumping timer appears on the Lock Screen and in the Dynamic Island. So far that's been checked in the simulator only.
-- Siri can log a bottle, a diaper or a pump, start and stop nursing or pumping, and say when the last feed was. Running these on a locked phone hasn't been checked on a device yet.
+- Two Home Screen widgets. Care times shows feed and diaper times in three sizes, with an opt-in Lock Screen version. Quick log repeats your last bottle, logs a mixed diaper, and starts and stops nursing, and opens the pump sheet. For separate Wet and Dirty buttons, edit the widget.
+- A running nursing timer appears on the Lock Screen and in the Dynamic Island. So far that's been checked in the simulator only.
+- Siri can log a bottle, a diaper or a pump, start and stop nursing, and say when the last feed was. Running these on a locked phone hasn't been checked on a device yet.
 - If your iPhone uses Light Mode, Changelog switches to dark colors at 10 PM local time and back to light at 6 AM. If your iPhone uses Dark Mode, Changelog stays dark.
 - Settings has the feed interval, units, your account and caregivers. You can import history from a Huckleberry CSV export and back up or restore the whole log as JSON.
 

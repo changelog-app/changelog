@@ -1,6 +1,6 @@
 {
   "area": "Timeline",
-  "minutes": 10,
+  "minutes": 11,
   "tests": [
     "QuickLogScreenshotTests/testTimeline"
   ],
@@ -25,6 +25,7 @@
   "light": [
     "timeline-light-1",
     "timeline-edit-bottle-light",
+    "timeline-edit-pump-light",
     "trends-lanes-light",
     "trends-periods-light",
     "trends-states-light",
@@ -38,6 +39,7 @@
   "dark": [
     "timeline-dark-1",
     "timeline-edit-bottle-dark",
+    "timeline-edit-pump-dark",
     "trends-lanes-dark",
     "trends-periods-dark",
     "trends-states-dark",

@@ -113,8 +113,7 @@ struct WidgetPreferenceTests {
         .init(interval: 90, mode: nil, lastFixed: nil, volumeUnit: unit.withLock { $0 })
       })
     let events = [
-      CareEvent(kind: .diaper(.wet)), CareEvent(kind: .pumpStart),
-      CareEvent(kind: .nursingStart(side: .left)),
+      CareEvent(kind: .diaper(.wet)), CareEvent(kind: .nursingStart(side: .left)),
     ]
     let summary = Summary(events: events)
     func record(_ revision: UUID?) -> Write {

@@ -71,6 +71,7 @@ extension QuickLogScreenshotTests {
     exerciseCorrections(app)
     try captureEntries(app)
     try exerciseTimelineSwipe(app)
+    try capturePumpEditor(app)
     app.terminate()
     try captureNursingSplits()
   }
@@ -85,7 +86,7 @@ extension QuickLogScreenshotTests {
     XCTAssertTrue(stop.waitForNonExistence(timeout: Self.busyTimeout))
     app.terminate()
     app.launch()
-    try exerciseConcurrentTimers(app)
+    try exerciseTimers(app)
   }
 
   @MainActor

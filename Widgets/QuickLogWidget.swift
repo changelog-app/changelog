@@ -119,9 +119,9 @@ struct QuickLogWidget: Widget {
     // iOS shows this in the gallery and in Edit Widget, but never the parameter summary.
     .description(
       """
-      Log a bottle or diaper in one tap, or start and stop timers. \
+      Log a bottle or diaper in one tap, start and stop nursing, or open the pump sheet. \
       Empty slots follow Settings. Choose Off to show fewer buttons. \
-      On the small widget, a running timer can replace the last button so you can stop it.
+      On the small widget, a running nursing timer can replace the last button so you can stop it.
       """
     )
     .supportedFamilies([.systemSmall, .systemMedium])

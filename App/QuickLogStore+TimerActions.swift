@@ -17,7 +17,7 @@ enum FeedTimerAction {
 
   func matches(_ event: CareEvent, sessionID: UUID) -> Bool {
     switch (self, event.kind) {
-    case (.stop, .nursingStop(let id)), (.stop, .pumpStop(let id)),
+    case (.stop, .nursingStop(let id)),
       (.switchSide, .nursingSwitch(let id, _)):
       id == sessionID
     default: false
@@ -77,14 +77,12 @@ extension QuickLogStore {
     if pending == nil {
       await refresh()
       guard phase == .ready, enabled(), !Task.isCancelled,
-        let timer = timeline.session(id), timer.end == nil
+        let timer = timeline.session(id), timer.end == nil, timer.kind == .nursing
       else { return .ignored }
       let kind: CareEvent.Kind
       switch action {
-      case .stop:
-        kind = timer.kind == .nursing ? .nursingStop(startID: id) : .pumpStop(startID: id)
+      case .stop: kind = .nursingStop(startID: id)
       case .switchSide:
-        guard timer.kind == .nursing else { return .ignored }
         let next = FeedText.sideAction(current: timer.side?.rawValue)
         guard next != .set else { return .openToday }
         kind = .nursingSwitch(startID: id, side: next == .switchLeft ? .left : .right)

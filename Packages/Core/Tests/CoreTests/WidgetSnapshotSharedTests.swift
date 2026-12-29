@@ -29,13 +29,11 @@ struct WidgetSnapshotSharedTests {
 
   @Test func remoteDiaperLeavesThisPhonesTimersAlone() throws {
     let local = phone(
-      [(-90, bottle), (-60, .diaper(.dirty)), (-10, .nursingStart(side: .left)), (-5, .pumpStart)],
-      at: 0)
+      [(-90, bottle), (-60, .diaper(.dirty)), (-10, .nursingStart(side: .left))], at: 0)
     let shown = merging(
       remote: server(feed: -90, diaper: 2, changed: 2),
       known: server(feed: -90, diaper: -60, changed: -60), local: local)
     #expect(shown.runningFeedStart == noon - 600 && shown.runningFeedSide == .left)
-    #expect(shown.runningPumpStart == noon - 300)
     #expect(shown.lastFeedStart == local.lastFeedStart && shown.lastFeed == local.lastFeed)
     #expect(shown.lastDiaper == noon + 120 && shown.lastDiaperKind == nil)
     #expect(shown.marks?.map(\.date) == [noon - 5400, noon - 3600, noon + 120])

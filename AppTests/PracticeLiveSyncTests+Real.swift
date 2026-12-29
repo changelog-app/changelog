@@ -20,8 +20,8 @@
         let scope = try flow.scope()
         let record = CaregiverMembershipRecord(logID: UUID(), joinID: UUID(), completed: true)
         let member = flow.binding(scope, record)
-        let pump = CareEvent(kind: .pumpStart)
-        try await journal.append(pump)
+        let feed = CareEvent(kind: .nursingStart(side: .left))
+        try await journal.append(feed)
         try await journal.append(CareEvent(kind: .diaper(.wet)))
         let snapshots = Mutex<[WidgetSnapshot]>([])
         let publisher = SnapshotPublisher(
@@ -30,7 +30,7 @@
         live.store = store
         await store.refresh()
         await publisher.finishPublication()
-        try #require(store.events.count == 2 && store.summary?.openPump != nil)
+        try #require(store.events.count == 2 && store.summary?.openNursing != nil)
         snapshots.withLock { $0.removeAll() }
         try await journal.finishJoin(
           logID: member.log, joinID: member.join, choice: .archive, summary: journal.joinSummary(),
@@ -41,11 +41,11 @@
         #expect(await live.fetch(flow: flow) == .noData)
         let remoteID = try #require(probe.rows.first?.cursor.id)
         // Archive leaves a running timer alone.
-        #expect(store.entries.map(\.id) == [pump.id, remoteID])
+        #expect(store.entries.map(\.id) == [feed.id, remoteID])
         let writes = snapshots.withLock { $0 }
         #expect(writes.count == 1)
         let snapshot = try #require(writes.first)
-        #expect(snapshot.lastDiaperKind == .dirty && snapshot.runningPumpStart == pump.date)
+        #expect(snapshot.lastDiaperKind == .dirty && snapshot.runningFeedStart == feed.date)
         #expect(timerEvents == [[remoteID]])
         #expect(probe.callbacks == nil)
         await live.stop()

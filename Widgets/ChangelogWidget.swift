@@ -92,7 +92,6 @@ private struct CareWidgetView: View {
   } timeline: {
     QuickLogWidgetEntry(care: previewEntry(.idle), slots: [])
     QuickLogWidgetEntry(care: previewEntry(.running), slots: [])
-    QuickLogWidgetEntry(care: previewEntry(.both), slots: [])
   }
 
   #Preview("Quick log", as: .systemMedium) {
@@ -100,7 +99,6 @@ private struct CareWidgetView: View {
   } timeline: {
     QuickLogWidgetEntry(care: previewEntry(.idle), slots: [])
     QuickLogWidgetEntry(care: previewEntry(.running), slots: [])
-    QuickLogWidgetEntry(care: previewEntry(.both), slots: [])
     QuickLogWidgetEntry(care: previewEntry(.dense), slots: [])
   }
 #endif

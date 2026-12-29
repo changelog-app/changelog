@@ -75,7 +75,6 @@ extension WidgetFaceLayoutTests {
   ) -> Set<String> {
     let snapshot = content.snapshot
     let nursing = snapshot?.runningFeedStart != nil
-    let pumping = snapshot?.runningPumpStart != nil
     var expected: Set<String> = []
     if content.quickLogOverride != nil {
       if content.practice { expected.insert("mode") }
@@ -83,12 +82,10 @@ extension WidgetFaceLayoutTests {
     }
     var keys = Set(selected)
     if nursing { keys.insert(.nursing) }
-    if pumping { keys.insert(.pump) }
     for key in keys {
       let title =
         switch key {
         case .nursing where nursing: "Stop nursing"
-        case .pump where pumping: "Stop pumping"
         case .bottle where logged, .mixed where logged: "Logged 2"
         case .wet where logged: "Logged 12"
         case .dirty where logged: "Logged"
@@ -100,7 +97,7 @@ extension WidgetFaceLayoutTests {
         case .bottle, .wet, .dirty, .mixed, .pump: "glyph-\(key.rawValue)"
         }
       expected.formUnion(["\(title) \(glyph) key glyph", "\(title) \(glyph) key label"])
-      if (key == .nursing && nursing) || (key == .pump && pumping) {
+      if key == .nursing && nursing {
         expected.insert("\(title) \(glyph) key timer")
       }
     }

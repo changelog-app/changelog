@@ -148,7 +148,7 @@ class CiPathsTests(unittest.TestCase):
         # A plan's mapped pictures are captured whatever the paths say.
         plan = '"design_shots": {"docs/design/mockups/flat/app.png": "quick-log-light-idle", "x.png": "not-a-capture"}'
         self.assertEqual(ci_paths.areas(self.changed("App/ErasePhoneButton.swift"), plan), {"Settings", "Timers"})
-        self.assertEqual(ci_paths.areas([], "`timeline-dark-2` `save-failed-today-light-ax5-2`"), {"FailedSave", "Timeline"})
+        self.assertEqual(ci_paths.areas([], "`timeline-dark-2` `save-failed-today-light-ax5-1`"), {"FailedSave", "Timeline"})
         self.assertEqual(ci_paths.areas([], "`widget-quick-log-edit-dark`"), {"WidgetEditor", "Widgets"})
 
     def test_interrupted_erase_routes_to_settings_pair(self):

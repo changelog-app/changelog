@@ -1,18 +1,22 @@
-# Pebble addendum: Pump, concurrent timers and bottle milk type
+# Pebble addendum: Pump and bottle milk type
 
 Extends [`pebble-spec.md`](pebble-spec.md). Section numbers (§) refer to that file. Values not listed here are unchanged. Mockups are in `mockups/pump/`. All data shown is synthetic.
 
-<img src="mockups/pump/quicklog-light-both.png" width="170"> <img src="mockups/pump/quicklog-night-both.png" width="170"> <img src="mockups/pump/timeline-night-both.png" width="170">
+**No pumping timer since [#807](https://github.com/changelog-app/changelog/issues/807)**: Pump works like Bottle. Tap, enter, save.
+Mockups showing "Pumping", "Stop pumping" or the Pump menu are history.
+
+<img src="mockups/pump/quicklog-light-idle.png" width="170"> <img src="mockups/pump/quicklog-night-idle.png" width="170"> <img src="mockups/pump/quicklog-light-nursing.png" width="170">
 
 ## 1. Decisions (owner)
 
-- **Pump** is a first-class Quick log action and a timed session, like nursing. It can also be logged after the fact.
-- **Nursing and pumping can run at the same time**, for example nursing one side while pumping the other. At most one of each runs at once.
+- **Pump** is a first-class Quick log action, logged once finished. It never starts, stops or counts a timer.
+- **Only nursing runs a timer.** A pump can be logged while nursing runs.
+- **Older entries stay.** Pumps timed by older versions keep time, duration and amount. One still running at the update becomes a finished pump at its start, without amount or duration, editable. Its Lock Screen card ends when the app next runs.
 - **A pump entry** has a total amount (optional), a duration (optional) and an end time. No side.
 - **A bottle** gets an optional milk type, Breast milk or Formula, remembered per device. There is no "Mixed".
-- **Pumps are not feeds.** They don't count toward "feeds", don't feed the next-feed estimate and don't appear in widgets. Bottles of either milk type are feeds.
+- **Pumps are not feeds.** They don't count toward "feeds", don't feed the next-feed estimate and don't appear in Care times. Bottles of either milk type are feeds.
 - **Out of scope:** diaper size, color and consistency.
-- **Layout B:** a 2 × 2 grid of capsules, with Stop in the running session's own slot.
+- **Layout B:** a 2 × 2 grid of capsules, with Stop nursing in Nursing's own slot.
 
 ## 2. Today log buttons
 
@@ -23,8 +27,8 @@ Replaces "Log buttons" in §10 and §11, and the "log buttons are not capsules" 
 | Grid | Up to 2 columns × 2 rows, 12 pt gaps, 16 pt side margins. A hidden button's partner spans its row. Two or fewer shown share one row |
 | Button | `Capsule()`, height 60, `.pebbleRaised` (§4). Leading glyph 26, gap 10, label `logButtonLabel` |
 | Row 1 | Bottle, Diaper by default. Order and visibility follow Settings › Log buttons ([settings addendum](settings-addendum.md) §2, §7); hidden buttons: [quick-log addendum](quick-log-addendum.md) §5.1 |
-| Row 2 (lowest) | **Nursing** left, **Pump** right by default. Slots follow the user's order (settings addendum §2, §7). A Stop replaces its own session's button in place; nothing moves while a session runs |
-| Stop | A running session's slot becomes its Stop even when its button is hidden: `stopFill`, then the **session glyph** (nursing or pump, 24, in `stopLabel`) and "Stop nursing" or "Stop pumping" (`logButtonLabel` size, `stopLabel` color). The glyph shows which timer; `stop.fill` is not used here. |
+| Row 2 (lowest) | **Nursing** left, **Pump** right by default. Slots follow the user's order (settings addendum §2, §7). Stop nursing replaces Nursing in place; nothing moves while it runs |
+| Stop | Nursing's slot becomes its Stop even when its button is hidden: `stopFill`, then the **nursing glyph** (24, in `stopLabel`) and "Stop nursing" (`logButtonLabel` size, `stopLabel` color). `stop.fill` is not used here. |
 | Block height | 132 pt for two rows, 60 pt for one. Pinned 24 pt above the tab bar |
 | Pinning | Reserve the measured dock height plus `Pebble.Spacing.sectionGapToday`. Use `.safeAreaInset(edge: .bottom)` with `.scrollEdgeEffectStyle(.soft, for: .bottom)` (§10). At AX sizes, give the pinned timer controls their own space below the scroll view. Every row must scroll fully clear of the dock |
 
@@ -34,102 +38,81 @@ Row 2 states (default order):
 |---|---|---|
 | Nothing | Nursing | Pump |
 | Nursing | **Stop nursing** | Pump |
-| Pumping | Nursing | **Stop pumping** |
-| Both | **Stop nursing** | **Stop pumping** |
 
 Behavior:
 - **Nursing** keeps its menu (Left, Right, Both, No side).
-- **Pump** opens a `Menu` with two items:
-  - "Start pumping" (`play.fill`): saves a pump start at the tap time.
-  - "Log a past pump" (`plus`): opens the Pump sheet in log mode (section 7).
-- **Each Stop** ends only its own session at the tap time (§16 rule, unchanged). There is no "stop both" button in the app.
+- **Pump** opens the Pump sheet at once (section 7), no menu. Long press opens its [ring](quick-log-addendum.md#32-rings-per-kind).
+- **Stop** ends nursing at the tap time (§16 rule, unchanged).
 - **Slot swap:** in light and dark, use a spring (0.35 s, damping 0.9) with an opacity transition per slot. Swap without animation with Reduce Motion, VoiceOver or Switch Control.
-- **VoiceOver order:** slot order, row by row (Bottle, Diaper, then the left and right slots by default). After a non-radial start saves, post `.layoutChanged` for the visible Stop once it joins a window. Pinning chooses the tray over the grid. Labels: "Stop nursing" and "Stop pumping", never just "Stop".
-- **AX sizes** (§15): pin running Stops in slot order and the nursing Switch above the tab bar. Stack them when they do not fit side by side. The other shown buttons and available starts stay in the scroll view, in slot order.
+- **VoiceOver order:** slot order, row by row (Bottle, Diaper, then the left and right slots by default). After a non-radial start saves, post `.layoutChanged` for the visible Stop once it joins a window. Pinning chooses the tray over the grid. Label: "Stop nursing", never just "Stop".
+- **AX sizes** (§15): pin Stop nursing and Switch above the tab bar. Stack them when they do not fit side by side. The other shown buttons and available starts stay in the scroll view, in slot order.
 - **Glyphs:** the table gives base sizes. Scale Today glyphs up to the caps in Pebble spec §8.
 - **Large non-AX sizes** (xLarge to xxxLarge): labels may wrap to 2 lines. The height grows from 60 to fit, and both slots in a row share the height.
 
 ## 3. Today running cards and tray
 
-- **Running cards:** one per running session, in a **fixed order: Nursing, then Pumping**, regardless of which started first. This matches the slots (Nursing left, Pump right) and the tray order, so each timer always sits in the same place. When a session starts, its card is inserted at its place (light and dark: `.transition(.opacity.combined(with: .move(edge: .top)))`; Reduce Motion: no motion). 12 pt between cards.
-- **Pump card:** same component as the running-feed card (§11).
-  - Header: chip with the pump glyph and "Pumping".
-  - Timer: "14m 10s" plus "elapsed".
-  - Subtitle: "Started 2:58 AM".
-  - No Switch pill.
-  - VoiceOver: "Pumping, 14 minutes 10 seconds elapsed. Started 2:58 AM."
 - **Nursing card:** unchanged, including its Switch pill.
 - **Idle:** the "Last feed" card is unchanged. It shows nursing or bottle, never pump.
 - **Tray:** the latest Nursing, Bottle, Pump and Diaper entries in that order, minus any kind shown in a card above:
-  - 3 rows with one session running or idle.
-  - 2 rows (Bottle, Diaper) with both running.
+  - 3 rows, nursing or idle.
   - Fewer if a kind has no entries yet.
   - Pump row title: "Pump, 110 mL, 15min". Subtitle: "1h 6min ago, by you", measured from the end time (owner chat, 2026-12-21).
-- **With both running,** the record rows can start below the fold. Scroll to read them above the dock. Don't shrink the timer cards to fit.
-- **Estimate:** hidden while nursing runs. Pumping alone leaves it visible. Scroll to read the full estimate above the dock.
+- **With nursing running,** the record rows can start below the fold. Scroll to read them above the dock. Don't shrink the timer card to fit.
+- **Estimate:** hidden while nursing runs. Scroll to read the full estimate above the dock.
 
 ## 4. Stopping, in the app
 
 - **Stop nursing:** unchanged (§16), plus Undo (below).
-- **Stop pumping:**
-  1. The tap writes the stop (duration = stop − start).
-  2. Only after the write commits, present the Pump sheet in after-Stop mode (section 7) and fire `.sensoryFeedback(.success)`. A running nursing session keeps running underneath, with its card and Stop unchanged.
-  3. If the write fails, don't open the sheet. Show "Couldn't save the pump" with Retry and Discard. Keep the stop time for Retry. Discard cancels the retry; if the stop never landed, the pump keeps running.
 - **Undo stop:** a mistaken Stop must be reversible.
   - After Stop nursing, the saved banner gets a trailing raised capsule "Undo" (`arrow.uturn.backward`, 44 tall). With Undo present, the banner stays 8 s instead of 4.
-  - After Stop pumping, the after-Stop sheet's note row carries the same "Undo" capsule.
-  - Undo reopens the same session (same start ID, timer continues from the original start), closes the banner or sheet, and fires `.success` after the commit. VoiceOver announces "Nursing resumed" or "Pumping resumed".
-  - After the banner or sheet is gone, fix mistakes in the Timeline editor.
+  - Undo reopens the same session (same start ID, timer continues from the original start), closes the banner, and fires `.success` after the commit. VoiceOver announces "Nursing resumed".
+  - After the banner is gone, fix mistakes in the Timeline editor.
 - **Stale or duplicate stops are harmless:** each Stop carries its start ID and acts only while that session is open.
   For a known prior stop, keep the existing feedback and skip the success haptic.
   Running timers stay on the device that started them.
-- **VoiceOver:** after one session stops while the other runs, announce once: "Pumping stopped. Nursing continues." or "Nursing stopped. Pumping continues." Never announce elapsed seconds on a timer.
+- **VoiceOver:** never announce elapsed seconds on a timer.
 
 ## 5. Timeline
 
-- **Running rows:** one per running session, in Today’s order. Show chip, title, elapsed time and start time.
-  No sync icon or text on running rows. Running timers never count as unsent.
+- **Running row:** nursing only. Show chip, title, elapsed time and start time.
+  No sync icon or text on it. Running timers never count as unsent.
   For finished pumps, use the [unsent Timeline row rule](pebble-spec.md#timeline-row).
 - **Switch** always lives in the nursing running row on Timeline, as a full-width raised capsule, 44 tall, under the start time, inset 46 from the leading edge to align with the text. It is no longer in the Timeline accessory (change to §11 "Bottom accessory"). Today keeps Switch in the nursing card except at AX sizes, where it stays pinned with Stop.
-- **Bottom accessory** (`.tabViewBottomAccessory`, 60 tall, inner padding 7, gap 8) mirrors Today's low row: the left half is the nursing slot and the right half is the pump slot, whatever is running. A second session starting never moves a Stop under the thumb.
+- **Bottom accessory** (`.tabViewBottomAccessory`, 60 tall, inner padding 7, gap 8) mirrors Today's low row: while nursing runs, Stop nursing left, Pump right.
 
 | Running | Left half | Right half |
 |---|---|---|
-| Nursing | **Stop nursing** | Pump (outlined, opens the Pump menu) |
-| Pumping | Nursing (outlined, opens the Nursing menu) | **Stop pumping** |
-| Both | **Stop nursing** | **Stop pumping** |
+| Nursing | **Stop nursing** | Pump (outlined, opens the Pump sheet) |
 
-- **Capsules:** 46 tall. Stop is `stopFill` plus the session glyph (17) and label in `stopLabel`. Start is outlined with a 1.5 pt `estimateOutline`, no fill, session glyph in `logButtonGlyph`, label in `textPrimary`.
-- **AX sizes:** the accessory shows only Stops, stacked if they don't fit side by side; starts stay on Today.
-- **Day summary:** "3 feeds, 2 pumps, 2 diapers, 1 in progress." or "2 in progress". Use "1 pump" for one, and omit the pumps part when there are none.
+- **Capsules:** 46 tall. Stop is `stopFill` plus the nursing glyph (17) and label in `stopLabel`. Start is outlined with a 1.5 pt `estimateOutline`, no fill, session glyph in `logButtonGlyph`, label in `textPrimary`.
+- **AX sizes:** the accessory shows only Stop nursing; Pump stays on Today.
+- **Day summary:** "3 feeds, 2 pumps, 2 diapers, 1 in progress.". Use "1 pump" for one, and omit the pumps part when there are none.
 
 ## 6. Siri and Action button
 
 Rule: **never stop a session by guessing.** Every reply comes after the save commits. Each stop acts on the session IDs observed when the intent resolved; a session closed in the meantime is skipped.
 
-| Intent (App Intents) | 0 running | 1 running | Both running |
-|---|---|---|---|
-| `StopNursingIntent` "Stop nursing" | "Nursing isn't running." | Stops it if it is nursing; otherwise "Nursing isn't running." | Stops nursing only |
-| `StopPumpingIntent` "Stop pumping" | "Pumping isn't running." | Same pattern | Stops pumping only |
-| `StopTimerIntent` "Stop timer" | "Nothing is running." | Stops that one | `requestChoice(between: [Nursing, Pumping, Both], dialog: "Stop nursing, pumping, or both?")`. Cancel stops nothing. "Both" stops the two observed IDs in one write |
-| `StartPumpingIntent` "Start pumping" | Starts | Starts if pumping isn't running; nursing may keep running | "Pumping is already running." |
+| Intent (App Intents) | Nursing off | Nursing runs |
+|---|---|---|
+| `StopNursingIntent` "Stop nursing" | "Nursing isn't running." | Stops it |
+| `StopTimerIntent` "Stop timer" | "Nothing is running." | Stops it, no question |
+
+"Log a pump" stays. "Start pumping" and "Stop pumping" are gone (#807).
 
 - **Replies** (`IntentDialog`):
   - "Nursing stopped. 14 min."
-  - "Pumping stopped. 18 min. Add the amount in Changelog."
-  - "Both stopped and saved."
   - On failure: "Couldn't save. Open Changelog to try again."
-- **Action button:** the user assigns one intent in Settings. Recommend the named intents. If the generic intent runs where a choice can't be shown, open the app to Today (`OpensIntent`) and stop nothing. If the app can't come to the foreground either, stop nothing and reply "Open Changelog to choose which timer to stop."
-- **App Shortcuts phrases:** "Stop nursing in \(.applicationName)", "Stop pumping in \(.applicationName)", "Start pumping in \(.applicationName)", "Stop timer in \(.applicationName)".
+- **Action button:** the user assigns one intent in Settings. Recommend the named intents.
+- **App Shortcuts phrases:** "Stop nursing in \(.applicationName)", "Stop timer in \(.applicationName)".
 
 ## 7. Pump sheet
 
 Shared: [quick-log §4.3](quick-log-addendum.md#43-sized-to-content-d13) governs detents and primary placement. Keep the drag indicator, sheet background with light-mode grain, and 16 pt side margins.
 
-**Log mode** ("Log a past pump"), title "Log a past pump":
+**Log mode**, title "Pump". Same sheet from Today, "+", Timeline accessory and widget:
 - **Close:** a leading 44 pt glass circle with `xmark` (label "Cancel").
 - **Amount control:** see section 9. Starts at last pumped amount, shown in the selected unit. None yet, or over the unit's limit: "Not set".
-  - Fill once, when the journal is ready. Refresh, sync, unit switch or Start/Past toggle never refills a changed or cleared amount.
+  - Fill once, when the journal is ready. Refresh, sync, or unit switch never refills a changed or cleared amount.
   - Caption: "Total from both sides."
 - **DURATION:** Recessed row, radius 30, min height 68. Starts at "Not set". The first + sets 10 min. Step 1 min, range 1 to 90, with repeating 44 pt buttons.
 - **ENDED:** Use the [time stepper and inline wheel](quick-log-addendum.md#41-when-stepper-d8). Start time is end time minus duration.
@@ -137,13 +120,11 @@ Shared: [quick-log §4.3](quick-log-addendum.md#43-sized-to-content-d13) governs
 - **On commit:** dismiss, show "Pump saved", and fire `.success`.
 - Available while nursing runs.
 
-**After-Stop mode**, title "Pump":
-- **No close button.** The entry is already saved. Swipe down equals "Not now".
-- **Note** (recessed, radius 26): a check chip, "Pump saved, 14 min", "2:58 to 3:12 AM. Add the amount now or later.", and a trailing raised "Undo" capsule (section 4).
-- **Amount control:** starts at last pumped amount, same rule as log mode. Same when adding an amount to a saved pump later.
+**Add amount mode**, title "Pump", for a saved pump without one (its row on Today or Timeline):
+- **Close:** as in log mode. "Ended" with date and time above the amount.
+- **Amount control:** starts at last pumped amount, same rule as log mode.
 - **Primary:** "Add amount". Disabled (opacity 0.42) while the amount is "Not set".
-- **Secondary:** a text button "Not now", 48 tall, `textSecondary`. It leaves the amount unknown (nil), never 0.
-- **"Add amount"** attaches the amount to the same pump by ID. After the commit: `.success` and "Pump amount saved".
+- Attaches the amount to the same pump by ID. After the commit: `.success` and "Pump amount saved".
 
 ## 8. Bottle sheet
 
@@ -179,9 +160,7 @@ The editor accepts an unchanged legacy amount, even above the limit, so other fi
 
 | Where | String |
 |---|---|
-| Log buttons | "Bottle", "Diaper", "Nursing", "Pump", "Stop nursing", "Stop pumping" |
-| Pump menu | "Start pumping", "Log a past pump" |
-| Running card | "Pumping"; "14m 10s" + "elapsed"; "Started 2:58 AM" |
+| Log buttons | "Bottle", "Diaper", "Nursing", "Pump", "Stop nursing" |
 | Bottle title | "Bottle, 120 mL formula" / "Bottle, 90 mL breast milk" / "Bottle, formula" (no amount) / "Bottle, 120 mL" (no type) / "Bottle" |
 | Pump title | "Pump, 110 mL, 15min" / "Pump, 110 mL" / "Pump, 15min" / "Pump" |
 | Timeline row time | Start time, as for nursing |
@@ -189,12 +168,12 @@ The editor accepts an unchanged legacy amount, even above the limit, so other fi
 | Bottle sheet | "Bottle", "MILK", "Breast milk", "Formula", "AMOUNT", "Same as the last bottle", "Clear", "WHEN", "Log bottle" |
 | Malformed or nonpositive amount | "Enter an amount greater than zero, or leave it blank." |
 | Over-limit amount, selected unit | "Enter up to 500 mL, or leave it blank." / "Enter up to 16 fl oz, or leave it blank." |
-| Pump sheet, log | "Log a past pump", "Total from both sides.", "Clear amount", "DURATION", "Duration", "Not set", "ENDED", "Now", "Log pump" |
-| Pump sheet, after Stop | "Pump", "Pump saved, 14 min", "2:58 to 3:12 AM. Add the amount now or later.", "Add amount", "Not now" |
+| Pump sheet, log | "Pump", "Total from both sides.", "Clear amount", "DURATION", "Duration", "Not set", "ENDED", "Now", "Log pump" |
+| Pump sheet, add amount | "Pump", "Add amount" |
 | Banners | "Pump saved", "Pump amount saved", "Already stopped by Partner at 3:10 AM", "Undo", "Couldn't save the pump" / "Your entry is kept on this screen." / "Retry" / "Discard" |
-| Announcements | "Pumping stopped. Nursing continues." / "Nursing stopped. Pumping continues." / "Nursing resumed" / "Pumping resumed" |
+| Announcements | "Nursing resumed" |
 | Siri and Shortcuts | Section 6 |
-| VoiceOver | Pump button: label "Pump", hint "Start pumping or log a past pump". Stop pumping: hint "Ends and saves the pump. Nursing keeps running." while nursing runs, otherwise "Ends and saves the pump". Rows: "Bottle, 120 milliliters, formula"; "Pump, 110 milliliters, 15 minutes" |
+| VoiceOver | Pump button: label "Log pump". Rows: "Bottle, 120 milliliters, formula"; "Pump, 110 milliliters, 15 minutes" |
 
 ## 11. Tokens (add to `pebble-tokens.json`)
 
@@ -224,8 +203,8 @@ The editor accepts an unchanged legacy amount, even above the limit, so other fi
 - `assets/glyph-pump.svg`: a flange angled up-left, a short neck, and a bottle with a fill line. 24 × 24, 1.8 stroke, round caps and joins, like the other custom glyphs (§9).
 - Sizes: 21 in Today chips, 18 in Timeline chips, 26 on log buttons.
 - Check it against Bottle and Nursing at minimum brightness on device.
-- The menu uses SF Symbols `play.fill` and `plus`. Sheets use `xmark`, `minus`, `plus` and `checkmark`. Undo uses `arrow.uturn.backward`.
-- Stops in layout B and in the accessory use the session glyph (`glyph-nurse` or `glyph-pump`), not `stop.fill` (change to §9 "Stop").
+- Sheets use `xmark`, `minus`, `plus` and `checkmark`. Undo uses `arrow.uturn.backward`.
+- Stop in layout B and in the accessory uses `glyph-nurse`, not `stop.fill` (change to §9 "Stop").
 
 ## 13. Contrast (new pairs)
 
@@ -237,7 +216,7 @@ The editor accepts an unchanged legacy amount, even above the limit, so other fi
 | Unselected option text on recessed | 4.5:1 | 5.8 | 9.3 |
 | Selected chip text on `chipFill` | 4.5:1 | 6.6 | 7.5 |
 
-- **Menus:** Nursing, Diaper and Pump menus are system menus.
+- **Menus:** Nursing and Diaper menus are system menus.
 
 ## 14. Notes for Core (suggestion, implementer's call)
 
@@ -245,14 +224,14 @@ The editor accepts an unchanged legacy amount, even above the limit, so other fi
 public enum MilkType: String, Codable, CaseIterable, Sendable { case breastMilk, formula }
 
 case bottle(amount: Volume?, milk: MilkType?)        // old backups decode with milk = nil; add a JSONBackup test
-case pumpStart
-case pumpStop(startID: UUID)                          // acts only if startID is still open; first stop wins
+case pumpStart                                        // older versions only; still decoded
+case pumpStop(startID: UUID)                          // older versions; written only when a conversion line is too long
 case stopUndone(stopID: UUID)                         // "Undo": reopens the session that stop closed
 case pumpAmount(stopID: UUID, amount: Volume)         // "Add amount"; append-only like nursingSwitch; latest wins
-case pump(amount: Volume?, duration: TimeInterval?)   // "Log a past pump"; event date = end time
+case pump(amount: Volume?, duration: TimeInterval?)   // event date = end time
 ```
 
-- **Open sessions:** derive them per kind (an open nursing start, an open pump start), not as one "current session". At most one open session per kind; starting a kind that is already open is refused. A "Both" stop writes both stops in one transaction.
+- **Open sessions:** nursing only on screen. An open pump start of this phone converts before load ([ARCHITECTURE](../ARCHITECTURE.md)); starting nursing while it runs is refused.
 - **Amounts** attach to the saved pump's ID, never to "the latest pump".
 - **Huckleberry import:** use the pump amount from Start Condition in its original unit. End Condition can repeat that amount; do not add it twice. Keep duration when End is present. Bottle rows map to Breast milk or Formula only when the CSV says so; otherwise there is no milk type.
 - **Local journal version:** omit caregiver attribution and sync status. Today and Timeline share the same open sessions. Show the next-feed estimate on Today when enabled.

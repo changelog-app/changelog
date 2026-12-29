@@ -6,7 +6,7 @@ Pebble is the UI design for Changelog, an iPhone baby-care tracker for two careg
 
 The tokens in `pebble-tokens.json` are the source of truth for values; this file explains how to use them. Mockups for checking by eye are in `mockups/`.
 
-Pumping, concurrent nursing and pumping timers, the bottle milk type and the two-by-two log buttons are in [`pump-addendum.md`](pump-addendum.md), which overrides this file where they differ.
+Pumping, the bottle milk type and the two-by-two log buttons are in [`pump-addendum.md`](pump-addendum.md), which overrides this file where they differ.
 Account in Settings (Account page, sign-in states, Delete account and Erase journal sheets) is in [`account-addendum.md`](account-addendum.md). Owner decision 2026-12-17 (#382 A): direction 1 "Plain page"; Account shows before sharing works, with honest copy.
 Home Screen widgets (Care times, Quick log) and the Timeline day line are in [`widgets-addendum.md`](widgets-addendum.md). Owner decision 2026-12-19: Day line variant B2 "Last 12 hours"; in the app, Timeline only.
 Lock Screen widgets: see [Lock Screen addendum](lock-screen-addendum.md) for rectangular layouts and locked visibility.
@@ -448,7 +448,7 @@ Next feed drops visible row labels. VoiceOver keeps “Last feed” and “Estim
 - Lock Screen and Dynamic Island: stop counting at the final end time. Never wake the app to tick.
   Follow the [approved design](live-activity-addendum.md) for compact minutes, app glyphs,
   Stop and nursing-only Switch side on the Lock Screen and expanded Island.
-- Show nursing or pumping only when the local session cache confirms the kind.
+- Show nursing only when the local session cache confirms the kind.
   A push can beat the journal merge. Show elapsed time without a kind in that case.
 - Nursing names the current side in title, glyph and speech ([addendum B](live-activity-addendum.md#b-lock-screen)).
 - Mark care values `.privacySensitive()`. Never show the caregiver, amount or notes.
@@ -524,8 +524,8 @@ Voice: plain, short and calm. No exclamation marks. Never cute about the baby, a
 - Today and Timeline timers: "8m 42s". [Live Activities](live-activity-addendum.md#c-time-and-island):
   "14min" or "2h 30min".
 - Duration text uses whole minutes: "14min", "2h 5min" (owner chat, 2026-12-21).
-- Completed Nursing and Pump sessions below 60 seconds show "under 1 min" in entry titles and radial stop banners. The pump after-Stop note says "Pump saved, under 1 min". At 60 seconds, show "1min".
-- Siri: "Nursing stopped. Under 1 minute." or "Pumping stopped. Under 1 minute. Add the amount in Changelog." At 60 seconds, say "1 minute".
+- Completed Nursing sessions, and pumps timed by older versions, below 60 seconds show "under 1 min" in entry titles; Nursing also in radial stop banners. At 60 seconds, show "1min".
+- Siri: "Nursing stopped. Under 1 minute." At 60 seconds, say "1 minute".
 - "Ago" values: "45min ago", "2h 5min ago", "just now" under 1 minute. VoiceOver speaks full units.
 - Clock times use the user's locale (`Date.FormatStyle`), for example "2:32 PM".
 - Attribution: "by you" for this phone's caregiver, and the partner's display name for the other. The mockups use the placeholder "Partner". "By" means who logged the entry, not who fed or changed the baby.
@@ -565,11 +565,11 @@ All text uses text styles. At accessibility sizes (`dynamicTypeSize.isAccessibil
   - Then show records and the estimate.
 - **Today glyphs:** scale card, tray and action glyphs with Dynamic Type. Cap them to leave room for their labels.
 - **Tray rows:** subtitles wrap, and the chip stays. Timeline trailing times move under the title.
-- **Bottom accessory:** pin Switch and the active Stop controls above the tab bar. Stack them when they do not fit side by side. Wrap the full Switch label onto two lines when needed; never truncate it. Keep controls tappable without scrolling, including when nursing and pumping run together.
+- **Bottom accessory:** pin Switch and Stop above the tab bar. Stack them when they do not fit side by side. Wrap the full Switch label onto two lines when needed; never truncate it. Keep controls tappable without scrolling.
 - **AX tray:** Today, Timeline and Trends use `surfaceRecessed`, radius 34, inset by `screenMargin`. Leave gaps and corners clear. No bar backing.
 - **Tab bar:** native, with Large Content Viewer.
 - **Timeline Undo:** Keep the banner, Undo button and reason in the footer. The last row must scroll fully above them at AX5.
-- Check the glyph caps and pinned controls at AX5 on the smallest supported iPhone, with both timers running.
+- Check the glyph caps and pinned controls at AX5 on the smallest supported iPhone, with nursing running.
 
 ### VoiceOver
 - Last feed: one element. Read "Last feed", time since the feed ended, then duration and side (or bottle details).

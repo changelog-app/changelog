@@ -82,26 +82,19 @@ struct TimerReading {
     return runs.isEmpty ? 0 : CGFloat(runs.sorted()[runs.count / 2]) / CGFloat(rows)
   }
 
-  /// Bold on both cards. On Nursing it also ends at the card's edge, right of the word on the Stop button.
-  static func styled(_ card: ArraySlice<Self>, nursing: Bool) -> Bool {
+  /// Bold, and it ends at the card's edge, right of the word on the Stop button.
+  static func styled(_ card: ArraySlice<Self>) -> Bool {
     guard let time = card.first(where: { minutes(in: [$0]) != nil }),
       let stop = card.first(where: { $0.text.contains("Stop") })
     else { return false }
-    return time.stroke > 0.13 && (!nursing || time.right > stop.right)
+    return time.stroke > 0.13 && time.right > stop.right
   }
 
-  static func card(_ kind: String, in lines: [Self]) -> ArraySlice<Self> {
-    guard let index = lines.firstIndex(where: { $0.text.contains(kind) }) else { return [] }
+  static func card(in lines: [Self]) -> ArraySlice<Self> {
+    guard let index = lines.firstIndex(where: { $0.text.contains("Nursing") }) else { return [] }
     // The larger minute digits can sort just above "Nursing" on the same row.
-    let start = rowStart(index, in: lines)
-    let other = kind == "Nursing" ? "Pumping" : "Nursing"
-    let next = lines[index...].firstIndex { $0.text.contains(other) }
-    return lines[start..<(next.map { rowStart($0, in: lines) } ?? lines.endIndex)]
-  }
-
-  private static func rowStart(_ index: Int, in lines: [Self]) -> Int {
     let top = lines[index].center.y - lines[index].row
-    return lines[..<index].lastIndex { $0.center.y < top }.map { $0 + 1 } ?? 0
+    return lines[(lines[..<index].lastIndex { $0.center.y < top }.map { $0 + 1 } ?? 0)...]
   }
 
   static func minutes(in lines: ArraySlice<Self>) -> Int? {
@@ -129,10 +122,19 @@ struct TimerReading {
     return text.firstMatch(of: /\b(left|right|both)\s+sides?\b/).map { String($0.1) }
   }
 
-  static func valid(_ card: ArraySlice<Self>, nursing: Bool, side: String? = nil) -> Bool {
+  static func valid(_ card: ArraySlice<Self>, side: String? = nil) -> Bool {
     let text = card.map(\.text).joined(separator: " ")
     return minutes(in: card) != nil && Self.side(in: card) == side && text.contains("Stop")
-      && text.contains("Switch side") == nursing && !text.contains("Switched")
+      && text.contains("Switch side") && !text.contains("Switched")
+  }
+
+  /// The Lock Screen, known by its date ("Sun Dec 27"), with nothing of the card left. Neither a dark screen nor a card
+  /// whose Stop Vision missed passes.
+  static func stopped(_ screen: [Self]) -> Bool {
+    screen.contains { $0.text.contains(/\b(Sun|Mon|Tue|Wed|Thu|Fri|Sat)[a-z]*,? [A-Z][a-z]+ [0-9]{1,2}\b/) }
+      && !screen.contains { line in
+        ["Nursing", "side", "Switch", "Stop"].contains { line.text.contains($0) } || minutes(in: [line]) != nil
+      }
   }
 }
 
@@ -153,16 +155,7 @@ struct TimerReading {
       XCTAssertTrue(
         app.staticTexts["Nothing here yet. Your first entry starts the day."].waitForExistence(
           timeout: 30))
-      // One app's activities share the Island by relevance: Nursing (100) over Pumping (50). Pumping alone first;
-      // with both running the Island shows Nursing and the Lock Screen both.
-      start("Pumping", in: app, on: board)
-      for mode in ["light", "dark"] {
-        XCUIDevice.shared.appearance = mode == "dark" ? .dark : .light
-        _ = try await capture("Pumping", on: board, to: output, name: "\(mode)-pump-island")
-      }
-      XCUIDevice.shared.appearance = .light
-      app.activate()
-      start("Nursing", in: app, on: board)
+      start(app, on: board)
       // Leave the app undisturbed after Home before querying its state.
       try await Task.sleep(for: .seconds(10))
       if !app.wait(for: .runningBackgroundSuspended, timeout: 35) {
@@ -171,17 +164,17 @@ struct TimerReading {
         XCTFail("Expected suspension after Home. App: \(app.state), SpringBoard: \(board.state)")
         return
       }
-      let first = try await capture("Nursing", on: board, to: output, side: "left", name: "before-rollover")
+      let first = try await capture(on: board, to: output, side: "left", name: "before-rollover")
       try await Task.sleep(for: .seconds(61))
       XCTAssertEqual(app.state, .runningBackgroundSuspended)
-      let light = try await capture("Nursing", on: board, to: output, side: "left", name: "light-live-island")
+      let light = try await capture(on: board, to: output, side: "left", name: "light-live-island")
       XCTAssertGreaterThan(
         try XCTUnwrap(TimerReading.minutes(in: light)),
         try XCTUnwrap(TimerReading.minutes(in: first)))
       try await checkSwitch(light, on: board, to: output)
       XCUIDevice.shared.appearance = .dark
-      _ = try await capture("Nursing", on: board, to: output, side: "right", name: "dark-live-island")
-      // Keep both activities running. The host locks and wakes this same simulator.
+      _ = try await capture(on: board, to: output, side: "right", name: "dark-live-island")
+      // Keep the activity running. The host locks and wakes this same simulator.
     }
 
     /// #598: testmanagerd holds a "Developer testing" assertion on an app it launches until the test ends, so
@@ -203,22 +196,19 @@ struct TimerReading {
     }
 
     @MainActor
-    private func start(_ kind: String, in app: XCUIApplication, on board: XCUIApplication) {
-      let nursing = kind == "Nursing"
-      let start = app.buttons[nursing ? "logNursing" : "logPump"]
+    private func start(_ app: XCUIApplication, on board: XCUIApplication) {
+      let start = app.buttons["logNursing"]
       XCTAssertTrue(start.wait(for: \.isHittable, toEqual: true, timeout: 30))
       start.tap()
-      let choice = app.buttons[nursing ? "Left" : "Start pumping"]
+      let choice = app.buttons["Left"]
       XCTAssertTrue(choice.waitForExistence(timeout: 10))
       choice.tap()
       allowTimerIfPrompted(on: board)
-      XCTAssertTrue(app.buttons["stop\(kind)"].waitForExistence(timeout: 30))
-      if nursing {
-        let active = app.staticTexts.matching(identifier: "qaTimerStatus")
-          .matching(NSPredicate(format: "value == %@", "active")).firstMatch
-        XCTAssertTrue(
-          active.waitForExistence(timeout: 30), "ActivityKit did not start the saved feed timer.")
-      }
+      XCTAssertTrue(app.buttons["stopNursing"].waitForExistence(timeout: 30))
+      let active = app.staticTexts.matching(identifier: "qaTimerStatus")
+        .matching(NSPredicate(format: "value == %@", "active")).firstMatch
+      XCTAssertTrue(
+        active.waitForExistence(timeout: 30), "ActivityKit did not start the saved feed timer.")
       XCUIDevice.shared.press(.home)
       XCTAssertTrue(board.wait(for: .runningForeground, timeout: 10))
       allowTimerIfPrompted(on: board)
@@ -226,7 +216,7 @@ struct TimerReading {
 
     @MainActor
     private func capture(
-      _ kind: String, on board: XCUIApplication, to output: URL, side: String? = nil, name: String
+      on board: XCUIApplication, to output: URL, side: String, name: String
     ) async throws -> ArraySlice<TimerReading> {
       let began = ContinuousClock.now
       var frames: [(shot: XCUIScreenshot, label: String)] = []
@@ -237,11 +227,9 @@ struct TimerReading {
           let elapsed = Int((ContinuousClock.now - began) / .milliseconds(1))
           frames.append((shot, "press\(press)-read\(attempt)-\(elapsed)ms"))
           let lines = try TimerReading.read(XCTUnwrap(shot.image.cgImage), island: true)
-          let card = TimerReading.card(kind, in: lines)
-          let nursing = kind == "Nursing"
+          let card = TimerReading.card(in: lines)
           seen = lines.map(\.measured).joined(separator: " | ")
-          if TimerReading.valid(card, nursing: nursing, side: side),
-            TimerReading.styled(card, nursing: nursing) {
+          if TimerReading.valid(card, side: side), TimerReading.styled(card) {
             try shot.pngRepresentation.write(to: output.appending(path: "\(name).png"))
             return card
           }
@@ -254,7 +242,7 @@ struct TimerReading {
       for (shot, label) in frames {
         try shot.pngRepresentation.write(to: output.appending(path: "\(name)-\(label).png"))
       }
-      let missing = "\(kind), side \(side ?? "none"), actions, or a bold time in its place"
+      let missing = "Nursing, side \(side), actions, or a bold time in its place"
       XCTFail("Expanded Island missing \(missing): \(name). Read: \(seen)")
       return []
     }
@@ -276,13 +264,13 @@ struct TimerReading {
       }
       for (shot, elapsed) in frames {
         let lines = try TimerReading.read(XCTUnwrap(shot.image.cgImage), island: true)
-        let nursing = TimerReading.card("Nursing", in: lines)
+        let nursing = TimerReading.card(in: lines)
         if nursing.contains(where: { $0.text.contains("Switched") }) {
           print("Switch side showed Switched \(elapsed) ms after the tap.")
           try shot.pngRepresentation.write(to: output.appending(path: "switched.png"))
           XCTAssertEqual(TimerReading.side(in: nursing), "right")
           XCTAssertEqual(board.state, .runningForeground)
-          _ = try await capture("Nursing", on: board, to: output, side: "right", name: "switch-restored")
+          _ = try await capture(on: board, to: output, side: "right", name: "switch-restored")
           return
         }
       }
@@ -296,15 +284,12 @@ struct TimerReading {
       func lines(_ text: [String]) -> [TimerReading] {
         text.enumerated().map { TimerReading(text: $1, center: CGPoint(x: 0, y: CGFloat($0) / 10)) }
       }
-      let both = lines([
-        "9:41", "Nursing", "under 1min", "Switch side Stop", "Pumping 2h 30m", "Stop",
+      let screen = lines([
+        "9:41", "Nursing", "under 1min", "Switch side Stop",
       ])
-      let nursing = TimerReading.card("Nursing", in: both)
-      let pump = TimerReading.card("Pumping", in: both)
-      XCTAssertTrue(TimerReading.valid(nursing, nursing: true))
-      XCTAssertTrue(TimerReading.valid(pump, nursing: false))
+      let nursing = TimerReading.card(in: screen)
+      XCTAssertTrue(TimerReading.valid(nursing))
       XCTAssertEqual(TimerReading.minutes(in: nursing), 0)
-      XCTAssertEqual(TimerReading.minutes(in: pump), 150)
       XCTAssertEqual(TimerReading.minutes(in: lines(["2h 30min"])[...]), 150)
       let tap = TimerReading.screen(
         CGRect(x: 0.2, y: 0.6, width: 0.2, height: 0.11), in: TimerReading.islandRegion)
@@ -312,7 +297,7 @@ struct TimerReading {
       XCTAssertEqual(tap.x, 0.3, accuracy: 0.001)
       XCTAssertEqual(tap.y, 0.14, accuracy: 0.001)
       XCTAssertEqual(TimerReading.minutes(in: lines(["1 m"])[...]), 1)
-      XCTAssertTrue(TimerReading.valid(lines(["Pumping", "• Stop", "Om"])[...], nursing: false))
+      XCTAssertTrue(TimerReading.valid(lines(["Nursing", "Switch side • Stop", "Om"])[...]))
       XCTAssertEqual(TimerReading.minutes(in: lines(["1Om"])[...]), 10)
       XCTAssertEqual(TimerReading.minutes(in: lines(["1h 3Om"])[...]), 90)
       XCTAssertNil(TimerReading.minutes(in: lines(["−1m"])[...]))
@@ -322,23 +307,28 @@ struct TimerReading {
         card[1].right = right
         card[1].stroke = stroke
         card[3].right = 0.84
-        XCTAssertEqual(TimerReading.styled(card[...], nursing: true), styled)
+        XCTAssertEqual(TimerReading.styled(card[...]), styled)
       }
-      XCTAssertFalse(TimerReading.valid(nursing, nursing: false))
-      XCTAssertFalse(TimerReading.valid(pump, nursing: true))
-      XCTAssertTrue(TimerReading.card("Nursing", in: Array(pump)).isEmpty)
+      XCTAssertFalse(TimerReading.valid(lines(["Nursing", "5m", "Stop"])[...]))
+      XCTAssertTrue(TimerReading.card(in: lines(["9:41", "5m", "Stop"])).isEmpty)
+      let locked = ["Sun Dec 27", "9:41"]
+      XCTAssertTrue(TimerReading.stopped(lines(locked + ["Swipe up to open"])))
+      XCTAssertFalse(TimerReading.stopped([]))
+      XCTAssertFalse(TimerReading.stopped(lines(["9:41", "Calendar", "Photos"])))
+      for left in ["Nursing, right side", "right side", "5m", "under 1min", "Switch side", "Stop"] {
+        XCTAssertFalse(TimerReading.stopped(lines(locked + [left])), left)
+      }
       for text in [
         ["Nursing, left side", "5m"], ["Nursing,", "5m", "left side"], ["Nursing, left side 5m"],
         ["Nursing left side", "5m"],
       ] {
-        let card = TimerReading.card(
-          "Nursing", in: lines(text + ["Switch side Stop", "Pumping", "right side", "7m", "Stop"]))
-        XCTAssertTrue(TimerReading.valid(card, nursing: true, side: "left"), "\(text)")
-        XCTAssertFalse(TimerReading.valid(card, nursing: true, side: "right"), "\(text)")
-        XCTAssertFalse(TimerReading.valid(card, nursing: true), "\(text)")
+        let card = TimerReading.card(in: lines(text + ["Switch side Stop"]))
+        XCTAssertTrue(TimerReading.valid(card, side: "left"), "\(text)")
+        XCTAssertFalse(TimerReading.valid(card, side: "right"), "\(text)")
+        XCTAssertFalse(TimerReading.valid(card), "\(text)")
       }
       let row = ["0m", "Nursing"].map { TimerReading(text: $0, center: .zero) }
-      XCTAssertEqual(TimerReading.minutes(in: TimerReading.card("Nursing", in: row)), 0)
+      XCTAssertEqual(TimerReading.minutes(in: TimerReading.card(in: row)), 0)
     }
 
     @MainActor

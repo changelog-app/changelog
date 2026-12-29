@@ -86,18 +86,18 @@ struct FeedTimerActionTests {
     try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
     let cards = TimerCards()
     let feed = CareEvent(kind: .nursingStart(side: .left))
-    let pump = CareEvent(kind: .pumpStart)
+    let other = CareEvent(kind: .nursingStart(side: .right))
     await FeedTimers.$system.withValue(cards.system(in: directory)) {
-      FeedTimers.reconcile([feed, pump])
+      FeedTimers.reconcile([feed, other])
       await FeedTimers.drain()
-      #expect(cards.sessions == [feed.id, pump.id])
+      #expect(cards.sessions == [feed.id, other.id])
       cards.setEnabled(false)
-      FeedTimers.preferenceChanged(enabled: false, events: [feed, pump])
+      FeedTimers.preferenceChanged(enabled: false, events: [feed, other])
       await FeedTimers.drain()
       #expect(cards.sessions.isEmpty)
 
-      let next = CareEvent(kind: .pumpStart)
-      let events = [feed, pump, CareEvent(kind: .pumpStop(startID: pump.id)), next]
+      let next = CareEvent(kind: .nursingStart(side: .left))
+      let events = [feed, other, CareEvent(kind: .nursingStop(startID: other.id)), next]
       FeedTimers.reconcile(events, localStart: next.id)
       await FeedTimers.drain()
       #expect(cards.authorizationChecks == 1)
@@ -114,6 +114,25 @@ struct FeedTimerActionTests {
       await FeedTimers.drain()
       #expect(cards.sessions == [fresh.id])
     }
+  }
+
+  /// A card an older version left behind.
+  @Test func oldPumpCardEndsWhileNursingStays() async throws {
+    defer { try? FileManager.default.removeItem(at: directory) }
+    try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+    let cards = TimerCards()
+    let system = cards.system(in: directory)
+    let feed = CareEvent(kind: .nursingStart(side: .left))
+    let pump = CareEvent(kind: .pumpStart)
+    let state = FeedTimerAttributes.ContentState(startedAtMs: 0, endedAtMs: nil)
+    _ = try system.request(attributes(pump), .init(state: state, staleDate: nil))
+    await FeedTimers.$system.withValue(system) {
+      FeedTimers.reconcile([feed])
+      await FeedTimers.drain()
+      FeedTimers.reconcile([pump, feed])
+      await FeedTimers.drain()
+    }
+    #expect(cards.sessions == [feed.id])
   }
 
   @Test func offEndsPracticeCardWithoutRememberingIt() async throws {
@@ -183,24 +202,21 @@ extension FeedTimerActionTests {
     #expect(banner.taskID(savedCount: 2, active: true) != first)
   }
 
-  @Test func coldStopTargetsOnlyTappedTimerAndPreservesReceipts() async throws {
+  @Test func coldStopTargetsOnlyTappedTimerAndFinishesAnOldPump() async throws {
     defer { try? FileManager.default.removeItem(at: directory) }
     let journal = Journal(url: url)
     let pump = CareEvent(kind: .pumpStart)
     let feed = CareEvent(kind: .nursingStart(side: .both))
-    try await journal.append(pump)
+    try await journal.appendUnchecked(pump)
     try await journal.append(feed)
     let store = QuickLogStore(journal: journal, publisher: .disabled)
     let stop = await store.performTimerAction(
       .stop, attributes: attributes(pump), enabled: { true }, switched: {})
-    #expect(stop == .saved)
-    let receipt = try #require(store.confirmedPumpStop)
-    #expect(receipt.kind == .pumpStop(startID: pump.id))
-    #expect(store.pumpAmountTarget(for: pump.id) == receipt.id)
+    #expect(stop == .ignored)
+    #expect(
+      store.entries.first { $0.id == pump.id }?.value
+        == .pump(end: pump.date, amount: nil, duration: nil))
     #expect(store.summary?.openNursing?.id == feed.id)
-    let repeated = await store.performTimerAction(
-      .stop, attributes: attributes(pump), enabled: { true }, switched: {})
-    #expect(repeated == .ignored)
     let end = await store.performTimerAction(
       .stop, attributes: attributes(feed), enabled: { true }, switched: {})
     #expect(end == .saved)

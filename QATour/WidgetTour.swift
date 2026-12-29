@@ -49,13 +49,11 @@ extension ShippedFlowsTests {
   @MainActor
   private func checkHiddenQuickLog(_ tour: QATour, mode: String, privacy: [String]) throws {
     let idle = try hiddenKeys(tour)
-    let keys = ["Log bottle", "Log mixed diaper", "Nursing", "Pump"]
+    let keys = ["Log bottle", "Log mixed diaper", "Nursing", "Log pump"]
     try tour.check(idle.map { $0.map(\.label) } == [keys, keys], "\(idle)")
-    for fixture: QuickLogFixture in [.running, .both] {
-      tour.launch(mode, extra: quickLogFaceArguments(fixture, mode: mode) + privacy)
-      let running = try hiddenKeys(tour)
-      try tour.check(running == idle, "\(fixture): \(running)")
-    }
+    tour.launch(mode, extra: quickLogFaceArguments(.running, mode: mode) + privacy)
+    let running = try hiddenKeys(tour)
+    try tour.check(running == idle, "\(running)")
     tour.launch(mode, extra: quickLogFaceArguments(.two, mode: mode) + privacy)
     let chosen = try hiddenKeys(tour)
     let expected = QuickLogFixture.two.buttons
@@ -132,7 +130,7 @@ extension ShippedFlowsTests {
           + "color, and check Tinted and Clear. "
           + "With an empty log, tap Bottle on the installed widget. "
           + "Cancel the sheet. Check Timeline stays empty and VoiceOver announces no confirmation. "
-          + "Run both timers, stop each separately and check both widgets refresh."
+          + "Start and stop nursing and check both widgets refresh."
       }
     }
   }

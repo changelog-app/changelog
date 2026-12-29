@@ -2,7 +2,8 @@
 
 **Ring design, 2026-12-22.** [Owner approval](https://github.com/changelog-app/changelog/issues/572#issuecomment-7968647949), [round 1, variant 1](https://github.com/changelog-app/changelog/issues/572#issuecomment-7968671752).
 [Owner shortcut feedback](https://github.com/changelog-app/changelog/issues/572#issuecomment-7968520231): edit values directly instead of picking a step.
-Synthetic examples. Bottle long press only. Keep tap, Bottle sheet, Pump and widgets unchanged.
+Synthetic examples. Bottle long press only. Keep tap, Bottle sheet and widgets unchanged.
+Pump's ring centers its last amount the same way ([#807](https://github.com/changelog-app/changelog/issues/807)); custom shortcuts below are Bottle's only.
 
 <img src="mockups/bottle-step/history-light.png" width="180" alt="120 mL between 90 and 150"> <img src="mockups/bottle-step/history-dark.png" width="180" alt="Dark Bottle ring">
 

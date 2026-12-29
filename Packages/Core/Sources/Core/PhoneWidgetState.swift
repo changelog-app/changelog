@@ -9,7 +9,6 @@ public struct PhoneWidgetState: Codable, Equatable, Sendable {
   let estimate: EstimatePreference
   let nursingStart: Date?
   let nursingSide: Side?
-  let pumpStart: Date?
 
   public init(
     summary: Summary, revision: UUID?, estimate: EstimatePreference, volumeUnit: VolumeUnit
@@ -19,7 +18,6 @@ public struct PhoneWidgetState: Codable, Equatable, Sendable {
     self.estimate = estimate
     nursingStart = summary.openNursing?.date
     nursingSide = summary.openSide
-    pumpStart = summary.openPump?.date
   }
 
   var isAutomatic: Bool {

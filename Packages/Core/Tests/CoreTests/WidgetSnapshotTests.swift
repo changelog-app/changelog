@@ -115,7 +115,7 @@ struct WidgetSnapshotTests {
     ])
     let practice = WidgetSnapshot(practiceSummary: summary, generatedAt: midnight)
     #expect(practice.marks == nil && practice.lastDiaperKind == nil)
-    #expect(practice.runningPumpStart == nil && practice.visibleMarks(now: midnight).isEmpty)
+    #expect(practice.visibleMarks(now: midnight).isEmpty)
     #expect(WidgetSnapshot(summary: summary, generatedAt: midnight, practice: true) == practice)
     let old = Data(
       """
@@ -124,7 +124,7 @@ struct WidgetSnapshotTests {
       """.utf8)
     let decoded = try JSONDecoder().decode(WidgetSnapshot.self, from: old)
     #expect(decoded.visibleMarks(now: decoded.generatedAt).isEmpty)
-    #expect(decoded.runningPumpStart == nil && decoded.lastDiaperKind == nil)
+    #expect(decoded.lastDiaperKind == nil)
   }
 
   @Test(arguments: [false, true])
@@ -172,7 +172,7 @@ struct WidgetSnapshotTests {
       Set(fields.keys) == [
         "runningFeedStart", "lastFeedStart", "lastDiaper", "generatedAt", "runningFeedSide",
         "lastFeed", "countsFrom", "recent", "volumeUnit", "practice",
-        "marks", "runningPumpStart", "lastDiaperKind",
+        "marks", "lastDiaperKind",
       ])
     let lastFeed = try #require(fields["lastFeed"] as? [String: Any])
     #expect(Set(lastFeed.keys) == ["date", "kind", "amount"])
@@ -182,7 +182,6 @@ struct WidgetSnapshotTests {
     #expect(
       marks.map { Set($0.keys) } == [["date", "kind", "amount"], ["date", "kind", "diaper"]])
     #expect(snapshot.marks?.map(\.kind) == [.bottle, .diaper])
-    #expect(snapshot.runningPumpStart == pumping.date)
     #expect(snapshot.lastDiaperKind == .wet)
     #expect(snapshot.recent?.map(\.kind) == [.diaper, .bottle, .nursing])
     #expect(snapshot.runningFeedSide == .right)
@@ -206,7 +205,6 @@ struct WidgetSnapshotTests {
     #expect(!snapshot.countsAreCurrent && snapshot.totals(now: snapshot.generatedAt) == nil)
     #expect(snapshot.volumeUnit == nil && snapshot.practice == nil)
     #expect(snapshot.marks == nil && snapshot.lastDiaperKind == nil)
-    #expect(snapshot.runningPumpStart == nil)
   }
 }
 

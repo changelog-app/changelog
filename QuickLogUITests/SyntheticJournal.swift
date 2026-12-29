@@ -60,7 +60,7 @@ extension XCTestCase {
   }
 
   /// A tap on an enabled, settled menu button can still leave its menu shut (full run 50679067605:
-  /// `logPump`, then no "Start pumping" for 30 s; the button's hold recognizer runs first and may take
+  /// `logPump`, then no menu item for 30 s; the button's hold recognizer runs first and may take
   /// it). Tap again until the item shows, then tap the item.
   @MainActor
   func choose(_ item: XCUIElement, from trigger: XCUIElement) {

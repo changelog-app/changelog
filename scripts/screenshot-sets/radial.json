@@ -17,8 +17,7 @@
     "radial-nursing-large-light",
     "radial-pump-large-light",
     "radial-stop-nursing-large-light",
-    "radial-stop-pumping-large-light",
-    "radial-stop-pumping-light",
+    "radial-stop-nursing-light",
     "radial-time-light",
     "radial-time-ax5-light",
     "radial-stop-time-light",
@@ -31,10 +30,9 @@
     "radial-nursing-large-dark",
     "radial-pump-large-dark",
     "radial-stop-nursing-large-dark",
-    "radial-stop-pumping-large-dark",
     "radial-time-dark",
     "radial-stop-time-dark",
-    "radial-stop-pumping-dark",
+    "radial-stop-nursing-dark",
     "radial-time-ax5-dark",
     "radial-stop-time-ax5-dark"
   ]

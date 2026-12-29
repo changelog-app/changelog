@@ -53,6 +53,7 @@ enum CareJournal {
 
   static func prepareForEdits(_ journal: isolated Journal) throws {
     if journal === shared { try journal.upgradeGrowthStorage() }
+    try journal.finishOpenPumps()
   }
 }
 
@@ -106,14 +107,13 @@ enum CareLog {
   }
 
   static func stopObserved(
-    nursingID: UUID?, pumpID: UUID?, at date: Date, journal: isolated Journal,
+    nursingID: UUID, at date: Date, journal: isolated Journal,
     publisher: SnapshotPublisher, author: UUID? = nil
-  ) throws -> [CareEvent] {
+  ) throws -> CareEvent? {
     try CareJournal.prepareForEdits(journal)
-    let stops = try journal.stopObserved(
-      nursingID: nursingID, pumpID: pumpID, at: date, author: author)
-    if !stops.isEmpty { _ = try? load(journal: journal, publisher: publisher) }
-    return stops
+    let stop = try journal.stopObserved(nursingID: nursingID, at: date, author: author)
+    if stop != nil { _ = try? load(journal: journal, publisher: publisher) }
+    return stop
   }
 
   // Enqueue in journal order so a later shortcut save cannot be overwritten.
@@ -177,11 +177,7 @@ enum CareLog {
       if case .nursingStart = event.kind { return .alreadyRunning(open) }
       return .feedChanged
     } catch JournalError.invalidPumpTransition {
-      guard let open = try Core.Summary(events: journal.load()).openPump else {
-        return .notRunning
-      }
-      if case .pumpStart = event.kind { return .alreadyRunning(open) }
-      return .feedChanged
+      return .notRunning
     } catch JournalError.invalidStopUndo {
       return .feedChanged
     }

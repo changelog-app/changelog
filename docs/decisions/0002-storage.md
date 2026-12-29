@@ -55,6 +55,9 @@ stop undos by ID. Quick log saves to the app-private journal without an
 App Group or backend.
 Older bottles decode without a milk type. Builds predating pumping cannot
 read journals containing pump events.
+No pump timer since [#807](https://github.com/changelog-app/changelog/issues/807) (approved plan; owner answer A: such an entry is shared like any other).
+A pump still running at the update gets one appended correction: finished at its start, no amount or duration.
+Line too long, or saved clock over 24 h ahead → a stop at the start. Original lines stay.
 
 ## Widget snapshot
 [Recorded choice A on #359](https://github.com/changelog-app/changelog/issues/359#issuecomment-7796461196)
@@ -78,7 +81,7 @@ last feed, last diaper and change times the server had when this phone last caug
 Plus a revision: one ID computed from all entry IDs, present if the server had all this phone shows.
 A third file, `phone.json` ([#731](https://github.com/changelog-app/changelog/issues/731)), is written before
 each `snapshot.json`: that revision for the snapshot's entries, volume unit, next-feed setting,
-running nursing start and side, running pump start. No entry details in either, no new
+running nursing start and side. No entry details in either, no new
 `WidgetSnapshot` field, same protection and backup exclusion. Leaving and sign-out delete
 `shared.json`; erase deletes all three. The extension combines them with the server's answer in memory
 ([rules](../sync-design.md#10-live-activities-and-widgets-app-side)). It never changes a timer
@@ -95,14 +98,13 @@ generation never returns times from the previous mode.
 ([`widgets-addendum.md`](../design/widgets-addendum.md)):
 
 - Last diaper kind: wet, dirty or mixed.
-- Running pump start time only. No pump amounts.
+- Running pump start time: gone since #807. Older files still open; the field is ignored.
 - Up to 48 day line marks: nursing, bottle or diaper entries that started no more
   than 12 hours before generation, each with date, kind and nursing side; since
   [#743 choice A](https://github.com/changelog-app/changelog/issues/743#issuecomment-8090149134) also a
   bottle's amount or a diaper's kind. Plus the time since when the marks are complete, if they are.
 
-Never include notes, growth entries, names, milk type, or pump data beyond the
-running pump start. Read older files without these optional fields.
+Never include notes, growth entries, names, milk type, or pump data. Read older files without these optional fields.
 Lock Screen and StandBy widgets show only times.
 The remote `widget-summary` may return what the widget shows
 ([owner decision, 2026-12-25](https://github.com/changelog-app/changelog/issues/731)): marks of the last
@@ -120,7 +122,7 @@ undo a journal save. Widgets follow system appearance.
 
 The timer Live Activity uses a separate App Group cache. [Recorded choice B
 on #288](https://github.com/changelog-app/changelog/issues/288#issuecomment-7751060774)
-allows only the session ID and kind (nursing or pumping). The Lock Screen
+allows only the session ID and kind (nursing only since #807). The Lock Screen
 and Dynamic Island may show that kind with elapsed time. Never store side,
 name, amount or notes in the timer cache. Never infer kind from a cache miss.
 

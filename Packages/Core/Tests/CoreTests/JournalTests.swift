@@ -10,6 +10,18 @@ func withJournalFile(_ body: (URL) async throws -> Void) async throws {
   try await body(directory.appendingPathComponent("events.jsonl"))
 }
 
+extension Journal {
+  /// What the app itself refuses: an older version's pump timer, or two phones' feeds at once.
+  func appendUnchecked(_ events: CareEvent...) throws {
+    try prepareFile()
+    let bytes = try Data(contentsOf: url)
+    let history = try Self.replay(bytes)
+    let stamped = stamp(events, history: history)
+    try write(stamped.events, after: bytes, at: history.offset)
+    checkpoint(stamped)
+  }
+}
+
 struct JournalTests {
   @Test func invalidGrowthAndNotesNeverAppend() async throws {
     try await withJournalFile { url in

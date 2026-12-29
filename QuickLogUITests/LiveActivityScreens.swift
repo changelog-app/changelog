@@ -28,13 +28,12 @@ extension QuickLogScreenshotTests {
   @MainActor
   private func checkLiveActivity(_ board: String, in app: XCUIApplication) {
     if board.hasPrefix("sides") { return checkSides(board, in: app) }
-    XCTAssertTrue(app.buttons["Stop pumping"].firstMatch.waitForExistence(timeout: 10))
-    XCTAssertTrue(app.buttons["Stop nursing"].firstMatch.exists)
+    XCTAssertTrue(app.buttons["Stop nursing"].firstMatch.waitForExistence(timeout: 10))
     XCTAssertTrue(app.buttons["Switch side"].firstMatch.exists)
     guard board == "island-ax" else { return }
     XCTAssertEqual(element("feedTimerSwitched", in: app).label, "Switched")
     XCTAssertFalse(app.buttons["Switched"].firstMatch.exists)
-    for label in ["Stop nursing", "Stop pumping", "Switch side"] {
+    for label in ["Stop nursing", "Switch side"] {
       let controls = app.buttons.matching(NSPredicate(format: "label == %@", label))
       XCTAssertEqual(controls.count, label == "Stop nursing" ? 3 : 2)
       for button in controls.allElementsBoundByIndex {

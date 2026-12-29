@@ -17,12 +17,6 @@ struct FeedTimerSideTests {
     #expect(try content([CareEvent(kind: .nursingStart(side: side))]).state.side == side)
   }
 
-  @Test func pumpingCarriesNoSideAndNoOtherField() throws {
-    let state = try content([CareEvent(kind: .pumpStart)]).state
-    let encoded = try JSONSerialization.jsonObject(with: JSONEncoder().encode(state))
-    #expect(Set(try #require(encoded as? [String: Any]).keys) == ["startedAtMs"])
-  }
-
   @Test func contentFromAnOlderBuildHasNoSide() throws {
     let old = Data(#"{"startedAtMs":1234}"#.utf8)
     let state = try JSONDecoder().decode(FeedTimerAttributes.ContentState.self, from: old)
@@ -31,16 +25,16 @@ struct FeedTimerSideTests {
 
   @Test func onlyAConfirmedNursingTimerNamesItsSide() {
     let state = FeedTimerAttributes.ContentState(startedAtMs: 0, endedAtMs: nil, side: .right)
-    let titles = [FeedTimerKind.nursing, .pumping, nil].map {
+    let titles = [FeedTimerKind.nursing, nil].map {
       FeedTimerFace(sessionID: "", kind: $0, state: state).title
     }
-    #expect(titles == ["Nursing, right side", "Pumping", "Elapsed time"])
+    #expect(titles == ["Nursing, right side", "Elapsed time"])
   }
 
   @Test func eachSideHasItsOwnGlyph() {
     let names = [Side.left, .right, .both, nil].map {
       let state = FeedTimerAttributes.ContentState(startedAtMs: 0, endedAtMs: nil, side: $0)
-      return FeedTimerFace(sessionID: "", kind: .nursing, state: state).glyphName(.nursing)
+      return FeedTimerFace(sessionID: "", kind: .nursing, state: state).glyphName
     }
     #expect(names == ["glyph-nurse", "glyph-nurseR", "circle.fill", "circle"])
   }

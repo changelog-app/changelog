@@ -192,7 +192,9 @@
           }
           let feed = try await log(0, .nursingStart(side: .left))
           let turn = try await log(1, .nursingSwitch(startID: feed, side: .right))
-          let pump = try await log(1, .pumpStart)
+          let old = CareEvent(date: began + 60, kind: .pumpStart, by: join)
+          try await real.appendUnchecked(old)
+          let pump = old.id
           let diaper = try await log(2, .diaper(.wet))
           #expect(try await live.synchronize().pendingCount == 0)
           #expect(await store.requests == [[diaper]])

@@ -85,14 +85,14 @@ struct QuickLogFaceFitTests {
       let slots =
         pick.map { QuickLogWidgetLayout.Slot.action($0) }
         + Array(repeating: .off, count: 5 - pick.count)
-      return [(false, false), (true, false), (false, true), (true, true)].map { nursing, pumping in
+      return [false, true].map { nursing in
         QuickLogFace.layout(
-          LogButtonPreferences(), slots: slots, small: false, nursing: nursing, pumping: pumping,
+          LogButtonPreferences(), slots: slots, small: false, nursing: nursing,
           hidden: false
         )
         .map { row in
           row.map { tile in
-            (tile, tile == .nursing && nursing || tile == .pump && pumping)
+            (tile, tile == .nursing && nursing)
           }
         }
       }

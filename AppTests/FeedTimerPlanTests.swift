@@ -18,25 +18,25 @@ struct FeedTimerPlanTests {
 
   @Test func enablingSkipsBothRunningTimersUntilClose() {
     let nursing = CareEvent(kind: .nursingStart(side: nil))
-    let pump = CareEvent(kind: .pumpStart)
-    let running = [nursing, pump]
+    let other = CareEvent(kind: .nursingStart(side: nil))
+    let running = [nursing, other]
     var visibility = FeedTimerPlan.Visibility()
     visibility.reconcile(.init(running), enabled: false)
     visibility.reconcile(.init(running), enabled: true)
     let timers = [
       existing("feed", session: nursing.id, by: nursing.id),
-      existing("pump", session: pump.id, by: pump.id),
+      existing("other", session: other.id, by: other.id),
     ]
     let resumed = FeedTimerPlan(
       projection: .init(running), existing: timers, practiceAuthor: nil, now: now,
       skipped: visibility.skipped)
-    #expect(resumed.end == ["feed", "pump"])
+    #expect(resumed.end == ["feed", "other"])
     #expect(resumed.start.isEmpty)
 
     let stop = CareEvent(kind: .nursingStop(startID: nursing.id))
     let stopped = running + [stop]
     visibility.reconcile(.init(stopped), enabled: true)
-    #expect(visibility.skipped == [pump.id])
+    #expect(visibility.skipped == [other.id])
     let fresh = CareEvent(kind: .nursingStart(side: nil))
     let undo = CareEvent(kind: .stopUndone(stopID: stop.id))
     for (next, expected) in [(fresh, fresh.id), (undo, nursing.id)] {
@@ -105,35 +105,29 @@ struct FeedTimerPlanTests {
 
   @Test func foregroundRestoresOnlyMissingTimersFromCurrentEnrollment() {
     let nursing = CareEvent(kind: .nursingStart(side: nil), by: author)
-    let pump = CareEvent(kind: .pumpStart, by: author)
+    let second = CareEvent(kind: .nursingStart(side: nil), by: author)
     let partner = CareEvent(kind: .nursingStart(side: nil), by: other)
-    let projection = FeedTimerPlan.Projection([nursing, pump, partner], realAuthor: author)
+    let projection = FeedTimerPlan.Projection([nursing, second, partner], realAuthor: author)
     let missing = FeedTimerPlan(
       projection: projection, existing: [], practiceAuthor: nil, now: now,
       sharedReal: true)
-    #expect(Set(missing.start.map(\.id)) == [nursing.id, pump.id])
+    #expect(Set(missing.start.map(\.id)) == [nursing.id, second.id])
 
     let restored = FeedTimerPlan(
       projection: projection, existing: [existing("running", session: nursing.id, by: nursing.id)],
       practiceAuthor: nil, now: now, sharedReal: true)
     #expect(restored.keep.map(\.0) == ["running"])
-    #expect(restored.start.map(\.id) == [pump.id])
+    #expect(restored.start.map(\.id) == [second.id])
   }
 
-  @Test func localPumpStartsAtLowerRelevance() throws {
+  @Test func anOldPumpGetsNoCardAndLosesItsOwn() {
     let pump = CareEvent(kind: .pumpStart, by: author)
     let nursing = CareEvent(kind: .nursingStart(side: nil), by: author)
-    let projection = FeedTimerPlan.Projection([pump, nursing])
     let plan = FeedTimerPlan(
-      projection: projection, existing: [], practiceAuthor: nil, now: now)
-    let session = try #require(plan.start.first { $0.id == pump.id })
-    #if canImport(ActivityKit)
-      #expect(FeedTimers.content(for: session)?.relevanceScore == 50)
-    #endif
-
-    let remote = FeedTimerPlan(
-      projection: projection, existing: [], practiceAuthor: other, now: now)
-    #expect(remote.start.isEmpty)
+      projection: .init([pump, nursing]),
+      existing: [existing("old", session: pump.id, by: pump.id)], practiceAuthor: nil, now: now)
+    #expect(plan.start.map(\.id) == [nursing.id])
+    #expect(plan.end == ["old"])
   }
 
   @Test func pushBeforeMergeSurvivesButDuplicateAndExpiredUnknownEnd() {
@@ -151,16 +145,17 @@ struct FeedTimerPlanTests {
 
   @Test func mergeEndsClosedAndDeletedButNeverStartsRemoteOrTouchesPrivateTimer() {
     let root = CareEvent(kind: .nursingStart(side: nil), by: other)
-    let pump = CareEvent(kind: .pumpStart, by: author)
+    let deleted = CareEvent(kind: .nursingStart(side: nil), by: author)
     let stillOpen = CareEvent(kind: .nursingStart(side: nil), by: other)
     let events = [
-      root, pump, stillOpen, CareEvent(kind: .nursingStop(startID: root.id), by: other),
+      root, deleted, stillOpen, CareEvent(kind: .nursingStop(startID: root.id), by: other),
       CareEvent(
-        kind: .correction(entryID: pump.id, replacement: nil, observed: [pump.id]), by: author),
+        kind: .correction(entryID: deleted.id, replacement: nil, observed: [deleted.id]), by: author
+      ),
     ]
     let timers = [
       existing("closed", session: root.id, by: other),
-      existing("deleted", session: pump.id, by: author),
+      existing("deleted", session: deleted.id, by: author),
       existing("private", session: root.id, by: root.id),
     ]
     let result = FeedTimerPlan(

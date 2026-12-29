@@ -15,24 +15,23 @@ struct EraseTimerTests {
       let cards = TimerCards()
       let directory = url.deletingLastPathComponent()
       let feed = CareEvent(kind: .nursingStart(side: .left))
-      let pump = CareEvent(kind: .pumpStart)
-      try await env.journal.append(feed)
-      try await env.journal.append(pump)
+      let other = CareEvent(kind: .nursingStart(side: .right))
+      try await env.journal.appendUnchecked(feed, other)
       let store = QuickLogStore(journal: env.journal, publisher: .disabled)
       await FeedTimers.$system.withValue(cards.system(in: directory, eraseBlocked: false)) {
-        FeedTimers.reconcile([feed, pump])
+        FeedTimers.reconcile([feed, other])
         await FeedTimers.drain()
       }
-      #expect(cards.sessions == [feed.id, pump.id])
+      #expect(cards.sessions == [feed.id, other.id])
       let id = feed.id.uuidString.lowercased()
       let attributes = FeedTimerAttributes(sessionID: id, byID: id)
       await FeedTimers.$system.withValue(cards.system(in: directory, eraseBlocked: blocked)) {
         let result = await env.timerAction(
           .stop, attributes: attributes, local: store, enabled: { true }, switched: {})
         #expect(result == .saved)
-        #expect(cards.sessions == (blocked ? [pump.id] : [feed.id, pump.id]))
+        #expect(cards.sessions == (blocked ? [other.id] : [feed.id, other.id]))
       }
-      #expect(try await env.journal.openTimerIDs() == [pump.id])
+      #expect(try await env.journal.openTimerIDs() == [other.id])
     }
   }
 
@@ -45,9 +44,8 @@ struct EraseTimerTests {
     let feed = CareEvent(date: now - 6 * 60 * 60, kind: .nursingStart(side: .left))
     let stop = CareEvent(date: now - 5 * 60 * 60, kind: .nursingStop(startID: feed.id))
     let next = CareEvent(date: now - age, kind: .nursingStart(side: .right))
-    let pump = CareEvent(kind: .pumpStart)
-    try await journal.append(feed)
-    try await journal.append(pump)
+    let other = CareEvent(kind: .nursingStart(side: .both))
+    try await journal.appendUnchecked(feed, other)
     let devices = PushDevices(
       load: { nil }, save: { _ in }, connect: { _ in throw AccountRequestError.unavailable })
     let erase = PhoneErase(
@@ -66,26 +64,25 @@ struct EraseTimerTests {
         PhoneErase.recordDirectory.withValue(marker) { SnapshotPublisher.live.eraseBlocked() }
       })
     try await FeedTimers.$system.withValue(cards.system(in: directory)) {
-      FeedTimers.reconcile([feed, pump])
+      FeedTimers.reconcile([feed, other])
       await FeedTimers.drain()
-      #expect(cards.sessions == [feed.id, pump.id])
+      #expect(cards.sessions == [feed.id, other.id])
       try await PhoneErase.recordDirectory.withValue(marker) {
-        try await journal.append(stop)
-        try await journal.append(next)
+        try await journal.appendUnchecked(stop, next)
         cards.outdate()
         let events = try await journal.load()
         publisher.publish(events)
         publisher.publishTimers(events, localWrite: next)
         await publisher.finishPublication()
-        #expect(events.map(\.id) == [feed.id, pump.id, stop.id, next.id])
-        #expect(cards.sessions == [pump.id])
+        #expect(events.map(\.id) == [feed.id, other.id, stop.id, next.id])
+        #expect(cards.sessions == [other.id])
         #expect(cards.requests == 2 && cards.updates == 0)
         #expect(reloads.withLock { $0 } == 1)
       }
       // The same journal without an erase: starts and updates both happen.
       FeedTimers.reconcile(try await journal.load())
       await FeedTimers.drain()
-      #expect(cards.sessions == [pump.id, next.id])
+      #expect(cards.sessions == [other.id, next.id])
       #expect(cards.requests == 3 && cards.updates == 1)
     }
   }
@@ -110,14 +107,14 @@ struct EraseTimerTests {
     let folder = directory.appending(path: "CareJournal")
     let journal = Journal(url: folder.appending(path: "events.jsonl"))
     let feed = CareEvent(kind: .nursingStart(side: .left))
-    let pump = CareEvent(kind: .pumpStart)
+    let other = CareEvent(kind: .nursingStart(side: .right))
     try await journal.append(feed)
     let cards = TimerCards()
     try await FeedTimers.$system.withValue(cards.system(in: directory)) {
-      FeedTimers.reconcile([feed, pump])
+      FeedTimers.reconcile([feed, other])
       await FeedTimers.drain()
       await wake(entry, .signedIn, journal)
-      #expect(cards.sessions == [feed.id, pump.id])
+      #expect(cards.sessions == [feed.id, other.id])
       await wake(entry, .signedOut, journal)
       #expect(cards.sessions == [feed.id])
       try LocalErase.remove(folder)

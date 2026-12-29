@@ -10,14 +10,14 @@ extension SnapshotPublisher {
 @MainActor
 struct QuickLogStoreTests {
   @Test(arguments: [true, false])
-  func stoppedPumpRejectsStaleDraftOrRetriedDelete(retryDelete: Bool) async throws {
+  func stoppedFeedRejectsStaleDraftOrRetriedDelete(retryDelete: Bool) async throws {
     let directory = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
     defer { try? FileManager.default.removeItem(at: directory) }
     let url = directory.appending(path: "events.jsonl")
     let journal = Journal(url: url)
     let store = QuickLogStore(journal: journal, publisher: .discarding)
     await store.refresh()
-    #expect(await store.save(.pumpStart))
+    #expect(await store.save(.nursingStart(side: .left)))
     let original = try #require(store.entries.first)
     if retryDelete {
       let bytes = try Data(contentsOf: url)
@@ -27,21 +27,21 @@ struct QuickLogStoreTests {
       try bytes.write(to: url)
     }
 
-    let stop = CareEvent(kind: .pumpStop(startID: original.id))
+    let stop = CareEvent(kind: .nursingStop(startID: original.id))
     try await journal.append(stop)
     if retryDelete {
       let failed = try #require(store.failures.first)
       #expect(await !store.retry(failed.id))
       #expect(store.resultID == failed.id)
     } else {
-      let draft = Entry.pumping(start: original.value.date.addingTimeInterval(-60))
+      let draft = Entry.nursing(
+        start: original.value.date.addingTimeInterval(-60), end: nil, side: .left)
       #expect(await !store.correct(original.id, replacement: draft, expecting: original.value))
     }
     #expect(store.banner == .rejected("This entry changed. Reopen it to see the latest details."))
     #expect(store.phase == .ready)
     #expect(store.undoEntry == nil)
-    #expect(store.summary?.openPump == nil)
-    #expect(store.pumpAmountTarget(for: original.id) == stop.id)
+    #expect(store.summary?.openNursing == nil)
     #expect(try await journal.load().count == 2)
 
     let finished = try #require(store.entries.first)
@@ -61,63 +61,66 @@ struct QuickLogStoreTests {
           observed: [finished.id, stop.id, history[2].id]))
   }
 
-  @Test func staleStopPreservesNewSessionAndOtherTimer() async throws {
+  @Test func staleStopPreservesNewSession() async throws {
     let directory = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
     defer { try? FileManager.default.removeItem(at: directory) }
     let journal = Journal(url: directory.appending(path: "events.jsonl"))
     let store = QuickLogStore(journal: journal, publisher: .discarding)
     await store.refresh()
     #expect(await store.save(.nursingStart(side: .left)))
-    #expect(await store.save(.pumpStart))
-    let original = try #require(store.summary?.openPump)
-    let nursing = try #require(store.summary?.openNursing)
-    let replacement = CareEvent(kind: .pumpStart)
-    try await journal.append(CareEvent(kind: .pumpStop(startID: original.id)))
+    let original = try #require(store.summary?.openNursing)
+    let replacement = CareEvent(kind: .nursingStart(side: .right))
+    try await journal.append(CareEvent(kind: .nursingStop(startID: original.id)))
     try await journal.append(replacement)
 
-    #expect(await !store.save(.pumpStop(startID: original.id)))
+    #expect(await !store.save(.nursingStop(startID: original.id)))
     guard case .staleStop = store.banner else {
       Issue.record("Expected a harmless stale stop")
       return
     }
-    #expect(store.savedCount == 2)
-    #expect(store.confirmedPumpStop == nil)
-    #expect(store.summary?.openPump == replacement)
-    #expect(store.summary?.openNursing == nursing)
-    #expect(try await journal.load().count == 4)
+    #expect(store.savedCount == 1)
+    #expect(store.summary?.openNursing == replacement)
+    #expect(try await journal.load().count == 3)
   }
 
-  @Test func unconfirmedPumpStopOffersAmountAndUndoOnlyAfterRetry() async throws {
+  @Test func unconfirmedStopAndItsUndoLandOnceEach() async throws {
     let directory = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
     defer { try? FileManager.default.removeItem(at: directory) }
     let url = directory.appending(path: "events.jsonl")
-    let pump = CareEvent(kind: .pumpStart)
     let nursing = CareEvent(kind: .nursingStart(side: .both))
-    let writer = Journal(url: url)
-    try await writer.append(pump)
-    try await writer.append(nursing)
+    try await Journal(url: url).append(nursing)
     let journal = Journal(url: url) { _, _ in Data() }
     let store = QuickLogStore(journal: journal, publisher: .discarding)
     await store.refresh()
-    #expect(store.summary?.openPump == pump)
     #expect(store.summary?.openNursing == nursing)
-    #expect(await !store.save(.pumpStop(startID: pump.id)))
-    #expect(store.confirmedPumpStop == nil)
+    #expect(await !store.save(.nursingStop(startID: nursing.id)))
     let failedStop = try #require(store.failures.first)
-    #expect(store.summary?.openPump == nil)
+    #expect(store.summary?.openNursing == nil)
     #expect(await store.retry(failedStop.id))
-    let stop = try #require(store.confirmedPumpStop)
-    #expect(store.pumpAmountTarget(for: pump.id) == stop.id)
-    #expect(stop.kind == .pumpStop(startID: pump.id))
-    #expect(await !store.save(.stopUndone(stopID: stop.id)))
-    #expect(store.confirmedPumpStop == stop)
+    #expect(await !store.save(.stopUndone(stopID: failedStop.id)))
     let failedUndo = try #require(store.failures.first)
     #expect(await store.retry(failedUndo.id))
-    #expect(store.confirmedPumpStop == nil)
-    #expect(store.summary?.openPump == pump)
     #expect(store.summary?.openNursing == nursing)
-    #expect(!store.resumedNursing)
-    #expect(try await journal.load().count == 4)
+    #expect(try await journal.load().count == 3)
+  }
+
+  /// The update to a version without a pumping timer, seen from the app.
+  @Test func anOldRunningPumpOpensAsAFinishedEntry() async throws {
+    let directory = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: directory) }
+    let journal = Journal(url: directory.appending(path: "events.jsonl"))
+    let pump = CareEvent(date: .now - 1800, kind: .pumpStart)
+    let nursing = CareEvent(date: .now - 600, kind: .nursingStart(side: .left))
+    try await journal.appendUnchecked(pump, nursing)
+    for _ in 0..<2 {
+      let store = QuickLogStore(journal: journal, publisher: .discarding)
+      await store.refresh()
+      #expect(store.summary?.openSessions.map(\.id) == [nursing.id])
+      let entry = try #require(store.entries.first { $0.id == pump.id })
+      #expect(entry.value == .pump(end: pump.date, amount: nil, duration: nil))
+      #expect(store.canDeleteFromTimeline(pump.id))
+      #expect(try await journal.load().count == 3)
+    }
   }
 
   @Test func bottleChoiceUsesLastEffectiveJournalBottle() async throws {
@@ -166,16 +169,14 @@ struct QuickLogStoreTests {
     defer { try? FileManager.default.removeItem(at: directory) }
     let journal = Journal(url: directory.appending(path: "events.jsonl"))
     let store = QuickLogStore(journal: journal, publisher: .discarding)
-    await store.refresh()
-    #expect(await store.save(.pumpStart))
-    let start = try #require(store.summary?.openPump)
-    #expect(await store.save(.pumpStop(startID: start.id)))
-    let stop = try #require(store.confirmedPumpStop)
+    let start = CareEvent(date: .now - 600, kind: .pumpStart)
+    let stop = CareEvent(date: .now - 60, kind: .pumpStop(startID: start.id))
+    try await journal.appendUnchecked(start, stop)
     let newer = CareEvent(kind: .pump(amount: nil, duration: nil))
     try await journal.append(newer)
+    await store.refresh()
     let amount = Volume(value: 3, unit: .fluidOunces)
     #expect(await store.save(.pumpAmount(stopID: stop.id, amount: amount)))
-    #expect(store.confirmedPumpStop == nil)
     #expect(store.summary?.lastPump?.id == newer.id)
     #expect(store.summary?.lastPump?.value == .pump(end: newer.date, amount: nil, duration: nil))
     #expect(

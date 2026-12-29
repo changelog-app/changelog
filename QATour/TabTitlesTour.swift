@@ -127,7 +127,7 @@ final class TabTitlesTour: XCTestCase {
   @MainActor
   private func topRows(on tab: Tab, in tour: QATour) -> (first: XCUIElement, next: XCUIElement) {
     switch tab {
-    case .today: (tour.element("runningFeed"), tour.element("runningPump"))
+    case .today: (tour.element("runningFeed"), tour.element("lastPump"))
     case .timeline:
       (
         tour.app.buttons.matching(identifier: "timelineRow").element(boundBy: 0),
@@ -165,7 +165,6 @@ final class TabTitlesTour: XCTestCase {
     try tour.check(next.minY >= first.maxY, "\(tab.rawValue) rows overlap.")
     if tab == .today {
       try pixels.assertTimerBand(at: first.midY, tour: tour)
-      try pixels.assertTimerBand(at: next.midY, tour: tour)
       try tour.check(!tour.element("nextFeedEstimate").exists, "Estimate during nursing.")
     } else {
       try tour.check(min(first.height, next.height) >= 58, "\(tab.rawValue) row below 58 pt.")

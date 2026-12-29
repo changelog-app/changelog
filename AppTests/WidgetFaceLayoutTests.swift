@@ -43,10 +43,9 @@ struct WidgetFaceLayoutTests {
     for family: WidgetFamily in [.systemSmall, .systemMedium, .systemLarge, .accessoryRectangular] {
       for proposal in try sizes(family) {
         for standby in family == .accessoryRectangular ? [false] : [false, true] {
-          // Care times ignores pumps, and StandBy also hides sides, amounts and the estimate.
+          // StandBy also hides sides, amounts and the estimate.
           let same =
-            ["pump"]
-            + (standby ? ["no estimate", "fluid ounces", "nursing right", "nursing both"] : [])
+            standby ? ["no estimate", "fluid ounces", "nursing right", "nursing both"] : []
           for fixture in states() where !same.contains(fixture.name) {
             let face = CareWidgetFace(
               content: fixture.content, now: now, family: family,
@@ -83,7 +82,7 @@ struct WidgetFaceLayoutTests {
   func quickLog(weight: LegibilityWeight) throws {
     let options = WidgetTextLayout.Configuration(locale: "en_US", weight: weight)
     let names = [
-      "idle", "pump", "both timers", "nursing left", "practice", "practice empty", "demo",
+      "idle", "nursing left", "practice", "practice empty", "demo",
       "empty", "unavailable", "practice unavailable",
     ]
     let plain = states().filter { names.contains($0.name) }
@@ -91,7 +90,7 @@ struct WidgetFaceLayoutTests {
     let taps = QuickLogConfirmation(bottle: 2, wet: 12, dirty: 1, mixed: 2, expiry: now + 60)
     let fixtures =
       plain.map { ($0, nil) }
-      + plain.filter { ["idle", "both timers"].contains($0.name) }.map {
+      + plain.filter { ["idle", "nursing left"].contains($0.name) }.map {
         (Fixture("\($0.name), logged", $0.content), taps)
       }
     let tiles: [QuickLogWidgetLayout.Tile] = [
@@ -102,7 +101,7 @@ struct WidgetFaceLayoutTests {
         for (fixture, confirmation) in fixtures {
           // One to five keys with and without timers. The other states change only labels, so the full face is enough.
           let most = family == .systemSmall ? 4 : 5
-          let counts = ["idle", "both timers"].contains(fixture.name) ? Array(1...most) : [most]
+          let counts = ["idle", "nursing left"].contains(fixture.name) ? Array(1...most) : [most]
           for selected in counts.map({ Array(tiles.prefix($0)) }) + [Self.standard] {
             let count = selected.count
             let slots =
@@ -247,7 +246,6 @@ extension WidgetFaceLayoutTests {
     let bottle = CareEvent(
       date: now - 125 * 60, kind: .bottle(amount: Volume(value: 480, unit: .milliliters)))
     let diaper = CareEvent(date: now - 45 * 60, kind: .diaper(.mixed))
-    let pump = CareEvent(date: now - 860 * 60, kind: .pumpStart)
     let nursing = [Side.left, .right, .both].map { side in
       (side.rawValue, CareEvent(date: now - 860 * 60, kind: .nursingStart(side: side)))
     }
@@ -262,8 +260,6 @@ extension WidgetFaceLayoutTests {
       Fixture("no estimate", content([bottle, diaper])),
       Fixture("dense", content([bottle] + dense)),
       Fixture("fluid ounces", content([bottle] + dense, unit: .fluidOunces)),
-      Fixture("pump", content([pump, bottle, diaper])),
-      Fixture("both timers", content([nursing[0].1, pump, diaper])),
       Fixture("over twelve hours", content([old, diaper])),
       Fixture("12:58 AM", content([future, diaper])),
       Fixture("missing feed", content([diaper])),

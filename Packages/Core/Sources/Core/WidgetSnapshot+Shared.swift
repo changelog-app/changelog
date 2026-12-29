@@ -45,7 +45,6 @@ extension WidgetSnapshot {
     lastFeedStart = lastFeed?.date
     runningFeedStart = running
     runningFeedSide = phone.nursingSide
-    runningPumpStart = phone.pumpStart
     lastDiaper = content.diaper.map { date($0.at) }
     lastDiaperKind = content.diaper?.kind
     marks = content.marks.map {
@@ -105,7 +104,6 @@ extension WidgetSnapshot {
     }
     runningFeedStart = local.runningFeedStart
     runningFeedSide = local.runningFeedSide
-    runningPumpStart = local.runningPumpStart
     lastFeedStart = feed
     lastFeed = ownFeed ? local.lastFeed : nil
     lastDiaper = diaper

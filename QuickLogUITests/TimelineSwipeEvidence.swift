@@ -138,7 +138,7 @@ extension QuickLogScreenshotTests {
 
   /// Rows leave the List's tree off screen: go up first, then down to the row.
   @MainActor
-  private func revealRow(_ row: XCUIElement, in app: XCUIApplication) {
+  func revealRow(_ row: XCUIElement, in app: XCUIApplication) {
     func shown() -> Bool {
       guard row.exists, row.isHittable else { return false }
       let dock = app.buttons["stopNursing"]

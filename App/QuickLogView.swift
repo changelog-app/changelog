@@ -19,9 +19,9 @@ struct QuickLogView: View {
   var drawerSettings = LogDrawerSettings()
 
   var body: some View {
-    let request = BottleSheetRequest.shared
+    let request = LogSheetRequest.shared
     let candidate = request.candidate(
-      whenReady: scenePhase == .active && store.canOpenBottleSheet(account, sheet))
+      whenReady: scenePhase == .active && store.canOpen(request.sheet, account, over: sheet))
     journalContent
       .navigationTitle(
         (6..<20).contains(Calendar.current.component(.hour, from: now)) ? "Today" : "Tonight"
@@ -39,7 +39,7 @@ struct QuickLogView: View {
       }
       .onChange(of: store.eraseGeneration) {
         radial.cancel()
-        BottleSheetRequest.shared.pending = nil
+        LogSheetRequest.shared.pending = nil
         restoreEstimateFocus = false
         if case .settings = sheet { return }
         sheet = nil
@@ -52,7 +52,7 @@ struct QuickLogView: View {
         if sheet != nil { restoreEstimateFocus = false }
       }
       .task(id: candidate) {
-        if await request.take(candidate) { sheet = .bottle }
+        if await request.take(candidate) { showEntry(request.sheet == .pump ? .pump : .bottle) }
       }
       .toolbar {
         ToolbarItem(placement: .topBarLeading) {
@@ -87,9 +87,8 @@ struct QuickLogView: View {
     Group {
       if typeSize.isAccessibilitySize {
         VStack(spacing: 0) {
-          let summary = store.summary
           journalScroll.clipped()
-          if summary?.openNursing != nil || summary?.openPump != nil {
+          if store.summary?.openNursing != nil {
             RunningFeedAccessory(store: store, includesSwitch: true)
               .pinnedFeedTray()
           }
@@ -156,25 +155,18 @@ struct QuickLogView: View {
   private func cards(_ summary: Summary) -> some View {
     let animated = !reduceMotion
     let insertion: AnyTransition = animated ? .opacity.combined(with: .move(edge: .top)) : .identity
-    return VStack(spacing: Pebble.Spacing.readingInset) {
-      if summary.openNursing != nil || summary.openPump == nil {
-        FeedCard(store: store, summary: summary, now: now) { startID, side in
-          save(.nursingSwitch(startID: startID, side: side))
-        }
-        .id(summary.openNursing?.id)
-        .transition(insertion)
+    return VStack(spacing: 0) {
+      FeedCard(store: store, summary: summary, now: now) { startID, side in
+        save(.nursingSwitch(startID: startID, side: side))
       }
-      if let pump = summary.openPump {
-        FeedCard(store: store, summary: summary, now: now, pumping: true) { _, _ in }
-          .id(pump.id)
-          .transition(insertion)
-      }
+      .id(summary.openNursing?.id)
+      .transition(insertion)
     }
     .padding(Pebble.Spacing.readingInset)
     .background(palette.surfaceRecessed)
     .animation(
       animated ? .spring(response: 0.35, dampingFraction: 0.9) : nil,
-      value: [summary.openNursing?.id, summary.openPump?.id]
+      value: summary.openNursing?.id
     )
     .disabled(store.phase != .ready)
   }
@@ -194,8 +186,7 @@ struct QuickLogView: View {
       }
       if store.summary != nil {
         QuickLogActions(
-          store: store, preferences: drawerSettings.value, showEntry: showEntry,
-          showPastPump: { sheet = .pastPump }
+          store: store, preferences: drawerSettings.value, showEntry: showEntry
         )
         .disabled(store.phase != .ready)
       }
@@ -265,7 +256,6 @@ extension QuickLogView {
     case .picker: LogPicker(store: store, select: showEntry)
     case .bottle: BottleEntrySheet(store: store)
     case .entry(let kind): LogDestination(store: store, kind: kind)
-    case .pastPump: PumpEntrySheet(mode: .past, store: store)
     case .addAmount(let target, let entry):
       PumpEntrySheet(mode: .addAmount(targetID: target, entry: entry), store: store)
     case .edit(let entry): EntryEditor(store: store, entry: entry)

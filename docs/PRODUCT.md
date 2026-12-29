@@ -12,7 +12,7 @@ beyond selected backend dependencies.
 ## MVP checklist
 
 - [x] Quick log: bottle, nursing timer with optional side and mid-feed switching, wet/dirty/mixed diaper. Finished feeds show time per side in one entry.
-- [x] Siri App Shortcuts: log a bottle, diaper or pump; start or stop nursing or pumping; ask when the last feed was. Locked-phone execution and the unlock-once reply are not yet verified on a device.
+- [x] Siri App Shortcuts: log a bottle, diaper or pump; start or stop nursing; ask when the last feed was. Locked-phone execution and the unlock-once reply are not yet verified on a device.
 - [x] Care times widgets: feed and diaper times on small Home and opt-in Lock Screen widgets; feed details on medium, plus daily totals and recent entries on large.
 - [x] Editable timeline with delete and undo: swipe an entry, or confirm in the editor ([owner choice A on #770](https://github.com/changelog-app/changelog/issues/770)).
 - [x] Next-feed estimate using a parent-set interval.
@@ -20,7 +20,7 @@ beyond selected backend dependencies.
 - [ ] Trends: feeding, diapers, pumping and growth by week or month, recorded values only ([design](design/trends-addendum.md)).
 - [ ] Two-caregiver sync.
 - [ ] Live Activity: partner's running feed on both Lock Screens.
-- [x] Pumping (timer or past entry, amount) and bottle milk type (breast milk / formula).
+- [x] Pumping (amount, duration, time; no timer) and bottle milk type (breast milk / formula).
 - [x] Huckleberry CSV import.
 - [x] JSON backup and restore. [Version 1](backup-format.md) covers every current event kind, including corrections, growth and notes, plus volume and growth units. Each new event kind must extend the format and pass a round-trip test.
 

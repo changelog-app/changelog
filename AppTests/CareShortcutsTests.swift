@@ -121,13 +121,13 @@ struct CareShortcutsTests {
     try await Self.withEnvironment { env, url in
       let start = CareEvent(kind: .nursingStart(side: .right))
       try await env.journal.append(start)
-      let observed = try await TimerStops(env: env)
+      let observed = try await NursingTimer(env: env)
       try await env.journal.append(CareEvent(kind: .nursingStop(startID: start.id)))
       let replacement = CareEvent(kind: .nursingStart(side: .left))
       try await env.journal.append(replacement)
       let before = try Data(contentsOf: url)
-      let reply = await observed.stop(.nursing, env: env)
-      #expect(reply == "The timers changed. Open Changelog to check.")
+      let reply = await observed.stop(env: env, idle: "")
+      #expect(reply == "The timer changed. Open Changelog to check.")
       #expect(try Data(contentsOf: url) == before)
       #expect(Summary(events: try await env.journal.load()).openNursing == replacement)
     }
@@ -188,54 +188,22 @@ struct CareShortcutsTests {
     }
   }
 
-  @Test func stopNeverChoosesForTwoRunningTimers() async throws {
+  @Test func stopTimerStopsNursingWithoutAsking() async throws {
     try await Self.withEnvironment { env, _ in
-      let timer = StopTimerIntent()
-      let empty = try await timer.reply(env: env) { throw CancellationError() }
-      #expect(empty == "Nothing is running.")
+      #expect(await StopTimerIntent().reply(env: env) == "Nothing is running.")
       _ = await StartNursingIntent().reply(env: env)
-      #expect(await StopPumpingIntent().reply(env: env) == "Pumping isn't running.")
-      #expect(await StartPumpingIntent().reply(env: env) == "Pump saved.")
-      #expect(await StartPumpingIntent().reply(env: env) == "Pumping is already running.")
-      let running = try await env.journal.load()
-      try #require(running.count == 2)
-      do {
-        _ = try await timer.reply(env: env) { throw CancellationError() }
-        Issue.record("Cancel should end the intent.")
-      } catch is CancellationError {}
-      #expect(try await env.journal.load() == running)
-      let both = try await timer.reply(env: env) { .both }
-      #expect(both == "Both stopped and saved.")
-      let stopped = try await env.journal.load()
-      #expect(
-        stopped.suffix(2).map(\.kind) == [
-          .nursingStop(startID: running[0].id), .pumpStop(startID: running[1].id),
-        ])
-    }
-  }
-
-  @Test func bothSkipsTimerReplacedDuringChoice() async throws {
-    try await Self.withEnvironment { env, _ in
-      _ = await StartNursingIntent().reply(env: env)
-      _ = await StartPumpingIntent().reply(env: env)
-      let text = try await StopTimerIntent().reply(env: env) {
-        _ = await StopPumpingIntent().reply(env: env)
-        _ = await StartPumpingIntent().reply(env: env)
-        return .both
-      }
-      #expect(text.hasPrefix("Nursing stopped."))
-      let summary = Summary(events: try await env.journal.load())
-      #expect(summary.openNursing == nil)
-      #expect(summary.openPump != nil)
-      let single = try await StopTimerIntent().reply(env: env) { throw CancellationError() }
-      #expect(single == "Pumping stopped. Under 1 minute. Add the amount in Changelog.")
+      #expect(await LogPumpIntent().reply(env: env) == "Pump saved.")
+      #expect(await StopTimerIntent().reply(env: env) == "Nursing stopped. Under 1 minute.")
+      let events = try await env.journal.load()
+      try #require(events.count == 3)
+      #expect(events[2].kind == .nursingStop(startID: events[0].id))
     }
   }
 
   @Test func failedPumpVerificationGetsNoSuccessReply() async throws {
     let mismatch: @Sendable (URL, UInt64) throws -> Data = { _, _ in Data() }
     try await Self.withEnvironment(readBack: mismatch) { env, _ in
-      let text = await StartPumpingIntent().reply(env: env)
+      let text = await LogPumpIntent().reply(env: env)
       #expect(text == "Couldn't save. Open Changelog to try again.")
     }
   }

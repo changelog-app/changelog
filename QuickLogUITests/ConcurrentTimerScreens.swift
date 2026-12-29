@@ -3,25 +3,7 @@ import XCTest
 
 extension QuickLogScreenshotTests {
   @MainActor
-  func testShortPumpStop() throws {
-    let app = try launchOnFreshSimulator(
-      arguments: [
-        "-qaJournal", UUID().uuidString, "-qaNow", "2026-12-15T12:00", "-qaRadialClock", "YES",
-        "-syntheticJournal", "-syntheticKeepSavedBanner",
-      ])
-    choose(app.buttons["Start pumping"], from: app.buttons["logPump"])
-    tapWhenEnabled(app.buttons["stopPumping"])
-    let note = app.descendants(matching: .any)
-      .matching(NSPredicate(format: "label BEGINSWITH %@", "Pump saved, under 1 minute"))
-      .firstMatch
-    XCTAssertTrue(note.waitForExistence(timeout: Self.busyTimeout))
-    try shoot(
-      app, scroll: app.scrollViews.firstMatch, named: "short-pump-stop-light",
-      check: { _, mode in XCTAssertTrue(note.exists, "\(mode) lost the note") })
-  }
-
-  @MainActor
-  func exerciseConcurrentTimers(_ app: XCUIApplication) throws {
+  func exerciseTimers(_ app: XCUIApplication) throws {
     func captureState(_ state: String) throws {
       try shoot(app, scroll: app.scrollViews.firstMatch, named: "quick-log-light-\(state)")
     }
@@ -32,13 +14,11 @@ extension QuickLogScreenshotTests {
     try exerciseEntrySheets(app, capture: captureState)
 
     let feed = element("runningFeed", in: app)
-    let pump = element("runningPump", in: app)
     waitForBannerToClear(app)
     tapWhenEnabled(app.buttons["logNursing"])
     tapWhenEnabled(app.buttons["No side"])
     XCTAssertTrue(feed.waitForExistence(timeout: Self.busyTimeout))
     XCTAssertTrue(app.buttons["logPump"].isHittable)
-    XCTAssertFalse(pump.exists)
     let setSide = app.buttons["switchSide"]
     XCTAssertEqual(setSide.label, "Set side")
     waitForBannerToClear(app)
@@ -47,19 +27,21 @@ extension QuickLogScreenshotTests {
     waitForLabel(setSide, "Switch to right", in: app)
     XCTAssertEqual(feed.label, "Nursing, left side")
 
-    choose(app.buttons["Start pumping"], from: app.buttons["logPump"])
-    XCTAssertTrue(pump.waitForExistence(timeout: Self.busyTimeout))
     app.terminate()
     app.launch()
-    XCTAssertTrue(pump.waitForExistence(timeout: 10))
-    XCTAssertTrue(feed.exists)
-    XCTAssertLessThan(feed.frame.minY, pump.frame.minY)
-    XCTAssertEqual(app.buttons["stopNursing"].label, "Stop nursing")
-    XCTAssertEqual(app.buttons["stopPumping"].label, "Stop pumping")
-    try captureState("both")
-    try assertTodayBottom(app, rows: ["lastBottle", "lastDiaper"], showsEstimate: false)
-    try captureState("both-bottom")
-    try exerciseIndependentStops(app, capture: captureState)
+    XCTAssertTrue(feed.waitForExistence(timeout: 10))
+    let stop = app.buttons["stopNursing"]
+    XCTAssertEqual(stop.label, "Stop nursing")
+    try assertTodayBottom(
+      app, rows: ["lastBottle", "lastPump", "lastDiaper"], showsEstimate: false)
+    app.tabBars.buttons["Timeline"].tap()
+    XCTAssertTrue(stop.wait(for: \.isHittable, toEqual: true, timeout: 10))
+    app.tabBars.buttons["Today"].tap()
+    tapWhenEnabled(stop)
+    XCTAssertTrue(app.buttons["logNursing"].waitForExistence(timeout: 10))
+    XCTAssertFalse(feed.exists)
+    waitForBannerToClear(app)
+    try assertTodayBottom(app, rows: ["lastBottle", "lastPump", "lastDiaper"], showsEstimate: true)
     exerciseDeferredPumpAmount(app)
   }
 
@@ -97,7 +79,7 @@ extension QuickLogScreenshotTests {
 
   @MainActor
   func captureAX5FailedSaves() throws {
-    for timers in [0, 2] {
+    for timers in [0, 1] {
       let verifyFailureOrder = timers == 0
       let repeatFailure = verifyFailureOrder ? ["-syntheticSaveFailure", "diaper"] : []
       let app = try launchOnFreshSimulator(
@@ -110,7 +92,6 @@ extension QuickLogScreenshotTests {
         choose(app.buttons["Left"], from: app.buttons["logNursing"])
         XCTAssertTrue(app.buttons["stopNursing"].waitForExistence(timeout: Self.busyTimeout))
       }
-      if timers == 2 { startAXPump(app) }
       if timers > 0 { waitForBannerToClear(app) }
       submitDiaper(in: app)
 
@@ -191,9 +172,8 @@ extension QuickLogScreenshotTests {
     try capture("bottle-sheet")
     app.buttons["Cancel"].tap()
 
-    app.buttons["logPump"].tap()
-    app.buttons["Log a past pump"].tap()
-    XCTAssertTrue(amount.waitForExistence(timeout: Self.busyTimeout))
+    tapWhenEnabled(app.buttons["logPump"])
+    XCTAssertTrue(app.navigationBars["Pump"].waitForExistence(timeout: Self.busyTimeout))
     XCTAssertEqual(amount.value as? String, "Not set")
     enterAmount("90", in: app, field: "pumpAmount")
     try capture("pump-sheet")
@@ -202,70 +182,16 @@ extension QuickLogScreenshotTests {
 
     tapWhenEnabled(app.buttons["logAnything"])
     tapWhenEnabled(app.buttons["logPicker.pump"])
-    tapWhenEnabled(app.buttons["Past pump"])
     XCTAssertTrue(amount.waitForExistence(timeout: Self.busyTimeout))
     XCTAssertEqual(amount.value as? String, "90 milliliters")
     tapWhenEnabled(app.buttons["Clear amount"])
     XCTAssertEqual(amount.value as? String, "Not set")
-    tapWhenEnabled(app.buttons["Start timer"])
-    XCTAssertTrue(amount.waitForNonExistence(timeout: Self.busyTimeout))
-    tapWhenEnabled(app.buttons["Past pump"])
-    XCTAssertTrue(amount.waitForExistence(timeout: Self.busyTimeout))
-    XCTAssertEqual(amount.value as? String, "Not set")
-    tapWhenEnabled(app.buttons["Cancel"])
-  }
-
-  @MainActor
-  private func exerciseIndependentStops(
-    _ app: XCUIApplication, capture: (String) throws -> Void
-  ) throws {
-    let stopNursing = app.buttons["stopNursing"]
-    let stopPump = app.buttons["stopPumping"]
-    app.tabBars.buttons["Timeline"].tap()
-    let rows = app.buttons.matching(identifier: "timelineRow")
-    XCTAssertTrue(rows.firstMatch.waitForExistence(timeout: 10))
-    XCTAssertTrue(rows.element(boundBy: 0).label.hasPrefix("Nursing"))
-    XCTAssertTrue(rows.element(boundBy: 1).label.hasPrefix("Pump"))
-    XCTAssertTrue(stopNursing.wait(for: \.isHittable, toEqual: true, timeout: 10))
-    XCTAssertTrue(stopPump.wait(for: \.isHittable, toEqual: true, timeout: 10))
-    app.tabBars.buttons["Today"].tap()
-
-    let pump = element("runningPump", in: app)
-    let feed = element("runningFeed", in: app)
-    stopPump.tap()
-    let skip = app.buttons["skipPumpAmount"]
-    XCTAssertTrue(skip.waitForExistence(timeout: 10))
-    XCTAssertEqual(element("amountValue", in: app).value as? String, "90 milliliters")
-    XCTAssertTrue(app.buttons["addPumpAmount"].isEnabled)
-    try capture("pump-after-stop")
-    app.buttons["undoStop"].tap()
-    XCTAssertTrue(pump.waitForExistence(timeout: 10))
-    XCTAssertTrue(feed.exists)
-
-    stopNursing.tap()
-    XCTAssertTrue(app.buttons["logNursing"].waitForExistence(timeout: 10))
-    XCTAssertTrue(pump.exists)
-    waitForBannerToClear(app)
-    try capture("pumping")
-    try assertTodayBottom(
-      app, rows: ["lastNursing", "lastBottle", "lastDiaper"], showsEstimate: true)
-    try capture("pumping-bottom")
-    stopPump.tap()
-    XCTAssertTrue(skip.waitForExistence(timeout: 10))
-    skip.tap()
-    XCTAssertTrue(app.buttons["logPump"].waitForExistence(timeout: 10))
-    XCTAssertTrue(app.buttons["logNursing"].isHittable)
-    XCTAssertFalse(pump.exists)
-    XCTAssertFalse(feed.exists)
-    waitForBannerToClear(app)
-    try assertTodayBottom(app, rows: ["lastBottle", "lastPump", "lastDiaper"], showsEstimate: true)
+    tapWhenEnabled(app.buttons["savePump"])
+    assertSaved("Pump saved", in: app)
   }
 
   @MainActor
   private func exerciseDeferredPumpAmount(_ app: XCUIApplication) {
-    app.terminate()
-    app.launch()
-    XCTAssertTrue(app.buttons["logPump"].waitForExistence(timeout: 10))
     let row = app.buttons["lastPump"]
     let scroll = app.scrollViews.firstMatch
     for _ in 0..<4 where !row.isHittable { scroll.swipeUp() }

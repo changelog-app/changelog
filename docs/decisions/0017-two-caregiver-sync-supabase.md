@@ -36,7 +36,7 @@ Owner decisions, 2026-12-15 (Project chat):
   ([owner choice B](https://github.com/changelog-app/changelog/issues/284#issuecomment-7754066128)).
 - Build the backend-independent groundwork now; run a two-phone trial with
   made-up entries before any real entry leaves a phone.
-- Nursing and pumping may run at the same time.
+- Nursing is the only timer since [#807](https://github.com/changelog-app/changelog/issues/807); a pump can be logged while it runs.
 
 Every phone keeps the full append-only journal; the server is a replica and
 relay. "Saved" still means saved on this iPhone. Sync is off by default, and real

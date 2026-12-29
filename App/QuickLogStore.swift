@@ -31,9 +31,7 @@ final class QuickLogStore {
   private var pendingRadialMinutes: [UUID: Int] = [:]
   private var confirmedRadial: (id: UUID, minutes: Int)?
   private(set) var pastFeedStops: [UUID: CareEvent] = [:]
-  var confirmedPumpStop: CareEvent?
-  var timelinePastPumpPresented = false
-  private(set) var resumedNursing = false
+  var timelinePumpPresented = false
   let undoClock: RemovalUndoClock
   let removalGeneration = RemovalGeneration()
   @ObservationIgnored var removalEpoch: UInt = 0
@@ -105,7 +103,6 @@ final class QuickLogStore {
       let (count, snapshot) = try await write(journal, publisher)
       if count > 0 || banner == .unreadable {
         clearUndo()
-        confirmedPumpStop = nil
         show(nil)
       }
       newerNotice.entries = snapshot?.history.newerEntries
@@ -141,7 +138,6 @@ final class QuickLogStore {
     switch event.kind {
     case .nursingStart where radialMinutes == nil && summary.openNursing != nil: return false
     case .nursingSwitch(let id, _) where summary.openNursing?.id != id: return false
-    case .pumpStart where radialMinutes == nil && summary.openPump != nil: return false
     default: break
     }
 
@@ -261,9 +257,7 @@ extension QuickLogStore {
     verifiedForSync.removeAll()
     recentSyncSaves.removeAll()
     catchUpFailed = false
-    confirmedPumpStop = nil
-    resumedNursing = false
-    timelinePastPumpPresented = false
+    timelinePumpPresented = false
     eraseGeneration = UUID()
     show(nil)
     project(([], .none))
@@ -299,7 +293,7 @@ extension QuickLogStore {
           return false
         }
         switch event.kind {
-        case .nursingStop(let id), .pumpStop(let id):
+        case .nursingStop(let id):
           show(.staleStop(staleStopMessage(for: id)), id: event.id)
         case .pumpAmount, .stopUndone:
           show(.rejected("This session changed. Check Timeline."), id: event.id)
@@ -356,20 +350,6 @@ extension QuickLogStore {
     if offerUndo { updateUndo(for: event) }
     confirmedRadial = pendingRadialMinutes[event.id].map { (event.id, $0) }
     forget(event.id)
-    switch event.kind {
-    case .pumpStop(let startID) where pumpAmountTarget(for: startID) == event.id:
-      confirmedPumpStop = event
-    case .stopUndone(let id):
-      if case .nursingStop = events.first(where: { $0.id == id })?.kind {
-        resumedNursing = true
-      } else {
-        resumedNursing = false
-      }
-      if confirmedPumpStop?.id == id { confirmedPumpStop = nil }
-    case .pumpAmount(let id, _) where confirmedPumpStop?.id == id:
-      confirmedPumpStop = nil
-    default: break
-    }
     show(.saved(event), id: event.id)
     phase = .ready
     savedCount += 1

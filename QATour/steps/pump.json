@@ -1,5 +1,5 @@
 [
-  "light:pump-stop-amount",
-  "light:pump-stop-ounces",
-  "dark:pump-stop-ounces"
+  "light:pump-saved",
+  "light:pump-ounces",
+  "dark:pump-ounces"
 ]

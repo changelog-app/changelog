@@ -75,7 +75,7 @@ struct StopNursingIntent: AppIntent {
 
   @MainActor
   func reply(env: ShortcutEnvironment) async -> String {
-    await TimerStops.named(.nursing, env: env)
+    await NursingTimer.stop(env: env, idle: "Nursing isn't running.")
   }
 
   @MainActor
@@ -85,26 +85,20 @@ struct StopNursingIntent: AppIntent {
   }
 }
 
-enum TimerChoice: Sendable { case nursing, pumping, both }
-
 @MainActor
-struct TimerStops {
-  let nursing: CareEvent?
-  let pump: CareEvent?
+struct NursingTimer {
+  let open: CareEvent?
   let access: DemoModeStore.Access
 
   init(env: ShortcutEnvironment, access: DemoModeStore.Access? = nil) async throws {
     let access = if let access { access } else { try await env.realAccess() }
     self.access = access
-    let summary = try await env.withJournal(access) { Core.Summary(events: try $0.load()) }
-    nursing = summary.openNursing
-    pump = summary.openPump
+    open = try await env.withJournal(access) { try Core.Summary(events: $0.load()).openNursing }
   }
 
-  static func named(_ choice: TimerChoice, env: ShortcutEnvironment) async -> String {
+  static func stop(env: ShortcutEnvironment, idle: String) async -> String {
     do {
-      let stops = try await Self(env: env)
-      return await stops.stop(choice, env: env)
+      return try await Self(env: env).stop(env: env, idle: idle)
     } catch {
       return failure(error, env: env)
     }
@@ -117,42 +111,22 @@ struct TimerStops {
   }
 
   func stop(
-    _ choice: TimerChoice, env: ShortcutEnvironment, now: @escaping @Sendable () -> Date = { .now }
+    env: ShortcutEnvironment, idle: String, now: @escaping @Sendable () -> Date = { .now }
   ) async -> String {
-    let observedNursing = choice == .pumping ? nil : nursing
-    let observedPump = choice == .nursing ? nil : pump
+    guard let open else { return idle }
     do {
       let store = try await env.enrolledStore(access)
       let author = store?.localAuthor
       let publisher = env.publisher
-      let stops = try await env.withJournal(access) { journal in
+      let stop = try await env.withJournal(access) { journal in
         try CareLog.stopObserved(
-          nursingID: observedNursing?.id, pumpID: observedPump?.id, at: now(), journal: journal,
-          publisher: publisher, author: author)
+          nursingID: open.id, at: now(), journal: journal, publisher: publisher, author: author)
       }
-      if !stops.isEmpty { try await env.finishSave(store, access: access) }
-      if stops.count == 2 { return "Both stopped and saved." }
-      if let stop = stops.first {
-        switch (stop.kind, observedNursing, observedPump) {
-        case (.nursingStop, let start?, _):
-          let duration = FeedText.pastDuration(
-            seconds: stop.date.timeIntervalSince(start.date), spoken: true, startsSentence: true)
-          return "Nursing stopped. \(duration)."
-        case (.pumpStop, _, let start?):
-          let duration = FeedText.pastDuration(
-            seconds: stop.date.timeIntervalSince(start.date), spoken: true, startsSentence: true)
-          return "Pumping stopped. \(duration). Add the amount in Changelog."
-        default: return ShortcutEnvironment.saveFailed
-        }
-      }
-      if observedNursing != nil || observedPump != nil {
-        return "The timers changed. Open Changelog to check."
-      }
-      switch choice {
-      case .nursing: return "Nursing isn't running."
-      case .pumping: return "Pumping isn't running."
-      case .both: return "Nothing is running."
-      }
+      guard let stop else { return "The timer changed. Open Changelog to check." }
+      try await env.finishSave(store, access: access)
+      let duration = FeedText.pastDuration(
+        seconds: stop.date.timeIntervalSince(open.date), spoken: true, startsSentence: true)
+      return "Nursing stopped. \(duration)."
     } catch {
       return Self.failure(error, env: env)
     }
@@ -161,74 +135,18 @@ struct TimerStops {
 
 struct StopTimerIntent: AppIntent {
   static let title: LocalizedStringResource = "Stop timer"
-  static let supportedModes: IntentModes = [.background, .foreground(.dynamic)]
+  static let openAppWhenRun = false
   static let authenticationPolicy: IntentAuthenticationPolicy = .alwaysAllowed
 
-  private func chooseTimers() async throws -> TimerChoice {
-    let nursing = IntentChoiceOption(title: "Nursing")
-    let pump = IntentChoiceOption(title: "Pumping")
-    let both = IntentChoiceOption(title: "Both")
-    let selected = try await requestChoice(
-      between: [nursing, pump, both, .cancel], dialog: "Stop nursing, pumping, or both?")
-    if selected == nursing { return .nursing }
-    if selected == pump { return .pumping }
-    if selected == both { return .both }
-    throw CancellationError()
+  @MainActor
+  func reply(env: ShortcutEnvironment) async -> String {
+    await NursingTimer.stop(env: env, idle: "Nothing is running.")
   }
 
   @MainActor
-  func reply(
-    env: ShortcutEnvironment, choose: @MainActor () async throws -> TimerChoice
-  ) async throws -> String {
-    let stops: TimerStops
-    do {
-      stops = try await TimerStops(env: env)
-    } catch {
-      return TimerStops.failure(error, env: env)
-    }
-    let choice: TimerChoice
-    switch (stops.nursing, stops.pump) {
-    case (nil, nil): return "Nothing is running."
-    case (_, nil): choice = .nursing
-    case (nil, _): choice = .pumping
-    default:
-      do {
-        choice = try await choose()
-      } catch {
-        if error is CancellationError || (error as? CocoaError)?.code == .userCancelled {
-          throw error
-        }
-        do {
-          try await env.check(stops.access)
-        } catch {
-          return TimerStops.failure(error, env: env)
-        }
-        throw error
-      }
-    }
-    try Task.checkCancellation()
-    return await stops.stop(choice, env: env)
-  }
-
-  @MainActor
-  func perform() async throws -> some IntentResult & ProvidesDialog & OpensIntent {
-    do {
-      let text = try await reply(env: .live) { try await chooseTimers() }
-      return .result(dialog: "\(text)")
-    } catch is CancellationError {
-      throw CancellationError()
-    } catch let error as CocoaError where error.code == .userCancelled {
-      throw error
-    } catch {
-      try Task.checkCancellation()
-      let dialog: IntentDialog = "Open Changelog to choose which timer to stop."
-      if systemContext.currentMode.canContinueInForeground {
-        let result: IntentResultContainer<Never, Never, Never, IntentDialog> =
-          .result(opensIntent: OpenTodayForTimerIntent(), dialog: dialog)
-        return result
-      }
-      return .result(dialog: dialog)
-    }
+  func perform() async throws -> some IntentResult & ProvidesDialog {
+    let text = await reply(env: .live)
+    return .result(dialog: "\(text)")
   }
 }
 
@@ -319,12 +237,6 @@ struct ChangelogShortcuts: AppShortcutsProvider {
     AppShortcut(
       intent: LastFeedIntent(), phrases: ["When was the last feed in \(.applicationName)"],
       shortTitle: "Last feed", systemImageName: "clock")
-    AppShortcut(
-      intent: StartPumpingIntent(), phrases: ["Start pumping in \(.applicationName)"],
-      shortTitle: "Start pumping", systemImageName: "timer")
-    AppShortcut(
-      intent: StopPumpingIntent(), phrases: ["Stop pumping in \(.applicationName)"],
-      shortTitle: "Stop pumping", systemImageName: "stop.circle")
     AppShortcut(
       intent: LogPumpIntent(), phrases: ["Log a pump in \(.applicationName)"],
       shortTitle: "Log a pump", systemImageName: "drop")

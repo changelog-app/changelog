@@ -64,9 +64,14 @@ flowchart LR
 |---|---|
 | `App/SettingsView.swift` | Pebble Settings sheet on Today. Customize stores time and per-unit Bottle amount shortcuts in local defaults. Log button order and visibility use App Group defaults for the Quick log widget. None enter journal backups or `WidgetSnapshot`. About shows version, sync status when available, last backup shared and local-only diagnostics. |
 
-App records bottles with optional milk type, nursing and pumping timers,
-side switches, past feeds and pumps, pump amounts, diapers, measurements, notes and corrections.
+App records bottles with optional milk type, a nursing timer,
+side switches, past feeds, pumps with amount and duration, diapers, measurements, notes and corrections.
 Core reads legacy records and writes [v2 events](sync-design.md#2-event-format-v2).
+Pump has no timer ([#807](https://github.com/changelog-app/changelog/issues/807)). `Journal.finishOpenPumps` runs before a journal opens for load, publish or
+upload, and restore does the same: each visible unfinished pump of this phone gets one correction, a finished pump at its shown
+start without amount or duration. No room in the line, or this phone's saved clock over 24 h ahead (journal checks would wait for the correction) → a stop at that
+start. Running = as the app shows it, clock quarantine ignored: else an edit made then is undone. Old lines stay and still decode.
+Unfinished pumps from a shared log wait in the sync checkpoint, unconverted. Practice journal: never converted, restore refused.
 `Journal.loadWithNewerEntries` returns readable events and the update notice
 state from one replay. `QuickLogStore` refreshes both even when catch-up
 adds only unsupported lines. The notice stays separate from delivery status.
@@ -320,15 +325,15 @@ Quick log uses one `AppIntentConfiguration`, with four optional positions on sma
 Default on both sizes: Bottle, Mixed, Nursing, Pump. Core maps Today's Diaper to Mixed; Wet and Dirty are explicit picks.
 Unset positions fall back to the saved `first` through `fourth` choices, including Off.
 Keep the existing widget kind. WidgetKit stores slots per widget. Core resolves them against
-the current Today settings and keeps running timers reachable, except while iOS hides details (above).
+the current Today settings and keeps a running nursing timer reachable, except while iOS hides details (above).
 The snapshot format is unchanged.
-Quick log adds 20 fixed-clock captures:
-`widget-quick-log-{small,medium}-{idle,running,both,two,four}-{light,dark}.png`.
+Quick log adds 16 fixed-clock captures:
+`widget-quick-log-{small,medium}-{idle,running,two,four}-{light,dark}.png`.
 `testQuickLogEditor` (WidgetEditor area: configuration changes only) installs both sizes and orders their buttons in
 iOS's editor, once and last: `widget-quick-log-edit-{light,dark}.png`, `widget-quick-log-installed-{light,dark}.png`.
 The widget boards add seven synthetic panels, `widget-quick-log-board-{light,dark}.png`. Check Button 5 is readable.
 On device, check VoiceOver and that an installed widget survives upgrade.
-On device, start both timers. Stop each separately. Check both widgets refresh.
+On device, start and stop nursing. Check both widgets refresh. Tap Pump: its sheet opens, nothing saved yet.
 With no usable bottle, try Bottle from a cold launch and from Timeline.
 Cancel and check no entry or confirmation appeared. Save a bottle, then tap Bottle twice.
 Check “Logged”, then “Logged 2” and both repeats in Timeline.
@@ -349,7 +354,7 @@ and stop after a verified save.
 Neither test proves SpringBoard presentation or delivery to another phone.
 
 `FeedTimers` serializes setting changes and journal reconciliation. Turning Live
-Activity off dismisses both kinds without changing the journal. Live Activity
+Activity off dismisses the nursing card without changing the journal. Live Activity
 intents run in the app, restore the shared-log membership, check the open session,
 then use the same save and retry path as Today and upload like other background saves.
 The extension reads only the kind cache and activity state, which carries the nursing side. The DEBUG simulator
@@ -362,9 +367,9 @@ and holds critic PRs from the queue, but is no red round and gets no diagnosis (
 entitlements. In CI it uses the image’s existing iPhone 17 simulator (iOS 27 or newer) to skip
 a fresh simulator’s migration; locally it creates a signed-out one and deletes it on exit.
 `idb` installs in the background while the app builds.
-`FeedTimerTour` starts synthetic sessions and waits for ActivityKit before going Home.
-Check “Nursing” and “Pumping” and minute rollover with the app suspended.
-The reader also measures the time: bold on both cards, and at the right edge on Nursing. iOS drops a weight set
+`FeedTimerTour` starts a synthetic session and waits for ActivityKit before going Home.
+Check “Nursing” and minute rollover with the app suspended.
+The reader also measures the time: bold, at the right edge. iOS drops a weight set
 inside `Font.system(style, weight:)` there; in-app boards still show it (#568). The script launches the app with
 `simctl` when the tour asks (file handshake in the shots folder); the tour attaches. An app testmanagerd launches
 keeps its “Developer testing” assertion until the test ends and never suspends (#598).
@@ -372,6 +377,7 @@ The host uses Agent QA’s `idb` lock button to lock and wake the same phone wit
 SpringBoard exposes no accessibility tree for the Lock Screen card, so the host reads it like the Island:
 Vision OCR (`scripts/ocr-lines.swift`, built for and run inside the simulator: host Vision fails on CI).
 On the first activity the Lock Screen asks to allow Live Activities; the script taps Allow.
+After Stop, only a frame with the Lock Screen's date and no text of the card proves it gone; any other → next frame.
 
 Before merging [#568](https://github.com/changelog-app/changelog/issues/568), inspect both
 kinds in light and dark in the reviewed build's `feed-timer-surfaces` artifact.

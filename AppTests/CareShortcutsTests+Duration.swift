@@ -9,14 +9,10 @@ extension CareShortcutsTests {
     try await Self.withEnvironment { env, _ in
       let start = Date(timeIntervalSinceReferenceDate: 1000)
       try await env.journal.append(CareEvent(date: start, kind: .nursingStart(side: nil)))
-      try await env.journal.append(CareEvent(date: start, kind: .pumpStart))
       let stop = start.addingTimeInterval(seconds)
-      let timers = try await TimerStops(env: env)
+      let timer = try await NursingTimer(env: env)
       #expect(
-        await timers.stop(.nursing, env: env, now: { stop }) == "Nursing stopped. \(duration).")
-      #expect(
-        await timers.stop(.pumping, env: env, now: { stop })
-          == "Pumping stopped. \(duration). Add the amount in Changelog.")
+        await timer.stop(env: env, idle: "", now: { stop }) == "Nursing stopped. \(duration).")
     }
   }
 

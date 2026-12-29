@@ -4,18 +4,17 @@ import Foundation
 enum RadialSlot {
   case bottle, diaper, nursing, pump
   case stopNursing(UUID)
-  case stopPump(UUID)
 
   var isStop: Bool {
-    switch self {
-    case .stopNursing, .stopPump: true
-    default: false
-    }
+    if case .stopNursing = self { return true }
+    return false
   }
 
-  var isBottle: Bool {
-    if case .bottle = self { return true }
-    return false
+  var offersAmounts: Bool {
+    switch self {
+    case .bottle, .pump: true
+    default: false
+    }
   }
 
   var name: String {
@@ -25,7 +24,6 @@ enum RadialSlot {
     case .nursing: "Nursing"
     case .pump: "Pump"
     case .stopNursing: "Stop nursing"
-    case .stopPump: "Stop pumping"
     }
   }
 
@@ -67,18 +65,11 @@ enum RadialSlot {
     case .bottle:
       bottleChoices(unit, stored: bottleAmounts, store: store)
     case .pump:
-      (unit == .milliliters ? [60, 90, 120] : [2, 3, 4]).map { (value: Int) -> Choice in
-        let volume = Volume(value: Double(value), unit: unit)
-        let spoken = "\(value) \(unit == .milliliters ? "milliliters" : "fluid ounces")"
-        return Choice(
-          id: "pump.\(value)", label: "\(value)", title: "Pump, \(value) \(unit.displayName)",
-          action: "Log pump, \(spoken)", kind: .pump(amount: volume, duration: nil),
-          lastUsed: store.summary?.lastPumpAmount?.value(in: unit) == volume.value)
-      }
+      amountChoices(
+        unit, last: store.summary?.lastPumpAmount, title: { "Pump, \($0)" },
+        kind: { .pump(amount: $0, duration: nil) })
     case .stopNursing(let id):
       stops(.nursingStop(startID: id), times: times)
-    case .stopPump(let id):
-      stops(.pumpStop(startID: id), times: times)
     }
   }
 
@@ -88,29 +79,39 @@ enum RadialSlot {
     let last: Volume? =
       if case .bottle(let amount, _) = store.summary?.lastBottle?.kind { amount } else { nil }
     let milk = store.lastMilkType
+    let suffix = milk.map { ", \($0.displayName.lowercased())" } ?? ""
+    return amountChoices(
+      unit, last: last, stored: stored, title: { $0 + suffix },
+      kind: { .bottle(amount: $0, milk: milk) })
+  }
+
+  private func amountChoices(
+    _ unit: VolumeUnit, last: Volume?, stored: String = "",
+    title: (String) -> String, kind: (Volume?) -> CareEvent.Kind
+  ) -> [Choice] {
     let ring = BottleAmountRing(
-      last: last, unit: unit, maximum: SheetVolume.maximum(for: unit),
-      stored: stored)
+      last: last, unit: unit, maximum: SheetVolume.maximum(for: unit), stored: stored)
     return ring.values.enumerated().map { index, value in
       guard let value else {
         let less = index == 0
         let label = less ? "Less" : "More"
         let bound = (less ? ring.minimum : ring.maximum).formatted()
         return Choice(
-          id: "bottle.\(label)", label: label, title: label, action: "",
-          kind: .bottle(amount: nil, milk: milk),
+          id: "\(name.lowercased()).\(label)", label: label, title: label, action: "",
+          kind: kind(nil),
           limit: "\(less ? "Minimum" : "Maximum") is \(bound) \(unit.displayName)")
       }
       let volume = Volume(value: value, unit: unit)
       let label = volume.formattedValue(in: unit)
-      let suffix = milk.map { ", \($0.displayName.lowercased())" } ?? ""
       let spokenUnit =
         unit == .milliliters
         ? (value == 1 ? "milliliter" : "milliliters")
         : (value == 1 ? "fluid ounce" : "fluid ounces")
+      let spoken = title("\(label) \(spokenUnit)").lowercased()
       return Choice(
-        id: "bottle.\(index)", label: label, title: "\(label) \(unit.displayName)\(suffix)",
-        action: "Log \(label) \(spokenUnit)\(suffix)", kind: .bottle(amount: volume, milk: milk),
+        id: "\(name.lowercased()).\(index)", label: label,
+        title: title("\(label) \(unit.displayName)"),
+        action: "Log \(spoken)", kind: kind(volume),
         lastUsed: ring.lastUsed == value)
     }
   }

@@ -236,20 +236,18 @@ enum FeedTimers {
       return nil
     }
     return ActivityContent(
-      state: .init(
-        startedAtMs: millis, endedAtMs: nil, side: session.kind == .nursing ? session.side : nil),
+      state: .init(startedAtMs: millis, endedAtMs: nil, side: session.side),
       staleDate: session.start.addingTimeInterval(3 * 60 * 60),
-      relevanceScore: session.kind == .nursing ? 100 : 50)
+      relevanceScore: 100)
   }
 
   private static func cache(_ session: Timeline.Session) -> Bool {
     let id = session.id.uuidString.lowercased()
-    let kind: FeedTimerKind = session.kind == .nursing ? .nursing : .pumping
-    guard FeedTimerKindCache.resolve(identifier: id, in: system.kindDirectory) != kind else {
+    guard FeedTimerKindCache.resolve(identifier: id, in: system.kindDirectory) != .nursing else {
       return false
     }
     do {
-      try FeedTimerKindCache.store(kind, for: id, in: system.kindDirectory)
+      try FeedTimerKindCache.store(.nursing, for: id, in: system.kindDirectory)
       return true
     } catch { return false }
   }

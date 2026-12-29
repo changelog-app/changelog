@@ -5,7 +5,6 @@
     "QuickLogScreenshotTests/testTimers"
   ],
   "paths": [
-    "App/PumpStopSheet.swift",
     "App/QuickLogCards.swift",
     "App/RunningFeedAccessory.swift"
   ],
@@ -13,22 +12,12 @@
     "quick-log-light-idle",
     "quick-log-light-bottle-sheet",
     "quick-log-light-pump-sheet",
-    "quick-log-light-nursing",
-    "quick-log-light-both",
-    "quick-log-light-both-bottom",
-    "quick-log-light-pump-after-stop",
-    "quick-log-light-pumping",
-    "quick-log-light-pumping-bottom"
+    "quick-log-light-nursing"
   ],
   "dark": [
     "quick-log-dark-idle",
     "quick-log-dark-bottle-sheet",
     "quick-log-dark-pump-sheet",
-    "quick-log-dark-nursing",
-    "quick-log-dark-both",
-    "quick-log-dark-both-bottom",
-    "quick-log-dark-pump-after-stop",
-    "quick-log-dark-pumping",
-    "quick-log-dark-pumping-bottom"
+    "quick-log-dark-nursing"
   ]
 }

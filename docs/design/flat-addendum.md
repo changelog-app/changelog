@@ -33,7 +33,7 @@ Use bands for controls and headings. The axis and event marks distinguish the tw
 - Use [Pebble §§2, 3, 6, 9](pebble-spec.md) light and dark palettes, type styles and glyphs. Mock symbols and day marks show placement. Keep the real chart scale, event grouping, now marker, estimate dashes and time labels. Keep necessary control boundaries and Increase Contrast cues. Remove decorative strokes only.
 - Widgets follow system appearance. Keep system tint, redaction and the [ADR 0002](../decisions/0002-storage.md#widget-snapshot) snapshot unchanged. Lock Screen and StandBy show times only. No extra captions or controls there.
 - Preserve §§12–16 behavior, including gesture targets, save feedback, estimate uncertainty and timer priority. Hide estimates during nursing. Keep current VoiceOver labels, values, order and announcements even when visual captions collapse. Keep Switch and Stop separate. Use 44 pt minimum targets. At accessibility sizes stack actions, wrap details and move times below labels. Never shrink text to fit a row.
-- Before shipping, compare light and dark captures of each changed screen and widget family. Check both timers, long labels, AX5, Increase Contrast, tinted widgets and VoiceOver on device.
+- Before shipping, compare light and dark captures of each changed screen and widget family. Check the running timer, long labels, AX5, Increase Contrast, tinted widgets and VoiceOver on device.
 
 ## Rejected
 

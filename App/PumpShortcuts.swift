@@ -3,7 +3,7 @@ import Core
 import Foundation
 
 struct OpenTodayForTimerIntent: AppIntent {
-  static let title: LocalizedStringResource = "Choose a timer in Changelog"
+  static let title: LocalizedStringResource = "Open Today in Changelog"
   static let supportedModes: IntentModes = .foreground(.immediate)
   static let isDiscoverable = false
   static let notification = Notification.Name("OpenTodayForTimer")
@@ -12,40 +12,6 @@ struct OpenTodayForTimerIntent: AppIntent {
   func perform() async throws -> some IntentResult {
     NotificationCenter.default.post(name: Self.notification, object: nil)
     return .result()
-  }
-}
-
-struct StartPumpingIntent: AppIntent {
-  static let title: LocalizedStringResource = "Start pumping"
-  static let openAppWhenRun = false
-  static let authenticationPolicy: IntentAuthenticationPolicy = .alwaysAllowed
-
-  @MainActor
-  func reply(env: ShortcutEnvironment) async -> String {
-    await env.save(.pumpStart, label: "Pump", noun: "pump")
-  }
-
-  @MainActor
-  func perform() async throws -> some IntentResult & ProvidesDialog {
-    let text = await reply(env: .live)
-    return .result(dialog: "\(text)")
-  }
-}
-
-struct StopPumpingIntent: AppIntent {
-  static let title: LocalizedStringResource = "Stop pumping"
-  static let openAppWhenRun = false
-  static let authenticationPolicy: IntentAuthenticationPolicy = .alwaysAllowed
-
-  @MainActor
-  func reply(env: ShortcutEnvironment) async -> String {
-    await TimerStops.named(.pumping, env: env)
-  }
-
-  @MainActor
-  func perform() async throws -> some IntentResult & ProvidesDialog {
-    let text = await reply(env: .live)
-    return .result(dialog: "\(text)")
   }
 }
 

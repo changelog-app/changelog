@@ -41,7 +41,7 @@
             let idle = SyntheticWidget.idle.snapshot(now: updated)
             let practice = SyntheticWidget.idle.snapshot(now: updated, practice: true)
             lockFace(idle, updated, "idle")
-            lockFace(SyntheticWidget.both.snapshot(now: updated), updated, "running")
+            lockFace(SyntheticWidget.running.snapshot(now: updated), updated, "running")
             lockFace(practice, updated, "practice")
             face(.ready(idle), updated, .systemSmall, "small")
           }
@@ -319,8 +319,6 @@
         return await intent.reply(env: environment)
       case "stop":
         return await StopNursingIntent().reply(env: environment)
-      case "pump":
-        return await StartPumpingIntent().reply(env: environment)
       case "diaper":
         var intent = LogDiaperIntent()
         intent.kind = .wet

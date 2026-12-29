@@ -66,16 +66,14 @@ struct ShortcutEnvironment {
     var result = try await commitVerified(kind, at: date, access: access)
     if case .alreadyStopped = result {
       let open = try await withJournal(access) { journal in
-        let summary = try? Core.Summary(events: journal.load())
-        return if case .pumpStop = kind { summary?.openPump } else { summary?.openNursing }
+        try? Core.Summary(events: journal.load()).openNursing
       }
       result = open == nil ? .notRunning : .feedChanged
     }
     return switch (kind, result) {
     case (_, .saved): "\(label) saved."
     case (_, .needsFirstUnlock): throw CareIntentError(message: Self.unlockReply)
-    case (.pumpStart, .alreadyRunning): "Pumping is already running."
-    case (.pumpStart, _), (.pump, _): throw CareIntentError(message: Self.saveFailed)
+    case (.pump, _): throw CareIntentError(message: Self.saveFailed)
     case (_, .alreadyRunning(let start)):
       "A feed is already running, started \(start.date.formatted(date: .omitted, time: .shortened))."
     case (_, .notRunning): "No feed is running."
@@ -218,7 +216,7 @@ extension QuickLogStore {
       let known = Set(previous.map(\.id))
       let moved = merged.last { event in
         switch event.kind {
-        case .nursingStart, .pumpStart: !known.contains(event.id)
+        case .nursingStart: !known.contains(event.id)
         default: false
         }
       }

@@ -21,9 +21,8 @@
     "log-sheets-light-bottle",
     "log-sheets-light-diaper",
     "log-sheets-light-nursing-start",
-    "log-sheets-light-pump-start",
     "log-sheets-light-wheel",
-    "log-sheets-light-pump-past",
+    "log-sheets-light-pump",
     "log-sheets-light-menu-diaper",
     "log-sheets-light-menu-nursing"
   ],
@@ -33,9 +32,8 @@
     "log-sheets-dark-bottle",
     "log-sheets-dark-diaper",
     "log-sheets-dark-nursing-start",
-    "log-sheets-dark-pump-start",
     "log-sheets-dark-wheel",
-    "log-sheets-dark-pump-past",
+    "log-sheets-dark-pump",
     "log-sheets-dark-menu-diaper",
     "log-sheets-dark-menu-nursing"
   ]

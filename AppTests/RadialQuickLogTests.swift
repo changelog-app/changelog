@@ -63,7 +63,7 @@ struct RadialQuickLogTests {
 
   @Test(arguments: [
     (VolumeUnit.milliliters, ["60", "90", "120"], 90.0),
-    (VolumeUnit.fluidOunces, ["2", "3", "4"], 3.0),
+    (VolumeUnit.fluidOunces, ["2.5", "3", "3.5"], 3.0),
   ])
   func pumpChoicesOwnTheirAmounts(unit: VolumeUnit, labels: [String], last: Double) async throws {
     let directory = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
@@ -81,6 +81,15 @@ struct RadialQuickLogTests {
     try #require(
       await store.save(CareEvent(date: .now - 60, kind: .pump(amount: amount, duration: nil))))
     #expect(choices().map(\.lastUsed) == [false, true, false])
+    #expect(choices()[1].kind == .pump(amount: amount, duration: nil))
+    #expect(choices()[1].title == "Pump, \(labels[1]) \(unit.displayName)")
+    #expect(choices()[1].action.hasPrefix("Log pump, \(labels[1]) "))
+
+    let most = Volume(value: Double(SheetVolume.maximum(for: unit)), unit: unit)
+    try #require(
+      await store.save(CareEvent(date: .now - 30, kind: .pump(amount: most, duration: nil))))
+    #expect(choices().map(\.lastUsed) == [false, true, false])
+    #expect(choices().last?.label == "More" && choices().last?.limit != nil)
   }
 
   @Test func undoBackdatedNursingStartThenStartAndStopWithTap() async throws {

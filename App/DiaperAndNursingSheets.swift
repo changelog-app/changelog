@@ -79,7 +79,7 @@ struct NursingEntrySheet: View {
 
   var body: some View {
     LogSheet(title: "Nursing", store: store, canCancel: true) {
-      SessionLogMode(past: $past, pastTitle: "Past feed")
+      NursingLogMode(past: $past)
       LogKindTiles(title: "SIDE") {
         ForEach(Side.allCases, id: \.self) { option in
           LogKindTile(
@@ -141,9 +141,8 @@ struct NursingEntrySheet: View {
   }
 }
 
-struct SessionLogMode: View {
+private struct NursingLogMode: View {
   @Binding var past: Bool
-  let pastTitle: String
   @Environment(\.dynamicTypeSize) private var typeSize
 
   var body: some View {
@@ -152,7 +151,7 @@ struct SessionLogMode: View {
       ? AnyLayout(VStackLayout(spacing: 4)) : AnyLayout(HStackLayout(spacing: 4))
     layout {
       segment("Start timer", isPast: false)
-      segment(pastTitle, isPast: true)
+      segment("Past feed", isPast: true)
     }
     .pebbleRecessed(radius: Pebble.Radius.strip)
   }

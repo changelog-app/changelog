@@ -28,25 +28,12 @@ struct EntryLogTitleTests {
       let event = CareEvent(kind: kind)
       #expect(event.savedTitle == title)
       if case .stopUndone = kind { continue }
-      #expect(event.saveAnnouncement(summary: nil, resumedNursing: false) == event.savedTitle)
+      #expect(event.saveAnnouncement() == event.savedTitle)
     }
   }
 
-  @Test func saveAnnouncementsDescribeContinuingAndResumedTimers() {
-    let nursing = CareEvent(kind: .nursingStart(side: .left))
-    let pump = CareEvent(kind: .pumpStart)
-    let stopNursing = CareEvent(kind: .nursingStop(startID: nursing.id))
-    let stopPump = CareEvent(kind: .pumpStop(startID: pump.id))
-    let undo = CareEvent(kind: .stopUndone(stopID: stopNursing.id))
-
-    #expect(
-      stopPump.saveAnnouncement(summary: Summary(events: [nursing]), resumedNursing: false)
-        == "Pumping stopped. Nursing continues.")
-    #expect(
-      stopNursing.saveAnnouncement(summary: Summary(events: [pump]), resumedNursing: false)
-        == "Nursing stopped. Pumping continues.")
-    #expect(undo.saveAnnouncement(summary: nil, resumedNursing: true) == "Nursing resumed")
-    #expect(undo.saveAnnouncement(summary: nil, resumedNursing: false) == "Pumping resumed")
+  @Test func undoneStopSaysNursingResumed() {
+    #expect(CareEvent(kind: .stopUndone(stopID: UUID())).saveAnnouncement() == "Nursing resumed")
   }
 
   @Test(arguments: [(59.0, "under 1 min", "under 1 minute"), (60.0, "1min", "1 minute")])
@@ -78,10 +65,10 @@ struct EntryLogTitleTests {
     let diaper = CareEvent(date: end, kind: .diaper(.wet))
     let feed = CareEvent(date: end.addingTimeInterval(-600), kind: .nursingStart(side: nil))
     #expect(
-      diaper.saveAnnouncement(summary: nil, resumedNursing: false, now: now)
+      diaper.saveAnnouncement(now: now)
         == "Wet diaper saved, 15 minutes ago")
     #expect(
-      feed.saveAnnouncement(summary: nil, resumedNursing: false, endedAt: end, now: now)
+      feed.saveAnnouncement(endedAt: end, now: now)
         == "Feed saved, 15 minutes ago")
   }
 

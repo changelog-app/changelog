@@ -9,7 +9,7 @@
     {"area": "Diaper", "product": "Quick log",
      "check": "Log wet, dirty and mixed."},
     {"area": "Pumping", "product": "Pumping",
-     "check": "Start a pump timer, stop it, enter an amount or skip it; log a past pump with an amount. Bottle sheet: pick Breast milk or Formula; the choice is remembered next time."},
+     "check": "Tap Pump: the Pump sheet opens at once, with no menu and no timer. Save one pump with an amount, a duration and an earlier end time, and one without an amount; add its amount from Timeline. Hold Pump: the ring offers the last amount, one step less and one step more. Bottle sheet: pick Breast milk or Formula; the choice is remembered next time."},
     {"area": "Timeline", "product": "Editable timeline",
      "check": "Partner: edit an entry, delete it (confirm), undo the delete."},
     {"area": "Growth", "product": "Raw growth measurements",

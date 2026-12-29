@@ -1,6 +1,6 @@
 import XCTest
 
-/// AX5: running-timer and pump controls stay above the tab bar (#263).
+/// AX5: running-timer controls stay above the tab bar (#263).
 extension QATourTests {
   @MainActor
   func pinnedControls() {
@@ -17,20 +17,8 @@ extension QATourTests {
         predicate: NSPredicate(format: "label == %@", "Nursing, right side"),
         object: element("runningFeed"))
       XCTAssertEqual(XCTWaiter.wait(for: [switched], timeout: 10), .completed)
+      try assertSwitchLabelReads(app.buttons["switchSide"], expected: "Switch to left")
     }
-    step(
-      "pinned-pump-stop", flow: "pumping", restore: { self.stopPumping() },
-      {
-        press(app.buttons["logPump"])
-        app.buttons["Start pumping"].tap()
-        XCTAssertTrue(app.buttons["stopPumping"].waitForExistence(timeout: 10))
-        assertPinned("switchSide", "stopNursing", "stopPumping")
-        try assertSwitchLabelReads(app.buttons["switchSide"], expected: "Switch to left")
-        app.buttons["stopPumping"].tap()
-        let skip = app.buttons["skipPumpAmount"]
-        XCTAssertTrue(skip.waitForExistence(timeout: 10))
-        skip.tap()
-      })
     step("nursing-stop", flow: "nursing") {
       assertPinned("stopNursing")
       app.buttons["stopNursing"].tap()

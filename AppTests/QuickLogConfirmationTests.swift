@@ -23,7 +23,7 @@ struct QuickLogConfirmationTests {
     func tiles(_ family: WidgetFamily) -> [[QuickLogWidgetLayout.Tile]] {
       QuickLogWidgetLayout(
         preferences: .init(), slots: intent.slots(for: family), small: family == .systemSmall,
-        nursing: false, pumping: false
+        nursing: false
       ).rows
     }
     #expect(tiles(.systemSmall) == [[.wet, .pump], [.bottle]])
@@ -235,7 +235,7 @@ extension QuickLogConfirmationTests {
   ) -> [[QuickLogWidgetLayout.Tile]] {
     QuickLogWidgetLayout(
       preferences: .init(), slots: intent.slots(for: family), small: family == .systemSmall,
-      nursing: false, pumping: false
+      nursing: false
     ).rows
   }
 

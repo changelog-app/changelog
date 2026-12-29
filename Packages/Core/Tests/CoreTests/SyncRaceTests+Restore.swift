@@ -10,7 +10,7 @@
     @Test func bothPhonesRestoreALogTheyMadeTogether() async throws {
       try await finishedFeed { phone, live, other, peer, feed, stop in
         let pump = event(20, .pumpStart, by: mine)
-        try await phone.append(pump)
+        try await phone.appendUnchecked(pump)
         try await phone.append(event(11, .stopUndone(stopID: stop), by: mine))
         try await other.append(event(35, .pump(amount: nil, duration: 600), by: partner))
         let theirs = event(12, .nursingStart(side: .left), by: partner)
@@ -21,7 +21,7 @@
         try await peer.synchronize()
         try await live.synchronize()
         try await phone.append(event(30, .nursingStop(startID: feed), by: mine))
-        try await phone.append(event(40, .pumpStop(startID: pump.id), by: mine))
+        try await phone.appendUnchecked(event(40, .pumpStop(startID: pump.id), by: mine))
         for session in [live, peer] { try await session.synchronize() }
         try await expectSame([phone, other])
         #expect(try await phone.load().map(\.id) != other.load().map(\.id))
@@ -103,6 +103,38 @@
         try await change(other, feed, to: nil, by: partner)
         for session in [live, peer, live] { try await session.synchronize() }
         try await expectSame([phone, other])
+      }
+    }
+
+    /// A partner's older version still times this pump. It isn't ours to finish.
+    @Test func partnersHeldPumpStaysUnconvertedAfterARelaunch() async throws {
+      try await withJournalFile { url in
+        let live = try await share(Journal(url: url), as: mine)
+        let pump = event(5, .pumpStart, by: partner)
+        let diaper = event(6, .diaper(.wet), by: partner)
+        try await store.add([pump, diaper])
+        try await live.synchronize()
+        #expect(try await live.diagnostics().heldCount == 1)
+        let bytes = try Data(contentsOf: url)
+
+        let journal = Journal(url: url)
+        let relaunched = try SyncSession.live(
+          journal: journal, transport: store, scope: scope(mine), caregiverID: mine)
+        try await journal.finishOpenPumps()
+        try await relaunched.synchronize()
+        #expect(try Data(contentsOf: url) == bytes)
+        #expect(try await journal.load().map(\.id) == [diaper.id])
+        #expect(try await relaunched.diagnostics().heldCount == 1)
+        #expect(await store.uploads.isEmpty)
+
+        let stop = event(25, .pumpStop(startID: pump.id), by: partner)
+        try await store.add([stop])
+        try await relaunched.synchronize()
+        #expect(try await relaunched.diagnostics().heldCount == 0)
+        let entries = try await Timeline(events: journal.load()).entries
+        #expect(
+          entries.first { $0.id == pump.id }?.value
+            == .pump(end: stop.date, amount: nil, duration: 1200))
       }
     }
   }

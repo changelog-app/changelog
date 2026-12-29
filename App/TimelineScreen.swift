@@ -142,7 +142,7 @@ struct TimelineScreen: View {
   }
 
   private var runningIDs: Set<UUID> {
-    Set([store.summary?.openNursing?.id, store.summary?.openPump?.id].compactMap { $0 })
+    Set([store.summary?.openNursing?.id].compactMap { $0 })
   }
 
   private func switchButton(id: UUID, current: Side?) -> some View {

@@ -145,7 +145,7 @@ extension WidgetScreenshotTests {
       }
       let redactedCases = [
         (widgetFaceArguments("running", mode: mode), "face", [HomeSize.large]),
-        (quickLogFaceArguments(.both, mode: mode), "quick-log", [.small, .medium]),
+        (quickLogFaceArguments(.running, mode: mode), "quick-log", [.small, .medium]),
       ]
       for (arguments, source, sizes) in redactedCases {
         app.terminate()

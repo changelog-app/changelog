@@ -9,13 +9,13 @@ struct FeedTimerAttributes: ActivityAttributes {
   struct ContentState: Codable, Hashable {
     let startedAtMs: Int
     let endedAtMs: Int?
-    /// Nursing only. Local content: never in the kind cache or a push.
+    /// Local content: never in the kind cache or a push.
     var side: Side?
   }
 }
 
 enum FeedTimerKind: String, Sendable {
-  case nursing, pumping
+  case nursing
 }
 
 enum FeedTimerKindCache {
