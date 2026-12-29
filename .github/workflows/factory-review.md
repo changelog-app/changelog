@@ -251,7 +251,7 @@ Must-fix only for: an unmet plan or acceptance criterion; required evidence
 missing or invalid per the code; a bug; a privacy or security problem
 (personal data, secrets, public repository); changed behavior without a test;
 a new UI test or `QATour/` step with no stated serious failure that only it can
-catch; scope beyond the plan; a plan item not delivered, unless the description
+catch, unless it only takes the idea's pictures; scope beyond the plan; a plan item not delivered, unless the description
 says `Part of #N` (not `Fixes`) and names the follow-up issue. For that bullet,
 write `Part of #N` in backticks with the real issue number: admission holds
 the merge while the description still closes it. Everything else is a nit.

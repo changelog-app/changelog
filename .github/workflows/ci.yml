@@ -145,8 +145,9 @@ jobs:
       - name: Build and test Core
         run: |
           swift build --package-path Packages/Core
-          swift test --package-path Packages/Core --enable-code-coverage
-          python3 -m unittest discover -s tests -v
+          # A failed test's name and file as an annotation: a fix run and the pull request show only those.
+          python3 -I scripts/xcfail.py 99 swift test --package-path Packages/Core --enable-code-coverage
+          python3 -I scripts/xcfail.py 99 python3 -m unittest discover -s tests -v
           ruby tests/workflow_invariants_test.rb
       - name: Format and lint
         run: swift format lint --strict --recursive App Packages/Core/Sources Packages/Core/Tests QuickLogUITests

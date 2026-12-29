@@ -363,8 +363,8 @@ jobs:
                   raise ValueError("invalid screenshot names")
               if shots:
                   note = ("Screenshot names: the plan maps approved mockups to " + ", ".join(f"`{x}`" for x in shots)
-                          + ", which no set file on main lists. Capture each under that exact name in a UI test that "
-                          "already opens the screen, and list it in that test's `scripts/screenshot-sets/` file. Before you "
+                          + ", which no set file on main lists. Capture each under that exact name in the idea's "
+                          "own picture test, and list it in that test's own `scripts/screenshot-sets/` file. Before you "
                           f"finish, run `python3 -m scripts.factory.shots {' '.join(shots)}`: it prints the names still missing.")
                   agent["custom_instructions"] = "\n\n".join(t for t in (agent.get("custom_instructions"), note) if t)
               resource, body = "assignees", {"assignees": ["copilot-swe-agent[bot]"], "agent_assignment": agent}
@@ -712,7 +712,8 @@ jobs:
                   notes = [n for n in api(f"repos/{repo}/check-runs/{positive(r['id'])}/annotations?per_page=50")
                            if n.get("annotation_level") == "failure"]
                   told = [str(n.get("message") or "") for n in notes]
-                  if r["name"] != "ci-core":  # Its full list (xcfail.py report), not cut anywhere.
+                  # Its full list (xcfail.py report), not cut anywhere. ci-core has none: it stops at its first red command.
+                  if r["name"] != "ci-core" or any(n.get("title") for n in notes):
                       complete &= any(m.startswith("Tests failed: ") and len(m) <= 4000 for m in told) and not any(
                           "; this shard stopped" in m for m in told)
                   # The exit code and the sibling's stop say nothing beside a real failure.

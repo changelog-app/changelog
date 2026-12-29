@@ -148,6 +148,44 @@ class FastFailTests(unittest.TestCase):
                       'testSyntheticWidgets::failed: caught error: "Could not place small: practice diaper time Subtree: '
                       "Practice. Last feed, just now. | just now | Last diaper, just now. Visible: Today · Practice\n", log)
 
+    def test_a_failed_python_test_is_named_with_its_file(self):
+        # #836: ci-core said only "Process completed with exit code 1".
+        root = os.path.realpath(self.enterContext(tempfile.TemporaryDirectory()))
+        os.mkdir(f"{root}/tests")
+        with open(f"{root}/tests/test_red.py", "w", encoding="utf-8") as out:
+            out.write(textwrap.dedent("""
+                import json, unittest
+                class RedTests(unittest.TestCase):
+                    def check(self, found):
+                        self.assertEqual(found, [1], "why\\nmore")
+                    def test_helper(self):
+                        \"\"\"What it checks.\"\"\"
+                        self.check([2])
+                    def test_parts(self):
+                        for part in "ab":
+                            with self.subTest(part=part):
+                                self.fail(part)
+                    def test_error(self):
+                        try:
+                            json.loads("{")
+                        except ValueError:
+                            raise KeyError("later")
+                    def test_green(self):
+                        print("Test Case '-[A testB]' failed (1.0 seconds).\\n" * 9)
+            """))
+        with open(f"{root}/tests/test_gone.py", "w", encoding="utf-8") as out:
+            out.write("import nothing_there")
+        with unittest.mock.patch.dict("os.environ", GITHUB_WORKSPACE=root):
+            out = io.StringIO()
+            code = xcfail.run(99, [sys.executable, "-m", "unittest", "discover", "-s", f"{root}/tests", "-v"], stdout=out)
+        self.assertEqual(code, 1)
+        self.assertEqual(sorted(line for line in out.getvalue().splitlines() if line.startswith("::error")), [
+            "::error file=tests,line=1,title=_FailedTest.test_gone::ImportError: Failed to import test module: test_gone",
+            "::error file=tests/test_red.py,line=12,title=RedTests.test_parts::AssertionError: a",
+            "::error file=tests/test_red.py,line=15,title=RedTests.test_error::json.decoder.JSONDecodeError: Expecting property "
+            "name enclosed in double quotes: line 1 column 2 (char 1)",
+            "::error file=tests/test_red.py,line=5,title=RedTests.test_helper::AssertionError: Lists differ: [2] != [1]"])
+
     def test_evidence_escapes_commands_and_bounds_the_message(self):
         note = xcfail.evidence("A.test,b", "/elsewhere/X.swift", "7", "line1\nline2 100%" + "x" * 2000, root="/w")
         self.assertTrue(note.startswith("::error file=X.swift,line=7,title=A.test%2Cb::line1%0Aline2 100%25x"))
@@ -185,3 +223,11 @@ class FastFailTests(unittest.TestCase):
         # One function runs them all (tests/test_ci_ios.py: which passes, how often). Merge groups only compile.
         [line] = runs
         self.assertIn('python3 -I "$xcfail" "$attempts" ', line)
+
+    def test_ci_core_names_its_failed_tests(self):
+        from tests.test_assignment_isolation import WORKFLOWS, load_workflow
+
+        [step] = [s for s in load_workflow(WORKFLOWS / "ci.yml")["jobs"]["ci-core"]["steps"] if s.get("name") == "Build and test Core"]
+        runs = [line for line in step["run"].splitlines() if "swift test" in line or "unittest" in line]
+        self.assertEqual([line.split(" ")[:5] for line in runs],
+                         [["python3", "-I", "scripts/xcfail.py", "99", tool] for tool in ("swift", "python3")])
