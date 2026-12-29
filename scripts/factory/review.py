@@ -58,11 +58,11 @@ FIX = "<!-- factory-review-fix:v1:"
 VERDICT = re.compile(r"(?m)^Verdict: (clean|must-fix)$")
 HEADER = re.compile(r"Factory (?:last )?review \(v1\) ([a-f0-9]{40})\n")
 SHA = re.compile(r"[a-f0-9]{40}")
-# Prompt data arrives as env vars (128 KiB each on Linux): header plus two full pieces of patches (#223). At 150 KB one
-# design doc of #679 didn't fit, so its `complete` never counted.
-DIFF_CAP, PIECE, MAX_LISTED = 195_000, 99_000, 300
-# The last review must see every sensitive file: more of the same pieces (#681: 309 KB in 74 sensitive files).
-LAST_VIEW = {"cap": 480_000, "parts": 5}
+# Prompt data arrives as env vars (128 KiB each on Linux): header plus full pieces of patches (#223). One limit for every
+# review (#807): at 195 KB #835 and #843, 354 and 360 KB, lost 56 files or more, so neither could confirm its idea.
+DIFF_CAP, PIECES, PIECE, MAX_LISTED = 480_000, 5, 99_000, 300
+# One job's outputs: 1 MB, counted as UTF-16, at most two bytes for each byte here. The rest is for the short ones.
+OUTPUT_CAP = 498_000
 PARTIAL = "factory:critic-partial"
 PARTIAL_MARK = "<!-- factory-review-partial:v1:{} -->"
 # Generated or binary: listed with line counts, never inlined.
@@ -454,11 +454,11 @@ def fidelity(pairs, evidence, out, root, shots=artifact_pngs, pair=compose):
 
 
 def rank(path):
-    """App code first, then tests, other code and config, docs last."""
-    if path.endswith(".swift") or path.startswith(("App/", "Packages/")):
-        return 0
-    if re.search(r"(?:^|/)tests?/|Tests?/|(?:^|/)test_", path):
+    """What ships in the app first, then tests, other code and config, docs last."""
+    if re.search(r"(?:^|/)tests?/|Tests?/|^QATour/|(?:^|/)test_", path):
         return 1
+    if ci_paths.hit(path, ci_paths.APP):
+        return 0
     return 3 if path.endswith(".md") else 2
 
 
@@ -468,7 +468,7 @@ def fenced(blocks):
     return f"{fence}diff\n{body}{fence}\n"
 
 
-def diff_sections(files, cap=DIFF_CAP, parts=2):
+def diff_sections(files, cap=DIFF_CAP):
     """(pieces, unreviewed paths): whole-file patches, sensitive first, then by rank, within `cap`. The pieces only carry
     the text and may split a file: the prompt joins them again."""
     blocks, total, unreviewed = [], 0, []
@@ -489,11 +489,11 @@ def diff_sections(files, cap=DIFF_CAP, parts=2):
         blocks.append(block)
         total += size
     rest, pieces = fenced(blocks).encode() if blocks else b"", []
-    for _ in range(parts):
+    for _ in range(PIECES):
         pieces.append(rest[:PIECE].decode(errors="ignore"))  # Never cuts a character in two.
         rest = rest[len(pieces[-1].encode()):]
     if rest:  # Only a file with thousands of backticks in a row makes the fence this long: show nothing, say so.
-        return [""] * parts, list(dict.fromkeys(path for f in files if not summarized(f) for path in names(f)))
+        return [""] * PIECES, list(dict.fromkeys(path for f in files if not summarized(f) for path in names(f)))
     return pieces, unreviewed
 
 
@@ -521,7 +521,7 @@ def outputs(**values):
 
 
 def parts(diffs):
-    return {f"diff_{i + 1}": diffs[i] if i < len(diffs) else "" for i in range(LAST_VIEW["parts"])}
+    return {f"diff_{i + 1}": diffs[i] if i < len(diffs) else "" for i in range(PIECES)}
 
 
 def history(thread, pr, last):
@@ -614,9 +614,6 @@ def collect():
     if not complete_files(files, pull(repo, n, head)["changed_files"]):
         raise ValueError("Incomplete changed-file list")
     last = os.environ.get("MODE") == "last"
-    diffs, unreviewed = diff_sections(files, **(LAST_VIEW if last else {}))
-    if last and any(map(sensitive, unreviewed)):  # Admission checked this; the file list was read again.
-        raise ValueError("The last review can't see every sensitive file")
     builder, pictures = ci_paths.built(pr), {}
     try:
         # One look, no 10-min poll (factory review 2026-12-18: 10 of 14 reviews spent >=10 min in collect). Design-
@@ -650,14 +647,20 @@ def collect():
         paired = "Design fidelity: the factory could not prepare the comparison images this run."
     (out / "index.txt").write_text(paired + "\n", encoding="utf-8")
     sources = "\n\n".join(criteria) or "none"
-    text = (f"Head SHA: {head}\n\nPublished plan:\n\n{plan}\n\n"
-            f"Source acceptance criteria (the issue text each plan was made from):\n\n{sources}\n\n"
-            f"Owner decision on the plan (overrides its options):\n\n{decision}\n\n"
-            f"Pull request description:\n\n{body}\n\n" + history(thread, pr, last) +
-            "Quick Log screenshots artifact (found by the factory" + ("" if builder else " in this PR's CI") + f"): {shots}\n\n"
-            + (f"{paired}\n\n" if paired else "") +
-            f"Changed files ({len(files)}, +{adds} -{dels}):\n{file_list(files, unreviewed)}\n\n"
-            f"Pull request diff (whole files, app code first):")
+    intro = (f"Head SHA: {head}\n\nPublished plan:\n\n{plan}\n\n"
+             f"Source acceptance criteria (the issue text each plan was made from):\n\n{sources}\n\n"
+             f"Owner decision on the plan (overrides its options):\n\n{decision}\n\n"
+             f"Pull request description:\n\n{body}\n\n" + history(thread, pr, last) +
+             "Quick Log screenshots artifact (found by the factory" + ("" if builder else " in this PR's CI") + f"): {shots}\n\n"
+             + (f"{paired}\n\n" if paired else "") +
+             f"Changed files ({len(files)}, +{adds} -{dels}):\n")
+    # Text and diff share the job's outputs. The list is longest when it shows no file.
+    room = OUTPUT_CAP - len((intro + file_list(files, ci_paths.names(files))).encode())
+    expected, (diffs, unreviewed) = diff_sections(files)[1], diff_sections(files, min(DIFF_CAP, room))
+    # Admission reads `expected`: a verdict must not count for a sensitive file it takes for shown.
+    if any(sensitive(path) and (last or path not in expected) for path in unreviewed):
+        raise ValueError("The review can't see every sensitive file")
+    text = f"{intro}{file_list(files, unreviewed)}\n\nPull request diff (whole files, app code first):"
     # Partial = the verdict can't confirm delivery: files not shown, a plan cut, or source criteria unverified.
     outputs(context=text, **parts(diffs), design="", last="true" if last else "",
             builder="true" if builder else "",

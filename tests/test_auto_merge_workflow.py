@@ -1217,23 +1217,15 @@ class AdmissionTests(unittest.TestCase):
         gate.clock[0] += a.review.WAIT
         self.assertEqual((gate("3" * 40), posted[-1][1]["inputs"]["mode"]), ("review_waiting", "last"))
 
-    def test_clean_verdict_that_missed_a_sensitive_file_goes_to_the_last_review(self):
-        def cut(path, larger=False):  # What the critic (and the last review's larger view) could not show.
-            return patch.object(a.review, "diff_sections", side_effect=lambda files, **view: (
-                [], [path] if larger or not view else []))
-        for path, larger, result in (("App/Today.swift", False, None), ("App/Backup.swift", False, "review_waiting"),
-                                     ("App/Backup.swift", True, "review_hold")):
-            with self.subTest(path=path, larger=larger):
+    def test_clean_verdict_that_missed_a_sensitive_file_never_admits(self):
+        # The last review has the same room as the others, so asking it can't help.
+        for path, result in (("App/Today.swift", None), ("App/Backup.swift", "review_hold")):
+            with self.subTest(path=path):
                 gate, rows, posted = self.sensitive_pr("App/Backup.swift", "App/Today.swift")
                 gate(), gate.answer(self.verdict_text(self.head, "clean"))
-                with cut(path, larger):
+                with patch.object(a.review, "diff_sections", return_value=([], [path])):
                     self.assertEqual(gate(), result)
-                if result == "review_waiting":
-                    self.assertEqual(posted[-1][1]["inputs"]["mode"], "last")
-                    gate.answer(self.last_text(self.head, "clean"))
-                    with cut(path):
-                        self.assertIsNone(gate())
-                elif result:
+                if result:
                     self.assertIn("too large for a review to show `App/Backup.swift`", posted[-2][1]["body"])
 
     def test_open_pr_with_old_verdicts_starts_its_three_at_the_note(self):
