@@ -53,21 +53,6 @@ h2 span, .actions { color: var(--log-button-glyph); font-size: 16px; letter-spac
 .keys span { font: 450 26px/52px var(--font-text); text-align: center; border-radius: 10px }
 .keys span:not(:nth-child(10), :last-child) { background: var(--surface-raised) }
 
-/* One continuous band. Put the state directly under its number. */
-.banded .step { border-radius: 0; height: 92px }
-.banded .step, .banded h2:not(.date) { margin-inline: -24px; padding-inline: 36px; background: var(--surface-recessed) }
-.banded h2:not(.date) { height: 44px; padding-inline: 24px }
-.banded .units { margin-bottom: 8px }
-.banded .step small { margin-top: -2px }
-
-/* Put the label inside the control. Keep actions on a separate line. */
-.inside .step { margin-top: 12px; height: 112px; position: relative }
-.inside .step small { margin-bottom: 4px; font-size: 17px }
-.inside .step span { position: absolute; right: 12px; top: 0; line-height: 44px; color: var(--log-button-glyph); font-size: 16px }
-.inside .step::before, .inside .step::after { margin-top: 28px }
-.inside .step div { width: 202px }
-.inside .date { height: 56px }
-
 .past .when::after, .edit .when::after { opacity: 1 }
 .ax .sheet { --sheet-top: 64px }
 .ax .units { display: block; height: auto; font-size: 40px }
@@ -94,10 +79,6 @@ h2 span, .actions { color: var(--log-button-glyph); font-size: 16px; letter-spac
 .actions::after { content: "Done" }
 .typing:has(.error) .units { display: none }
 .typing:has(.error) .focus { border-right: none }
-.inside .typing .step { height: 108px }
-.banded .typing .step { height: 84px }
-.banded .typing .units { margin: 0 }
-.banded .error { margin: 0 -24px; padding: 4px 24px; background: var(--surface-recessed) }
 .light .growth { --real: url(baseline/growth-light-1.png) }
 .dark .growth { --real: url(baseline/growth-dark-1.png) }
 .growth .plot { margin-right: 86px }

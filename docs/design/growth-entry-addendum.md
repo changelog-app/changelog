@@ -1,28 +1,25 @@
 # Pebble addendum: logging Growth
 
-Approved design: pending. [Round 1](mockups/growth-entry/r1/round.json) for
+Approved design: [factory judge, round 1, variant 1](https://github.com/changelog-app/changelog/pull/846#issuecomment-8176291011) for
 [#838](https://github.com/changelog-app/changelog/issues/838).
 [Owner choice](https://github.com/changelog-app/changelog/issues/838#issuecomment-8173083426):
 Bottle controls, tap to type, pounds and ounces everywhere.
 
-Read across, then down. Each first board shows untouched, all set, typing and invalid input.
-The shared board shows an earlier date, an edit, AX5 and Trends. Synthetic readings.
+Read across, then down within each board. Synthetic readings.
 
-| Direction | Light | Dark |
-|---|---|---|
-| 1. Separate Bottle strips | [Light](mockups/growth-entry/r1/strips-light.png) | [Dark](mockups/growth-entry/r1/strips-dark.png) |
-| 2. Continuous band, last reading under each number | [Light](mockups/growth-entry/r1/banded-light.png) | [Dark](mockups/growth-entry/r1/banded-dark.png) |
-| 3. Labels inside each stepper | [Light](mockups/growth-entry/r1/inside-light.png) | [Dark](mockups/growth-entry/r1/inside-dark.png) |
-| Shared states, shown with direction 1 | [Light](mockups/growth-entry/r1/details-light.png) | [Dark](mockups/growth-entry/r1/details-dark.png) |
+| Light | Dark |
+|---|---|
+| <img src="mockups/growth-entry/strips-light.png" width="320" alt="Untouched, all set, typing ounces and invalid input in light mode"> | <img src="mockups/growth-entry/strips-dark.png" width="320" alt="Untouched, all set, typing ounces and invalid input in dark mode"> |
+| <img src="mockups/growth-entry/details-light.png" width="320" alt="Earlier date, edit, AX5 and Trends in light mode"> | <img src="mockups/growth-entry/details-dark.png" width="320" alt="Earlier date, edit, AX5 and Trends in dark mode"> |
 
 ## Decisions
 
-Recommendations extend [Pebble](pebble-spec.md) and [Flat D](flat-addendum.md#decisions).
+These rules extend [Pebble](pebble-spec.md) and [Flat D](flat-addendum.md#decisions).
 
 ### A. Separate strips (§§3, 6–8, 11)
 
-Recommend 1. The heading carries “Last reading” or Clear. Both weight fields keep the full space between − and +.
-Use the chosen layout for creation and editing, including the shared states.
+Use a separate Bottle strip for each measurement, both when logging and editing.
+Put “Last reading” or Clear in the heading. Leave the space between − and + for the numbers and units.
 
 Open Growth from Log or Trends +. Show Metric / Imperial, Weight, Length, Head circumference, WHEN, then Log growth.
 Follow [Bottle](pump-addendum.md#9-amount-control-bottle-and-pump): 13 pt headings, 84 pt flat recessed strips,
@@ -31,7 +28,7 @@ Use [Quick log §4.3](quick-log-addendum.md#43-sized-to-content-d13) for sheet h
 
 ### B. Optional readings (§§14–16)
 
-Recommend a separate unset state per measurement. Find the last reading of each kind independently.
+Start each measurement unset. Find the last reading of each kind independently.
 Show it in `textSecondary` with “Last reading”. Without history show “Not set” and disable −.
 Focus, dismissal, date changes and unit changes never select a reading.
 
@@ -43,7 +40,7 @@ Focus, dismissal, date changes and unit changes never select a reading.
 
 ### C. Typing and units (§§6, 14–16)
 
-Recommend two inline targets for imperial weight. Tap either number to edit it with its unit still visible.
+Give pounds and ounces separate inline targets. Tap either number to edit it with its unit still visible.
 From “Not set”, open pounds first. Use whole pounds and ounces from 0 to 15.9 with one decimal place.
 Offer the other field and Done above the system keypad. Show focus with a caret and underline.
 Treat a blank part as zero when its partner has input. Both blank means unset. Require a positive, finite total.
@@ -56,7 +53,7 @@ grams and centimeters, no rounding on save, no changes to storage, sync, export 
 
 ### D. Earlier date (§§11–12, 16)
 
-Recommend [Bottle WHEN](quick-log-addendum.md#41-when-stepper-d8) below the three readings.
+Place [Bottle WHEN](quick-log-addendum.md#41-when-stepper-d8) below the three readings.
 Start at Now, step five minutes, tap for precise time. Keep the rolling 24-hour limit for relative entry.
 For Growth only, replace Quick log D1 with [Earlier date](https://github.com/changelog-app/changelog/issues/838#issuecomment-8175610704).
 Open the native date and time picker through now. After selection show month and day over year and local time.
@@ -64,7 +61,7 @@ Change date reopens it. Step from the selected instant across day boundaries. Ne
 
 ### E. Imperial display (§§6, 10, 14)
 
-Recommend one format for the drawer, Timeline, Trends banner, selection, list, messages and speech.
+Use one format for the drawer, Timeline, Trends banner, selection, list, messages and speech.
 Round total ounces to tenths once for display. Split every 160 tenths into a pound.
 9 lb plus 15.96 oz reads “10 lb 0.0 oz”. Carry and borrow across pounds when stepping.
 
@@ -75,7 +72,7 @@ Keep the Trends tab in the build. The baseline tab still says Growth.
 
 ### F. Access (§§6, 8, 15)
 
-Recommend one adjustable VoiceOver element per measurement, including the paired weight.
+Expose one adjustable VoiceOver element per measurement, including the paired weight.
 Announce “Weight, last reading, 9 pounds 3 point 2 ounces, not set” before interaction.
 After one increment: “Weight, 9 pounds 4 point 2 ounces”. Use the same steps as touch.
 Activation opens typing. Expose Pounds and Ounces separately while editing. Associate errors with the field.
@@ -85,3 +82,8 @@ Keep 44 pt minimum targets. At AX5 stack the switch, pound and ounce lines, then
 Wrap headings and move Clear to its own line when needed. Scroll focused fields and errors above the keyboard.
 Keep the action reachable without shrinking type. Check both palettes, Increase Contrast and VoiceOver on device:
 adjust only Weight, switch units twice, clear it, then verify Log growth disables again.
+
+## Rejected
+
+- Round 1, variant 2: One continuous band loses the separate control strips required by Flat D.
+- Round 1, variant 3: Labels inside the stepper compete with the two weight fields and Clear.
