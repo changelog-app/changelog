@@ -159,7 +159,8 @@ def update(repo, now, budget):
     # An idea's stage reads its open PRs' timelines and runs, even when the PR row itself waits.
     need = set(rows) | {p for n in rows for p in base.prs_of[n]}
     snap = {"items": known, "events": flow_fetch.timelines(source, [known[n] for n in sorted(need)]),
-            "runs": flow_fetch.runs(source, now - ps.BUILDS_BACK, now, "mac-builder.yml"), "jobs": {}, "attempts": {}, "pushed": pushed}
+            "runs": flow_fetch.runs(source, now - ps.BUILDS_BACK, now, "mac-builder.yml"), "jobs": {}, "attempts": {}, "pushed": pushed,
+            "first": flow_fetch.first(source)}
     for n in sorted(need):
         if known[n]["pr"] and known[n]["state"] == "open" and known[n].get("head"):
             snap["runs"].update(ci_runs(source, known[n]))

@@ -22,7 +22,12 @@ FORM = "\n".join(f"### {h}" for h in ("Problem", "Desired outcome", "Acceptance 
 RECEIPT = "Recorded your choice: A (2026-01-05T00:00:00Z).\n\n<!-- factory-answer:v1:11:13:reaction:15:A -->"
 CUSTOM = ("Recorded your answer (2026-01-05T00:00:00Z):\n\n> All shortcuts run on a locked phone.\n> Including last feed.\n\n"
           "<!-- factory-answer:v1:11:13:inbox:15:custom -->")
+FINISHING = a.finishing  # Every other test: nothing waits for a Mac.
 FORM += "\n- [ ] Data or privacy\n- [ ] Money or billing\n- [ ] Authentication or authorization"
+
+
+def setUpModule():
+    unittest.enterModuleContext(patch.object(a, "finishing", return_value=("", [])))
 
 
 def issue(n, *labels):
@@ -228,6 +233,81 @@ class AssignmentTests(unittest.TestCase):
         self.now = datetime.now(timezone.utc).isoformat()
         self.flight = issue(10) | {"user": {"id": a.COPILOT}, "body": "", "updated_at": self.now}
         self.enterContext(patch.dict(os.environ, BUILDER_STARTS="on"))
+
+    def test_no_first_build_starts_while_finished_work_waits_for_a_mac(self):
+        read = self.queue([self.view], [self.other])
+        for waits, number in ((("", []), 1), (("#868's tests", []), None), (("#868's tests", [2]), 2)):  # 2: its own build finishes something.
+            with self.subTest(waits=waits), patch.object(a, "finishing", return_value=waits):
+                self.assertEqual(self.number(read), number)
+        with patch.object(a, "finishing", side_effect=ValueError):  # Nobody can tell: as if nothing waited.
+            self.assertEqual(self.number(read), 1)
+
+    def test_what_finishes_something_and_waits_for_a_mac(self):
+        """Shapes of 2026-12-29: #868's round 52581061506, asked seven times in one run, and the builder's runs, each its own."""
+        now = datetime.now(timezone.utc)
+        ago = lambda minutes: (now - timedelta(minutes=minutes)).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+        def job(name, asked, attempt=1, mac="", end=None, steps=()):
+            return {"name": name, "run_attempt": attempt, "created_at": ago(asked), "runner_name": mac, "steps": list(steps), "conclusion": end,
+                    "status": "completed" if end else "in_progress" if mac else "queued"}
+
+        def run(kind, *jobs, ended=None, end="failure", **more):
+            return {"event": kind, "head_branch": "main", "head_sha": "a" * 40, "jobs": jobs, "status": "completed" if ended is not None else "queued",
+                    "conclusion": None if ended is None else end, "updated_at": ago(ended or 0), "run_attempt": max((j["run_attempt"] for j in jobs), default=1)} | more
+        tests, build = lambda *jobs, **more: run("pull_request", *jobs, **more), lambda idea, *jobs, **more: run(
+            "workflow_dispatch", *jobs, display_title=f"Mac builder pilot, idea {idea}, newest version", **more)
+        lost = {"end": "cancelled"}
+        pull = {"number": 868, "labels": [], "head": {"sha": "a" * 40, "ref": "mac-builder/798-1", "repo": {"full_name": REPO}}}
+        repair = red_idea() | {"number": 900, "state": "open"}
+
+        def waits(*runs, pull=pull, issues=(), but=0):
+            rows = [r | {"id": k} for k, r in enumerate(runs)]
+
+            def get(path):
+                if path.startswith("actions/runs/"):
+                    page = int(path.split("&page=")[1])
+                    return {"jobs": rows[int(path.split("/")[2])]["jobs"][100 * (page - 1):100 * page]}
+                return ({"workflow_runs": [r for r in rows if ("display_title" in r) == ("mac-builder" in path)]} if "/runs?" in path
+                        else [pull] if path.startswith("pulls") else list(issues))
+            return FINISHING(get, REPO, but)[0]
+        mine, copies = "#868's tests", [job("ci-core", 200, n, "Linux", "success") for n in range(1, 8) for _ in range(14)]
+        for why, want, runs, more in (
+                ("its first request", mine, [tests(job("ci-ios-test", 1), job("ci-ios-screens", 1, end="skipped"))], {}),
+                ("GitHub just dropped it, a new request follows", mine, [tests(job("ci-ios-test", 16, **lost), ended=1)], {}),
+                ("nobody asked again: something else holds it", "", [tests(job("ci-ios-test", 60, **lost), ended=31)], {}),
+                ("asked for the seventh time, on the second page", mine, [tests(*copies, *(job("ci-ios-test", 110 - 16 * n, n, **lost) for n in range(1, 7)),
+                                                                           job("ci-ios-test", 1, 7))], {}),
+                ("for over three hours, all tries together", "", [tests(job("ci-ios-test", 181, **lost), job("ci-ios-test", 5, 2))], {}),
+                ("three hours count from the last Mac it had", mine, [tests(job("ci-ios-test", 300, mac="Mac", end="success"), job("ci-ios-test", 5, 2))], {}),
+                ("it has its Mac", "", [tests(job("ci-ios-test", 20, mac="Mac"))], {}),
+                ("one half has, the other waits", mine, [tests(job("ci-ios-test", 20, mac="Mac"), job("ci-ios-screens", 20))], {}),
+                ("one half failed", "", [tests(job("ci-ios-test", 20, mac="Mac", end="failure"), job("ci-ios-screens", 20))], {}),
+                ("failed on its Mac", "", [tests(job("ci-ios-test", 20, mac="Mac", end="failure", steps=[1]), ended=1)], {}),
+                ("cancelled by a person or a push", "", [tests(job("ci-ios-test", 16, **lost), ended=1, end="cancelled")], {}),
+                ("an older version", "", [tests(job("ci-ios-test", 1), head_sha="b" * 40)], {}),
+                ("parked", "", [tests(job("ci-ios-test", 1))], {"pull": pull | {"labels": [{"name": "factory:parked"}]}}),
+                ("a stranger's", "", [tests(job("ci-ios-test", 1))], {"pull": pull | {"head": pull["head"] | {"repo": {"full_name": "x/y"}}}}),
+                ("still on Linux", "", [tests()], {}),
+                ("its fix round", "#868's fix round", [build(798, job("build", 1))], {}),
+                ("it asks itself", "", [build(798, job("build", 1))], {"but": 798}),
+                ("a first build finishes nothing", "", [build(859, job("build", 1))], {}),
+                ("dropped, and the next one has a Mac", "", [build(798, job("build", 9, mac="Mac")), build(798, job("build", 25, **lost), ended=10)], {}),
+                ("dropped, and the next one is still on Linux", "#868's fix round", [build(798), build(798, job("build", 17, **lost), ended=1)], {}),
+                ("its fix round for over three hours, each request a run of its own", "",
+                 [build(798, job("build", 5)), *(build(798, job("build", 21 + 16 * n, **lost), ended=6 + 16 * n) for n in range(11))], {}),
+                ("not yet three hours", "#868's fix round", [build(798, job("build", 5)), *(build(798, job("build", 21 + 16 * n, **lost), ended=6 + 16 * n) for n in range(9))], {}),
+                ("a Mac in between starts a new wait", "#868's fix round", [build(798, job("build", 5)), build(798, job("build", 60, mac="Mac", end="success"), ended=8),
+                                                                            build(798, job("build", 185, **lost), ended=62)], {}),
+                ("asked again much later: a new wait", "#868's fix round", [build(798, job("build", 5)), build(798, job("build", 185, **lost), ended=170)], {}),
+                ("newer uploads take the place of one that waits", "", [run("push", job("testflight", 5)), run("push", job("testflight", 100, **lost), ended=6, end="cancelled"),
+                                                                        run("push", job("testflight", 190, **lost), ended=101, end="cancelled")], {}),
+                ("a newer upload stands behind it", "the TestFlight upload", [run("push", job("testflight", 2) | {"status": "pending"}), run("push", job("testflight", 9))], {}),
+                ("the upload", "the TestFlight upload", [run("push", job("testflight", 1))], {}),
+                ("a push without one says nothing", "the TestFlight upload", [run("push", job("testflight", 9, end="skipped")), run("push", job("testflight", 9))], {}),
+                ("only a repair of `main` without a pull request", "the repair of main", [build(900, job("build", 1))], {"issues": [repair]}),
+                ("the one that waits longest", "the TestFlight upload", [tests(job("ci-ios-test", 1)), run("push", job("testflight", 9))], {})):
+            with self.subTest(why):
+                self.assertEqual(waits(*runs, **more), want)
 
     def test_an_idea_waits_while_current_work_changes_one_of_its_app_files(self):
         # Owner 2026-12-27: #780 and #779 both changed App/QuickLogCards.swift.

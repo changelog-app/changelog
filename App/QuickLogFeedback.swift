@@ -242,18 +242,20 @@ struct JournalFeedback: View {
         }
         .modifier(ShortDetails(room: offer == nil ? nil : roomAboveTray))
         if let offer {
-          Button("Undo removal") { Task { _ = await store.undo(offerID: offer.id) } }
-            .padding(.horizontal, Pebble.Size.pillPaddingHorizontal)
-            .frame(minHeight: Pebble.Size.minTapTarget)
-            .buttonStyle(.bordered)
-            .accessibilityIdentifier("entryUndo")
-            .accessibilityFocused($undoFocused)
-            .task(id: focusedOffer == offer.id) {
-              guard focusedOffer == offer.id else { return }
-              await Task.yield()
-              undoFocused = true
-            }
-            .disabled(!store.canUndo)
+          Button(offer.edited == nil ? "Undo removal" : "Undo") {
+            Task { _ = await store.undo(offerID: offer.id) }
+          }
+          .padding(.horizontal, Pebble.Size.pillPaddingHorizontal)
+          .frame(minHeight: Pebble.Size.minTapTarget)
+          .buttonStyle(.bordered)
+          .accessibilityIdentifier("entryUndo")
+          .accessibilityFocused($undoFocused)
+          .task(id: focusedOffer == offer.id) {
+            guard focusedOffer == offer.id else { return }
+            await Task.yield()
+            undoFocused = true
+          }
+          .disabled(!store.canUndo)
           switch status {
           case .running: ProgressView("Saving")
           case .failed(_, let reason): Text(reason).font(.footnote)

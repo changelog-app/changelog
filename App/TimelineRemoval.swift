@@ -1,3 +1,4 @@
+import Core
 import Foundation
 
 extension QuickLogStore {
@@ -5,6 +6,30 @@ extension QuickLogStore {
   func canDeleteFromTimeline(_ id: UUID) -> Bool {
     guard phase == .ready, let summary else { return false }
     return !summary.openSessions.contains { $0.id == id }
+  }
+
+  func canChangeAmount(_ entry: TimelineEntry) -> Bool {
+    guard let amount = entry.value.recordedAmount, amount.value.isFinite, amount.value > 0 else {
+      return false
+    }
+    return canDeleteFromTimeline(entry.id)
+  }
+}
+
+extension Entry {
+  var recordedAmount: Volume? {
+    switch self {
+    case .bottle(_, let amount, _), .pump(_, let amount, _): amount
+    default: nil
+    }
+  }
+
+  func replacingAmount(_ amount: Volume) -> Entry {
+    switch self {
+    case .bottle(let date, _, let milk): .bottle(date: date, amount: amount, milk: milk)
+    case .pump(let end, _, let duration): .pump(end: end, amount: amount, duration: duration)
+    default: self
+    }
   }
 }
 

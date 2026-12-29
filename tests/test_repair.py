@@ -454,7 +454,7 @@ class RepairTests(unittest.TestCase):
                         {"id": next(ids), "name": name, "conclusion": end, "runner_name": machine, "steps": list(done), "notes": notes}
                         for name, end, machine, done in (("start", start, "Linux", [1]), ("build", job, runner, steps), ("push", push, "", []))]} | more
         said = []  # Comments on the idea. They stay from one wake to the next.
-        def started(*runs, state="open", labels=("factory:parked",), halted=(), then=None, more=0, appears=2, before=(), build="", blockers=0, dropped="", waits=""):
+        def started(*runs, state="open", labels=("factory:parked",), halted=(), then=None, more=0, appears=2, before=(), build="", blockers=0, dropped="", waits="", first=""):
             """Ideas started, for these runs, newest first, or `told`. `then`: what GitHub lists at the second look. `build`: the planned
             idea `assign` checked."""
             made, looks = [], []
@@ -485,7 +485,7 @@ class RepairTests(unittest.TestCase):
                 return {"jobs": next(r["jobs"] for r in runs if r["id"] == key)}
             worker.update(api=api, time=Mock())
             log = io.StringIO()
-            with contextlib.redirect_stdout(log), patch.dict(os.environ, BUILD=build, DROPPED=dropped, WAITS=waits):
+            with contextlib.redirect_stdout(log), patch.dict(os.environ, BUILD=build, DROPPED=dropped, WAITS=waits, FIRST=first):
                 worker["main"]()
             told = len(said) - len(before)
             self.assertEqual((len(re.findall("No Mac for #|Planned idea #|Build of #|waits\\.", log.getvalue())), log.getvalue().count("::warning::")), (len(made) + told, told * (not dropped and not waits)))
@@ -544,6 +544,14 @@ class RepairTests(unittest.TestCase):
         self.assertEqual(started(run(70, **busy), run(70, hours=2)), [])
         again = run(70, hours=3, run_attempt=2, **busy)  # An older one, started again by hand.
         self.assertEqual((started(run(70), again), started(run(71), run(70, hours=2), again)), ([], [71]))
+        # Finished work gets the next Mac (`assignment.finishing`): a first build waits, a fix round (71) starts again.
+        first = '["#868\'s tests", [71]]'
+        self.assertEqual((started(run(), first=first), started(run(71), run(70, hours=2), first=first)), ([], [71]))
+        self.assertEqual(started(run(), first='["", [71]]'), [70])
+        # Held back, it isn't given up for its age. Five more tries without a Mac stay five.
+        self.assertEqual((started(run(hours=24.1), first=first), started(*[run(hours=n) for n in range(1, 7)], first=first)), ([], ["told"]))
+        self.assertEqual((jobs["builder-restart"]["steps"][0]["env"]["FIRST"], jobs["assignment-plan"]["outputs"]["first"]),
+                         ("${{ needs.assignment-plan.outputs.first }}", "${{ steps.select.outputs.first }}"))
         # He started it once more while it waited for its Mac: that one only stopped, the first is still lost. Cancelled: he wants none.
         refused = {"start": "failure", "job": "skipped"}
         self.assertEqual(started(run(hours=0.9, **refused), run()), [70])

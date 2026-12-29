@@ -74,7 +74,7 @@ struct AmountControl: View {
     return validation.volume
   }
   private var maximum: Double { Double(SheetVolume.maximum(for: unit)) }
-  private var step: Double { unit == .milliliters ? 10 : 0.5 }
+  private var step: Double { SheetVolume.step(for: unit) }
 
   var body: some View {
     VStack(alignment: .leading, spacing: 8) {

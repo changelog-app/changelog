@@ -29,6 +29,16 @@ extension CareEvent {
     default: return savedTitle
     }
   }
+
+  /// "Changes saved. Bottle, 130 milliliters."
+  var amountAnnouncement: String {
+    guard case .correction(_, let entry?, _) = kind, let amount = entry.recordedAmount else {
+      return savedTitle
+    }
+    let spoken = amount.description(in: amount.unit, spoken: true)
+    let limit = AmountStep.limit(of: amount).map { " \($0.rawValue)." } ?? ""
+    return "\(savedTitle). \(entry.amountKind), \(spoken).\(limit)"
+  }
 }
 
 extension MilkType {
@@ -200,6 +210,10 @@ extension Entry {
       return title
     }
   }
+}
+
+extension Entry {
+  var amountKind: String { if case .pump = self { "Pump" } else { "Bottle" } }
 }
 
 extension TimelineEntry {
