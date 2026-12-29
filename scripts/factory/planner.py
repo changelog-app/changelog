@@ -79,16 +79,6 @@ def revision(issue):
     return tuple(hashlib.sha256(issue[key].encode("utf-8")).hexdigest() for key in ("title", "body"))
 
 
-def retry_actor(author):
-    """aw_context actor for a recovery dispatch. gh-aw's role gate checks it, and github-actions[bot] (the Agent QA
-    judge's issue author) has no repo role: name the owner, as the judge and diagnose dispatches do (#303, #353
-    skipped at pre_activation, run 50023707175). Admission still checks the author's judge and QA runs."""
-    from .canary import ACTIONS_LOGIN
-    from .owner_identity import owner_login
-
-    return owner_login() if author == ACTIONS_LOGIN else author
-
-
 def retry_context(issue_number, actor):
     return {"item_type": "issue", "event_type": "issues", "item_number": str(issue_number),
             "repo": repository(), "actor": actor, "trigger_label": "factory-plan-retry"}
@@ -132,15 +122,12 @@ def admitted(actor: str, author: str, allowed_logins: frozenset[str]) -> bool:
 
 def admitted_issue(actor: str, issue: dict, allowed_logins: frozenset[str], runs=None) -> bool:
     """Allowlisted actor and author; the controller App on its exact canary, CodeQL or self-fix idea (a self-fix run
-    re-read through `runs(id)` when given); the Actions bot on an Agent QA judge idea whose runs verify through
-    `runs(id)` (judge ideas arrive only through planner recovery)."""
-    from .canary import ACTIONS_LOGIN, APP_LOGIN, verified
+    re-read through `runs(id)` when given)."""
+    from .canary import APP_LOGIN, verified
 
     author = (issue.get("user") or {}).get("login")
     if actor == author == APP_LOGIN:
         return verified(issue, runs)
-    if actor == author == ACTIONS_LOGIN:
-        return runs is not None and verified(issue, runs)
     return admitted(actor, author, allowed_logins)
 
 

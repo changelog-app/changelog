@@ -47,7 +47,7 @@ def load_cache(cache):
         return json.loads((cache / name).read_text())
     items = {int(k): v for k, v in read("items.json").items()}
     runs = {}
-    for name in ("runs-all.json", "runs-ci.yml.json", "runs-agent-qa.yml.json"):
+    for name in ("runs-all.json", "runs-ci.yml.json"):
         if (cache / name).exists():
             runs.update({int(k): v for k, v in read(name).items()})
     def folder(sub, pick=lambda v: v):

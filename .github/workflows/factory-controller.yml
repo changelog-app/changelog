@@ -124,7 +124,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 8
     permissions:
-      # actions: read = verify Agent QA judge runs behind factory:qa ideas.
+      # actions: read = re-read the failed run behind a self-fix idea.
       actions: read
       contents: read
       issues: read
@@ -159,7 +159,7 @@ jobs:
       # His idea, checked like Copilot's: `builder-restart` starts it.
       build: ${{ steps.verify.outputs.build }}
     permissions:
-      # actions: read = re-read a QA judge idea's judge and QA runs (same reads as assignment-plan).
+      # actions: read = re-read the failed run behind a self-fix idea (same reads as assignment-plan).
       actions: read
       issues: read
       pull-requests: read
@@ -248,7 +248,7 @@ jobs:
                   org, name = repo.split("/")
                   args = ["graphql", "-f", "query=" + query, "-f", "org=" + org,
                           "-f", "repo=" + name, "-F", "n=" + path.split(":")[1]]
-              # actions/runs/N: a QA judge idea's judge and QA runs (planner.admitted_issue; #303 23:14Z).
+              # actions/runs/N: the failed run a self-fix idea cites (planner.admitted_issue).
               elif path in (inventory, pulls) or re.fullmatch(
                     r"(?:issues|pulls|actions/runs)/[1-9]\d*|issues/[1-9]\d*/(?:comments|timeline)\?per_page=100", path):
                   args = (["--paginate", "--slurp"] if "per_page=" in path else []) + [f"repos/{repo}/{path}"]
@@ -1676,7 +1676,7 @@ jobs:
     timeout-minutes: 10
     concurrency: {group: factory-autonomy, cancel-in-progress: false}
     # checks: read = Swift CodeQL annotations of nightly `build` → CodeQL finding ideas.
-    # actions: write = daily Agent QA and nightly ci.yml dispatch on a sweep wake (ADR 0018; owner 2026-12-18).
+    # actions: write = nightly and full-suite ci.yml and daily model resolver dispatch on a sweep wake (owner 2026-12-18).
     permissions: {actions: write, checks: read, contents: read, issues: write, pull-requests: read}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1

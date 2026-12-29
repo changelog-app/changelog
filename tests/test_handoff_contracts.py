@@ -1,9 +1,8 @@
-"""Agent → verifier handoffs across the four gh-aw workflows, replayed from real outputs on Linux.
+"""Agent → verifier handoffs across the gh-aw workflows, replayed from real outputs on Linux.
 
 Factory review 2026-12-18 (before #388's model change): each handoff broke once in production. #384: the planner
-titled its header and the assign verifier wanted the bare line. #378/#389: a QA judge idea's grant failed to card
-and to re-read its runs. #410: a noisy log made every diagnosis `unknown`. Receipts: the decision writer and the
-assign verifier each spell the receipt. Fixtures in tests/handoff/ are real bot outputs from this public repo.
+titled its header and the assign verifier wanted the bare line. #410: a noisy log made every diagnosis `unknown`.
+Receipts: the decision writer and the assign verifier each spell the receipt. Fixtures in tests/handoff/ are real bot outputs from this public repo.
 """
 
 from pathlib import Path
@@ -11,14 +10,14 @@ import json
 import re
 import unittest
 
-from scripts.factory import canary, decisions, diagnose, planner, review
+from scripts.factory import decisions, diagnose, planner, review
 from tests.test_assignment_isolation import WORKFLOWS, load_workflow
 
 HERE = Path(__file__).parent / "handoff"
 ROOT = Path(__file__).parent.parent
 CONTROLLER = (WORKFLOWS / "factory-controller.yml").read_text()
 REPO, HEAD, BOT = "changelog-app/changelog", "a" * 40, {"id": 41898282, "login": "github-actions[bot]", "type": "Bot"}
-LOCKS = ("factory-planner", "factory-review", "factory-diagnose", "factory-qa-judge")
+LOCKS = ("factory-planner", "factory-review", "factory-diagnose")
 
 
 def fixture(name):
@@ -107,24 +106,6 @@ class HandoffContractTests(unittest.TestCase):
         for answer in (body, unknown):  # `unknown` names what the agent lacks; Copilot has the code (#679).
             self.assertTrue(diagnose.valid(answer, HEAD))
             self.assertIn("factory-diagnose-fix", self.repair["diagnosis_fix"]([comment(answer)], REPO, 7, HEAD, 17))
-
-    def test_qa_judge_idea_grants_whatever_model_the_footer_names(self):
-        # #303 (judge run 49703467727, QA run 49699068711): #378 never carded it; #389 failed to re-read its runs.
-        real = fixture("qa-judge-303.md")
-        runs = {49703467727: {"path": canary.JUDGE, "head_branch": "main", "event": "workflow_dispatch",
-                              "run_started_at": "2026-12-14T23:50:00Z", "updated_at": "2026-12-15T00:10:00Z"},
-                49699068711: {"path": canary.QA, "head_branch": "main"}}
-        def issue(body):
-            return {"user": BOT, "labels": [{"name": canary.QA_LABEL}], "title": "QA: Bottle huge amount", "body": body,
-                    "repository_url": f"https://api.github.com/repos/{REPO}", "created_at": "2026-12-15T00:00:00Z"}
-        footer = "model: gpt-6.2-astra, "
-        self.assertIn(footer, real)
-        for model in (footer, "", "model: claude-sonnet-5, ", "model: auto, "):  # #388 may change the footer's model.
-            with self.subTest(model=model):
-                body = real.replace(footer, model)
-                self.assertEqual(canary.qa_finding(issue(body), lambda run_id: runs[int(run_id)]), "Bottle huge amount")
-                self.assertTrue(planner.admitted_issue("github-actions[bot]", issue(body), frozenset(), lambda run_id: runs[int(run_id)]))
-        self.assertIn("(?:issues|pulls|actions/runs)/", CONTROLLER)  # #389: assign verify re-reads the runs.
 
     def test_decision_receipt_writer_matches_the_assign_verifier(self):
         writer = (ROOT / "scripts/factory/decisions.py").read_text()

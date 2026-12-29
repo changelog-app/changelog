@@ -137,7 +137,6 @@ class MacBuilderTests(unittest.TestCase):
                 self.assertEqual(proven(mac_builder.ui, "A/testB"), ["lint", "ui"])
                 self.assertLess(ran.index("QuickLogUITests"), ran.index("swiftlint"))  # As in ci-core.
                 python = [part for part in ran if str(part).startswith("tests.")]
-                self.assertIn("tests.test_agent_qa", python)  # #836: it reads docs/PRODUCT.md, and only Linux ran it.
                 loader = unittest.TestLoader()
                 loader.loadTestsFromNames(python)
                 self.assertEqual(loader.errors, [])

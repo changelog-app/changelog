@@ -65,21 +65,20 @@ class DecisionTests(unittest.TestCase):
     def reply(self, n, day, text, user=OWNER):
         self.source.append(comment(n, day, text, user=user))
 
-    def test_verified_judge_idea_gets_a_card_and_an_unverified_one_does_not(self):
+    def test_verified_factory_idea_gets_a_card_and_an_unverified_one_does_not(self):
         # #303: plan:posted + needs:decision since 11:14Z, no card: reconcile admitted allowlisted authors only.
-        from tests import test_agent_qa as qa
-        self.issue = {"number": 2, "user": qa.BOT, "title": "QA: Bottle in fl oz", "created_at": "2026-12-16T10:05:00Z",
-                      "body": qa.body().replace(qa.REPO, REPO), "repository_url": f"https://api.github.com/repos/{REPO}",
-                      "labels": [{"name": "plan:posted"}, {"name": "needs:decision"}, {"name": "factory:qa"}]}
-        runs = {f"repos/{REPO}/actions/runs/{n}": run for n, run in qa.RUNS.items()}
+        from tests import test_selffix as fix
+        idea, cited = fix.idea(number=2), f"repos/{REPO}/actions/runs/9"
+        self.issue = idea | {"labels": idea["labels"] + [{"name": "plan:posted"}, {"name": "needs:decision"}]}
+        runs = {cited: {"path": fix.s.CONTROLLER, "head_sha": fix.SHA_A, "conclusion": "failure"}}
         base = self.api
         self.api = lambda path, paginate=False: runs[path] if path in runs else base(path, paginate)
         self.poll()
         self.assertEqual([(method, path) for method, path, _ in self.writes], [("POST", "issues/2/comments")])
-        runs[f"repos/{REPO}/actions/runs/{qa.JUDGE_RUN}"] = qa.RUNS[qa.JUDGE_RUN] | {"head_branch": "feature"}
+        runs[cited] |= {"conclusion": "success"}
         self.poll()
         self.assertEqual(self.writes, [])
-        del runs[f"repos/{REPO}/actions/runs/{qa.JUDGE_RUN}"]
+        del runs[cited]
         with patch("builtins.print") as printed:
             self.poll()  # Unreadable run: skipped with a warning, never a card.
         self.assertEqual(self.writes, [])

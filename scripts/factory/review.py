@@ -48,7 +48,7 @@ SENSITIVE = (".github/*", "scripts/*", "tests/*", "supabase/*", "agents.md", "*/
                  "credential", "push")))
 PLAIN_PATH = re.compile(r"[\w./+-]{1,200}")
 # ci-core recompiles these from their prompts and fails on any difference.
-LOCKS = {f".github/workflows/factory-{name}.lock.yml" for name in ("planner", "review", "diagnose", "qa-judge")}
+LOCKS = {f".github/workflows/factory-{name}.lock.yml" for name in ("planner", "review", "diagnose")}
 EMPTY_BLOB = "e69de29bb2d1d6434b8b29ae775ad8c2e48c5391"
 BINDING_DOCS = ("docs/decisions/*", "docs/sync-design.md", "docs/threat-model.md")
 # Route posts this when the run ends without a usable verdict: admission acts now, not after WAIT (#223).
