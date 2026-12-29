@@ -120,6 +120,7 @@ class MacBuilderTests(unittest.TestCase):
                 (app / path).mkdir(parents=True)
             (app / "AppTests/Volumes.swift").write_text("@Suite(.serialized)\nstruct VolumeTests {\n}\n#if DEBUG\n  extension RingTests {\n// struct OldTests\n")
             (root / "look.swift").touch()
+            (app / "QuickLogUITests/A.swift").write_text("final class A: XCTestCase {\n  func testB() throws {\n")
             (app / "Packages/Core/Tests").mkdir(parents=True)
             (app / "Packages/Core/Tests/Sync.swift").write_text("struct SyncTests {\n}\n")
 
@@ -132,22 +133,16 @@ class MacBuilderTests(unittest.TestCase):
                     if command[0] == failing:
                         raise SystemExit(1)
                 with contextlib.suppress(SystemExit), contextlib.redirect_stdout(io.StringIO()), mock.patch.multiple(
-                        mac_builder, ROOT=root, APP=app, SAVE=root, sh=run, tree=lambda *_: "now", changed=lambda: changed,
+                        mac_builder, ROOT=root, APP=app, SAVE=root, sh=run, tree=lambda *_: "now", changed=lambda: changed, added=lambda: {"A/testB"},
                         read=lambda *command, **_: "AppTests/Volumes.swift\nAppTests/Gone.swift\nPackages/Core/Tests/Sync.swift" if command[0] == "git" else json.dumps({"passedTests": 1} | counts)):
                     command(*names)
                 return [name for name, mark in mac_builder.load()["passed"].items() if mark == "now"]
             with mock.patch.multiple(mac_builder, ROOT=root, STATE=root / "state.json"):
-                for names in ([], ["Timeline"], ["A", "A/testB"], ["A/testB", "QATour/QATourTests/testTour"],
-                              ["QATour/ShippedFlowsTests/testShippedFlows"], [f"{mac_builder.SHORT}()"], ["QATour/TabTitlesTour/testEvidence"]):
+                for names in ([], ["Timeline"], ["A", "A/testB"], ["A/testB()"], ["B/testB"]):  # All of them, or a name that would run nothing.
                     self.assertEqual((proven(mac_builder.ui, *names), ran), ([], []))
-                with self.assertRaisesRegex(SystemExit, "testShippedFlows can't finish here.*own short test.*builder build"):
-                    mac_builder.ui("A/testB", "QATour/ShippedFlowsTests/testShippedFlows")
-                self.assertEqual(proven(mac_builder.ui, mac_builder.SHORT), ["lint", "ui"])
-                self.assertIn(f"-only-testing:{mac_builder.SHORT}", ran)
-                self.assertIn(mac_builder.SHORT, json.loads((Path(__file__).parents[1] / "scripts/screenshot-sets/widget-redaction.json").read_text())["tests"])
                 self.assertEqual((proven(mac_builder.ui, "A/testB", changed=[".github/agent-qa/areas.json"]), ran), ([], []))  # #838
-                self.assertEqual(proven(mac_builder.ui, "A/testB", passedTests=0), ["lint"])
-                self.assertEqual(proven(mac_builder.ui, "A/testB"), ["lint", "ui"])
+                self.assertEqual(proven(mac_builder.ui, "A/testB", passedTests=0), ["lint", "build"])
+                self.assertEqual(proven(mac_builder.ui, "QuickLogUITests/A/testB"), ["lint", "build", "ui", "A/testB"])  # Every other test compiles too.
                 self.assertLess(ran.index("QuickLogUITests"), ran.index("swiftlint"))  # As in ci-core.
                 python = [part for part in ran if str(part).startswith("tests.")]
                 loader = unittest.TestLoader()
@@ -173,9 +168,9 @@ class MacBuilderTests(unittest.TestCase):
                     self.assertEqual((proven(command, name, failing="swiftlint"), "xcodebuild" in ran), ([], False))  # Before anything is built.
                     self.assertIn("lint", proven(command, name, linted="now"))
                     self.assertEqual(("swiftlint" in ran, "xcodebuild" in ran), (False, True))  # Once per state of the code.
-                self.assertEqual(proven(mac_builder.look), [])
+                self.assertEqual(proven(mac_builder.look), ["look"])
                 self.assertIn("BuilderLook.swift", ran)
-                self.assertEqual(list((app / "QuickLogUITests").iterdir()), [])
+                self.assertEqual([path.name for path in (app / "QuickLogUITests").iterdir()], ["A.swift"])
                 (app / mac_builder.SCRATCH).write_text("the app's own")
                 proven(mac_builder.look)
                 self.assertEqual((ran, (app / mac_builder.SCRATCH).read_text()), ([], "the app's own"))
@@ -193,8 +188,10 @@ class MacBuilderTests(unittest.TestCase):
                     mac_builder.finish()
                 return (root / "output").read_text().strip()
             (root / "AppTests").mkdir()
+            (root / "scripts/screenshot-sets").mkdir(parents=True)
+            (root / "scripts/screenshot-sets/widgets.json").write_text('{"paths": ["Widgets/"]}')
             (root / "AppTests/A.swift").write_text("struct ATests {}\n\nextension BTests {}\n\nenum Fixture {}\n")
-            with mock.patch.multiple(mac_builder, ROOT=root, APP=root, SAVE=root, OUT=root, STATE=root / "state.json"), \
+            with mock.patch.multiple(mac_builder, ROOT=root, APP=root, SAVE=root, OUT=root, STATE=root / "state.json", added=set), \
                     mock.patch.object(mac_builder, "tree", return_value="new"), mock.patch.dict("os.environ", env), \
                     mock.patch.object(mac_builder, "changed") as changed, contextlib.redirect_stdout(io.StringIO()):
                 proof = {"unit": "new", "ui": "new", "lint": "new"}
@@ -254,23 +251,197 @@ class MacBuilderTests(unittest.TestCase):
             (app / "App/View.swift").write_text("one")
             with mock.patch.multiple(mac_builder, ROOT=root, APP=app, SAVE=root, STATE=root / "state.json"):
                 for path, void in (("docs/PRODUCT.md", "lint"), ("docs/design/mockups/a.png", "lint"),
-                                   ("docs/design/pebble-tokens.json", "lint, unit, ui"),  # The unit tests read it.
+                                   ("docs/design/pebble-tokens.json", "lint, unit, look"),  # The unit tests read it.
                                    ("README.md", "lint"), ("scripts/screenshot-sets/a.json", "lint"),
-                                   ("QuickLogUITests/A.swift", "lint, ui"), ("QATour/A.swift", "lint, ui, build"), ("AppTests/A.swift", "lint, unit"),
-                                   ("Packages/Core/Tests/A.swift", "lint, unit"), ("App/A.swift", "lint, unit, ui")):
+                                   ("QuickLogUITests/A.swift", "lint, look, build"), ("QATour/A.swift", "lint, look, build"), ("AppTests/A.swift", "lint, unit"),
+                                   ("Packages/Core/Tests/A.swift", "lint, unit"), ("App/A.swift", "lint, unit, look")):
                     mac_builder.update(issue="7", pull="", merge="", passed={proof: mac_builder.tree(proof) for proof in ("lint", "unit", "ui", "build")})
                     mac_builder.done()
                     (app / path).parent.mkdir(parents=True, exist_ok=True)
                     (app / path).write_text("two")
                     with self.subTest(path=path), self.assertRaisesRegex(SystemExit, f"current code: {void}\\."):
                         mac_builder.done()
-                # Only a UI test or a list changed, like a picture the review misses: that test has to run, no unit test.
+                # Only an old UI test or a list changed: it has to compile, no unit test.
                 for command in (["reset", "-q"], ["clean", "-qfd", "-e", "QuickLogUITests", "-e", "scripts"]):
                     subprocess.run(["git", "-C", app, *command], check=True)
-                for pull, merge, missing in (("", "", "lint, ui"), ("8", "a" * 40, "lint, unit, ui"), ("", "a" * 40, "lint, ui")):  # Last: on top of #8.
+                for pull, merge, missing in (("", "", "lint, build"), ("8", "a" * 40, "lint, unit, build"), ("", "a" * 40, "lint, build")):  # Last: on top of #8.
                     mac_builder.update(pull=pull, merge=merge, passed={})
                     with self.assertRaisesRegex(SystemExit, f"current code: {missing}\\."):
                         mac_builder.done()
+
+    def test_only_the_ideas_own_screen_tests_run(self):
+        # Owner 2026-12-29 (ADR 0025): old ones run on `main` alone. In #798 they took 145 of 229 minutes.
+        def swift(*names):
+            return "extension Shots {\n" + "".join(f"  func {name}() throws {{\n    try open({name[4:]})\n  }}\n\n" for name in names) + "}\n"
+        with tempfile.TemporaryDirectory() as folder, contextlib.redirect_stdout(io.StringIO()):
+            root, app = Path(folder), Path(folder) / "app"
+            git = ["git", "-C", app, "-c", "user.name=t", "-c", "user.email=t@example.com"]
+            subprocess.run(["git", "init", "-q", app], check=True)
+            boards, editor = mac_builder.BOARDS, "WidgetScreenshotTests/testQuickLogEditor"
+
+            def write(**files):
+                for name, text in files.items():
+                    path = app / name.replace("__", "/")
+                    path = path if path.suffix else path.with_suffix(".swift")
+                    path.parent.mkdir(parents=True, exist_ok=True)
+                    path.write_text(text)
+
+            def reset():
+                subprocess.run([*git, "reset", "-q", "--hard"], check=True)
+                (root / "pull.diff").unlink(missing_ok=True)
+                state = {name: mark for name, mark in mac_builder.load().items() if name not in ("failed", "old")}
+                (root / "state.json").write_text(json.dumps(state | {"issue": "7", "pull": "", "merge": "", "passed": {}}))
+
+            def refused(*names):
+                """Which of these `ui` refuses, each on its own."""
+                out = []
+                for name in names:
+                    try:
+                        mac_builder.ui(name)
+                    except SystemExit as error:
+                        self.assertRegex(str(error), "(?s)run only on `main`.*adapted, not run.*own short test")
+                        out.append(name)
+                return out
+
+            def missing():
+                """What `done` still wants once lint and unit tests have passed."""
+                state = mac_builder.load()["passed"]
+                mac_builder.update(passed=state | {name: mac_builder.tree(name) for name in ("lint", "unit")})
+                try:
+                    mac_builder.done()
+                except SystemExit as error:
+                    return re.search("current code: (.*)\\.", str(error))[1].split(", ")
+                return []
+            (root / "pull-request.md").write_text(f"{TITLE}\n\n{TEXT}\n")
+            sets = Path(__file__).parents[1] / "scripts/screenshot-sets/widgets.json"
+            with mock.patch.multiple(mac_builder, ROOT=root, APP=app, SAVE=root, STATE=root / "state.json", test=mock.DEFAULT, lint=mock.DEFAULT) as ran:
+                ran["test"].side_effect = lambda *_, whole=False: whole and mac_builder.passed(mac_builder.tree("build"), "build")
+                write(QuickLogUITests__Shots=swift("testTimeline", "testToday", "testTrends"), App__A="1", Widgets__A="1", App__QAHooks="1",
+                      QuickLogUITests__Widget="class WidgetScreenshotTests: X {\n  func testWidgetBoards() throws {\n  func testQuickLogEditor() throws {\n",
+                      QATour__Tour="final class Tour: X {\n  func testTour() throws {\n", **{"scripts__screenshot-sets__widgets.json": sets.read_text()})
+                subprocess.run([*git, "add", "-A"], check=True)
+                subprocess.run([*git, "commit", "-q", "-m", "base"], check=True)
+                old = ["Shots/testTimeline", "Shots/testToday", "Shots/testTrends", editor, "Tour/testTour"]
+                reset()
+                write(App__A="2", App__QAHooks="2")
+                self.assertEqual(refused(*old, boards), [*old, boards])
+                self.assertEqual(missing(), ["look"])  # Nobody sees it, or an old pull request without a test of its own.
+                (root / "look.swift").write_text("func testLook() throws { try testTimeline() }")
+                with self.assertRaisesRegex(SystemExit, "Shots/testTimeline: not a test this idea adds"):
+                    mac_builder.look()
+                (root / "look.swift").write_text("func testLook() throws { try shoot(app) }")
+                mac_builder.look()
+                self.assertEqual(missing(), [])
+                # Adapted, renamed and moved ones stay old, also next to a new one.
+                write(QuickLogUITests__Shots=swift("testTimeline", "testMain").replace("open", "start").replace("start(Main)", "open(Today)"), QuickLogUITests__Own=swift("testTrends", "testOwn"))
+                self.assertEqual(refused("Shots/testTimeline", "Shots/testMain", "Shots/testTrends", "Shots/testOwn"),
+                                 ["Shots/testTimeline", "Shots/testMain", "Shots/testTrends"])
+                self.assertEqual(ran["test"].call_args, mock.call("QuickLogUITests/Shots/testOwn", whole=True))
+                self.assertEqual(missing(), [])
+                write(QuickLogUITests__Second=swift("testSecond"))  # Each new one has to pass, not only the last command.
+                self.assertEqual(missing(), ["Shots/testSecond", "build"])  # The one in a file of its own stays proven.
+                write(QuickLogUITests__Second=swift("testSecond").replace("open(Second)", "testTimeline()"))
+                with self.assertRaisesRegex(SystemExit, "error: Shots/testTimeline: not a test"):  # Nor through a new one.
+                    mac_builder.ui("Shots/testSecond")
+                (app / "QuickLogUITests/Second.swift").unlink()
+                write(QuickLogUITests__Deep__Second=swift("testSecond"), QATour__New="final class New: X {\n  func testTour() throws {\n")
+                mac_builder.ui("Shots/testOwn", "Shots/testSecond")
+                self.assertEqual(missing(), [])
+                # Renamed on its way to another file, or further down in its own: old. What does something else is new.
+                walk = "    let app = try open()\n    app.buttons[\"Log\"].tap()\n    XCTAssert(app.staticTexts[\"Saved\"].exists)\n    try shoot(app)\n"
+                for name in ("Shots", "Own"):
+                    (app / f"QuickLogUITests/{name}.swift").unlink()
+                subprocess.run([*git, "checkout", "-q", "."], check=True)
+                write(QuickLogUITests__Long=swift("testLong", "testLast").replace("    try open(Long)\n", walk))
+                subprocess.run([*git, "add", "-A"], check=True)
+                subprocess.run([*git, "commit", "-q", "-m", "long"], check=True)
+                moved = swift("testMoved").replace("    try open(Moved)\n", walk.replace("Saved", "Kept"))
+                write(QuickLogUITests__Long=swift("testLast"), QuickLogUITests__Own=moved + swift("testOwn"))
+                self.assertEqual(refused("Shots/testMoved", "Shots/testOwn"), ["Shots/testMoved"])
+                write(QuickLogUITests__Long=swift("testLast") + moved, QuickLogUITests__Own=swift("testOwn"))
+                self.assertEqual(refused("Shots/testMoved", "Shots/testOwn"), ["Shots/testMoved"])
+                write(QuickLogUITests__Second="class Other: X {\n  func testTimeline() throws {\n")  # Same name in another class.
+                self.assertEqual(refused("Other/testTimeline", "Shots/testTimeline"), ["Shots/testTimeline"])
+                (app / "QuickLogUITests/Own.swift").unlink()
+                for name in ("QuickLogUITests/Second.swift", "QuickLogUITests/Deep/Second.swift", "QATour/New.swift"):
+                    (app / name).unlink()
+                reset()
+                write(QATour__Tour="final class Tour: X {\n  func testTour() async throws {\n", QuickLogUITests__Shots=swift("testTimeline", "testToday", "testTrends", ).replace("open", "start"))
+                self.assertEqual(missing(), ["build"])  # Only adapted: it has to compile.
+                reset()
+                for change in ({"Widgets__A": "2"}, {"Shared__CareFace": "2"}):
+                    write(**change)
+                    self.assertEqual(missing(), [boards])
+                    write(QuickLogUITests__Own=swift("testOwn"))  # Next to the idea's own, not instead.
+                    self.assertEqual(missing(), ["Shots/testOwn", boards, "build"])
+                    mac_builder.ui("Shots/testOwn")
+                    self.assertEqual((missing(), refused(boards, editor), missing()), ([boards], [editor], []))
+                    write(QuickLogUITests__Own=swift("testOwn").replace("open", "start"))  # The boards don't read it.
+                    self.assertEqual(missing(), ["Shots/testOwn", "build"])
+                    (app / "QuickLogUITests/Own.swift").unlink()
+                    reset()
+                    (app / "Shared/CareFace.swift").unlink(missing_ok=True)
+                # A fix: the pull request's own test runs, moved, renamed or edited too, and its boards may. `main` has a new test and dropped
+                # one that this branch still has: both are old.
+                reset()
+                write(QuickLogUITests__Own=swift("testOwn"), QuickLogUITests__Main=swift("testFromMain"))
+                (root / "pull.diff").write_text("diff --git a/Shared/CareFace.swift b/Shared/CareFace.swift\n")
+                subprocess.run([*git, "add", "-A"], check=True)
+                subprocess.run([*git, "commit", "-q", "-m", "pull"], check=True)
+                (root / "fix.md").write_text("fix(today): keep the row\n")
+                before = {name: ["try open()"] for name in (*old, boards, "Shots/testLong", "Shots/testLast")}
+                mac_builder.update(pull="8", merge="a" * 40, conflicts=[], old=before | {"Shots/testFromMain": []})
+                self.assertEqual(refused("Shots/testFromMain", *old), ["Shots/testFromMain", *old])
+                write(App__A="3")
+                self.assertEqual((missing(), refused(boards), missing()), (["Shots/testOwn"], [], ["Shots/testOwn"]))  # The boards don't stand in for it.
+                mac_builder.ui("Shots/testOwn")
+                self.assertEqual(missing(), [])
+                for change in ({"Own": swift("testOwn").replace("() throws", "() async throws")}, {"Own": "", "Moved": swift("testOwn")},
+                               {"Moved": swift("testNamed")}):
+                    write(**{f"QuickLogUITests__{name}": text for name, text in change.items()})
+                    mine = "Shots/testNamed" if "testNamed" in str(change) else "Shots/testOwn"
+                    self.assertEqual((missing(), refused(mine, *old), missing()), ([mine, "build"], old, []))
+                # `main`'s new test, renamed after the merge: still old. A comment is no call.
+                write(QuickLogUITests__Main=swift("testAgain").replace("Again", "FromMain", 2).replace("testFromMain", "testAgain"),
+                      QuickLogUITests__Moved=swift("testNamed").replace("    try", "    // Like testToday(), but\n    try"))
+                self.assertEqual(refused("Shots/testAgain", "Shots/testNamed"), ["Shots/testAgain"])
+                subprocess.run([*git, "checkout", "-q", "QuickLogUITests/Main.swift"], check=True)
+                mac_builder.update(old={})
+                with self.assertRaisesRegex(SystemExit, "can't tell which screen tests are old"):
+                    mac_builder.ui("Shots/testNamed")
+                state = mac_builder.load()
+                state.pop("old")
+                (root / "state.json").write_text(json.dumps(state))
+                # A repair of a red `main`: all that failed there, nothing else.
+                reset()
+                failed = ["Shots/testToday", "Tour/testTour", editor, "Gone/testGone"]
+                mac_builder.update(failed=failed)
+                write(App__A="4")
+                self.assertEqual(missing(), ["Shots/testToday", "Tour/testTour", editor])
+                self.assertEqual(refused("Shots/testToday", "Shots/testTimeline", f"QuickLogUITests/{editor}"), ["Shots/testTimeline"])
+                self.assertEqual(missing(), ["Tour/testTour"])
+                mac_builder.ui("QATour/Tour/testTour")
+                self.assertEqual((missing(), ran["test"].call_args), ([], mock.call("QATour/Tour/testTour", whole=True)))
+                subprocess.run([*git, "checkout", "-q", "App/A.swift"], check=True)
+                write(QuickLogUITests__Shots=swift("testTimeline", "testTrends"))  # Dropping the test that failed is no repair.
+                self.assertEqual(missing(), ["Shots/testToday", "Tour/testTour", editor, "build"])
+                subprocess.run([*git, "checkout", "-q", "."], check=True)
+                write(**{"project.yml": "a repair without app code"})
+                self.assertEqual(missing(), ["Shots/testToday", "Tour/testTour", editor])
+                (app / "project.yml").unlink()
+                write(**{"scripts__screenshot-sets__widgets.json": '{"paths": []}'})  # Only a list, or nothing at all.
+                self.assertEqual(missing(), ["Shots/testToday", "Tour/testTour", editor])
+                subprocess.run([*git, "checkout", "-q", "."], check=True)
+                (root / "fix.md").write_text("fix(today): keep the row\n")
+                mac_builder.update(pull="8")
+                mac_builder.ui("Shots/testToday")
+                self.assertEqual(missing(), ["Tour/testTour", editor])
+                mac_builder.ui("Tour/testTour", editor)
+                self.assertEqual(missing(), [])
+                mac_builder.update(pull="", passed={})
+                write(Widgets__A="5")
+                mac_builder.update(failed=["SyncConfigTests/testUnit"], passed={})  # Only a unit test failed: no old screen test, the boards neither.
+                self.assertEqual((missing(), refused(boards)), (["look"], [boards]))
 
     def test_an_edited_tour_only_has_to_compile(self):
         with tempfile.TemporaryDirectory() as folder, contextlib.redirect_stdout(io.StringIO()):
@@ -1073,6 +1244,8 @@ class MacBuilderTests(unittest.TestCase):
         self.assertEqual(opened(number="8", pull=same, now="open", labels=["factory:halt"])[0], [])
 
     def test_brief_refuses_other_commits_runs_and_authors(self):
+        failed = []
+
         def brief(compare="behind", path=".github/workflows/mac-builder.yml", branch="main", author=mac_builder.OWNER, held=None, pulls=(), refs=(), made=(), runs=(), state="open", labels=(), **env):
             answers = {
                 "mac-builder.yml/runs": {"workflow_runs": runs},
@@ -1086,13 +1259,13 @@ class MacBuilderTests(unittest.TestCase):
                 return json.dumps(next(answers[key] for key in ("timeline", "comments", "compare", "mac-builder.yml/runs", "actions", "issues/722", *answers) if key in args[-1]))
             env = {"GH_REPO": "o/r", "ISSUE": "722", "BASE": "a" * 40, "MAIN": "b" * 40, "UNTIL": "", "RESUME": "5",
                    "GITHUB_RUN_ID": "9", "ALLOWED_AUTHORS": '["me"]'} | env
-            with tempfile.TemporaryDirectory() as folder, mock.patch.object(mac_builder, "ROOT", Path(folder)), \
-                    mock.patch.object(mac_builder, "read", read), \
+            with tempfile.TemporaryDirectory() as folder, mock.patch.multiple(mac_builder, ROOT=Path(folder), STATE=Path(folder, "state.json"), read=read), \
                     mock.patch.dict("os.environ", env | {"GITHUB_OUTPUT": f"{folder}/out"}), \
                     mock.patch("scripts.factory.assignment.builder_base", return_value=(held, None)) as check, \
                     mock.patch.object(mac_builder, "carried", return_value=""), \
                     contextlib.redirect_stdout(io.StringIO()):
                 mac_builder.brief()
+                failed[:] = mac_builder.load().get("failed", [])
                 check.assert_called_once_with("o/r", 722, frozenset(["me"]), "")
                 return (Path(folder) / "brief.md").read_text(), Path(folder, "out").read_text().splitlines()[:3]
         text, out = brief()
@@ -1141,13 +1314,14 @@ class MacBuilderTests(unittest.TestCase):
         # The App's repair of a red `main` (ADR 0026): never by its author alone. The proof itself: test_factory_assignment.
         with self.assertRaisesRegex(SystemExit, "not trusted"):
             brief(author=mac_builder.FACTORY_APP)
-        for answer in (("gone", ""), ("", "- build, App/A.swift:4: broken")):
+        for answer in (("gone", ""), ("", "- build, App/A.swift:4: broken\n- ci-ios-screens: Tests failed: Shots.testToday, Shots.testA.")):
             with mock.patch("scripts.factory.assignment.failing", return_value=answer) as asked:
                 if answer[0]:
                     with self.assertRaisesRegex(SystemExit, "#722 waits: the job that failed has passed"):
                         brief(author=mac_builder.FACTORY_APP, labels=["factory:unblocker"])
                 else:
                     self.assertIn("# What fails on `main`\n\n- build, App/A.swift:4: broken", brief(author=mac_builder.FACTORY_APP, labels=["factory:unblocker"])[0])
+                    self.assertEqual(failed, ["Shots/testA", "Shots/testToday"])  # What `ui` lets run and `done` asks for.
                 self.assertEqual(asked.call_args.args[2:], (frozenset(["me"]), "a" * 40, False))
         for others in ([run(8, 722)], [run(8, 722, 2)], [run(8, 722, status="queued"), run(7, 6)]):
             with self.assertRaisesRegex(SystemExit, "another run works on #722"):
@@ -1211,12 +1385,17 @@ class MacBuilderTests(unittest.TestCase):
                 path.mkdir(parents=True)
             git("init", "-q", "--bare", at=remote)
             git("init", "-q", "-b", "main")
+            (work / "QuickLogUITests").mkdir()
+            screens = "class A: X {{\n  func {}() throws {{\n    try walk()\n  }}\n}}\n".format
+            (work / "QuickLogUITests/A.swift").write_text(screens("testDropped"))
             commit("a.swift", "one\n")
             commit("tool.py", "".join(f"line {n}\n" for n in range(20)))
             git("checkout", "-q", "-b", "mac-builder/722-1")
             commit("tool.py", (work / "tool.py").read_text().replace("line 9", "the idea's line"))
+            (work / "QuickLogUITests/B.swift").write_text(screens("testOwn"))
             head = commit("b.swift", "the idea\n")
             git("checkout", "-q", "main")
+            (work / "QuickLogUITests/A.swift").write_text(screens("testNewer"))
             commit("c.swift", "newer main\n")
             git("push", "-q", remote, "main", "mac-builder/722-1")
 
@@ -1262,11 +1441,13 @@ class MacBuilderTests(unittest.TestCase):
                 def read(*args):
                     clock[0] += timedelta(minutes=1)
                     return json.dumps(answers[args[-1].removeprefix("repos/o/r/").split("?")[0]])
-                with mock.patch.object(mac_builder, "ROOT", root / "pilot"), mock.patch.dict("os.environ", env), \
+                with mock.patch.multiple(mac_builder, ROOT=root / "pilot", STATE=root / "pilot/state.json"), mock.patch.dict("os.environ", env), \
                         mock.patch.object(mac_builder, "read", read), mock.patch.object(mac_builder, "datetime", SimpleNamespace(now=lambda _: clock[0], fromisoformat=datetime.fromisoformat)), \
                         mock.patch("scripts.factory.diagnose.failures", return_value=failed), contextlib.redirect_stdout(io.StringIO()):
                     mac_builder.brief()
                 self.assertFalse((root / "pilot/history").exists())
+                # Which screen tests are old: those of `main`, and those it dropped since that this branch still has.
+                self.assertEqual(json.loads((root / "pilot/state.json").read_text())["old"], {"A/testNewer": [], "A/testDropped": ["try walk()"]})
                 self.assertNotIn("is merged already", (root / "pilot/brief.md").read_text())  # This one may have the whole rest.
                 return (root / "pilot/brief.md").read_text().split("# Pull request #8 has this idea already", 1)[1]
             notes = [{"path": "AppTests/B.swift", "start_line": 3, "title": "testRow()", "message": "is\n1, not 2"},
