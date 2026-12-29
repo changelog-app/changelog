@@ -1,6 +1,7 @@
-import Core
 import Foundation
 import Testing
+
+@testable import Core
 
 @MainActor
 struct AccountJournalFilesTests {
@@ -47,6 +48,23 @@ struct AccountJournalFilesTests {
     #expect(reopened.entries.count == 1)
     await publisher.finishPublication()
     #expect(try CareWidgetFile.read(in: widget) != nil)
+  }
+
+  @Test(arguments: [true, false])
+  func eraseAlsoDropsTheLogFromMemory(erase: Bool) async throws {
+    let directory = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: directory) }
+    let journal = Journal(url: directory.appending(path: "CareJournal/events.jsonl"))
+    let store = QuickLogStore(
+      source: .local(journal), widgetPublisher: .discarding,
+      accountFiles: AccountJournalFiles(directory: directory) {})
+    await store.refresh()
+    #expect(await store.save(.diaper(.wet)))
+    #expect(await journal.replayCache?.history.events.count == 1)
+    try await store.cleanUpAccount(eraseThisIPhone: erase)
+    #expect(await (journal.replayCache == nil) == erase)
+    #expect(await (journal.foldCache == nil) == erase)
+    #expect(store.entries.isEmpty == erase)
   }
 
   @Test func eraseDrainsQueuedWidgetWritesAndRejectsLatePublication() async throws {

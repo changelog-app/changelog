@@ -6,7 +6,7 @@ extension Journal {
     _ event: CareEvent, expecting value: Entry?, events: [CareEvent]
   ) throws -> AppendOutcome? {
     lazy var instant = now()
-    lazy var timeline = Timeline(events: events, now: instant)
+    lazy var timeline = timeline(of: events, now: instant)
     lazy var currentTime = CareEvent.roundedDate(instant)
     switch event.kind {
     case .growth(let measurement):

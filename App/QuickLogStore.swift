@@ -23,6 +23,7 @@ final class QuickLogStore {
   var recentSyncSaves: [UUID: Date] = [:]
   @ObservationIgnored var syncTask: Task<Void, Never>?
   private(set) var timeline = Timeline(events: [])
+  private(set) var observedIDs: [UUID: [UUID]] = [:]
   var pendingRemovals: [UUID: PendingRemoval] = [:]
   @ObservationIgnored var removalSequence: UInt = 0
   @ObservationIgnored var lastOfferedRemoval: UInt = 0
@@ -107,9 +108,7 @@ final class QuickLogStore {
       }
       newerNotice.entries = snapshot?.history.newerEntries
       if let snapshot {
-        events = snapshot.history.events
-        timeline = snapshot.timeline
-        summary = snapshot.summary
+        assign(snapshot)
         phase = .ready
       } else {
         unavailable()
@@ -174,7 +173,7 @@ final class QuickLogStore {
       let (result, snapshot) = try await Self.commitPastFeed(
         start: start, stop: stop, recovering: recovering, journal: journal, publisher: publisher)
       if let snapshot {
-        project(snapshot.history)
+        project(snapshot)
         // Use the start's "Feed saved" banner without offering to undo the stop.
         confirm(start)
         queueSync()
@@ -240,6 +239,13 @@ final class QuickLogStore {
 
   func clearSummary() { summary = nil }
 
+  private func assign(_ snapshot: RestoredSnapshot) {
+    events = snapshot.history.events
+    timeline = snapshot.timeline
+    observedIDs = snapshot.observedIDs
+    summary = snapshot.summary
+  }
+
   func unavailable() {
     phase = .unavailable
     show(.unreadable)
@@ -265,7 +271,7 @@ extension QuickLogStore {
     catchUpFailed = false
     eraseGeneration = UUID()
     show(nil)
-    project(([], .none))
+    project(RestoredSnapshot(([], .none)))
   }
 
   func finish(
@@ -338,13 +344,11 @@ extension QuickLogStore {
     return true
   }
 
-  func project(_ history: JournalRead) {
+  func project(_ snapshot: RestoredSnapshot) {
     // Archive can shrink the real journal before the first live pass.
-    guard session == nil || history.events.count >= events.count else { return }
-    newerNotice.entries = history.newerEntries
-    events = history.events
-    timeline = Timeline(events: events)
-    summary = Summary(timeline: timeline)
+    guard session == nil || snapshot.history.events.count >= events.count else { return }
+    newerNotice.entries = snapshot.history.newerEntries
+    assign(snapshot)
     reconcileUndo()
   }
 
