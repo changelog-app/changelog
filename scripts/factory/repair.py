@@ -4,9 +4,15 @@ from datetime import datetime, timezone
 import json
 import os
 import re
+from pathlib import Path
+import subprocess
 import sys
+import tempfile
 
+from scripts import mac_builder
+from scripts.ci_paths import built, hit
 from . import guardrail_report, parking
+from .assignment import SOURCE
 from .watchdog import api, read, write_json
 
 SHA = re.compile(r"[a-f0-9]{40}")
@@ -26,6 +32,19 @@ def inspect(rows, operation):
             number = row.get("number") if isinstance(row, dict) else None
             item = f"#{number}" if type(number) is int and number > 0 else "item"
             print(f"::warning::Skipping unverifiable {item} ({type(error).__name__}).")
+
+
+def for_mac(request, pr, repo):
+    """Whether the Mac builder solves the conflict of its own pull request with `main`: only if both changed an app source file (ADR 0026)."""
+    if not built(pr) or request("GET", f"pulls/{positive(pr['number'])}")["mergeable_state"] != "dirty":
+        return False
+    head, base = pr["head"]["sha"], request("GET", "commits/main")["sha"]
+    try:
+        with tempfile.TemporaryDirectory() as store:
+            _, files, _, wrong = mac_builder.merge(mac_builder.history(repo, Path(store), head, base), head, base)
+    except subprocess.SubprocessError:
+        raise RuntimeError("Git could not merge") from None  # The next pass tries again.
+    return not wrong and any(hit(path, SOURCE) for path in files)
 
 
 def main(mode):
@@ -56,7 +75,7 @@ def main(mode):
             lambda item: parking.resume_pr(repo, item))
     inspect(api(root + "/issues?state=open&labels=factory%3Astalled&per_page=100", paginate=True),
             lambda item: parking.resume_stalled(repo, item))
-    checked = []
+    checked, conflicts = [], []
     def stop(pr):
         if not guardrail_report.eligible(pr, repo, allowed):
             # A parked recovery head still gets its runner-starved jobs re-run (#605, 2026-12-23).
@@ -72,6 +91,8 @@ def main(mode):
         else:
             hold = guardrail_report.reconcile_red(request, pr, repo, allowed, log)
         if SHA.fullmatch(head):
+            if for_mac(request, pr, repo):
+                conflicts.append([n, head])
             # Held (CI infra or a known flake): repair starts no round for it. `compile` still gets one, `running`
             # only for a red ci-core.
             checked.append([n, head, hold] if hold else [n, head])
@@ -83,6 +104,8 @@ def main(mode):
     if checked and os.environ.get("CHECK_REPAIR_HEALTH") == "true":
         with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as output:
             print("checked=" + json.dumps(checked, separators=(",", ":")), file=output)
+            if conflicts:
+                print("conflicts=" + json.dumps(conflicts, separators=(",", ":")), file=output)
 
 
 if __name__ == "__main__":

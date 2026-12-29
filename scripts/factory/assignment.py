@@ -372,7 +372,7 @@ def ready(read, pull, idea, own):
 
 def start_on(read, issue, plan, issues, pulls, busy, stands, given=""):
     """Where a Mac build of this idea starts. Decided here alone: `select` asks before it starts one, the build itself on Linux and again
-    on its Mac (ADR 0026). (why it waits, None) or (None, base). Base: None = newest `main`; the open pull request that is the only
+    on its Mac (ADR 0026). (why it waits, None), (why, the pull request it could stand on if that didn't conflict with `main`) or (None, base). Base: None = newest `main`; the open pull request that is the only
     thing in its way; its own build in `standing`, whose pull request underneath has merged. `given`: the branch this run stands on
     already. It stays, whatever happened to that pull request, as long as it is open and nothing else came in the way. A repair of a red
     `main` starts from `main` or waits: its proof is about `main`, not about work that hasn't merged."""
@@ -386,7 +386,9 @@ def start_on(read, issue, plan, issues, pulls, busy, stands, given=""):
         rest = idea and {k: files for k, files in busy.items() if k not in (pull["number"], idea["number"])}
         if (idea and idea["number"] != n and blockers <= {idea["html_url"]} and not held(read, issue, plan, rest)
                 and (pull["head"]["ref"] == given or ready(read, pull, idea, stands.get(idea["number"])))):
-            return None, pull
+            # GitHub's answer, if it has one yet. The build merges both itself before it asks for a Mac.
+            clash = pull["head"]["ref"] != given and read(f"pulls/{pull['number']}").get("mergeable") is False
+            return f"it would be built on top of #{pull['number']}, which conflicts with `main`" if clash else None, pull
     return why, None
 
 
@@ -470,10 +472,13 @@ def select(repo, allowed):
     # Until its first build. No answer: it waits, and nobody is told.
     repairs = {i["number"]: (unrecorded(read, failing, read, i, allowed) or ("unknown",))[0] for i in issues
                if starts and red_idea(i) and not labels(i) & STOP and unrecorded(read, had_build, read, i) is False}
-    with open(os.environ.get("GITHUB_OUTPUT", os.devnull), "a") as out:  # `builder-restart` says both on the ideas.
-        print("dropped=" + json.dumps([[n, own["run"], own["on"]["number"]] for n, own in (stands or {}).items() if own["dropped"]]), file=out)
-        print("waits=" + json.dumps([[n, why, WAITS[why]] for n, why in repairs.items() if WAITS.get(why) and why != "plan"]
-                                    + (unrecorded(read, left, issues, pulls, allowed, repo) or [])), file=out)
+    told = [[n, why, WAITS[why]] for n, why in repairs.items() if WAITS.get(why) and why != "plan"] + (
+        unrecorded(read, left, issues, pulls, allowed, repo) or [])
+
+    def tell(**said):  # `builder-restart` says both on the ideas.
+        with open(os.environ.get("GITHUB_OUTPUT", os.devnull), "a") as out:
+            print(*(f"{name}={json.dumps(rows)}" for name, rows in said.items()), sep="\n", file=out)
+    tell(dropped=[[n, own["run"], own["on"]["number"]] for n, own in (stands or {}).items() if own["dropped"]], waits=told)
     # FIFO; an unblocker jumps the line.
     for issue in sorted(issues, key=lambda i: (UNBLOCKER not in labels(i), i["created_at"], i["number"])):
         n, sha = issue["number"], majors.get(issue["number"])
@@ -491,7 +496,10 @@ def select(repo, allowed):
             if not (type(n) is int and n > 0):
                 raise ValueError("invalid issue number")
             if not update:
-                why, _ = unrecorded(read, start_on, read, issue, grant["plan"], issues, pulls, busy(), stands) or ("nobody can tell what is in its way", None)
+                why, on = unrecorded(read, start_on, read, issue, grant["plan"], issues, pulls, busy(), stands) or ("nobody can tell what is in its way", None)
+                if why and on:  # GitHub takes the last line of an output.
+                    told.append([n, f"under{on['number']}", why])
+                    tell(waits=told)
                 if not why:
                     own = stands.get(n)
                     if unrecorded(read, had_build, read, issue, own["run"] if own and not own["opened"] else 0) is not False:

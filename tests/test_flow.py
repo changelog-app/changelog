@@ -445,6 +445,10 @@ class BuilderTests(unittest.TestCase):
         self.assertEqual(flow.Flow(s, NOW).step(1), ("Stopped, needs a look by hand", flow.ts(t(8))))
         s["events"][1].append(said(t(8, 1), "No Mac starts on this.\n\n<!-- factory-repair-waits:v1:moved -->"))
         self.assertEqual(flow.Flow(s, NOW).step(1)[0], "Planned, the factory checks when it can start")
+        s["events"][1].append(said(t(8, 2), "This idea waits.\n\n<!-- factory-repair-waits:v1:under3 -->"))  # A build on top of #3, in conflict.
+        for state, says in (("open", "Waits for #3 to merge, which conflicts with main"), ("closed", "Planned, the factory checks when it can start")):
+            s["items"][3] = item(3, pr=True, head="mac-builder/7-800") | {"state": state}
+            self.assertEqual(flow.Flow(s, NOW).step(1)[0], says)
         s = built_on_a_mac(state="open") | {"pushed": {"mac-builder/1-900": None}}
         s["items"][2]["merged"] = None  # Closed: its branch is still there.
         self.assertEqual(flow.Flow(s, NOW).stage(1), "Planned")

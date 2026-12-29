@@ -379,6 +379,7 @@ jobs:
     concurrency: {group: factory-red-rounds, cancel-in-progress: false}
     outputs:
       checked: ${{ steps.stop.outputs.checked }}
+      conflicts: ${{ steps.stop.outputs.conflicts }}
     permissions:
       contents: read
       issues: write
@@ -443,6 +444,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           COMMENT_TOKEN: ${{ secrets.GH_AW_AGENT_TOKEN }}
           CHECKED: ${{ needs.stop.outputs.checked }}
+          CONFLICTS: ${{ needs.stop.outputs.conflicts }}
           # Owner 2026-12-28 (from chat): off until one fix round started by hand has worked. Only `on` turns it on.
           BUILDER_FIXES: ${{ vars.MAC_BUILDER_FIXES }}
           FACTORY_OWNER_LOGIN: ${{ vars.FACTORY_OWNER_LOGIN || 'kivarsha' }}
@@ -937,8 +939,9 @@ jobs:
           def app_round(pr, repo, allowed, owner, token, starts, held=None):
               """Everything but a design. The builder's own pull request gets a fix round (owner 2026-12-28, from chat): after a
               must-fix, a failed check or a conflict, once per version, two per pull request. The builder starts with his token,
-              because only his account may start it; it checks everything again itself. A conflict alone costs no Mac: Copilot
-              merges `main`, and the pull request's own round runs the unit tests on the result. That is all Copilot does here (owner
+              because only his account may start it; it checks everything again itself. A conflict alone, outside app source
+              (`repair.for_mac`), costs no Mac: Copilot merges `main`, and the pull request's own round runs the unit tests on
+              the result. In app source someone has to run the app. That merge is all Copilot does here (owner
               2026-12-29, ADR 0026): with no round to start, the pull request is held and says so."""
               idea, n, head = built(pr, repo, allowed), positive(pr["number"]), pr["head"]["sha"]
               root = f"repos/{repo}"
@@ -990,9 +993,10 @@ jobs:
               # Under way: a start GitHub doesn't list yet, or a build that got no Mac and starts again within minutes (builder-restart).
               fresh = head in dict(spent) and now - max(t for t in (dict(spent)[head], *(stamp(r["updated_at"]) for r in own)) if t) < timedelta(hours=1)
               working = any(r["status"] != "completed" for r in own)
+              ask = reason == CONFLICT and [n, head] not in json.loads(os.environ.get("CONFLICTS") or "[]")
               # The builder doesn't take a conflict outside app files; Copilot takes any. No literal mention: admission would read it
               # as a request and wait for a session.
-              by_hand = ("Mention Copilot in a comment here and ask it to merge `main` and resolve the conflicts." if reason == CONFLICT else
+              by_hand = ("Mention Copilot in a comment here and ask it to merge `main` and resolve the conflicts." if ask else
                          f"Start the Mac builder by hand for #{idea}.")
               code, text = None, ""
               if source["state"] != "open" or any(l["name"] == "factory:rejected" for l in source["labels"]):
@@ -1008,7 +1012,7 @@ jobs:
                   code, text = "fixes_used", f"{what}, and both automatic fix rounds are used. {by_hand}"
               if code:
                   return None if working or fresh else hold(issue, comments, head, code, text)
-              if reason == CONFLICT:
+              if ask:
                   main = api(f"{root}/commits/main")["sha"]
               # Next to other builds, never two for one idea. One start per pass: GitHub lists it late.
               elif starts or working:
@@ -1299,10 +1303,13 @@ jobs:
 
 
           def tell(idea, key, why):
-              """A repair of a red `main` no Mac may start on (`assignment.failing`): once per reason, for a person."""
+              """A repair of a red `main` no Mac may start on (`assignment.failing`): once per reason, for a person. Or a build on
+              top of a pull request in conflict (`assignment.start_on`): that one starts later by itself."""
+              said_so = (f"This idea waits: {why}. It starts by itself once that one has merged." if key.startswith("under")
+                         else f"No Mac starts on this by itself: {why}.")
               if (mark := f"<!-- factory-repair-waits:v1:{key} -->") not in said(idea):
-                  api(f"issues/{int(idea)}/comments", body={"body": f"No Mac starts on this by itself: {why}.\n\n{mark}"})
-                  print(f"#{idea} waits for a person. Said so on the idea.")
+                  api(f"issues/{int(idea)}/comments", body={"body": f"{said_so}\n\n{mark}"})
+                  print(f"#{idea} waits. Said so on the idea.")
 
 
           def unchanged(idea, updated, blocked, runs):

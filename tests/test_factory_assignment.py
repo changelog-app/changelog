@@ -518,7 +518,7 @@ class AssignmentTests(unittest.TestCase):
         fork = pull | {"head": {"ref": "fix/x", "repo": {"full_name": "outsider/changelog"}}}
         self.assertEqual(waits(pulls=[fork])[0][1], "rest")
 
-    def stack(self, *plans, checks=({},), built=(), change=None, blockers=(), **flight):
+    def stack(self, *plans, checks=({},), built=(), change=None, blockers=(), mergeable=True, **flight):
         """Idea 1 next to the open pull request #10 of idea 2's build. `built`: (idea, run, message, files) of each pushed build. The pull
         requests by branch are the open ones and `flight["past"]`."""
         files = [self.view, self.other, "Shared/Side.swift"]
@@ -537,6 +537,7 @@ class AssignmentTests(unittest.TestCase):
                 {"html_url": f"https://github.com/{REPO}/issues/{n}", "state": "open"} for n in blockers] + [{"html_url": "x", "state": "closed"}]
         for item in issues:
             item["html_url"] = f"https://github.com/{REPO}/issues/{item['number']}"
+        read.update({f"pulls/{p['number']}": p | {"mergeable": mergeable} for p in [under, *pulls]})
         read[f"commits/{SHA}/check-runs?check_name=ci-core"] = {"check_runs": [
             {"id": n, "app": {"id": 15368}, "conclusion": "success"} | c for n, c in enumerate(checks, 1)]}
         read[a.BUILDS] = [{"ref": f"refs/heads/mac-builder/{idea}-{run}", "object": {"sha": f"{run}"}} for idea, run, *_ in built]
@@ -564,6 +565,10 @@ class AssignmentTests(unittest.TestCase):
         self.assertEqual(self.base(self.stack()), under)
         self.assertEqual(self.base(self.stack(files[:2], files)), (None, None))  # In nobody's way: from `main`.
         self.assertEqual(self.base(self.stack([], files)), under)  # A plan without files waits for all app work: here for one.
+        # 2026-12-29: it starts from the merge with `main`. In conflict it waits. No answer yet: the build asks git. On the Mac: git has said.
+        self.assertEqual(self.base(self.stack(mergeable=False)), ("it would be built on top of #10, which conflicts with `main`", "mac-builder/2-900"))
+        self.assertEqual(self.base(self.stack(mergeable=None)), under)
+        self.assertEqual(self.base(self.stack(mergeable=False), given="mac-builder/2-900"), under)
         fixing = {"id": 5, "status": "in_progress", "head_branch": "main", "display_title": "Mac builder pilot, idea 2, newest version",
                   "run_started_at": "2026-12-28T02:00:00Z"}
         self.assertEqual(self.base(self.stack(runs=[fixing])), under)
@@ -594,6 +599,16 @@ class AssignmentTests(unittest.TestCase):
             self.assertEqual(self.base(self.stack(*options.pop("plans", ()), **options), given="mac-builder/2-900"), under, options)
         self.assertIsNone(self.base(self.stack(pulls=[self.flight | {"number": 11}], files={11: files}), given="mac-builder/2-900")[1])
         self.assertEqual(self.base(self.stack(change={"state": "closed", "merged_at": self.now})), (None, None))
+
+    def test_a_wait_for_a_pull_request_in_conflict_is_said_on_the_idea(self):
+        read = self.stack(mergeable=False)
+        read[a.BUILDER_PAST.format("2026-01-01")] = []
+        with tempfile.TemporaryDirectory() as folder, patch.dict(os.environ, BUILDER_STARTS="on", GITHUB_OUTPUT=f"{folder}/out"), \
+                patch("scripts.factory.owner_identity.DEFAULT_LOGIN", OWNER["login"]):
+            self.assertIsNone(self.number(read))
+            with open(f"{folder}/out") as out:
+                said = dict(line.rstrip("\n").split("=", 1) for line in out)  # As GitHub reads it: the last line of a name.
+        self.assertEqual(json.loads(said["waits"]), [[1, "under10", "it would be built on top of #10, which conflicts with `main`"]])
 
     def test_a_repair_of_main_never_starts_on_an_unmerged_pull_request(self):
         for repair, starts in ((False, (None, "mac-builder/2-900")), (True, (f"https://github.com/{REPO}/issues/2 blocks it", None))):
