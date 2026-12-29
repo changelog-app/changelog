@@ -1,4 +1,4 @@
-"""Reconcile live PR state. Bot handles stops; owner credential only posts repair requests."""
+"""Reconcile live PR state. Bot handles stops; owner credential only starts repairs."""
 
 from datetime import datetime, timezone
 import json
@@ -65,14 +65,14 @@ def main(mode):
         def log(job):
             return read("--allow-escape-sequences", f"{root}/actions/jobs/{positive(job)}/logs")
         n, head = positive(pr["number"]), pr["head"]["sha"]
-        # A compile failure is no red round: repair asks Copilot under its own small budget. A stalled PR is judged below.
+        # A compile failure is no red round, but it gets its fix round. A stalled PR is judged below.
         stalled = any(label["name"] == guardrail_report.STALLED for label in pr["labels"])
         if SHA.fullmatch(head) and not stalled and guardrail_report.uncompiled(repo, head, log):
             hold = "compile"
         else:
             hold = guardrail_report.reconcile_red(request, pr, repo, allowed, log)
         if SHA.fullmatch(head):
-            # Held (CI infra or a known flake): repair skips its red-CI @copilot round. `compile` still gets one, `running`
+            # Held (CI infra or a known flake): repair starts no round for it. `compile` still gets one, `running`
             # only for a red ci-core.
             checked.append([n, head, hold] if hold else [n, head])
     inspect(api(root + "/pulls?state=open&base=main&per_page=100", paginate=True), stop)

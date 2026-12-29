@@ -89,7 +89,7 @@ class ReportTests(unittest.TestCase):
                 retro.expiry_ask(REPO, datetime(2026, 12, day, tzinfo=timezone.utc))
         self.assertEqual(len(made), 1)
         self.assertEqual(made[0]["labels"], ["needs:decision"])
-        self.assertTrue(made[0]["body"].startswith("The token the factory uses to assign Copilot expires on 2027-01-11."))
+        self.assertTrue(made[0]["body"].startswith("The token the factory uses to start Mac builds and to ask Copilot for designs expires on 2027-01-11."))
         self.assertTrue(made[0]["body"].endswith("<!-- factory-token-expiry:v1:2027-01-11 -->"))
 
     def test_a_builder_pr_the_app_opened_gets_red_rounds_and_stall_notes_like_the_owners(self):
@@ -145,42 +145,46 @@ class ReportTests(unittest.TestCase):
         report = load_workflow(WORKFLOWS / "factory-controller.yml")["jobs"]["report"]
         self.assertEqual(report["permissions"]["pull-requests"], "write")
 
-    def test_planned_idea_waiting_for_a_seat_is_not_a_stall(self):
-        # #261, #264: planned at 16:5xZ, waiting on the FIFO cap (3); "No progress" cards at 00:05Z and 00:55Z.
+    def test_planned_idea_behind_other_builds_is_not_a_stall(self):
+        # #261, #264: planned at 16:5xZ, waiting for their turn; "No progress" cards at 00:05Z and 00:55Z.
         now, stamp = datetime(2026, 12, 14, tzinfo=timezone.utc), "2026-12-13T04:05:06Z"
         def item(n, assignees=()):
             return {"number": n, "labels": [{"name": "plan:posted"}], "assignees": list(assignees), "updated_at": stamp,
                     "user": {"id": 29, "login": "fixture"}, "title": "Synthetic idea"}
-        copilot = {"id": retro.COPILOT, "login": "Copilot"}
-        def run(issues, limit="3", closed=(), builds=()):
+        def run(issues, closed=(), builds=(), pulls=()):
             def read(path, **kwargs):
                 if "/runs?" in path:
                     return {"workflow_runs": list(builds)}
                 if "/pulls?state=closed" in path:
                     return list(closed)
-                return issues if "/issues?" in path else []
-            with patch.dict(os.environ, FACTORY_ALLOWED_AUTHORS='["fixture"]', FACTORY_CONTROLS_ISSUE="",
-                            ASSIGN_LIMIT=limit), \
+                return issues if "/issues?" in path else list(pulls)
+            with patch.dict(os.environ, FACTORY_ALLOWED_AUTHORS='["fixture", "kivarsha"]', FACTORY_CONTROLS_ISSUE=""), \
                     patch.object(retro, "api", side_effect=read), patch.object(retro, "write_json"), \
                     patch.object(retro.health_cards, "publish") as cards, patch.object(retro, "digest"), \
                     patch.object(retro, "expiry_ask"):
                 retro.report(REPO, now)
             return sorted(n for _, n, _ in cards.call_args.args[1])
-        busy = [item(n, [copilot]) for n in (10, 11, 12)]
-        self.assertEqual(run([item(2), *busy]), [10, 11, 12])
-        self.assertEqual(run([item(2), *busy[:2]]), [2, 10, 11])  # A free seat: waiting is a stall again.
-        # #282: carded 1 min after #343 merged and freed the seat; the next wake assigned it 4 min later.
-        def merged(minutes, user=retro.COPILOT, ref="copilot/x"):
-            return {"closed_at": (now - timedelta(minutes=minutes)).strftime("%Y-%m-%dT%H:%M:%SZ"),
-                    "user": {"id": user}, "head": {"ref": ref}}
-        self.assertEqual(run([item(2), *busy[:2]], closed=[merged(1)]), [10, 11])
-        self.assertEqual(run([item(2), *busy[:2]], closed=[merged(1, user=29, ref="infra/x")]), [2, 10, 11])
-        self.assertEqual(run([item(2), *busy[:2]], closed=[merged(241)]), [2, 10, 11])  # Free 4 h: a real stall.
-        self.assertEqual(run([item(2), *busy], limit="4"), [2, 10, 11, 12])
-        # A Mac builds idea 2, up to 5 h, and nothing moves the issue. Once it ended without a pull request the note is right.
-        build = {"id": 5, "status": "queued", "head_branch": "main", "display_title": "Mac builder pilot, idea 2, newest version"}
-        self.assertEqual(run([item(2), item(3)], builds=[build]), [3])
-        self.assertEqual(run([item(2), item(3)], builds=[build | {"status": "completed"}]), [2, 3])
+        waiting = [item(2), item(3, [{"id": 29, "login": "fixture"}])]  # One of them is somebody's.
+        self.assertEqual(run(waiting), [2, 3])  # Nothing is being built: waiting is a stall.
+        repo = {"repo": {"full_name": REPO}}
+        def pull(ref="mac-builder/9-1", **more):
+            return {"number": 50, "user": {"id": 368122559, "login": "app"}, "head": repo | {"ref": ref}, "base": repo, "labels": [], "updated_at": stamp} | more
+        # #282: carded 1 min after #343 merged and let the next one start; the next wake assigned it 4 min later.
+        def merged(minutes, **more):
+            return pull(closed_at=(now - timedelta(minutes=minutes)).strftime("%Y-%m-%dT%H:%M:%SZ"), **more)
+        # Only one that still moves: not parked, stalled or untouched for a day (review of #864).
+        fresh, day = ((now - timedelta(hours=h)).strftime("%Y-%m-%dT%H:%M:%SZ") for h in (5, 25))
+        self.assertEqual(run(waiting, pulls=[pull(updated_at=fresh)]), [3, 50])
+        for label in ("factory:parked", "factory:halt", "factory:stalled"):
+            self.assertEqual(run(waiting, pulls=[pull(updated_at=fresh, labels=[{"name": label}])]), [2, 3], label)
+        self.assertEqual(run(waiting, pulls=[pull(updated_at=day)]), [2, 3, 50])
+        self.assertEqual(run(waiting, closed=[merged(1)]), [3])
+        self.assertEqual(run(waiting, closed=[merged(1, ref="infra/x")]), [2, 3])
+        self.assertEqual(run(waiting, closed=[merged(241)]), [2, 3])  # Its turn for 4 h: a real stall.
+        # A Mac builds idea 3, up to 5 h, and nothing moves the issue. Once it ended without a pull request the note is right.
+        build = {"id": 5, "status": "queued", "head_branch": "main", "display_title": "Mac builder pilot, idea 3, newest version"}
+        self.assertEqual(run(waiting, builds=[build]), [])
+        self.assertEqual(run(waiting, builds=[build | {"status": "completed"}]), [2, 3])
 
     def test_stall_card_skips_ideas_waiting_on_an_open_blocked_by(self):
         # #234 is blocked_by open #233 on purpose; the card hit #79 as "No progress on #234".

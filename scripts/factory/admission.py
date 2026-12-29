@@ -332,18 +332,6 @@ def task_only(n, p):
             and {int(m) for m in FIXES.findall(p.get("body") or "")} == {task}
             and closing_refs(n) == {f"{repo.lower()}#{task}"})
 
-BLOCKER = "<!-- factory-admission-blocker:v1:{}:{}:{} -->"
-STUCK = {
-    # #587 (2026-12-22): Copilot can't edit the closing line it generates at the end of its description.
-    "partial_delivery": "Still held: after the description round this pull request still completes {refs} on merge, "
-                        "and the factory review didn't confirm every acceptance criterion here. Copilot can't edit the "
-                        "closing line it generates, so a person needs to change it to `Part of` with what remains, or "
-                        "Copilot finishes the plan. The factory re-checks on its next pass.",
-    "batch_incomplete": "Still held: after the description round the description still doesn't name {refs}, batched "
-                        "into this task. Add a `Fixes` line for each finished idea or a `Part of` line with what "
-                        "remains. The factory re-checks on its next pass.",
-}
-
 def say_once(n, marker, text):
     if not any((c.get("user") or {}).get("id") == 41898282 and marker in (c["body"] or "")
                for c in api(f"issues/{n}/comments?per_page=100", pages=True)):
@@ -361,34 +349,15 @@ WAY_OUT = {
     "conflict": "this version conflicts with `main`. Merge `main` into the branch and push; the factory review waits for that.",
 }
 
-def held_note(n, p, code, refs=()):
-    """A person's pull request that waits for its author: the reason and the way out, once per version and reason (#749
-    waited 150 minutes without a word). Copilot's get a round from repair instead."""
-    if not managed(p) and author(p)["type"] == "User" and not p["draft"]:
-        say_once(n, HELD.format(p["head"]["sha"], code), "Held: " + WAY_OUT[code].format(refs=", ".join(refs)))
+def drawn(p):
+    """A design by Copilot. Only that gets its fix rounds from Copilot (owner 2026-12-29, ADR 0026)."""
+    return managed(p) and design.TASK in labels(p)
 
-def blocker(n, head, code, numbers):
-    """Admission's last builder-fixable blocker, once per head and code: repair turns it into one body-only
-    `@copilot` round (owner credential). Still held after a Copilot session that followed that round: one visible
-    note, never a release (coordinator 2026-12-23). Repeated sweeps post nothing more."""
-    comments = api(f"issues/{n}/comments?per_page=100", pages=True)
-    body = BLOCKER.format(head, code, ",".join(str(int(x)) for x in numbers))
-    def mine(c):
-        return (c.get("user") or {}).get("id") == 41898282 and c["created_at"] == c["updated_at"]
-    if not any(mine(c) and c["body"] == body for c in comments):
-        issue_write(f"repos/{repo}/issues/{n}/comments", "POST", {"body": body})
-        return
-    asked = [c["created_at"] for c in comments if is_owner(c.get("user") or {})
-             and f"<!-- factory-blocker-fix:v1:{head}:{code} -->" in c["body"]]
-    stuck = f"<!-- factory-blocker-stuck:v1:{head}:{code} -->"
-    if not asked or any(mine(c) and c["body"].endswith(stuck) for c in comments):
-        return
-    timeline = api(f"issues/{n}/timeline?per_page=100", pages=True)
-    ended = [e for e in timeline if (e.get("performed_via_github_app") or {}).get("id") == ci_flow.COPILOT_APP
-             and e.get("event") in ci_flow.SESSION_ENDS and (e.get("created_at") or "") > asked[-1]]
-    if ended and not ci_flow.working(timeline):
-        refs = ", ".join(f"#{int(x)}" for x in numbers)
-        issue_write(f"repos/{repo}/issues/{n}/comments", "POST", {"body": f"{STUCK[code].format(refs=refs)}\n\n{stuck}"})
+def held_note(n, p, code, refs=()):
+    """A pull request that waits for a person: the reason and the way out, once per version and reason (#749 waited 150 minutes
+    without a word). Copilot gets designs back from repair, and its own conflicts."""
+    if managed(p) and not drawn(p) and code != "conflict" or not managed(p) and author(p)["type"] == "User" and not p["draft"]:
+        say_once(n, HELD.format(p["head"]["sha"], code), "Held: " + WAY_OUT[code].format(refs=", ".join(refs)))
 
 def batch_gap(n, p):
     """#352 closed host #299 with `Fixes #299` only; partner #346 stayed open and, its host closed, would have
@@ -757,13 +726,13 @@ def third_round(n, head, p, comments, reviewed, answer):
     given = review.timestamp(answer["created_at"])
     age = datetime.now(timezone.utc) - given
     if (age >= health_cards.STALL and age - parked_for(n, given) >= health_cards.STALL
-            or review.answered(comments, answer, None if managed(p) else author(p)["id"])):
+            or review.answered(comments, answer, author(p)["id"])):
         return False
     seen = reviewed if reviewed == head else version_at(p, given, reviewed)
     if seen != head and changed_since(seen, head, lambda path: True):
         return False
     note = THIRD.format(answer["id"])
-    if not managed(p) and not any(review.bot(c) and c["body"].endswith(note) for c in comments):  # Copilot: repair asks.
+    if not any(review.bot(c) and c["body"].endswith(note) for c in comments):
         issue_write(f"repos/{repo}/issues/{n}/comments", "POST", {"body": (
             "That was the third review. One last review by another model decides on your next version, so push the whole fix "
             f"at once. If a finding is wrong, reply with the reason and a link to [that review]({answer['html_url']}); the "
@@ -851,9 +820,8 @@ def review_gate(n, head, p, settled=lambda: EPOCH, core=lambda: False):
         return last_review(n, head, files, comments, settled) if missed else None
     used = strict and review.spent(comments)
     if last == "must-fix" and not used:
-        # Local PR: no Copilot round; the author's next head after the verdict is the fix. Copilot may answer without one,
-        # with evidence for a description it can't edit: the next review judges that (#684 waited for a push forever).
-        if (reviewed == head or managed(p) and not strict) and not (strict and managed(p) and review.answered(comments, answer)):
+        # The next head after the verdict is the fix. A design waits for its Copilot round first.
+        if reviewed == head or drawn(p) and not strict:
             return "review_fix"
         if not strict:
             return None
@@ -1007,8 +975,6 @@ def reconcile(n):
                 verify(held_note, n, p, "closing_mismatch", differ)
             elif missing := verify(batch_gap, n, p):
                 reason = f"batch_incomplete:{head}:{base}"
-                if managed(p):
-                    verify(blocker, n, head, "batch_incomplete", missing)
                 verify(held_note, n, p, "batch_incomplete", [f"#{m}" for m in missing])
             elif held := verify(design.gate, api, p):
                 # Owner 2026-12-21 (ADR 0020): a designer docs PR waits for the owner's approval and the finalize push.
@@ -1024,12 +990,9 @@ def reconcile(n):
                               lambda: core_passed(head, checks, author(p) != p["user"])) if people else None
                 partial, demotable, waiting = verify(delivery_gate, n, head, p, lambda: verify(
                     settled_at, head, rules, checks)) if critic and not gate else ([], [], 0)
-                if partial and managed(p) and not waiting:
-                    rest = [m for m in partial if m not in demotable]
-                    if demotable and verify(demote, n, head, demotable) is False:
-                        rest = partial  # None: GitHub kept the link; its own note, no Copilot round.
-                    if rest:
-                        verify(blocker, n, head, "partial_delivery", rest)
+                owed = partial
+                if demotable and managed(p) and not waiting and verify(demote, n, head, demotable) is not False:
+                    owed = [m for m in partial if m not in demotable]  # None: GitHub kept the link; that has its own note.
                 if red(checks) or critic and verify(timer_red, head):
                     reason = f"checks_failed:{head}:{base}"
                 elif not verify(green, head, rules, checks) or not verify(round_done, n, head):
@@ -1040,7 +1003,8 @@ def reconcile(n):
                     reason = f"review_waiting:{head}:{base}"
                 elif partial:
                     reason = f"partial_delivery:{head}:{base}"
-                    verify(held_note, n, p, "partial_delivery", [f"#{m}" for m in partial])
+                    if owed:
+                        verify(held_note, n, p, "partial_delivery", [f"#{m}" for m in owed])
                 elif q["mergeQueueEntry"] is None:
                     if critic:
                         link_screenshots(n, head)

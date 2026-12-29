@@ -802,14 +802,6 @@ class DebounceTests(unittest.TestCase):
             self.assertEqual(run(rows(first, (head, verdict))), 0, verdict)
         for retried in (rows((head, "failed"), head), rows(first, (head, "failed"), head)):
             self.assertEqual(run(retried), ci_flow.CRITIC_CAP)  # The one retry is open: wait for it.
-        # Copilot answered the must-fix without a push and finished: the next review needs these tests (#684).
-        def answered(comments, verdict):
-            ask = fix | {"body": f"@copilot Fix: https://github.com/o/r/pull/7#issuecomment-{verdict}\n\n<!-- factory-review-fix:v1:{head} -->"}
-            return [*comments, ask, fix | {"id": 100, "user": {"id": 198982749, "login": "Copilot"}, "body": "The evidence."}]
-        second = rows(first, (head, "must-fix"))
-        self.assertEqual(run(answered(second, 6), ended=2), 0)
-        self.assertEqual(run(answered(second, 6), ended=2, working=True), ci_flow.HOLD_CAP)  # It may still push.
-        self.assertEqual(run(answered(second, 3), ended=2), ci_flow.HOLD_CAP)  # That reply was for the first verdict.
         # Not asked yet: 10 minutes from now. Admission asks only after ci-core, long after Copilot's session (#684 5935834:
         # ended 02:09, green 02:18, next controller run 02:20).
         self.assertEqual(run(rows(first), ended=11, asked=rows(first, head)), ci_flow.CRITIC_CAP)
@@ -819,10 +811,9 @@ class DebounceTests(unittest.TestCase):
         self.assertEqual(run(rows(first), draft=True), 0)
         for ended in (None, 2):  # Its review needs these screenshots.
             self.assertEqual(run(rows(first), ended=ended, shots=[("mockup.png", "today-light")]), 0)
-        # The third must-fix gets its fix push too (#699, #718); without one, its last review needs these tests.
+        # The third must-fix gets its fix push too (#699, #718).
         spent = rows(first, (older, "must-fix"), (head, "must-fix"))
         self.assertEqual(run(spent, ended=2), ci_flow.HOLD_CAP)
-        self.assertEqual(run(answered(spent, 9), ended=2), 0)
         # Every later review needs these tests.
         for name, comments in (("third", rows(first, (older, "must-fix"), head)), ("third, not asked", rows(first, (older, "must-fix"))),
                                ("third one's fix", rows(first, (older, "must-fix"), ("f" * 40, "must-fix"))),

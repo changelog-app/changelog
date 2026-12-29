@@ -11,9 +11,10 @@ import sys
 import traceback
 from urllib.parse import urlencode
 
+from scripts.ci_paths import built
 from . import guardrail_report, health_cards
 
-from .assignment import BUILDER_RUNS, ahead, ideas
+from .assignment import BUILDER_RUNS, IDLE, ahead, ideas
 from .owner_identity import author
 from .watchdog import BOT_ID, LOG, GitHubOperationError, api, timestamp, write_json
 
@@ -34,7 +35,6 @@ def issue(repo, number):
     return None if any(label["name"] == "factory:halt" for label in item["labels"]) else item
 
 
-COPILOT = 198982749
 CLOSES = re.compile(r"(?im)\b(?:close[sd]?|fix(?:e[sd])?|resolve[sd]?)\s+(?:[\w.-]+/[\w.-]+)?#([1-9]\d*)\b")
 
 
@@ -53,7 +53,7 @@ def report(repo, now):
     allowed = json.loads(os.environ["FACTORY_ALLOWED_AUTHORS"])
     if not isinstance(allowed, list) or not allowed or not all(isinstance(s, str) and s for s in allowed):
         raise ValueError("Invalid author configuration")
-    candidates, worked, queued, seats = [], set(), set(), 0
+    candidates, worked, queued, building = [], set(), set(), False
     for pull, path in ((False, "issues?state=open"), (True, "pulls?state=open&base=main")):
         for item in api(f"repos/{repo}/{path}&per_page=100", paginate=True):
             if not pull and "pull_request" in item or pull and (item["head"]["repo"] or {}).get("full_name") != repo:
@@ -66,26 +66,23 @@ def report(repo, now):
             design = any(l["name"] == "factory:design" for l in item["labels"])
             if managed and not holds and not design and (pull or item["assignees"] or any(l["name"] == "plan:posted" for l in item["labels"])):
                 candidates.append((timestamp(stamp), item["number"], "pull request" if pull else "issue"))
-            if not pull:
-                if any(a["id"] == COPILOT for a in item["assignees"]):
-                    seats += 1
-                elif not item["assignees"]:
-                    queued.add(item["number"])
+            if not pull and not item["assignees"]:
+                queued.add(item["number"])
             if pull:
+                building |= bool(built(item)) and not holds and now - timestamp(stamp) <= IDLE
                 worked.update(int(n) for n in CLOSES.findall(item.get("body") or ""))
     # An idea with an open PR is measured by the PR's activity, not the issue's (#233 card, PR #252 busy to 20:41Z). Nor is one a
     # Mac builds, or that waits for its Mac: nothing moves the issue meanwhile.
-    worked |= ideas(ahead(api(f"repos/{repo}/{BUILDER_RUNS}")["workflow_runs"]))
+    running = ideas(ahead(api(f"repos/{repo}/{BUILDER_RUNS}")["workflow_runs"]))
+    worked |= running
     candidates = [c for c in candidates if c[2] != "issue" or c[1] not in worked]
-    # A planned idea waiting for a seat is queued, not stalled (#261, #264): skip it while the cap is full.
-    # Assignment moves updated_at, so an assigned idea is measured from assignment.
-    # A merge frees a seat and the next wake assigns: a queued idea stalls only once a seat has been free that long
-    # (#282 carded 13:47Z, a minute after #343 merged, assigned 13:51Z; same race for #283, #284, #359).
+    # A planned idea behind other builds is queued, not stalled (#261, #264); the board says what it waits for. It stalls only
+    # once nothing has been built for that long: a merge or a finished build lets the next one start (#282 carded 13:47Z, a
+    # minute after #343 merged, assigned 13:51Z; same race for #283, #284, #359).
     released = max((timestamp(p["closed_at"]) for p in api(
         f"repos/{repo}/pulls?state=closed&base=main&sort=updated&direction=desc&per_page=30")
-        if p.get("closed_at") and (p["user"]["id"] == COPILOT or p["head"]["ref"].startswith("copilot/"))),
-        default=None)
-    if seats >= int(os.environ.get("ASSIGN_LIMIT") or 3) or released and now - released < health_cards.STALL:
+        if p.get("closed_at") and built(p)), default=None)
+    if running or building or released and now - released < health_cards.STALL:
         candidates = [c for c in candidates if c[2] != "issue" or c[1] not in queued]
     health_cards.publish(repo, candidates, now)
     target = os.environ.get("FACTORY_CONTROLS_ISSUE") or str(LOG)
@@ -105,8 +102,8 @@ def expiry_ask(repo, now):
         return
     write_json(f"repos/{repo}/issues", "POST", {
         "title": f"Renew the factory assignment token by {expiry}", "labels": ["needs:decision"],
-        "body": (f"The token the factory uses to assign Copilot expires on {expiry}. Copilot "
-                 "assignment stops after that. Renew it, replace the secret in the `factory-assign` environment, set the "
+        "body": (f"The token the factory uses to start Mac builds and to ask Copilot for designs expires on {expiry}. "
+                 "Both stop after that. Renew it, replace the secret in the `factory-assign` environment, set the "
                  "`FACTORY_ASSIGNMENT_TOKEN_EXPIRES_ON` variable to the new date, then close this issue.\n\n"
                  f"{marker}")})
 

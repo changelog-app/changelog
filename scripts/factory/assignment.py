@@ -1,6 +1,6 @@
-"""Trusted main selector interprets plans, decision receipts and capacity.
+"""Trusted main selector interprets plans, decision receipts and current work.
 
-The checkout-free verifier binds the selected role and issue to compulsory evidence
+The checkout-free verifier binds the selected issue to compulsory evidence
 and replays its hashes. It relies on this selector for decision semantics; neither
 job accepts a grant from an event, dispatch input, PR branch or artifact.
 """
@@ -14,39 +14,35 @@ import re
 import subprocess
 
 from scripts.ci_paths import APP, COMPARE_CAP, built, hit, names, touches
-from scripts.factory import autonomy, decisions as d, shots
-from scripts.factory.canary import RED, main_red, red_idea
-from scripts.factory.owner_identity import author, is_owner
+from scripts.factory import autonomy, decisions as d
+from scripts.factory.canary import FOLLOWUP, RED, main_red, red_idea
+from scripts.factory.owner_identity import APP_ID, author, is_owner
 from scripts.factory.watchdog import FIXES, LINKS
-from scripts.factory.planner import (admitted_issue, form_requires_decision, parse_comment, revision,
-                                     sensitive_areas)
+from scripts.factory.planner import admitted_issue, form_requires_decision, revision
 
 
 COPILOT = 198982749
 BOT = 41898282
-# Admission's demotion (#624, #635) rewrites only these generated lines and unlinks the issue: the PR keeps its seat.
-SUFFIX, PART = "<!-- START COPILOT CODING AGENT SUFFIX -->", re.compile(r"(?m)^- Part of #([1-9]\d*)$")
 STOP = {"factory:halt", "factory:parked", "factory:rejected", "factory:blocked", "blocked", "shelved"}
 UNBLOCKER = "factory:unblocker"
-# Owner 2026-12-21 (ADR 0020): no build while the design is open. Design tasks (bot issue + its Copilot PR) take no
-# build seat: they use no Mac and wait on the owner between rounds; scripts/factory/design.py caps them.
+# Owner 2026-12-21 (ADR 0020): no build while the design is open. Design tasks (bot issue + its Copilot PR) hold nobody back:
+# docs only, and they wait on the owner between rounds; scripts/factory/design.py caps them.
 DESIGN_HOLD = {"design:needed", "design:iterating"}
 DESIGN_TASK = "factory:design"
 PATHS = re.compile(r"`((?:App|Packages|Shared|Widgets|Controls|AppTests|QuickLogUITests|ControlIntentTests|QATour"
                    r"|scripts|tests|supabase|\.github)/[\w+./-]+|project\.yml)`")
-# Owner 2026-12-27 (ADR 0013): two ideas never change the same app file at once. 60 of 79 app PRs since 12-20 did. The
-# first ready plain idea clear of all current work starts, else none. A PR nobody touched for IDLE holds nobody back.
+# Owner 2026-12-27 (ADR 0013): two ideas don't change the same app files at once. 60 of 79 app PRs since 12-20 did. The
+# first ready idea clear of all current work starts, else none. A PR nobody touched for IDLE holds nobody back.
 IDLE = timedelta(days=1)
 BUILDER_RUNS = "actions/workflows/mac-builder.yml/runs?per_page=100"  # One page is enough.
 BUILDER_PAST = "actions/workflows/mac-builder.yml/runs?branch=main&created=%3E%3D{}&per_page=100"  # Every page.
 BUILDER_RUN = re.compile(r"Mac builder pilot, idea\W*0*([1-9]\d*)\b.*")  # Its `run-name`, however he typed the number.
-# Owner 2026-12-28 (ADR 0026): only a Mac build may start next to current work that changes the same files, up to SHARED of these.
+# Owner 2026-12-28 (ADR 0026): a build may start next to current work that changes the same files, up to SHARED of these.
 SOURCE, SHARED = ("App/", "Packages/*/Sources/*", "Packages/*[/]", "Shared/", "Widgets/"), 2  # `[/]`: a package's folder itself.
 # Owner 2026-12-28 (ADR 0026): a build may stand on another build's open pull request. Its commit says on which one, and has the
 # text for its own (`mac_builder.push`). A closed one has REPLACED to come back from the same branch: #835 did as #843, 4 s later.
 BUILDS, REPLACED, TRIES = "git/matching-refs/heads/mac-builder/", timedelta(hours=1), 5
 STANDS = re.compile(r"(?s)(.+)\n\nRefs #\d+\nStands on (mac-builder/[1-9]\d*-\d+)")
-FRESH_MAX = 10
 # Owner 2026-12-29 (ADR 0026): the Mac builder also repairs a red `main`, if the error is in CODE and its plan names nothing of BY_HAND:
 # what the builder never changes (`mac_builder.refused`), signing and the upload.
 CODE = ("App/", "Packages/", "Shared/", "Widgets/", "AppTests/", "QuickLogUITests/", "QATour/")
@@ -59,11 +55,11 @@ WAITS = {
     "unclear": "the newest result of that job names no error in an app or test file, like a time limit, a lost Mac or a crash",
     "files": "its plan names a file that is not the builder's to repair: a workflow, the factory, signing or the upload",
     "moved": "`main` has changed the files in question since that job failed. Its next run tells whether it still fails"}
-QUERY = """query($org:String!,$repo:String!,$n:Int!){repository(owner:$org,name:$repo){issue(number:$n){
-lastEditedAt timelineItems(last:100,itemTypes:[ASSIGNED_EVENT]){
-nodes{... on AssignedEvent{createdAt assignee{... on Bot{login} ... on User{login}}}}}
-closedByPullRequestsReferences(first:100,includeClosedPrs:true){totalCount nodes{
-number state createdAt author{login} headRefName repository{nameWithOwner}}}}}}"""
+# Nor on these: Copilot built them until 2026-12-29 (ADR 0026).
+REST = ("it is the rest of #{0}, which was merged only in part, and nothing builds that by itself. A person checks what #{0} still "
+        "misses and starts the Mac builder by hand with the number {0}, or closes this")
+AUTHOR = "the Mac builder takes only the owner's ideas and repairs of `main`. He files it again himself, or closes this"
+QUERY = "query($org:String!,$repo:String!,$n:Int!){repository(owner:$org,name:$repo){issue(number:$n){lastEditedAt}}}"
 
 
 def api(*args):
@@ -142,9 +138,9 @@ def eligible(read, issue, allowed):
     if plan.decision_needed:
         grant = approved(issue, entries, posted)
         if grant:
-            return grant | {"role": "implementer_sensitive", "plan": posted["id"]}
+            return grant | {"plan": posted["id"]}
     elif not sensitive and not labels(issue) & {"needs:decision", "decision:made"}:
-        return {"role": "implementer", "plan": posted["id"]}
+        return {"plan": posted["id"]}
 
 
 def expired(starts, auth, history, sha, now):
@@ -203,94 +199,30 @@ def major(read, pull, now=None):
 
 
 def waiting(issue):
-    """Open native `blocked by` dependencies keep work out of the queue and outside the cap."""
+    """Open native `blocked by` dependencies keep work out of the queue."""
     return ((issue.get("issue_dependencies_summary") or {}).get("blocked_by") or 0) > 0
 
 
-def demoted(body):
-    parts = (body or "").split(SUFFIX)
-    return {int(m) for m in PART.findall(parts[1])} if len(parts) == 2 else set()
+def named(pulls, repo):
+    """Ideas an open pull request of this repository names. A stranger's from a fork claims none."""
+    return {int(m) for p in pulls if (p["head"]["repo"] or {}).get("full_name") == repo for m in LINKS.findall(p["body"] or "")}
 
 
-def partial(read, number, since):
-    """A merged Copilot PR created after the assignment left `Part of #number` in its generated suffix: nothing works
-    on #number now; a follow-up idea holds its own seat (coordinator 2026-12-23: #524 after #612, #596 after #613)."""
-    for event in read(f"issues/{number}/timeline?per_page=100"):
-        pull = (event.get("source") or {}).get("issue") or {}
-        if (event.get("event") == "cross-referenced" and (pull.get("pull_request") or {}).get("merged_at")
-                and (pull.get("repository") or {}).get("full_name") == read.repo
-                and pull.get("created_at", "") >= since and number in demoted(pull.get("body"))
-                and any(a.get("id") == COPILOT for a in pull.get("assignees") or [])):
-            return True
-    return False
-
-
-def occupied(issues, pulls, launches, read):
-    """Count active PRs plus reservations not yet replaced by a Copilot PR."""
-    seats = {}
-    closing = {}
-    stopped = set()
-    design = {i["number"] for i in issues if DESIGN_TASK in labels(i) and i["user"]["id"] == BOT}
+def copilots(issues, pulls, majors, repo):
+    """What Copilot has besides its designs, so that no build starts on the same files: major dependency updates it reviews, and
+    what a person gave it by hand. The factory gives it no idea (owner 2026-12-29, ADR 0026). Such an idea counts until it is closed,
+    taken back or untouched for IDLE; its open pull request, if any, counts in its place."""
+    found, design = set(), {i["number"] for i in issues if DESIGN_TASK in labels(i) and i["user"]["id"] == BOT}
+    now = datetime.now(timezone.utc)
     for p in pulls:
-        managed = p["user"]["id"] == COPILOT or (p["head"]["repo"] or {}).get("full_name") == read.repo and \
-            p["head"]["ref"].startswith("copilot/")
-        if not (managed or p["number"] in launches or any(a["id"] == COPILOT for a in p["assignees"])):
-            continue
-        targets = {int(m) for m in FIXES.findall(p["body"] or "")}
-        if managed and targets and targets <= design:
-            continue
-        if labels(p) & STOP:
-            stopped.add(p["number"])
-        else:
-            seats[p["number"]] = True
-        if managed:
-            matches = FIXES.findall(p["body"] or "")
-            if len(matches) == 1:
-                closing.setdefault(int(matches[0]), []).append((p["number"], p["created_at"]))
-            # A demoted closer keeps one seat for the PR and its idea (#605 on #573, #645 on #644).
-            for number in demoted(p["body"]) - {int(m) for m in matches}:
-                closing.setdefault(number, []).append((p["number"], p["created_at"]))
-    for i in issues:
-        if ("pull_request" in i or labels(i) & STOP or waiting(i) or not any(a["id"] == COPILOT for a in i["assignees"])):
-            continue
-        refs = read(f"graph:{i['number']}")
-        if i["number"] in design:
-            continue
-        bots = ("copilot-swe-agent", "copilot-swe-agent[bot]")
-        since = max((a["createdAt"] for a in refs["timelineItems"]["nodes"]
-                     if (a["assignee"] or {}).get("login") in bots), default=None)
-        history = refs["closedByPullRequestsReferences"]
-        linked, finished = set(), False
-        if since and len(history["nodes"]) == history["totalCount"]:
-            linked.update(n for n, when in closing.get(i["number"], []) if when >= since)
-            for pr in history["nodes"]:
-                if pr["repository"]["nameWithOwner"] != read.repo or pr["createdAt"] < since:
-                    continue
-                if pr["state"] == "OPEN":
-                    if pr["number"] in seats or pr["number"] in stopped:
-                        linked.add(pr["number"])
-                elif pr["state"] in ("CLOSED", "MERGED") and ((pr["author"] or {}).get("login") in bots
-                                                              or pr["headRefName"].startswith("copilot/")):
-                    finished = True
-        finished |= bool(linked & stopped)
-        linked -= stopped
-        finished = finished or bool(since and not linked and partial(read, i["number"], since))
-        if finished and not linked:
-            continue
-        seat = next(iter(linked)) if len(linked) == 1 else i["number"]
-        seats[seat] = True
-    return seats
-
-
-def batched(read, issue, issues):
-    """In flight inside another idea's Copilot task: unedited owner marker naming an open Copilot-assigned idea. Owner
-    decision 2026-12-23: one idea per build, no new markers; old ones still hold their idea (#569 in #572) till done."""
-    found = [re.fullmatch(r"Batched into #([1-9]\d*)'s Copilot task \(factory\)\.\n\n<!-- factory-batch:v1:\1 -->",
-                          c["body"]) for c in read.comments(issue["number"])
-             if is_owner(c["user"]) and c["created_at"] == c["updated_at"]]
-    hosts = {int(m[1]) for m in found if m}
-    return any(i["number"] in hosts and "pull_request" not in i and any(a["id"] == COPILOT for a in i["assignees"])
-               for i in issues)
+        his = p["user"]["id"] == COPILOT or (p["head"]["repo"] or {}).get("full_name") == repo and p["head"]["ref"].startswith("copilot/")
+        closes, state = {int(m) for m in FIXES.findall(p["body"] or "")}, majors.get(p["number"])
+        if (state != "expired" and not labels(p) & STOP and not (his and closes and closes <= design)
+                and (his or state == "occupied" or not built(p) and any(a["id"] == COPILOT for a in p["assignees"]))):
+            found.add(p["number"])
+    taken = design | named([p for p in pulls if p["number"] in found], repo)
+    return found | {i["number"] for i in issues if "pull_request" not in i and i["number"] not in taken and not labels(i) & STOP
+                    and not waiting(i) and any(a["id"] == COPILOT for a in i["assignees"]) and now - d.timestamp(i["updated_at"]) <= IDLE}
 
 
 def unrecorded(read, fn, *args):
@@ -312,7 +244,7 @@ def plan_paths(read, number, plan=None):
 
 
 def local(repo, pull, allowed):
-    """A laptop session's open PR: takes no seat, but its files conflict all the same (owner 2026-12-25)."""
+    """A laptop session's open PR: its files conflict all the same (owner 2026-12-25)."""
     return (author(pull).get("login") in allowed and (pull["head"]["repo"] or {}).get("full_name") == repo
             and not pull["head"]["ref"].startswith("copilot/") and not labels(pull) & STOP)
 
@@ -371,7 +303,7 @@ def standing(read, issues):
     return found
 
 
-def in_flight(read, issues, pulls, seats, allowed, stands):
+def in_flight(read, issues, pulls, taken, allowed, stands):
     """{open PR or idea in progress: its app files}: a PR's changed files plus the plans of the open ideas it names, an
     idea's plan before its PR, with the files of a build that waits for its PR (`standing`). Empty = not known yet, nothing pushed and
     a `vague` plan. None = in progress, holds nobody else back: no app file, or its PR's entry has them. A parked or idle PR lets
@@ -385,7 +317,7 @@ def in_flight(read, issues, pulls, seats, allowed, stands):
     waits = {n: set(own["files"]) for n, own in stands.items() if not (
         own["dropped"] or own["opened"] or n in stopped
         or own["on"]["merged_at"] and datetime.now(timezone.utc) - d.timestamp(own["on"]["merged_at"]) > IDLE)}
-    for n in {*seats, *(p["number"] for p in pulls if local(read.repo, p, allowed)), *building, *waits}:
+    for n in {*taken, *(p["number"] for p in pulls if local(read.repo, p, allowed)), *building, *waits}:
         changed, plans = waits.get(n, set()), {n}
         if pull := opened.get(n):
             if datetime.now(timezone.utc) - d.timestamp(pull["updated_at"]) > IDLE:
@@ -397,9 +329,9 @@ def in_flight(read, issues, pulls, seats, allowed, stands):
     return found
 
 
-def held(read, issue, plan, busy, builder=False):
+def held(read, issue, plan, busy):
     """Why this idea waits for current work (`in_flight`), else None. A `vague` plan and work with unknown files overlap
-    all. An unblocker keeps its priority. For the Mac `builder` only SOURCE files count, and SHARED of them are fine."""
+    all. An unblocker keeps its priority. Only SOURCE files count, and SHARED of them are fine."""
     if issue["number"] in (busy or ()):
         return "it is in progress already"
     if UNBLOCKER in labels(issue):
@@ -414,21 +346,18 @@ def held(read, issue, plan, busy, builder=False):
         return "its plan names no app source file and other app work is in progress: " + ", ".join(f"#{n}" for n in sorted(busy))
     same = {n: sorted({p for p in mine if hit(p, files)} | {p for p in files if hit(p, mine)})
             for n, files in sorted(busy.items())}
-    if builder:  # A folder both name can hold any number of files.
-        same = {n: [p for p in files if hit(p, SOURCE)] for n, files in same.items()}
-        same = {n: files if len(files) > SHARED or any(p.endswith("/") for p in files) else [] for n, files in same.items()}
+    same = {n: [p for p in files if hit(p, SOURCE)] for n, files in same.items()}
+    same = {n: files if len(files) > SHARED or any(p.endswith("/") for p in files) else [] for n, files in same.items()}  # A folder can hold any number.
     return "; ".join(f"#{n} changes {', '.join(same[n])} too" if same[n] else f"#{n} names no file yet"
                      for n in same if same[n] or not busy[n]) or None
 
 
 def survey(read):
-    """Open issues, open PRs, Dependabot majors and taken seats."""
+    """Open issues, open PRs, Dependabot majors and what Copilot works on."""
     issues = read("issues?state=open&per_page=100")
     pulls = read("pulls?state=open&per_page=100")
     majors = {p["number"]: major(read, p) for p in pulls if "factory:major-pending" in labels(p)}
-    seats = occupied(issues, [p for p in pulls if majors.get(p["number"]) != "expired"],
-                     {n for n, state in majors.items() if state == "occupied"}, read)
-    return issues, pulls, majors, seats
+    return issues, pulls, majors, copilots(issues, pulls, majors, read.repo)
 
 
 def ready(read, pull, idea, own):
@@ -451,11 +380,11 @@ def start_on(read, issue, plan, issues, pulls, busy, stands, given=""):
     if own and not (own["dropped"] or own["opened"]):
         return (None, own) if own["on"]["merged_at"] else (f"it is built and waits for #{own['on']['number']}", None)
     blockers = {b["html_url"] for b in read(f"issues/{n}/dependencies/blocked_by?per_page=100") if b["state"] == "open"} if waiting(issue) else set()
-    why = held(read, issue, plan, busy, True) or blockers and f"{', '.join(sorted(blockers))} blocks it" or None
+    why = held(read, issue, plan, busy) or blockers and f"{', '.join(sorted(blockers))} blocks it" or None
     for pull in [p for p in pulls if p["head"]["ref"] == given] or (pulls if why and busy is not None and not red_idea(issue) else ()):
         idea = next((i for i in issues if built(pull) and pull["base"]["ref"] == "main" and pull["head"]["ref"].startswith(f"mac-builder/{i['number']}-")), None)
         rest = idea and {k: files for k, files in busy.items() if k not in (pull["number"], idea["number"])}
-        if (idea and idea["number"] != n and blockers <= {idea["html_url"]} and not held(read, issue, plan, rest, True)
+        if (idea and idea["number"] != n and blockers <= {idea["html_url"]} and not held(read, issue, plan, rest)
                 and (pull["head"]["ref"] == given or ready(read, pull, idea, stands.get(idea["number"])))):
             return None, pull
     return why, None
@@ -464,11 +393,11 @@ def start_on(read, issue, plan, issues, pulls, busy, stands, given=""):
 def builder_base(repo, number, allowed, given=""):
     """`start_on` for the Mac builder. A closed idea is a replay: from `main`, whatever else goes on."""
     read = Reads(repo)
-    issues, pulls, _, seats = survey(read)
+    issues, pulls, _, taken = survey(read)
     if not (issue := next((i for i in issues if i["number"] == number), None)):
         return None, None
     stands = standing(read, issues)
-    return start_on(read, issue, None, issues, pulls, unrecorded(read, in_flight, read, issues, pulls, seats, allowed, stands), stands, given)
+    return start_on(read, issue, None, issues, pulls, unrecorded(read, in_flight, read, issues, pulls, taken, allowed, stands), stands, given)
 
 
 def failing(read, issue, allowed, base="main", fix=False):
@@ -517,45 +446,51 @@ def failing(read, issue, allowed, base="main", fix=False):
     return "", "\n".join(lines[:40])
 
 
-def select(repo, allowed, limit):
-    if not 1 <= limit <= 999999999:
-        raise ValueError("invalid assignment limit")
+def left(issues, pulls, allowed, repo):
+    """Planned ideas no builder takes: [number, key, why]. `builder-restart` says so once on each, for a person."""
+    found, taken = [], named(pulls, repo)
+    for i in issues:
+        app = i["user"].get("id") == APP_ID
+        if ("pull_request" in i or "plan:posted" not in labels(i) or labels(i) & (STOP | DESIGN_HOLD | {"needs:decision"}) or i["number"] in taken
+                or is_owner(i["user"]) or red_idea(i) or not (app or i["user"]["login"] in allowed) or any(a["id"] == COPILOT for a in i["assignees"])):
+            continue
+        rest = app and FOLLOWUP.search(i["body"] or "")
+        found.append([i["number"], "rest", REST.format(rest[1])] if rest else [i["number"], "author", AUTHOR])
+    return found
+
+
+def select(repo, allowed):
+    """The next thing to start: a Mac build of an idea, or Copilot's review of a major dependency update, if it has nothing but designs."""
     read = Reads(repo)
-    issues, pulls, majors, seats = survey(read)
+    issues, pulls, majors, taken = survey(read)
     shared = read.checks.copy()
     stands = unrecorded(read, standing, read, issues)  # None: unknown, so nothing with app files starts.
-    busy = cache(lambda: unrecorded(read, in_flight, read, issues, pulls, seats, allowed, stands))
-    with open(os.environ.get("GITHUB_OUTPUT", os.devnull), "a") as out:  # `builder-restart` says it on the idea.
-        print("dropped=" + json.dumps([[n, own["run"], own["on"]["number"]] for n, own in (stands or {}).items() if own["dropped"]]), file=out)
+    busy = cache(lambda: unrecorded(read, in_flight, read, issues, pulls, taken, allowed, stands))
     starts = os.environ.get("BUILDER_STARTS") == "on" and not any("factory:halt" in labels(i) for i in issues)
     # Until its first build. No answer: it waits, and nobody is told.
     repairs = {i["number"]: (unrecorded(read, failing, read, i, allowed) or ("unknown",))[0] for i in issues
                if starts and red_idea(i) and not labels(i) & STOP and unrecorded(read, had_build, read, i) is False}
-    with open(os.environ.get("GITHUB_OUTPUT", os.devnull), "a") as out:
-        print("waits=" + json.dumps([[n, why, WAITS[why]] for n, why in repairs.items() if WAITS.get(why) and why != "plan"]), file=out)
-    # FIFO; an unblocker jumps the line but never gets an extra seat.
+    with open(os.environ.get("GITHUB_OUTPUT", os.devnull), "a") as out:  # `builder-restart` says both on the ideas.
+        print("dropped=" + json.dumps([[n, own["run"], own["on"]["number"]] for n, own in (stands or {}).items() if own["dropped"]]), file=out)
+        print("waits=" + json.dumps([[n, why, WAITS[why]] for n, why in repairs.items() if WAITS.get(why) and why != "plan"]
+                                    + (unrecorded(read, left, issues, pulls, allowed, repo) or [])), file=out)
+    # FIFO; an unblocker jumps the line.
     for issue in sorted(issues, key=lambda i: (UNBLOCKER not in labels(i), i["created_at"], i["number"])):
-        n = issue["number"]
-        sha = majors.get(n)
-        # Owner 2026-12-28 and 12-29 (ADR 0026): his own ideas and repairs of a red `main` go to the Mac builder, never to Copilot,
-        # whatever `starts` says. No seat.
-        builder = "pull_request" not in issue and (is_owner(issue["user"]) or red_idea(issue))
-        if sha == "expired" or (not starts if builder else waiting(issue)) or batched(read, issue, issues):
-            continue
-        if n in seats:
-            if not sha or sha == "occupied":
-                continue
-        elif len(seats) >= limit and not builder:
+        n, sha = issue["number"], majors.get(issue["number"])
+        update = "pull_request" in issue
+        # Owner 2026-12-29 (ADR 0026): the Mac builder makes all app changes. It takes the owner's ideas and repairs of a red `main`.
+        if (sha in (None, "expired", "occupied") or taken - {n}) if update else (
+                not starts or not (is_owner(issue["user"]) or red_idea(issue))):
             continue
         read.checks = shared.copy()
         try:
-            grant = {"head": sha} if sha and sha != "occupied" else eligible(read, issue, allowed)
+            grant = {"head": sha} if update else eligible(read, issue, allowed)
         except ValueError:
             continue  # Malformed plan or ambiguous owner decision cannot authorize this issue.
         if grant:
             if not (type(n) is int and n > 0):
                 raise ValueError("invalid issue number")
-            if builder:
+            if not update:
                 why, _ = unrecorded(read, start_on, read, issue, grant["plan"], issues, pulls, busy(), stands) or ("nobody can tell what is in its way", None)
                 if not why:
                     own = stands.get(n)
@@ -563,77 +498,24 @@ def select(repo, allowed, limit):
                         why = "it had a Mac build, or nobody can tell. The next one starts by hand"
                     elif red_idea(issue) and (key := repairs.get(n, "unknown")):
                         why = WAITS.get(key, "nobody can tell what fails on `main`")
-            else:
-                why = "head" not in grant and held(read, issue, grant.get("plan"), busy())
-            if why:
-                print(f"#{n} waits: {why}.")
-                continue
+                if why:
+                    print(f"#{n} waits: {why}.")
+                    continue
             live = read(f"issues/{n}")
             if any(live[k] != issue[k] for k in ("number", "state", "title", "body", "labels", "assignees", "user", "updated_at")):
                 continue
-            if "head" in grant:
+            if update:
                 pull = read(f"pulls/{n}")
                 before = next(p for p in pulls if p["number"] == n)
                 if any(pull[k] != before[k] for k in ("head", "base", "state", "draft", "labels", "assignees")):
                     continue
-            if "role" in grant:
-                # Owner 2026-12-22: a factory-decided Authentication idea still gets the sensitive builder.
-                role = "implementer_sensitive" if sensitive_areas(issue["body"]) else grant["role"]
-                grant["model"] = subprocess.check_output(["ruby", "scripts/factory/models.rb",
-                    ".github/factory/models.yml", role], text=True).strip()
-            return grant | {"number": n, "checks": dict(read.checks), "role": grant.get("role", "major")} | (
-                {"builder": True} if builder else {})
-
-
-def freshness(repo, plan_id):
-    """Plan paths main changed or removed since the plan was posted (retro 2026-12-17: #343 step 5 named ci.yml
-    after #333 moved its extract step to ci-ios.sh). Advisory: paths only, never part of the replayed evidence."""
-    try:
-        plan = api(f"repos/{repo}/issues/comments/{int(plan_id)}")
-        paths = set(PATHS.findall(plan["body"]))
-        base = api(f"repos/{repo}/commits?sha=main&until={plan['created_at']}&per_page=1")[0]["sha"]
-        if not paths or not re.fullmatch(r"[a-f0-9]{40}", base):
-            return None
-        files = api(f"repos/{repo}/compare/{base}...main").get("files") or []
-    except (ValueError, KeyError, IndexError, TypeError, OSError, subprocess.SubprocessError):
-        return None
-    changed, removed = set(), set()
-    for f in files:
-        status, name, before = f.get("status"), f.get("filename"), f.get("previous_filename")
-        if name in paths:
-            (removed if status == "removed" else changed).add(name)
-        if status == "renamed" and before in paths:
-            removed.add(before)
-    fresh = {k: sorted(v)[:FRESH_MAX] for k, v in (("changed", changed - removed), ("removed", removed)) if v}
-    return fresh or None
-
-
-def missing_shots(repo, plan_id):
-    """Approved screenshot names no set file on main lists yet (#585: a first green iPhone round without its four
-    boards). Advice for the builder; it never blocks."""
-    try:
-        plan = parse_comment(api(f"repos/{repo}/issues/comments/{int(plan_id)}")["body"])
-        return shots.unknown(stem for _, stem in plan.design_shots)
-    except (ValueError, KeyError, TypeError, AttributeError, ImportError, OSError, subprocess.SubprocessError):
-        return None
-
-
-def annotate(repo, grant):
-    if grant and grant.get("plan"):
-        if fresh := freshness(repo, grant["plan"]):
-            grant["fresh"] = fresh
-        if missing := missing_shots(repo, grant["plan"]):
-            print(f"#{grant['number']}: plan screenshots in no set file: {', '.join(missing)}.")
-            grant["shots"] = missing
-    return grant
+            return grant | {"number": n, "checks": dict(read.checks)}
 
 
 if __name__ == "__main__":
     allowed = json.loads(os.environ["ALLOWED_AUTHORS"])
     if not isinstance(allowed, list):
         raise ValueError("invalid author allowlist")
-    grant = annotate(os.environ["GITHUB_REPOSITORY"],
-                     select(os.environ["GITHUB_REPOSITORY"], frozenset(allowed), int(os.environ["ASSIGN_LIMIT"])))
-    if grant:
+    if grant := select(os.environ["GITHUB_REPOSITORY"], frozenset(allowed)):
         with open(os.environ["GITHUB_OUTPUT"], "a") as out:
             print("grant=" + json.dumps(grant, separators=(",", ":")), file=out)

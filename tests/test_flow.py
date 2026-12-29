@@ -247,6 +247,10 @@ class StepTests(unittest.TestCase):
                     said(t(3), "<!-- factory-review-requested:v1:a -->"), said(t(4), "Verdict: clean", agent=["factory-review", 1])]})),
                 (("Stopped, needs a look by hand", t(6)), dict(items=[idea, pr], runs=[ci()], events={2: [
                     said(t(6), "Held: x\n\n<!-- factory-held:v1:" + "a" * 40 + ":partial_delivery -->")]})),
+                (("Stopped, needs a fix by hand", t(5)), dict(items=[idea, pr], runs=[ci(conclusion="failure")], events={2: [
+                    said(t(6), "Held: x\n\n<!-- factory-held:v1:" + "a" * 40 + ":fixes_off -->")]})),
+                (("Stopped, needs a look by hand", t(6)), dict(items=[idea, pr], events={2: [  # Its CI was cancelled: no round.
+                    said(t(6), "Held: x\n\n<!-- factory-held:v1:" + "a" * 40 + ":fix_failed -->")]})),
                 (("Copilot is fixing it", t(6)), dict(items=[idea, pr], runs=[ci()], events={2: [
                     ev("copilot_work_started", t(6), human=False)]})),
                 (("Merged, the factory checks if anything is left", t(3)), dict(items=[
