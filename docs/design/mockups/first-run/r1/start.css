@@ -1,0 +1,81 @@
+.light {
+  --real: url(baseline/quick-log-light-idle.png);
+  --today: url(../../around-now/ring-light.png);
+  --apple: url(../../baseline/account-light-signin.png);
+  --ring: url(../../baseline/radial-bottle-history-light.png);
+  --widget: url(../../baseline/widget-face-medium-idle-light.png);
+  --settings: url(baseline/settings-about-light.png);
+  --icon: url(../../../../../App/Assets.xcassets/AppIcon.appiconset/AppIcon.png);
+}
+.dark {
+  --real: url(baseline/quick-log-dark-idle.png);
+  --today: url(../../around-now/ring-dark.png);
+  --apple: url(../../baseline/account-dark-signin.png);
+  --ring: url(../../baseline/radial-bottle-history-dark.png);
+  --widget: url(../../baseline/widget-face-medium-idle-dark.png);
+  --settings: url(baseline/settings-about-dark.png);
+  --icon: url(../../../../../App/Assets.xcassets/AppIcon.appiconset/AppIcon-dark.png);
+}
+* { box-sizing: border-box }
+body {
+  margin: 0; width: 402px; height: 874px; overflow: hidden;
+  font: 500 18px/1.32 var(--font-rounded); color: var(--text-primary);
+  background: var(--separator);
+}
+main {
+  display: grid; grid-template-columns: repeat(2, 402px); gap: 12px;
+  transform: scale(.49); transform-origin: top left; margin: 6px 1px;
+}
+main.setup { grid-template-columns: repeat(4, 402px); transform: scale(.243) }
+.phone { display: flex; flex-direction: column; padding: 64px 0 44px; text-align: center }
+.real-top { height: 56px }
+article { flex: 1; overflow: auto; scrollbar-width: none; align-content: center }
+h1, h2, p { margin: 12px 24px; text-wrap: pretty }
+h1 { font-size: 24px; line-height: 1.16; font-weight: 700; color: var(--timer) }
+h2 { font-size: 19px; margin-top: 32px }
+p { color: var(--text-secondary) }
+footer { margin: 12px 16px 0 }
+footer p { margin: 0 8px 22px; font-size: 16px }
+b, .apple { display: block; border-radius: var(--radius-pill); margin-top: 12px }
+b { background: var(--stop-fill); color: var(--stop-label); padding: 14px; font-weight: 600 }
+.apple { height: 48px; background: var(--apple) -16px -546px / 402px 874px }
+.apple + b { padding: 12px; background: var(--chip-fill); color: var(--chip-glyph) }
+aside { display: flex; justify-content: space-between; padding: 10px 12px 0; color: var(--timer) }
+figure { margin: 24px auto; background: var(--today) center -410px / 402px 874px; height: 245px }
+.icon { background: var(--icon) center / cover; width: 100px; height: 100px; border-radius: 23px; margin-bottom: 32px }
+.widget { width: 350px; height: 164px; background: var(--widget) center / cover; border-radius: var(--radius-card) }
+.hold { background: var(--ring) center -435px / 402px 874px; height: 274px }
+.keys { background-position-y: -489px; height: 166px }
+.picture figure:first-child:not(.hold) { height: 534px; background-position-y: -118px; margin: 0 auto 18px }
+.picture article { align-content: start }
+.picture .hold:first-child { height: 266px; background-position-y: -438px; margin: 0 auto 12px }
+.picture .widget { margin: 16px auto }
+.practice { background: var(--surface-recessed); padding: 16px 0; margin: 32px 0 }
+.practice figure { margin: 0 auto }
+small { display: block; font-size: 16px; color: var(--text-secondary); margin: 8px 24px }
+.ax { font-size: 53px; line-height: 1.15; text-align: left }
+.ax h1 { font-size: 55px }
+.ax article { align-content: start }
+.ax footer { text-align: center; font-size: 43px }
+.ax b { border-radius: var(--radius-strip) }
+.ax aside { font-size: 18px }
+.ax .apple { margin: 20px 0 }
+.list { text-align: left }
+.list article { align-content: start; padding-top: 48px }
+.list footer { text-align: center }
+header { background: var(--surface-recessed); padding: 10px 24px; margin: 32px 0 6px; font-weight: 600 }
+section { margin: 0 24px; padding: 18px 0; font-weight: 600 }
+section small { margin: 4px 0 0; font-weight: 400 }
+span { float: right; color: var(--timer); font-weight: 500 }
+em { font-style: normal; background: var(--chip-fill); color: var(--chip-glyph); padding: 6px 10px; border-radius: var(--radius-pill) }
+.ax span { float: none; display: block; margin-top: 10px }
+.ax small { font-size: 43px }
+.settings { --real: var(--settings); padding: 0 }
+.settings section { position: absolute; top: 596px; background: var(--sheet-background); width: 100%; margin: 0; padding: 16px 24px }
+.settings .real-full { height: 596px }
+.settings .real-full::after {
+  content: ""; position: absolute; top: 652px; width: 100%; height: 222px;
+  background-position: 0 -594px; background-size: 402px 874px;
+}
+.light .settings .real-full::after { background-image: url(../../baseline/settings-about-light.png) }
+.dark .settings .real-full::after { background-image: url(../../baseline/settings-about-dark.png) }
