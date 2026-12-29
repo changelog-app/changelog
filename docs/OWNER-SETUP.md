@@ -237,7 +237,8 @@ oldest goes first. Each build can take up to 5 hours of a Mac and 3,000 credits 
 at it.
 
 - To hold an idea back, add `factory:parked`. Marking it as blocked by another issue works only until
-  the builder has an open pull request for that issue: then the idea can start on top of it.
+  the builder has an open pull request for that issue: then the idea can start on top of it. If that
+  pull request says it delivers only a part (`Part of`), the idea waits until you close the issue.
 - To stop a build, cancel its run. The factory won't start that idea again.
 - After a build that failed, got stuck or was cancelled, the next one is yours to start.
 - If a build stopped because its plan counted on something that turned out differently, the idea needs

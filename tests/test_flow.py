@@ -456,6 +456,10 @@ class BuilderTests(unittest.TestCase):
         for below, says in (({"sha": "abcdef01"}, conflict), ({}, conflict), ({"sha": "abc00000"}, planned), ({"state": "closed", "sha": "abcdef01"}, planned)):
             s["items"][3] = item(3, pr=True, head="mac-builder/7-800") | {"state": "open"} | below
             self.assertEqual(flow.Flow(s, NOW).step(1)[0], says)
+        s["events"][1].append(ev("blocked_by_added", t(1), blocker=7))
+        for link, says in (("fixes", conflict), ("part", "Waits for #7")):  # Only a part of #7: its merge won't end the wait.
+            s["items"] |= {7: item(7), 3: item(3, pr=True, head="mac-builder/7-800", **{link: [7]}) | {"state": "open"}}
+            self.assertEqual(flow.Flow(s, NOW).step(1)[0], says)
         s = built_on_a_mac(state="open") | {"pushed": {"mac-builder/1-900": None}}
         s["items"][2]["merged"] = None  # Closed: its branch is still there.
         self.assertEqual(flow.Flow(s, NOW).stage(1), "Planned")

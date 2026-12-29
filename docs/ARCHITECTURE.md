@@ -1104,7 +1104,7 @@ per PR at most. Job `builder-restart` starts a build again that GitHub never gav
 the builder's own run its screens.
 Any number at once, one per idea (`assignment.ahead`: of two in each other's way the later one stops). Overlap check before it starts: at most
 two app source files shared with each piece of current work; until it ends, its idea counts as current work for assignment. One open builder PR in
-the way → builds on top of it merged with `main` (in conflict: waits for its merge), pushes only its branch; a later run without a Mac puts it on `main` and opens the PR (ADR 0026, table). Review: narrower
+the way → builds on top of it merged with `main` (in conflict: waits for its merge; only `Part of` the idea that blocks it: waits for that idea), pushes only its branch; a later run without a Mac puts it on `main` and opens the PR (ADR 0026, table). Review: narrower
 must-fix on those branches.
 
 QA tour: CI job `qa-tour` runs on the nightly main dispatch (backstop for PRs that skip

@@ -603,6 +603,16 @@ class AssignmentTests(unittest.TestCase):
         self.assertIsNone(self.base(self.stack(pulls=[self.flight | {"number": 11}], files={11: files}), given="mac-builder/2-900")[1])
         self.assertEqual(self.base(self.stack(change={"state": "closed", "merged_at": self.now})), (None, None))
 
+    def test_a_pull_request_that_delivers_only_a_part_is_no_start_for_what_its_idea_blocks(self):
+        files, part, blocked = [self.view, self.other, "Shared/Side.swift"], {"body": "Part of #2"}, (f"https://github.com/{REPO}/issues/2 blocks it", None)
+        self.assertEqual(self.base(self.stack(files[:1], files, blockers=[2], change=part)), blocked)
+        self.assertEqual(self.base(self.stack(files[:1], files, blockers=[2], change=part, mergeable=False)), blocked)  # No word about its merge.
+        self.assertEqual(self.base(self.stack(files[:1], files, blockers=[2], change={"body": None})), blocked)
+        self.assertEqual(self.base(self.stack(blockers=[2], change=part))[1], None)
+        # Only shared files: its merge ends that wait. And a build that stands on it already goes on.
+        self.assertEqual(self.base(self.stack(change=part)), (None, "mac-builder/2-900"))
+        self.assertEqual(self.base(self.stack(blockers=[2], change=part), given="mac-builder/2-900"), (None, "mac-builder/2-900"))
+
     def test_a_wait_for_a_pull_request_in_conflict_is_said_on_the_idea(self):
         read = self.stack(mergeable=False)
         read[a.BUILDER_PAST.format("2026-01-01")] = []
