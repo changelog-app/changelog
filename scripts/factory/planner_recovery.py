@@ -23,12 +23,12 @@ def bot(comment):
     return (comment.get("user") or {}).get("id") == ACTION_BOT_ID
 
 
-def eligible(issue, allowed, runs=None):
-    """Open, unassigned, unstopped idea from an allowlisted author (or the exact canary)."""
+def eligible(issue, allowed):
+    """Open, unassigned, unstopped idea from an allowlisted author (or the exact factory one)."""
     labels = {label["name"] for label in issue["labels"]}
     if "pull_request" in issue or issue["state"] != "open" or labels & STOPS or issue["assignees"]:
         return False
-    if not admitted_issue(issue["user"]["login"], issue, allowed, runs):
+    if not admitted_issue(issue["user"]["login"], issue, allowed):
         return False
     try:
         form_requires_decision(issue["body"])
@@ -144,7 +144,7 @@ def reconcile(repo, issue, now, allowed, api, write_json):
     the planner's per-issue concurrency queues runs and its dedupe refuses a second plan."""
     if corrected(repo, issue, api, write_json):
         return
-    if not eligible(issue, allowed, lambda run: api(f"repos/{repo}/actions/runs/{int(run)}")):
+    if not eligible(issue, allowed):
         return
     number = issue["number"]
     comments = api(f"repos/{repo}/issues/{number}/comments?per_page=100", paginate=True)

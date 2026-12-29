@@ -121,14 +121,13 @@ def admitted(actor: str, author: str, allowed_logins: frozenset[str]) -> bool:
     return actor.casefold() in allowed and author.casefold() in allowed
 
 
-def admitted_issue(actor: str, issue: dict, allowed_logins: frozenset[str], runs=None) -> bool:
-    """Allowlisted actor and author; the controller App on its exact canary, CodeQL or self-fix idea (a self-fix run
-    re-read through `runs(id)` when given)."""
+def admitted_issue(actor: str, issue: dict, allowed_logins: frozenset[str]) -> bool:
+    """Allowlisted actor and author; the controller App on its exact red-main or follow-up idea."""
     from .canary import APP_LOGIN, verified
 
     author = (issue.get("user") or {}).get("login")
     if actor == author == APP_LOGIN:
-        return verified(issue, runs)
+        return verified(issue)
     return admitted(actor, author, allowed_logins)
 
 

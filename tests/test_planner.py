@@ -63,8 +63,7 @@ class AdmissionTests(unittest.TestCase):
         self.assertIn("needs.pre_activation.outputs.activated == 'true'", dedupe["if"])
         self.assertTrue(jobs["activation"]["if"].strip().endswith("&& (needs.deduplicate.outputs.admit == 'true')"))
         self.assertEqual(dedupe["environment"], "factory")
-        # actions: read re-reads the failed run behind a self-fix idea (ADR 0024).
-        self.assertEqual(dedupe["permissions"], {"actions": "read", "contents": "read", "issues": "read"})
+        self.assertEqual(dedupe["permissions"], {"contents": "read", "issues": "read"})
         self.assertNotIn("COPILOT_GITHUB_TOKEN", json.dumps(dedupe))
 
     def test_both_identities_must_be_explicitly_allowed(self):
@@ -81,9 +80,9 @@ class AdmissionTests(unittest.TestCase):
         issue = {"user": {"login": "github-actions[bot]", "id": CONTEXT_BOT, "type": "Bot"}, "title": "QA: Bottle",
                  "body": "### Problem", "labels": [{"name": "factory:qa"}]}
         for actor in ("github-actions[bot]", "kivarsha"):
-            self.assertFalse(admitted_issue(actor, issue, frozenset({"kivarsha"}), lambda run: {}))
+            self.assertFalse(admitted_issue(actor, issue, frozenset({"kivarsha"})))
         out = StringIO()
-        self.assertEqual((planner_output(issue, out, lambda run: {}), out.getvalue()), (1, ""))
+        self.assertEqual((planner_output(issue, out), out.getvalue()), (1, ""))
 
 
 @patch.dict(os.environ, {"GITHUB_REPOSITORY": REPO})

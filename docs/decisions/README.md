@@ -29,6 +29,6 @@ For a new ADR, take the next number, name the file `NNNN-short-slug.md`, and add
 - [0021](0021-factory-flow.md): Factory flow: Project and local dashboard
 - [0022](0022-owner-device-checks.md): Owner device checks (superseded by 0023)
 - [0023](0023-delivery-check.md): Delivery check before an idea closes
-- [0024](0024-factory-self-fix.md): Factory self-fix pilot
+- [0024](0024-factory-self-fix.md): Factory self-fix pilot (retired)
 - [0025](0025-ui-test-budget.md): UI test budget
 - [0026](0026-mac-builder-pilot.md): Mac builder pilot

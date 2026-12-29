@@ -1,9 +1,11 @@
-"""Weekly missed-wake drill, CodeQL and red-main fix ideas, nightly dispatch (#153).
+"""Weekly missed-wake drill, red-main fix ideas, Swift scan notices, nightly dispatch (#153).
 
 Owner 2026-12-23: daily docs canary, weekly iOS canary and the #84 autonomy gate retired (the gate never passed: the
 coordinator writes as the owner). Real ideas are the proof; stall notes and red-main ideas catch regressions."""
 
+from collections import Counter
 from datetime import datetime, timedelta, timezone
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -12,10 +14,9 @@ import subprocess
 import sys
 from urllib.parse import quote
 
-from .canary import (APP_LOGIN, CODEQL, FILE, FINDING_LABEL, FOLLOWUP_LABEL, JOBS, NOTE, PART_LINE, RULE, UNBLOCKER,
-                     finding, finding_body, followup, followup_body, followup_title,
-                     finding_title, main_red, red_body, red_title, self_fix)
-from . import guardrail_report, review, selffix
+from .canary import (APP_LOGIN, CODEQL, FOLLOWUP_LABEL, JOBS, PART_LINE, UNBLOCKER, followup, followup_body,
+                     followup_title, main_red, red_body, red_title)
+from . import guardrail_report, review
 from .. import ci_flow, ci_paths
 from .owner_identity import author, is_owner
 from .watchdog import BOT_ID, COPILOT_ID, LOG, api, read, timestamp, write_json
@@ -56,52 +57,71 @@ def app_write(method, path, payload):
     return json.loads(result.stdout)
 
 
-def scan_findings(repo):
-    """[(rule, path, line, note)] from Swift CodeQL annotations of `build` on the latest completed nightly CI run
-    (owner 2026-12-18 Mac budget: `build` runs on the nightly main dispatch, no longer per push)."""
-    root = f"repos/{repo}"
-    runs = api(f"{root}/actions/workflows/ci.yml/runs?branch=main&event=workflow_dispatch&status=completed&per_page=1")
-    if not runs["workflow_runs"]:
-        return []
-    run = runs["workflow_runs"][0]
-    if (run["path"], run["head_branch"], run["event"]) != (".github/workflows/ci.yml", "main", "workflow_dispatch"):
-        raise ValueError("Unexpected CI run")
-    jobs = api(f"{root}/actions/runs/{run['id']}/attempts/{run['run_attempt']}/jobs?per_page=100")["jobs"]
-    scan = [job for job in jobs if job["name"] == "build"]
-    if len(scan) != 1 or scan[0]["conclusion"] != "failure":
-        return []
-    found = {}
-    for note in api(f"{root}/check-runs/{scan[0]['id']}/annotations?per_page=100"):
-        match = re.fullmatch(rf"({RULE}): (.+)", note.get("message") or "", re.S)
-        line, path = note.get("start_line"), note.get("path") or ""
-        if note.get("annotation_level") != "failure" or not match or not re.fullmatch(FILE, path) or (
-                type(line) is not int or line < 1):
-            continue
-        text = " ".join(re.sub(r"[^A-Za-z0-9 .,:;'()/_-]", " ", match[2]).split())[:200].strip()
-        found.setdefault((match[1], path), (line, text if NOTE.fullmatch(text) else "see the nightly build job"))
-    return [(rule, path, line, text) for (rule, path), (line, text) in sorted(found.items())]
+FINDINGS_STEP, SCANS = "Fail on Swift findings", 7
+NOTICE = re.compile(r"<!-- factory-swift-finding:v1:([a-f0-9]{16}):([1-9]\d{0,15}) -->\Z")
 
 
-def open_findings(repo, limit=5):
-    """One App-opened idea per Swift CodeQL rule and file on main, so the planner and Copilot fix it."""
-    found = scan_findings(repo)
-    if not found or api(f"repos/{repo}/issues?labels=factory%3Ahalt&state=open&per_page=1"):
-        return []
-    rows = api(f"repos/{repo}/issues?labels={quote(FINDING_LABEL)}&state=open&per_page=100", paginate=True)
-    known, opened = {f for f in map(finding, rows) if f}, []
-    if {key[:2] for key in found} - known and not any(
-            label["name"] == FINDING_LABEL for label in api(f"repos/{repo}/labels?per_page=100", paginate=True)):
-        app_write("POST", f"repos/{repo}/labels", {"name": FINDING_LABEL, "color": "d73a4a",
-                                                    "description": "Swift CodeQL finding on main"})
-    for rule, path, line, text in found:
-        if (rule, path) in known or len(opened) >= limit:
+def flagged(root, job):
+    """(file and message of each finding a red scan names, whether that is all of them). GitHub annotates ten errors of a step; the
+    job's log has the rest, without the file: one that moves past the tenth may get a second line."""
+    said = [(note.get("path"), note.get("message")) for note in api(f"{root}/check-runs/{job['id']}/annotations?per_page=100")
+            if note.get("annotation_level") == "failure" and note.get("path") != ".github"]  # There: the exit code.
+    if len(said) >= 10:
+        try:
+            log = Counter(re.findall(r"(?m)##\[error\](swift/.*?)\s*$", read(
+                "--allow-escape-sequences", f"{root}/actions/jobs/{int(job['id'])}/logs")))
+            said += [("", text) for text in sorted((log - Counter(text for _, text in said)).elements())]
+        except ERRORS:
+            return said, False
+    return said or [("", "")], bool(said)
+
+
+def scans(root):
+    """[(nightly CI run, {finding}, all read)] of the last SCANS Swift scans that gave a result, oldest first: a night that
+    didn't get that far says nothing, a re-run doesn't hide the attempt before it. A finding = hash of its file and message, and
+    which of several alike it is; a red scan nobody can read is one too, and no proof that another is gone.
+    One page of runs: about 8 days when the full suite runs every 2 h."""
+    found = []
+    for run in api(f"{root}/actions/workflows/ci.yml/runs?branch=main&event=workflow_dispatch&status=completed"
+                   "&per_page=100")["workflow_runs"]:
+        if (run["path"], run["head_branch"]) != (CI, "main"):
+            raise ValueError("Unexpected CI run")
+        if len(found) == SCANS:
+            break
+        if run.get("display_title") == FULL_TITLE:  # Green or red, it scans nothing.
             continue
-        issue = app_write("POST", f"repos/{repo}/issues", {
-            "title": finding_title(rule, path), "body": finding_body(rule, path, line, text), "labels": [FINDING_LABEL]})
-        if finding(issue) != (rule, path):
-            raise RuntimeError("CodeQL idea not verified")
-        opened.append(issue["number"])
-    return opened
+        if run.get("conclusion") == "success":  # No job read: every pass comes through here.
+            found.append((run["id"], set(), True))
+            continue
+        jobs = api(f"{root}/actions/runs/{run['id']}/jobs?filter=all&per_page=100")["jobs"]
+        for job in sorted((job for job in jobs if job["name"] == CODEQL), key=lambda job: job["id"], reverse=True):
+            result = {step["name"]: step["conclusion"] for step in job["steps"]}.get(FINDINGS_STEP)
+            if result in ("success", "failure"):
+                said, whole = flagged(root, job) if result == "failure" else ([], True)
+                found.append((run["id"], {hashlib.sha256(f"{said[:i].count(one)}\n{one}".encode()).hexdigest()[:16]
+                                          for i, one in enumerate(said)}, whole))
+                break
+    return found[::-1]
+
+
+def scan_notices(repo):
+    """Owner 2026-12-29 (ADR 0010): a Swift finding on `main` opens no idea. One bot-log line per finding, with the run and never
+    the finding's text; again only when a scan without it came between. Reads the last SCANS results, so a lost wake, a failed post
+    or a newer run on top only delays the line to the next wake."""
+    nights, posted = scans(f"repos/{repo}"), []
+    if not any(keys for _, keys, _ in nights):
+        return posted
+    told = [(m[1], int(m[2])) for c in bot_comments(repo, LOG) if (m := NOTICE.search(c["body"]))]
+    for i, (run, keys, _) in enumerate(nights):
+        for key in sorted(keys):
+            gone = max((before for before, had, whole in nights[:i] if whole and key not in had), default=0)
+            if not any(known == key and at > gone for known, at in told):
+                post(repo, LOG, f"The nightly Swift scan of `main` found a problem. No idea opens for it: rule, file and line are in "
+                                f"[run {run}](https://github.com/{repo}/actions/runs/{run}).\n\n"
+                                f"<!-- factory-swift-finding:v1:{key}:{run} -->")
+                told.append((key, run))
+                posted.append(run)
+    return posted
 
 
 DRAIN = Path(".github/factory/drain.json")
@@ -113,7 +133,7 @@ def drain():
     return json.loads(DRAIN.read_text()) if DRAIN.exists() else None
 
 
-# The nightly `build` job's compile steps (ci.yml). Its findings step fails too; findings have their own ideas.
+# The nightly `build` job's compile steps (ci.yml). A finding fails a later step; it gets a line, no idea (`scan_notices`).
 CODEQL_COMPILE = ("Build unsigned iPhone app", "Package device IPA", "Verify unsigned device IPA",
                   "Build unsigned simulator app")
 
@@ -282,8 +302,7 @@ def followups(repo):
                     or sum(origin(k[0]) == number for k in known) >= FOLLOWUP_MAX):
                 continue
             idea = api(f"{root}/issues/{number}")
-            # A self-fix idea stays inside its pilot's file list and recheck (ADR 0024).
-            if idea.get("state") != "open" or "pull_request" in idea or self_fix(idea) or not any(
+            if idea.get("state") != "open" or "pull_request" in idea or not any(
                     e.get("event") == "assigned" and (e.get("assignee") or {}).get("id") == COPILOT_ID
                     for e in api(f"{root}/issues/{number}/timeline?per_page=100", paginate=True)):
                 continue
@@ -541,9 +560,9 @@ def main(argv):
     if argv != ["daily"]:
         raise SystemExit("usage: autonomy wake|daily")
     try:
-        print(f"CodeQL ideas opened: {open_findings(repo)}")
+        print(f"Swift scan notices posted: {scan_notices(repo)}")
     except ERRORS:
-        print("::warning::CodeQL finding ideas skipped.")
+        print("::warning::Swift scan notices skipped.")
     try:
         print(f"Follow-up ideas opened: {followups(repo)}")
     except ERRORS:
@@ -562,11 +581,6 @@ def main(argv):
             print(f"Full suite dispatched at: {dispatch_full(repo, now)}")
     except ERRORS:
         print("::warning::Full suite dispatch skipped.")
-    try:
-        if os.environ.get("SWEEP") == "true":
-            print(f"Self-fix idea: {selffix.sweep(repo, now, api, lambda path: read('--allow-escape-sequences', path), app_write)}")
-    except ERRORS:
-        print("::warning::Self-fix check skipped.")
     try:
         if os.environ.get("SWEEP") == "true":
             print(f"Model resolver dispatched: {dispatch_models(repo, now)}")

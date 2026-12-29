@@ -3,7 +3,7 @@ import unittest
 from datetime import datetime, timedelta, timezone
 from unittest.mock import patch
 
-from scripts.factory import guardrail_report, retro, selffix, watchdog
+from scripts.factory import guardrail_report, retro, watchdog
 from tests.factory_fixtures import REPO
 from tests.test_assignment_isolation import WORKFLOWS, load_workflow
 
@@ -134,13 +134,14 @@ class ReportTests(unittest.TestCase):
         self.assertRegex(text, r'health_cards\.py", line \d+, in card\n')
         self.assertIn("\nGitHubOperationError: HTTP 403\n", text)
         self.assertNotIn(secret, text)
-        # A code bug's own message can quote data: type and place only, in the shape self-fix reads (ADR 0024).
+        # A code bug's own message can quote data: type and place only.
         try:
             retro.timestamp(secret)
         except ValueError as error:
             text = retro.failed(error)
         self.assertNotIn(secret, text)
-        self.assertEqual(selffix.crash(text), ("scripts/factory/watchdog.py", "timestamp", "ValueError"))
+        self.assertRegex(text, r'scripts/factory/watchdog\.py", line \d+, in timestamp\n')
+        self.assertIn("\nValueError\n", text)
         report = load_workflow(WORKFLOWS / "factory-controller.yml")["jobs"]["report"]
         self.assertEqual(report["permissions"]["pull-requests"], "write")
 

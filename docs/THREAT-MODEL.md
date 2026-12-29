@@ -94,9 +94,8 @@ proof of enforcement.
   (App and Core, read-only token). No Security tab upload: code scanning
   rejects advanced CodeQL while default setup is on. Any finding fails the
   job as annotation. PRs get no Swift scan (macOS capacity); findings show
-  after merge. Controller opens one App-authored `factory:codeql` idea per
-  rule + file; planner accepts only exact template text (rule, path, line,
-  message limited to plain characters, 200 max; no code excerpt).
+  after merge. Controller posts one bot-log line per finding: link to the public run,
+  no rule, file or message (owner 2026-12-29; until then a planned App idea per rule + file).
 - 2026-12-15: two-caregiver sync on Supabase Free
   ([ADR 0017](decisions/0017-two-caregiver-sync-supabase.md); real entries since
   2026-12-24, [#525](https://github.com/changelog-app/changelog/issues/525)). Owner accepts: no app end-to-end encryption; automatic server
@@ -428,7 +427,7 @@ larger blast radius; must be revocable.
 
 | Threat | Active control on `main` | Gap |
 | --- | --- | --- |
-| Prompt injection | [Planner](../.github/workflows/factory-planner.md) gates issue triggers by actor and author, with verified controller CodeQL finding, red-main, follow-up and self-fix ideas and a bounded retry path. Planner disables GitHub and bash tools. It also reads plans, owner comments and pull request code of ideas that land first: only plans the Actions bot posted, idea text from the owner or the factory, branches in this repository. Controller verifies decision receipts before assignment. | Allowlisted inputs and model output remain untrusted. A compromised account can still submit hostile input. |
+| Prompt injection | [Planner](../.github/workflows/factory-planner.md) gates issue triggers by actor and author, with verified controller red-main and follow-up ideas and a bounded retry path. Planner disables GitHub and bash tools. It also reads plans, owner comments and pull request code of ideas that land first: only plans the Actions bot posted, idea text from the owner or the factory, branches in this repository. Controller verifies decision receipts before assignment. | Allowlisted inputs and model output remain untrusted. A compromised account can still submit hostile input. |
 | Spoofed checks and agent-edited workflows | [Controller](../.github/workflows/factory-controller.yml) runs privileged jobs on `main` without executing PR code or consuming upstream artifacts. [CI](../.github/workflows/ci.yml) runs workflow syntax and invariant checks and rejects `pull_request_target`. The weekly digest lists merged guardrail changes. | PR code can weaken its own CI checks or emit a same-name Actions check. Actions App identity does not identify the workflow. Restricting environments to `main` would not protect secrets from a malicious workflow already merged there. |
 | Secrets and untrusted PRs | `ci-core` runs redacted Gitleaks over the tested commit's history (each PR branch in its own run; #338: an all-branch scan let one branch fail every run). PR CI jobs use read-only permissions and do not reference secrets. Controller separates credentials as described above. | These are properties of the checked-in workflows, not guarantees about GitHub settings or future PR changes. Gitleaks does not replace a privacy or scope gate. |
 | PII leaks | On pushes to `main`, the [controller](../.github/workflows/factory-controller.yml) runs the [privacy scan](../scripts/factory/privacy_scan.py). It checks added lines, touched paths and commit messages against the denylist, for the push as a whole and for each of its commits, and checks author and committer emails for GitHub noreply addresses. It returns a hit flag without printing matches. | The privacy scan does not cover agent branches, PR diffs, issues or comments. No general PII detection. Content is public before the scan; a scan error does not trigger a revert. A revert restores the tree, not history, and cannot retract copies. |
