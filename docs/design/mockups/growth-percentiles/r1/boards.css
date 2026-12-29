@@ -1,0 +1,75 @@
+* { box-sizing:border-box }
+body { width:402px; height:874px; overflow:hidden }
+main { width:804px; display:grid; grid-template-columns:repeat(2,402px); transform:scale(.5); transform-origin:top left; background:var(--separator) }
+.setup { width:1206px; grid-template-columns:repeat(3,402px); transform:scale(.33333333) }
+.phone { transform:scale(.98); border-radius:30px; font:550 17px/22px var(--font-rounded); font-variant-numeric:tabular-nums }
+.light { --chart:url(baseline/growth-light-1.png); --settings:url(baseline/settings-light.png); --create:url(baseline/caregiver-real-light-create.png); --add:url(baseline/caregiver-real-light-choice.png) }
+.dark { --chart:url(baseline/growth-dark-1.png); --settings:url(baseline/settings-dark.png); --create:url(baseline/caregiver-real-dark-create.png); --add:url(baseline/caregiver-real-dark-choice.png) }
+.phone { --real:var(--chart) }
+.real-tabs { top:726px; height:148px; background-position-y:-726px }
+.content { height:610px; background:var(--background) }
+.rank { font-size:15px; color:var(--text-secondary) }
+nav, header, footer, article, .row, .dates, .picker { display:flex; align-items:center; justify-content:space-between; padding:0 24px }
+nav, footer, .band, h2 { background:var(--surface-recessed) }
+nav, header, .picker { height:46px }
+nav, .picker, small, time, .dates, .axis, .lines { font-size:15px; color:var(--text-secondary) }
+nav b, .picker b { line-height:40px; border-bottom:3px solid var(--run-bar); color:var(--text-primary) }
+header span { background:var(--surface-recessed); border-radius:var(--radius-pill); padding:6px 4px; font-size:15px }
+header span b { background:var(--surface-raised); border-radius:inherit; padding:4px 15px }
+.band { text-align:center; padding:8px 24px }
+strong { display:block; font-size:34px; line-height:39px }
+small { display:block; line-height:20px }
+.picker { justify-content:center; gap:25px }
+.plot { position:relative; margin:8px 24px 0; height:130px }
+svg { width:288px; height:128px; fill:none; stroke:var(--text-secondary); stroke-width:1.3 }
+.week svg { width:268px }
+polyline, circle { stroke:var(--run-bar); stroke-width:3 }
+circle { fill:var(--background) }
+rect { stroke:var(--text-primary); stroke-width:2 }
+.axis { position:absolute; right:0; inset-block:-10px; display:flex; flex-direction:column; justify-content:space-between; text-align:right }
+.dates { width:336px; padding-block:3px }
+.week .dates { width:316px; padding-inline:36px }
+.lines { text-align:center; margin:3px 0 10px }
+footer { min-height:52px; font-weight:700 }
+em, .row b { font-style:normal; color:var(--log-button-glyph) }
+article { gap:12px; min-height:58px; padding-block:8px }
+article::after, .link::after { content:"›"; font-size:28px; color:var(--log-button-glyph) }
+article div, .link b { flex:1 }
+time { align-self:flex-start; width:62px }
+article span { display:flex; justify-content:space-between; flex-wrap:wrap; gap:4px; margin-bottom:4px }
+article span i { font-style:normal; font-weight:500; color:var(--text-secondary) }
+p { margin:12px 24px; color:var(--text-secondary); font-size:16px }
+.ledger .lines { background:var(--surface-recessed); margin-bottom:0; padding:5px }
+.ledger article span { display:block; font-weight:650 }
+.ledger i { display:block; font-size:15px; line-height:18px }
+.ledger article small { margin-top:6px }
+.ledger path { stroke-dasharray:5 4 }
+.column .band { display:grid; grid-template-columns:1fr 1fr; text-align:left; align-items:center }
+.column .band small { grid-area:2/1 }
+.column .rank { grid-area:1/2/3/3; text-align:right; font-size:17px }
+.column .band strong { font-size:29px }
+.column .phone:not(.ax) article { display:block; position:relative }
+.column article::after { position:absolute; right:24px; top:16px }
+.column article span { font-size:18px }
+.column time { display:block; width:auto; margin-bottom:4px; font-weight:700 }
+.column path { stroke-dasharray:1 4; stroke-linecap:round; stroke-width:1.6 }
+.ax article { display:block; font-size:42px; line-height:1.17; padding-block:24px }
+.ax time, .ax small, .ax i { display:block; font-size:34px; line-height:1.2; width:auto }
+.ax span { display:block; font-size:42px!important; margin:16px 0 }
+.ax article::after { position:absolute; right:24px; top:36px; font-size:42px }
+.settings { --real:var(--settings) }
+.light .backup { --real:url(baseline/backup-light-export.png) }
+.dark .backup { --real:url(baseline/backup-dark-export.png) }
+.create { --real:var(--create) }
+.add { --real:var(--add) }
+.panel { position:absolute; inset:373px 0 0; background:var(--sheet-background) }
+.create .panel { top:451px }
+h2 { font-size:13px; font-weight:600; letter-spacing:1px; padding:5px 24px; margin:0; text-transform:uppercase }
+.row { min-height:56px; gap:12px }
+.row b { text-align:right }
+.real-full.continuation { position:relative; margin-top:24px; height:460px; background-position-y:-373px }
+.sheet { --sheet-top:502px }
+.sheet-body p { margin:12px 8px 24px }
+.sheet-body .row { padding-inline:8px }
+.action { color:var(--log-button-glyph); font-weight:650 }
+.choice { text-align:center; padding:14px; background:var(--surface-recessed); border-radius:var(--radius-strip); margin:12px 0 }

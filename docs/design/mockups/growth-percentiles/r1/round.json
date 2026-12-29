@@ -1,0 +1,19 @@
+{
+  "round": 1,
+  "changes": "Three ways to pair readings with percentiles. Week and Month widen the scale for three WHO lines. Settings and sharing are common to all three. The draft includes the exact wording for review, age limits and backup. All numbers are illustrative. WHO table rights and attribution still need review before build.",
+  "variants": [
+    {"title": "Pairs: percentile beside each reading", "images": ["pairs-light.png", "setup-light.png", "pairs-dark.png", "setup-dark.png"]},
+    {"title": "Ledger: percentile under each reading, day key below the chart", "images": ["ledger-light.png", "setup-light.png", "ledger-dark.png", "setup-dark.png"]},
+    {"title": "Columns: split headline and full-width rows under each date", "images": ["column-light.png", "setup-light.png", "column-dark.png", "setup-dark.png"]}
+  ],
+  "baseline": {
+    "run": 52388083307,
+    "sha": "a680e883c3c6f2e2352cc00f6664b56d3acdcd08",
+    "created_at": "2026-12-28T21:20:58Z",
+    "images": 343
+  },
+  "recommend": {
+    "variant": 1,
+    "why": "Each percentile sits beside its measurement. Three fit in one short entry, and the latest reading keeps the same place as in the other Trends categories."
+  }
+}
