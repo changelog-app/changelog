@@ -830,17 +830,20 @@ def added():
     return [{name for name in ids if name.split("/")[1] in own} for own in (mine[0] - mine[1], mine[1] - mine[0])]
 
 
-def draws_widgets():
-    """This change, or the pull request it fixes, has a file the widget boards show."""
-    pull, lists = ROOT / "pull.diff", json.loads((APP / "scripts/screenshot-sets/widgets.json").read_text())["paths"]
-    paths = changed() + (re.findall(r"(?m)^diff --git a/.* b/(.*)$", pull.read_text(errors="replace")) if pull.exists() else [])
+def draws_widgets(paths):
+    """The widget boards show one of these files."""
+    lists = load(APP / "scripts/screenshot-sets/widgets.json").get("paths", ())
     return any(fnmatch.fnmatchcase(path, own + "*" * own.endswith("/")) for path in paths if path != "App/QAHooks.swift" for own in lists)  # Any screen's sample data.
 
 
 def may_run(names):
     """Old screen tests run only on `main`, twice a day (owner 2026-12-29, ADR 0025)."""
     fine = set().union(*added(), load().get("failed", ())) if names else set()
-    if old := [name for name in names if name not in fine and not (name == BOARDS and draws_widgets())]:
+    if BOARDS in names:  # For this change, or the pull request it fixes.
+        pull = ROOT / "pull.diff"
+        paths = re.findall(r"(?m)^diff --git a/.* b/(.*)$", pull.read_text(errors="replace")) if pull.exists() else []
+        fine |= {BOARDS} if draws_widgets([*changed(), *paths]) else set()
+    if old := [name for name in names if name not in fine]:
         raise SystemExit(f"error: {', '.join(old)}: not a test this idea adds. Old screen tests run only on `main`, after the merge. If your change makes "
                          "one wrong, adapt it, let it compile and name it in the pull request as adapted, not run. For pictures and behavior write "
                          "this idea's own short test, as a new function in a file of its own, or take a `builder look`. "
@@ -928,7 +931,7 @@ def done():
     code = app or any(path.startswith((*TESTS, "Packages/Core/Sources/")) for path in paths)
     # What failed on `main`, for its repair, and each new test. Else one the pull request has already, or the widget's. None of these: a look.
     screens = {*new, *(set(state.get("failed", ())) & screen_tests().keys() if code else ())}
-    if not screens and (before and (app or any(path.startswith(TESTS[0]) for path in paths)) or any(path.startswith("Widgets/") for path in paths)):
+    if not screens and (before and (app or any(path.startswith(TESTS[0]) for path in paths)) or app and draws_widgets(paths)):
         screens = {"ui"}
     elif not screens and app and has.get("ui") != marks["ui"]:
         screens = {"look"}

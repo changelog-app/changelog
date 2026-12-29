@@ -24,6 +24,9 @@ CASE = "Test Case '-[QuickLogUITests.QuickLogScreenshotTests {}]' {} (12.3 secon
 class FastFailTests(unittest.TestCase):
     """Coordinator 2026-12-19 (owner test-time plan, step 1): stop at a test's last failed attempt."""
 
+    def setUp(self):
+        self.enterContext(unittest.mock.patch.dict("os.environ", GITHUB_REF="refs/pull/1/merge"))  # Also when `main` runs these.
+
     def run_fake(self, tries, *lines, check=lambda: False, poll=0.05, record=None):
         out = io.StringIO()
         code = xcfail.run(tries, [sys.executable, "-c", FAKE, *lines], stdout=out, poll=poll, check=check, record=record)

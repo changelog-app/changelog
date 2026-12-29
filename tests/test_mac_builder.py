@@ -188,6 +188,8 @@ class MacBuilderTests(unittest.TestCase):
                     mac_builder.finish()
                 return (root / "output").read_text().strip()
             (root / "AppTests").mkdir()
+            (root / "scripts/screenshot-sets").mkdir(parents=True)
+            (root / "scripts/screenshot-sets/widgets.json").write_text('{"paths": ["Widgets/"]}')
             (root / "AppTests/A.swift").write_text("struct ATests {}\n\nextension BTests {}\n\nenum Fixture {}\n")
             with mock.patch.multiple(mac_builder, ROOT=root, APP=root, SAVE=root, OUT=root, STATE=root / "state.json", added=lambda: [set(), set()]), \
                     mock.patch.object(mac_builder, "tree", return_value="new"), mock.patch.dict("os.environ", env), \
@@ -343,8 +345,10 @@ class MacBuilderTests(unittest.TestCase):
                 write(QATour__Tour="final class Tour: X {\n  func testTour() async throws {\n", QuickLogUITests__Shots=swift("testTimeline", "testToday", "testTrends", ).replace("open", "start"))
                 self.assertEqual(missing(), ["build"])  # Only adapted: it has to compile.
                 reset()
-                write(Widgets__A="2")
-                self.assertEqual((missing(), refused(boards, editor), missing()), (["ui"], [editor], []))
+                for change in ({"Widgets__A": "2"}, {"Shared__CareFace": "2"}):
+                    write(**change)
+                    self.assertEqual((missing(), refused(boards, editor), missing()), (["ui"], [editor], []))
+                    reset()
                 # A fix: the pull request's own test and its boards may run, one is enough. An edit of that test runs it again.
                 reset()
                 write(QuickLogUITests__Own=swift("testOwn"))
