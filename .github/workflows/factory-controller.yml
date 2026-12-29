@@ -16,12 +16,6 @@ on:
     - cron: '13,43 * * * *'
 
 permissions: {}
-env:
-  # A checkout's fetch sometimes stalls until the job's limit (Dec 26-29: 4 of 9,200, 13 more over 4 min; normal: 4 s).
-  # Git gives up after 30 s without data, then checkout tries again, up to three times.
-  # Checkouts only: the one other fetch (`admission.changed_since`) drops GIT_* and stops after 120 s by itself.
-  GIT_HTTP_LOW_SPEED_LIMIT: 1000
-  GIT_HTTP_LOW_SPEED_TIME: 30
 concurrency:
   # Each push gets its own privacy scan; a newer pending run must never cancel it.
   group: ${{ github.event_name == 'push' && format('factory-privacy-{0}', github.sha) || format('factory-controller-{0}', github.ref) }}
