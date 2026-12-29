@@ -25,7 +25,7 @@ from .watchdog import GitHubOperationError
 
 CI = ".github/workflows/ci.yml"
 CONTROLLER = ".github/workflows/factory-controller.yml"
-AGENT_QA = ".github/workflows/agent-qa.yml"
+AGENT_QA = ".github/workflows/agent-qa.yml"  # Retired 2026-12-29 (ADR 0018); its old runs stay in the charts.
 # Owner and factory ideas use the idea form; bot design tasks name their idea in a marker.
 IDEA = re.compile(r"(?m)^### Problem\s*$")
 DESIGN_TASK = re.compile(r"<!-- factory-design:v1:([1-9]\d*) -->")
@@ -477,16 +477,15 @@ def snapshot(source, start, now, deep=True):
     known = items(source)
     events = timelines(source, list(known.values()))
     ci = runs(source, start, now, "ci.yml")
-    qa = runs(source, start, now, "agent-qa.yml")
     every = runs(source, start, now) if deep else {}
     # Tests of an open PR and a Mac build count while they run.
-    selected = [r for r in list(ci.values()) + list(qa.values()) if r["status"] == "completed"
+    selected = [r for r in ci.values() if r["status"] == "completed"
                 or r["event"] == "pull_request" and r["path"] == CI]
-    selected += [r for r in every.values() if r["path"] == BUILDER]
+    selected += [r for r in every.values() if r["path"] in (BUILDER, AGENT_QA)]
     job_rows = jobs(source, selected)
     failed = [j["id"] for rid, rows in job_rows.items() for j in rows
               if j["conclusion"] == "failure" and ci.get(rid, {}).get("event") == "pull_request"] if deep else []
     notes = annotations(source, failed) if deep else {}
     reruns = attempts(source, [r for r in ({**every, **ci}).values() if r["attempt"] > 1])
-    return {"items": known, "events": events, "runs": {**every, **ci, **qa}, "jobs": job_rows,
+    return {"items": known, "events": events, "runs": {**every, **ci}, "jobs": job_rows,
             "annotations": notes, "attempts": reruns, "pushed": pushed(source.get, source.repo)}

@@ -610,19 +610,20 @@ class AssignmentTests(unittest.TestCase):
         self.assertTrue(a.batched(read, issues[0], read["issues?state=open&per_page=100"]))
         self.assertFalse(a.batched(read, issues[0], issues))  # Host done: the idea re-enters FIFO.
 
-    def test_checkout_free_reader_binds_a_verified_judge_idea_run(self):
-        # #303 (23:14Z): a QA judge idea verifies through actions/runs reads; the reader rejected them as
+    def test_checkout_free_reader_binds_the_run_a_factory_idea_cites(self):
+        # #303 (23:14Z): such an idea verifies through an actions/runs read; the reader rejected it as
         # "invalid read path" and every assign failed with #303 at the FIFO head.
-        from tests import test_agent_qa as qa
+        from tests import test_selffix as fix
+        cited = "actions/runs/9"
         code = next(s["run"] for s in load_workflow(WORKFLOWS / "factory-controller.yml")["jobs"]["assign"]["steps"]
                     if s.get("id") == "verify")
         read, item, entries = fixture()
-        item |= {"user": qa.BOT, "title": "QA: Bottle in fl oz", "body": qa.body().replace(qa.REPO, REPO),
-                 "repository_url": f"https://api.github.com/repos/{REPO}", "created_at": "2026-12-16T10:05:00Z",
-                 "labels": item["labels"] + [{"name": "factory:qa"}]}
+        idea = fix.idea()
+        item |= {key: idea[key] for key in ("user", "title", "body")} | {"labels": item["labels"] + idea["labels"]}
         entries[1] = comment(12, 2, "<!-- factory-input:v2:%s:%s -->" % revision(item))
         read.update({"issues/1": item, "issues?state=open&per_page=100": [item], "pulls?state=open&per_page=100": [],
-                     a.BUILDER_RUNS: {"workflow_runs": []}, a.BUILDS: [], **{f"actions/runs/{n}": run for n, run in qa.RUNS.items()}})
+                     a.BUILDER_RUNS: {"workflow_runs": []}, a.BUILDS: [],
+                     cited: {"path": fix.s.CONTROLLER, "head_sha": fix.SHA_A, "conclusion": "failure"}})
 
         def gh(args, **kw):
             if args[0] == "ruby":
@@ -644,9 +645,9 @@ class AssignmentTests(unittest.TestCase):
         with patch("subprocess.check_output", side_effect=gh):
             grant = a.select(REPO, ALLOWED, 1)
             self.assertEqual((grant["number"], grant["role"]), (1, "implementer"))
-            self.assertIn(f"actions/runs/{qa.JUDGE_RUN}", grant["checks"])
+            self.assertIn(cited, grant["checks"])
             self.assertTrue(verify(grant))
-            read[f"actions/runs/{qa.JUDGE_RUN}"] = qa.RUNS[qa.JUDGE_RUN] | {"head_branch": "feature"}
+            read[cited] = read[cited] | {"conclusion": "success"}
             self.assertFalse(verify(grant))  # Run changed since selection: wait for the next wake.
 
     def test_checkout_free_reader_requires_current_complete_bound_evidence(self):

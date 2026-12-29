@@ -1,9 +1,10 @@
 from datetime import datetime, timezone
+import io
 import os
 import unittest
 from unittest.mock import patch
 
-from scripts.factory import admission, canary as c, selffix as s
+from scripts.factory import admission, canary as c, planner_followup as followup, planner_recovery as recovery, selffix as s
 from scripts.factory.planner import admitted_issue
 from scripts.factory.watchdog import GitHubOperationError
 
@@ -58,6 +59,24 @@ class ShapeTests(unittest.TestCase):
         self.assertTrue(admitted_issue(c.APP_LOGIN, idea(), frozenset(), lambda _: run))
         for later in ({"conclusion": "success"}, {"head_sha": SHA_B}, {"path": s.CI}):
             self.assertFalse(admitted_issue(c.APP_LOGIN, idea(), frozenset(), lambda _, later=later: run | later))
+
+    def test_planner_rereads_the_cited_run_before_a_retry_and_before_it_gets_the_text(self):
+        writes, run = [], {"path": s.CONTROLLER, "head_sha": SHA_A, "conclusion": "failure"}
+        with patch.dict(os.environ, GITHUB_REPOSITORY=REPO, ISSUE_NUMBER="40", FACTORY_ALLOWED_AUTHORS='["owner"]'):
+            recovery.retry(REPO, idea(), [], "missing_plan", lambda path, method, body: writes.append(body))
+            event = {"inputs": writes[-1]["inputs"], "sender": {"id": BOT["id"]}}
+            for conclusion, admitted in (("failure", True), ("success", False)):
+                found = {f"{ROOT}/issues/40": idea(), f"{ROOT}/actions/runs/9": run | {"conclusion": conclusion}}
+                out = io.StringIO()
+                with self.subTest(conclusion=conclusion), patch.object(followup, "event_payload", return_value=event), \
+                        patch.object(followup, "api", side_effect=found.__getitem__), patch.object(followup, "output") as told:
+                    if admitted:
+                        followup.check_retry()
+                    else:
+                        self.assertRaises(ValueError, followup.check_retry)
+                    self.assertEqual(told.called, admitted)
+                    self.assertEqual(c.planner_output(idea(), out, lambda n: found[f"{ROOT}/actions/runs/{n}"]), 0 if admitted else 1)
+                    self.assertEqual(idea()["title"] in out.getvalue(), admitted)
 
 
 class SweepTests(unittest.TestCase):

@@ -305,20 +305,6 @@ class WorkflowInvariantsTest < Minitest::Test
     refute_empty check.call(other.merge("steps" => [release["steps"][pick], release["steps"][built]] + other["steps"][1..]), "ci-ios")
   end
 
-  def test_agent_qa_holds_copilot_token_only_in_main_dispatch_job
-    path = File.expand_path("../.github/workflows/agent-qa.yml", __dir__)
-    qa = YAML.safe_load(File.read(path), aliases: false).transform_keys { |key| key == true ? "on" : key }
-    job = qa["jobs"]["qa"]
-    check = ->(change, workflow = {}) { policy(qa.merge(workflow).merge("jobs" => { "qa" => job.merge(change) }), I::AGENT_QA) }
-    assert_empty check.call({})
-    refute_empty check.call({}, "on" => { "workflow_dispatch" => nil, "pull_request" => nil })
-    refute_empty check.call("if" => "true")
-    refute_empty check.call("permissions" => { "contents" => "write" })
-    refute_empty check.call("runs-on" => "self-hosted")
-    refute_empty check.call("steps" => job["steps"] + [{ "run" => "echo", "env" => { "T" => "${{ secrets.GH_AW_GITHUB_TOKEN }}" } }])
-    refute_empty check.call("steps" => job["steps"] + [{ "uses" => "actions/cache@#{SHA}" }])
-  end
-
   def test_builder_restart_holds_only_the_start_token_and_only_on_main
     path = File.expand_path("../#{I::CONTROLLER}", __dir__)
     flow = YAML.safe_load(File.read(path), aliases: false).transform_keys { |key| key == true ? "on" : key }

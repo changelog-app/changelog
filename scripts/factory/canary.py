@@ -1,4 +1,4 @@
-"""Factory-opened ideas the planner accepts: Swift CodeQL findings, red main, Agent QA findings. Exact shape only.
+"""Factory-opened ideas the planner accepts: Swift CodeQL findings, red main, follow-ups, self-fixes. Exact shape only.
 Owner 2026-12-23: the docs and iOS canaries are retired; real ideas are the proof."""
 
 from pathlib import Path
@@ -15,25 +15,6 @@ FINDING_LABEL = "factory:codeql"
 RULE, FILE = r"swift/[a-z0-9-]{1,60}", r"(?:App|Packages)/[A-Za-z0-9/_.-]{1,150}\.swift"
 NOTE = re.compile(r"[A-Za-z0-9 .,:;'()/_-]{1,200}")
 FINDING = re.compile(rf"<!-- factory-codeql:v1:({RULE}):({FILE}) -->\Z")
-# Agent QA judge ideas (coordinator 2026-12-15, following the owner's ask for fully-GitHub QA: findings are
-# auto-planned; redesigns are the factory's). Structured fields only; the run is verified through the API.
-ACTIONS_ID, ACTIONS_LOGIN, QA_LABEL = 41898282, "github-actions[bot]", "factory:qa"
-JUDGE, QA = ".github/workflows/factory-qa-judge.lock.yml", ".github/workflows/agent-qa.yml"
-# gh-aw output normalizes the judge's template: blank lines around the step list, artifact URLs as
-# [url](url) links, and `none in <url>` (#303, #353 never verified).
-ARTIFACT = r"https://github\.com/(?P<{0}>[\w.-]+/[\w.-]+)/actions/runs/(?P=run)/artifacts/[1-9]\d{{0,15}}"
-QA_BODY = re.compile(
-    r"\A### Problem\n\nFlow: (?P<flow>[^\n`<>@]{1,80})\nPersona: (?:parent|partner)\nVerdict: (?:broken|needs improvement|needs redesign)\n"
-    r"Steps:\n\n?(?:[1-9]\d?\. [^\n`<>@]{1,200}\n){1,20}\n?Expected: [^\n`<>@]{1,400}\nActual: [^\n`<>@]{1,400}\n"
-    r"QA run: (?P<run>[1-9]\d{0,15})\n"
-    r"Screenshot: (?P<shot>none|[A-Za-z0-9][A-Za-z0-9._-]{0,80}\.png)"
-    rf"(?: in (?:{ARTIFACT.format('repo')}|\[(?P<link>{ARTIFACT.format('lrepo')})\]\((?P=link)\)))?\n\n"
-    r"### Desired outcome\n\n(?P=flow) works for a tired parent: the expected result above\.\n\n"
-    r"### Acceptance criteria\n\n- The expected result above holds\.\n- A `QATour` step covers this flow\.\n\n"
-    r"### Sensitive areas\n\n- \[ \] Data or privacy\n- \[ \] Money or billing\n- \[ \] Authentication or authorization\n"
-    r"(?:\n|>[^\n]*\n|<!-- gh-aw-[a-z-]+: [^\n]* -->\n)*\Z")
-JUDGE_MARK = re.compile(r"<!-- gh-aw-agentic-workflow: [^,\n]+, engine: [a-z]+, (?:model: [^,\n]+, )?id: ([1-9]\d{0,15}), "
-                        r"workflow_id: factory-qa-judge, run: https://github\.com/([\w.-]+/[\w.-]+)/actions/runs/\1 -->")
 PROBLEM = re.compile(rf"\A### Problem\n\nCodeQL Swift scan of `main` flags `({RULE})` at `({FILE})` line ([1-9]\d{{0,5}}): (.*?)\n\n###")
 
 
@@ -116,29 +97,6 @@ def main_red(issue):
                 red_title(match[1], jobs), red_body(match[1], match[2], jobs, None if match[4] == "none" else match[4]))):
         return None
     return match[1], int(match[2])
-
-
-def qa_finding(issue, runs):
-    """Flow of a judge-filed QA idea whose judge and QA runs verify on main, else None. `runs(id)` reads a run."""
-    user = issue.get("user") or {} if isinstance(issue, dict) else {}
-    body = (issue.get("body") or "").replace("\r\n", "\n") + "\n" if user else ""
-    shape, marks = QA_BODY.match(body), JUDGE_MARK.findall(body)
-    if ((user.get("id"), user.get("login"), user.get("type")) != (ACTIONS_ID, ACTIONS_LOGIN, "Bot")
-            or "pull_request" in issue or QA_LABEL not in {label.get("name") for label in issue.get("labels") or []}
-            or not shape or len(marks) != 1 or issue.get("title") != f"QA: {shape['flow']}"):
-        return None
-    judge_id, repo = marks[0]
-    linked = shape["repo"] or shape["lrepo"]
-    if (not str(issue.get("repository_url") or "").endswith(f"/repos/{repo}") or linked not in (None, repo)
-            or (shape["shot"] != "none" and linked is None)):
-        return None
-    judge, qa = runs(judge_id), runs(shape["run"])
-    created = str(issue.get("created_at") or "")
-    if ((judge.get("path"), judge.get("head_branch"), judge.get("event")) != (JUDGE, "main", "workflow_dispatch")
-            or (qa.get("path"), qa.get("head_branch")) != (QA, "main")
-            or not str(judge.get("run_started_at")) <= created <= str(judge.get("updated_at"))):
-        return None
-    return shape["flow"]
 
 
 # Coordinator 2026-12-23: a Copilot PR merged with only `Part of #N` on a Copilot-assigned idea leaves the rest of the
@@ -247,7 +205,7 @@ def verified(issue, runs=None):
         return True
     if self_fix(issue) is not None:
         return runs is None or self_fix(issue, runs) is not None
-    return runs is not None and qa_finding(issue, runs) is not None
+    return False
 
 
 CONTEXT_BOT = 41898282  # github-actions: input markers, plans, decision receipts, factory reviews.
@@ -310,7 +268,7 @@ def followup_context(number, pr, get, pages):
 def planner_output(issue, output, runs=None, get=None, pages=None):
     """gh-aw drops text of bot-authored issues (bot role = none). Supply only verified factory idea text; a follow-up
     idea also carries its parent's context (`followup_context`), or says it is unavailable."""
-    if (issue.get("user") or {}).get("id") not in (APP_ID, ACTIONS_ID):
+    if (issue.get("user") or {}).get("id") not in (APP_ID, CONTEXT_BOT):
         return 0
     if not verified(issue, runs):
         return 1

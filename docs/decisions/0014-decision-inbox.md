@@ -78,4 +78,4 @@ v3. Owner classes narrow: `product` = a brand-new product direction (design and 
 open with no owner comment 24 h after its `needs:decision` label event gets one `@owner` reminder on the item
 (`factory-ask-reminder:v1:<event id>`, never repeated; `decisions.remind`). Applies to idea cards, Dependabot-major
 and privacy-revert cards, design-judge asks and the token renewal issue. Owner 2026-12-22 23:50Z (coordinator relay): an Authentication or authorization box alone no longer asks; the factory decides and records "Decided by factory"; that build keeps the sensitive builder model, no batching, same critics and checks. Privacy
-revert and Firebase-major cards move to their PR; Agent QA redesigns become ideas (#147 retired the same day).
+revert and Firebase-major cards move to their PR; Agent QA redesigns become ideas (#147 retired the same day; Agent QA itself 2026-12-29).

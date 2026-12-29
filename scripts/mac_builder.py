@@ -723,7 +723,7 @@ def lint():
     # What reads files a builder changes. Not QATourManifestTests: it needs a newer bash than macOS has. Not testflight_upload: 20 s,
     # and only a new target breaks it.
     sh("python3", "-m", "unittest", *(f"tests.test_{name}" for name in (
-        "agent_qa", "ci_ios.CIIOSSimulatorTests", "ci_ios.ScreenshotExportTests", "ci_paths", "design", "factory_assignment",
+        "ci_ios.CIIOSSimulatorTests", "ci_ios.ScreenshotExportTests", "ci_paths", "design", "factory_assignment",
         "handoff_contracts", "invite_camera", "pebble_tokens", "review", "target_sources")), cwd=APP)
     passed(mark, "lint")
 
