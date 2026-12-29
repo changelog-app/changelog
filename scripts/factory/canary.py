@@ -1,10 +1,13 @@
 """Factory-opened ideas the planner accepts: Swift CodeQL findings, red main, Agent QA findings. Exact shape only.
 Owner 2026-12-23: the docs and iOS canaries are retired; real ideas are the proof."""
 
+from pathlib import Path
 import re
 import subprocess
+import sys
 
-from .owner_identity import APP_ID
+sys.path.insert(0, str(Path(__file__).resolve().parents[2]))  # `python3 -I` leaves the checkout off sys.path.
+from scripts.factory.owner_identity import APP_ID  # noqa: E402
 
 APP_LOGIN = "changelog-factory[bot]"
 SENSITIVE = ("Data or privacy", "Money or billing", "Authentication or authorization")
@@ -326,7 +329,6 @@ def planner_output(issue, output, runs=None, get=None, pages=None):
 if __name__ == "__main__":
     import json
     import os
-    import sys
 
     def runs(run_id):
         result = subprocess.run(["gh", "api", f"repos/{os.environ['GH_REPO']}/actions/runs/{int(run_id)}"],
