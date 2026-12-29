@@ -5,6 +5,7 @@ import json
 import os
 from pathlib import Path
 import re
+import subprocess
 from dataclasses import dataclass
 from enum import StrEnum
 
@@ -283,9 +284,11 @@ def check_plan(plan, sensitive):
 
 def check_design(plan, approved, required=(), root=ROOT):
     """An idea with `design:approved` maps every approved mockup (`required`, from the design receipt) and any other
-    mockup it implements to a named PR screenshot; every mockup exists on main."""
+    mockup it implements to a named PR screenshot; every mockup exists on main: Git's list has it, also where the checkout
+    leaves the pictures out."""
     mapped = dict(plan.design_shots)
     if approved and (not mapped or not set(required) <= set(mapped)):
         raise InvalidPlan(PlanReason.DESIGN_SHOTS)
-    if any(not (root / path).is_file() for path in mapped):
+    if mapped and set(mapped) != set(subprocess.run(["git", "--literal-pathspecs", "ls-files", "-z", "--", *mapped], cwd=root,
+                                                    check=True, capture_output=True, text=True).stdout.split("\0")[:-1]):
         raise InvalidPlan(PlanReason.DESIGN_SHOTS)

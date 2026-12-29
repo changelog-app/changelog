@@ -385,6 +385,26 @@ class WorkflowInvariantsTest < Minitest::Test
     refute_empty policy(w, ".github/workflows/other.yml")
   end
 
+  def test_only_the_mockups_may_stay_out_of_a_checkout_and_never_of_a_scan
+    lean = { "ref" => "main", "persist-credentials" => false, "sparse-checkout" => "/*\n!/docs/design/mockups/",
+             "sparse-checkout-cone-mode" => false }
+    check = lambda do |with, id = "probe"|
+      policy(workflow({ "if" => I::MAIN, "runs-on" => "ubuntu-24.04", "environment" => id == "privacy" ? "factory" : nil,
+                        "steps" => [{ "uses" => "actions/checkout@#{SHA}", "with" => with }] }.compact, id))
+    end
+    assert_empty check.call(lean)
+    assert_empty check.call(lean.except("sparse-checkout", "sparse-checkout-cone-mode"), "privacy")
+    assert_equal ["#{I::CONTROLLER}: untrusted checkout"], check.call(lean, "privacy")
+    [{ "ref" => "${{ github.head_ref }}" }, { "persist-credentials" => true }, { "sparse-checkout" => "/*\n!/scripts/" },
+     { "sparse-checkout-cone-mode" => true }, { "fetch-depth" => 0 }, { "filter" => "tree:0" }].each do |change|
+      assert_equal ["#{I::CONTROLLER}: untrusted checkout"], check.call(lean.merge(change)), change
+    end
+    assert_equal ["#{I::CONTROLLER}: untrusted checkout"], check.call(lean.except("sparse-checkout-cone-mode"))
+    other = { "runs-on" => "ubuntu-24.04", "environment" => "factory", "steps" => [{ "uses" => "actions/checkout@#{SHA}", "with" => lean }] }
+    assert_equal [".github/workflows/other.yml: untrusted checkout"],
+                 policy(workflow(other, "probe", "workflow_dispatch"), ".github/workflows/other.yml")
+  end
+
   def test_generated_planner_can_only_receive_same_run_artifacts
     step = { "uses" => "actions/download-artifact@#{SHA}", "with" => { "name" => "activation" } }
     j = { "runs-on" => "ubuntu-latest", "environment" => "factory", "steps" => [step] }
