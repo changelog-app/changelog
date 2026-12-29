@@ -85,27 +85,55 @@ struct EntryLogTitleTests {
     #expect(pump.logTitle(in: .fluidOunces, spoken: true) == "Pump, \(1.formatted()) fluid ounce")
   }
 
-  @Test func growthRoundsVisualAndSpokenTitlesInCurrentDisplayUnits() {
-    let entry = Entry.growth(
+  private func growth(_ weight: Weight, _ length: Length? = nil) -> Entry {
+    .growth(
       date: Date(timeIntervalSinceReferenceDate: 0),
-      measurement: GrowthMeasurement(
-        weight: Weight(value: 4.2, unit: .kilograms),
-        length: Length(value: 9.5, unit: .inches)))
-    for spoken in [false, true] {
-      #expect(
-        entry.logTitle(in: .milliliters, growthUnits: .metric, spoken: spoken)
-          == "Weight \(4.2.formatted()) kg, Length \(24.13.formatted()) cm")
-      #expect(
-        entry.logTitle(in: .milliliters, growthUnits: .imperial, spoken: spoken)
-          == "Weight \(9.26.formatted()) lb, Length \(9.5.formatted()) in")
-    }
+      measurement: GrowthMeasurement(weight: weight, length: length))
   }
 
-  @Test func imperialMeasurementKeepsRecordedWeight() {
-    let entry = Entry.growth(
-      date: Date(timeIntervalSinceReferenceDate: 0),
-      measurement: GrowthMeasurement(weight: Weight(value: 8.5, unit: .pounds)))
+  @Test func growthTitlesUseDisplayUnitsAndSpeakThemInFull() {
+    let entry = growth(
+      Weight(value: 4.2, unit: .kilograms), Length(value: 9.5, unit: .inches))
+    func title(_ units: GrowthUnits, spoken: Bool) -> String {
+      entry.logTitle(in: .milliliters, growthUnits: units, spoken: spoken)
+    }
     #expect(
-      entry.logTitle(in: .milliliters, growthUnits: .imperial) == "Weight \(8.5.formatted()) lb")
+      title(.metric, spoken: false)
+        == "Weight \(4.2.formatted()) kg, Length \(24.13.formatted()) cm")
+    #expect(
+      title(.metric, spoken: true)
+        == "Weight \(4.2.formatted()) kilograms, Length \(24.13.formatted()) centimeters")
+    #expect(
+      title(.imperial, spoken: false)
+        == "Weight 9 lb \(4.2.formatted()) oz, Length \(9.5.formatted()) in")
+    #expect(
+      title(.imperial, spoken: true)
+        == "Weight 9 pounds \(4.2.formatted()) ounces, Length \(9.5.formatted()) inches")
+  }
+
+  @Test(arguments: [
+    (9.0, 15.96, "10 lb 0.0 oz", "10 pounds 0 ounces"),
+    (9, 15.94, "9 lb 15.9 oz", "9 pounds 15.9 ounces"),
+    (1, 1, "1 lb 1.0 oz", "1 pound 1 ounce"),
+    (0, 12.5, "0 lb 12.5 oz", "0 pounds 12.5 ounces"),
+  ])
+  func poundsAndOuncesRoundOnce(
+    pounds: Double, ounces: Double, shown: String, spoken: String
+  ) {
+    let weight = Weight(value: pounds + ounces / 16, unit: .pounds)
+    let locale = Locale(identifier: "en_US")
+    #expect(GrowthUnits.imperial.text(weight, locale: locale) == shown)
+    #expect(GrowthUnits.imperial.text(weight, spoken: true, locale: locale) == spoken)
+  }
+
+  @Test func failedMeasurementEditUsesTheChosenUnits() {
+    let edit = CareEvent(
+      kind: .correction(
+        entryID: UUID(), replacement: growth(Weight(value: 4200, unit: .grams))))
+    func title(_ units: GrowthUnits) -> String? {
+      edit.failedCorrectionTitle(in: .milliliters, growthUnits: units, projected: nil)
+    }
+    #expect(title(.metric) == "Edit: Weight \(4.2.formatted()) kilograms")
+    #expect(title(.imperial) == "Edit: Weight 9 pounds \(4.2.formatted()) ounces")
   }
 }

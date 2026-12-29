@@ -242,7 +242,7 @@ The content scrolls under the log buttons. There are no other bottom controls on
 
 ### Timeline, with a feed running
 
-"Add entry" offers a note or measurement. Log feeds and diapers from Today.
+"Add entry" opens the six-kind picker ([quick log §6](quick-log-addendum.md#6--to-log-anything-d10)).
 Show no day-level sync summary. Mark unsent entries in their rows only.
 Tap any entry, including the running feed, to edit it.
 Swipe a finished entry left to delete it, without confirmation
@@ -292,9 +292,10 @@ Section rules:
 [Recorded choice A](https://github.com/changelog-app/changelog/issues/233#issuecomment-7732022835):
 Growth category shows recorded weight, length and head circumference only. Per the [owner answer on #353](https://github.com/changelog-app/changelog/issues/353#issuecomment-7804667656),
 Trends and Timeline share one display unit. Only Settings changes it
-([owner approval on #801](https://github.com/changelog-app/changelog/issues/801#issuecomment-8148159794)). Use kg/cm or lb/in with
-at most two decimal places. Drop trailing zeros. VoiceOver reads the same values.
-The editor defaults to the display units; changing input units leaves the list alone.
+([owner approval on #801](https://github.com/changelog-app/changelog/issues/801#issuecomment-8148159794)). Use kg/cm with
+at most two decimal places, without trailing zeros. Imperial: pounds and ounces to one decimal ("9 lb 4.2 oz"), inches like cm.
+VoiceOver reads the same values with full unit names.
+The [Growth sheet](growth-entry-addendum.md) starts in the display units and takes grams for metric weights; changing its units leaves the list alone.
 No percentiles or judgments. Use the `plus` button to add
 a measurement; tap a row to edit or remove it.
 

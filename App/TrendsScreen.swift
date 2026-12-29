@@ -26,12 +26,10 @@ struct TrendsScreen: View {
       }
       .safeAreaInset(edge: .bottom, spacing: 0) { JournalFeedback(store: store) }
       .sheet(isPresented: $adding) {
-        EntryEditor(store: store, creating: .measurement)
-          .presentationBackground(palette.background)
+        GrowthEntrySheet(store: store)
       }
       .sheet(item: $selection) { entry in
-        EntryEditor(store: store, entry: entry)
-          .presentationBackground(palette.background)
+        EntryEditDestination(store: store, entry: entry)
       }
       .sheet(isPresented: $choosingDate) {
         TrendsDatePicker(

@@ -1,3 +1,4 @@
+import Core
 import SwiftUI
 
 struct LogPicker: View {
@@ -129,8 +130,26 @@ struct LogDestination: View {
     case .diaper: DiaperEntrySheet(store: store)
     case .nursing: NursingEntrySheet(store: store)
     case .pump: PumpEntrySheet(store: store)
-    case .growth, .note:
-      EntryEditor(store: store, creating: kind == .growth ? .measurement : .note)
+    case .growth: GrowthEntrySheet(store: store)
+    case .note:
+      EntryEditor(creatingNoteIn: store)
+        .presentationDetents([.large])
+        .presentationBackground(palette.background)
+    }
+  }
+}
+
+/// A measurement opens the Growth drawer, everything else the editor.
+struct EntryEditDestination: View {
+  let store: QuickLogStore
+  let entry: TimelineEntry
+  @Environment(\.pebblePalette) private var palette
+
+  var body: some View {
+    if case .growth(let date, let measurement) = entry.value {
+      GrowthEntrySheet(store: store, editing: entry, date: date, measurement: measurement)
+    } else {
+      EntryEditor(store: store, entry: entry)
         .presentationDetents([.large])
         .presentationBackground(palette.background)
     }

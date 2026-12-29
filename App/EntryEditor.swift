@@ -2,8 +2,6 @@ import Core
 import SwiftUI
 
 struct EntryEditor: View {
-  enum Creation { case measurement, note }
-
   let store: QuickLogStore
   let entry: TimelineEntry?
   @Environment(\.dismiss) private var dismiss
@@ -21,15 +19,10 @@ struct EntryEditor: View {
     _amountTarget = State(initialValue: store.pumpAmountTarget(for: entry.id))
   }
 
-  init(store: QuickLogStore, creating kind: Creation) {
+  init(creatingNoteIn store: QuickLogStore) {
     self.store = store
     self.entry = nil
-    let value: Entry =
-      switch kind {
-      case .measurement: .growth(date: Date(), measurement: GrowthMeasurement())
-      case .note: .note(date: Date(), text: "")
-      }
-    _draft = State(initialValue: EntryDraft(value))
+    _draft = State(initialValue: EntryDraft(.note(date: Date(), text: "")))
   }
 
   var body: some View {
@@ -56,25 +49,12 @@ struct EntryEditor: View {
 
   private var title: String {
     switch draft.kind {
-    case .measurement: entry == nil ? "Add measurement" : "Edit measurement"
     case .note: entry == nil ? "Add note" : "Edit note"
     default: "Edit entry"
     }
   }
 
   private var validation: String? {
-    if draft.kind == .measurement {
-      if draft.growth.hasInvalidField {
-        return "Enter a number greater than zero, or leave the field blank."
-      }
-      let measurement = draft.growth.measurement
-      if measurement == GrowthMeasurement() { return "Enter at least one measurement." }
-      let original: GrowthMeasurement? =
-        if case .growth(_, let value) = entry?.value { value } else { nil }
-      if !measurement.isValid(preserving: original) {
-        return "Measurement is out of range."
-      }
-    }
     if draft.kind == .note && NoteText.normalized(draft.note) == nil {
       return draft.note.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
         ? "Write a note before saving." : "Keep your note to \(NoteText.maxLength) characters."
@@ -112,7 +92,6 @@ struct EntryEditor: View {
         case .diaper:
           diaperFields
         case .nursing: nursingFields
-        case .measurement: GrowthEntryFields(draft: $draft.growth)
         case .note: noteFields
         case .pump: pumpFields
         }
@@ -288,13 +267,8 @@ extension EntryEditor {
           entry.id, replacement: replacement, expecting: entry.value, eventID: eventID,
           replacingNursingSplit: draft.replacesNursingSplit)
       } else {
-        switch replacement {
-        case .growth(let date, let measurement):
-          saved = await store.save(CareEvent(id: eventID, date: date, kind: .growth(measurement)))
-        case .note(let date, let text):
-          saved = await store.save(CareEvent(id: eventID, date: date, kind: .note(text)))
-        default: return
-        }
+        guard case .note(let date, let text) = replacement else { return }
+        saved = await store.save(CareEvent(id: eventID, date: date, kind: .note(text)))
       }
       if saved || store.failures.contains(where: { $0.id == eventID }) {
         close()

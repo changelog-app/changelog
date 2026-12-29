@@ -44,44 +44,125 @@ extension GrowthUnits {
   var weightUnit: WeightUnit { self == .metric ? .kilograms : .pounds }
   var lengthUnit: LengthUnit { self == .metric ? .centimeters : .inches }
 
+  /// The Growth drawer enters grams. Summaries stay in kilograms.
+  var entryWeightUnit: WeightUnit { self == .metric ? .grams : .pounds }
+
   func text(
-    _ weight: Weight, includeUnit: Bool = true, locale: Locale = .autoupdatingCurrent
+    _ weight: Weight, spoken: Bool = false, locale: Locale = .autoupdatingCurrent
+  ) -> String {
+    if self == .imperial, let split = PoundsAndOunces(weight) {
+      return split.text(spoken: spoken, locale: locale)
+    }
+    return text(weight, in: weightUnit, spoken: spoken, locale: locale)
+  }
+
+  func entryText(
+    _ weight: Weight, includeUnit: Bool = true, spoken: Bool = false, locale: Locale
+  ) -> String {
+    if includeUnit, self == .imperial { return text(weight, spoken: spoken, locale: locale) }
+    return text(
+      weight, in: entryWeightUnit, includeUnit: includeUnit, spoken: spoken, locale: locale)
+  }
+
+  private func text(
+    _ weight: Weight, in unit: WeightUnit, includeUnit: Bool = true, spoken: Bool, locale: Locale
   ) -> String {
     growthText(
-      converted: (weight.value(in: weightUnit), weightUnit.symbol),
-      recorded: (weight.value, weight.unit.symbol), includeUnit: includeUnit, locale: locale)
+      converted: (weight.value(in: unit), unit.names(spoken: spoken)),
+      recorded: (weight.value, weight.unit.names(spoken: spoken)),
+      includeUnit: includeUnit, locale: locale)
   }
 
   func text(
-    _ length: Length, includeUnit: Bool = true, locale: Locale = .autoupdatingCurrent
+    _ length: Length, includeUnit: Bool = true, spoken: Bool = false,
+    locale: Locale = .autoupdatingCurrent
   ) -> String {
     growthText(
-      converted: (length.value(in: lengthUnit), lengthUnit.symbol),
-      recorded: (length.value, length.unit.symbol), includeUnit: includeUnit, locale: locale)
+      converted: (length.value(in: lengthUnit), lengthUnit.names(spoken: spoken)),
+      recorded: (length.value, length.unit.names(spoken: spoken)),
+      includeUnit: includeUnit, locale: locale)
+  }
+}
+
+private struct UnitNames {
+  let one: String
+  let many: String
+}
+
+extension WeightUnit {
+  fileprivate func names(spoken: Bool) -> UnitNames {
+    guard spoken else { return UnitNames(one: symbol, many: symbol) }
+    return switch self {
+    case .grams: UnitNames(one: "gram", many: "grams")
+    case .kilograms: UnitNames(one: "kilogram", many: "kilograms")
+    case .pounds: UnitNames(one: "pound", many: "pounds")
+    }
+  }
+}
+
+extension LengthUnit {
+  fileprivate func names(spoken: Bool) -> UnitNames {
+    guard spoken else { return UnitNames(one: symbol, many: symbol) }
+    return switch self {
+    case .centimeters: UnitNames(one: "centimeter", many: "centimeters")
+    case .inches: UnitNames(one: "inch", many: "inches")
+    }
+  }
+}
+
+/// A weight rounded once, to tenths of an ounce, then split: 15.96 oz becomes the next pound.
+struct PoundsAndOunces {
+  private let pounds: Int
+  private let tenths: Int
+
+  /// Nil for a weight that would read as zero or has too many digits to split.
+  init?(_ weight: Weight) {
+    let total = (weight.value(in: .pounds) * 160).rounded()
+    guard total >= 1, total < 1e15 else { return nil }
+    pounds = Int(total) / 160
+    tenths = Int(total) % 160
+  }
+
+  func poundText(locale: Locale) -> String {
+    pounds.formatted(.number.locale(locale).grouping(.never))
+  }
+
+  func ounceText(locale: Locale) -> String { ounces(1...1, locale) }
+
+  func text(spoken: Bool, locale: Locale) -> String {
+    let whole = poundText(locale: locale)
+    guard spoken else { return "\(whole) lb \(ounceText(locale: locale)) oz" }
+    return "\(whole) \(pounds == 1 ? "pound" : "pounds") "
+      + "\(ounces(0...1, locale)) \(tenths == 10 ? "ounce" : "ounces")"
+  }
+
+  private func ounces(_ decimals: ClosedRange<Int>, _ locale: Locale) -> String {
+    (Double(tenths) / 10).formatted(.number.locale(locale).precision(.fractionLength(decimals)))
   }
 }
 
 private func growthText(
-  converted: (value: Double, symbol: String), recorded: (value: Double, symbol: String),
+  converted: (value: Double, unit: UnitNames), recorded: (value: Double, unit: UnitNames),
   includeUnit: Bool, locale: Locale
 ) -> String {
   let representable = converted.value > 0 && converted.value.isFinite
-  let (value, symbol) = representable ? converted : recorded
+  let (value, unit) = representable ? converted : recorded
   let style = FloatingPointFormatStyle<Double>.number.locale(locale)
     .grouping(.never).precision(.fractionLength(0...2))
   let text = value.formatted(style)
   // Keep tiny readings distinct from zero and extreme legacy readings legible.
   let scientific = value > 0 && (text == 0.0.formatted(style) || value >= 1e16)
   let number = scientific ? value.formatted(style.notation(.scientific)) : text
-  return includeUnit || !representable ? "\(number) \(symbol)" : number
+  let name = text == 1.0.formatted(style) ? unit.one : unit.many
+  return includeUnit || !representable ? "\(number) \(name)" : number
 }
 
 extension GrowthMeasurement {
-  fileprivate func logTitle(in units: GrowthUnits) -> String {
+  fileprivate func logTitle(in units: GrowthUnits, spoken: Bool) -> String {
     [
-      weight.map { "Weight \(units.text($0))" },
-      length.map { "Length \(units.text($0))" },
-      headCircumference.map { "Head circumference \(units.text($0))" },
+      weight.map { "Weight \(units.text($0, spoken: spoken))" },
+      length.map { "Length \(units.text($0, spoken: spoken))" },
+      headCircumference.map { "Head circumference \(units.text($0, spoken: spoken))" },
     ].compactMap { $0 }.joined(separator: ", ")
   }
 }
@@ -91,7 +172,8 @@ extension Entry {
     in unit: VolumeUnit, growthUnits: GrowthUnits = .metric, spoken: Bool = false
   ) -> String {
     switch self {
-    case .growth(_, let measurement): return measurement.logTitle(in: growthUnits)
+    case .growth(_, let measurement):
+      return measurement.logTitle(in: growthUnits, spoken: spoken)
     case .note(_, let text): return "Note: \(text)"
     case .bottle(_, let amount, let milk):
       let details = [amount?.description(in: unit, spoken: spoken), milk?.displayName.lowercased()]
@@ -138,12 +220,14 @@ extension TimelineEntry {
 }
 
 extension CareEvent {
-  func failedCorrectionTitle(in unit: VolumeUnit, projected: TimelineEntry?) -> String? {
+  func failedCorrectionTitle(
+    in unit: VolumeUnit, growthUnits: GrowthUnits, projected: TimelineEntry?
+  ) -> String? {
     guard case .correction(_, let replacement, _) = kind else { return nil }
     if case .note = replacement { return "Edit note" }
     let title =
-      projected?.shownLogTitle(in: unit, spoken: true)
-      ?? replacement?.logTitle(in: unit, spoken: true)
+      projected?.shownLogTitle(in: unit, growthUnits: growthUnits, spoken: true)
+      ?? replacement?.logTitle(in: unit, growthUnits: growthUnits, spoken: true)
     return title.map { "Edit: \($0)" } ?? "Remove entry"
   }
 }

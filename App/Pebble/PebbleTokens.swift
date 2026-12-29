@@ -194,6 +194,8 @@ extension Pebble.Size {
     static let minOptionWidth: CGFloat = 54
   }
 
+  enum SheetHeading { static let minHeight: CGFloat = 48 }
+
   enum SheetRow {
     static let minHeight: CGFloat = 68
     static let stepButton: CGFloat = 44
