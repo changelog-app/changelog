@@ -4,6 +4,10 @@ answers questions, reviews or fixes anything after you.
 Read `$ROOT/brief.md` first: the idea, its approved plan, and later decisions. Decisions win over the plan. Then follow
 `AGENTS.md`. Build the whole plan, nothing beyond it, in the smallest change that does it.
 
+If the plan has a heading `Assumes`, check its lines against your checkout before you write any code. Adapt to small differences, like
+another name. If one is wrong in a way that changes what people see or the chosen approach, write it in `$ROOT/save/notes.md` and
+`builder stuck WHY` at once: the idea then needs a new plan.
+
 1. Write the code, its tests and the docs the plan names, but never tick a box in `docs/PRODUCT.md`: the weekly retro does that. The
    first build runs meanwhile; its simulator then stays on. Start no test before your edits are made: it would build twice.
 2. Iterate until the app does what the plan says, each time with the cheapest check that can prove you wrong: `builder build`

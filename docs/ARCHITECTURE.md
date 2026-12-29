@@ -456,9 +456,13 @@ digest grant no assign, repair or merge authority.
 ### Plan and decide
 
 Planner runs for allowlisted authors, an exact controller CodeQL idea or a
-controller retry. Just in time (coordinator 2026-12-15): no plan while a
-native `blocked_by` is open; recovery plans it on the first wake after the
-last blocker closes. Existing plans stay. Plan reviews architecture/simplicity,
+controller retry. Every idea right away (owner 2026-12-28, from chat): open native `blocked_by` holds the build only, except the idea's own
+design task, open until the picked design merges. Plan = for the app as it will be: `deduplicate` (Linux, read-only) runs `scripts/factory/upcoming.py`: open
+blockers and theirs, ideas with an open Mac builder PR, older ideas with an unbuilt plan (no `STOP` label); never what waits for this idea. At most 12, a
+file each in artifact `ahead`: plan without its JSON, owner comments after it, merged design; open PR: text, branch, its changed Swift and Markdown files.
+No plan yet → idea's text, if owner's or factory's. Prompt gets the list only, agent opens the files. Read error → red, recovery retries. What the plan counts on
+goes under `### Assumes`, max five lines, bare file names (a full path = file the idea changes, `assignment.PATHS`); Mac builder checks them first
+([ADR 0026](decisions/0026-mac-builder-pilot.md)). Existing plans stay, also when a blocker is planned later. Plan reviews architecture/simplicity,
 design/accessibility, security/privacy and tests. Inference token stays
 outside the gh-aw agent container. Verifier logs fixed reason codes, never
 rejected text, and deletes its own unverified plan. Security scan flags a plan → never posted (gh-aw
@@ -468,7 +472,7 @@ revision; budget gone → `factory:plan-failed` + one note in words. Editing the
 next wake (new revision, new budget; coordinator 2026-12-23); owner-applied label or halt stays.
 Allowlisted author adds a label to retry planning. Prior plan or brief
 blocks replanning, so an old reply cannot authorize a new plan; use a new
-issue, or shelve and reopen. Refusal (plan, brief, inbox link, `factory:plan-failed`, open blocker, closed or
+issue, or shelve and reopen. Refusal (plan, brief, inbox link, `factory:plan-failed`, open design, closed or
 `shelved`) → notice + `admit=false`; activation skips, run stays green (2026-12-17: duplicate
 open/label events showed red, #358, #360). API error → red.
 Shelved (owner 2026-12-22, [ADR 0013](decisions/0013-factory-watchdog.md)): closed not planned + `shelved` by owner
@@ -559,7 +563,7 @@ Guide: [`docs/design/designer.md`](design/designer.md).
   `design:iterating`; `design:approved` ignores `needs_design`. Recovery
   `resume` defers the same way (route died mid-publish).
 - `design` job (no secret, `scripts/factory/design.py`): `design:needed` →
-  bot task issue `factory:design` + native `blocked_by` on the idea →
+  bot task issue `factory:design` (names what lands before the idea, `upcoming.before`) + native `blocked_by` on the idea →
   `design:iterating`; at most 2 open; no build seat (assignment `occupied`
   skips the bot task and the Copilot PR closing it). Copilot session over and
   a new `r<N>/round.json` at head → round comment on the idea (thumbnails at

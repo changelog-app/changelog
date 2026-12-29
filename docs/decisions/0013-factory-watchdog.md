@@ -159,9 +159,11 @@ with a fresh retry budget. Other reopen: left shelved. Weekly digest counts
 shelved ideas.
 
 Planner: after 30 minutes without a plan, max two retries per issue
-revision, shared with invalid-output retries. Ideas with an open native
-`blocked_by` wait unplanned and spend no retry; recovery plans them once the
-last blocker closes (coordinator 2026-12-15, just-in-time planning). Per-issue planner concurrency
+revision, shared with invalid-output retries. Amendment (owner 2026-12-28,
+from chat; replaces just-in-time planning, coordinator 2026-12-15): open native
+`blocked_by` holds only the build. Stale plans, the old reason: planner reads what lands first,
+builder checks what the plan assumes. Owner cards may come in a burst again (13 on
+2026-12-15). Still held: own design picked, not merged. Per-issue planner concurrency
 serializes runs. Verified plan, incomplete publish → controller finishes it
 (input marker, decision label, `plan:posted`).
 
