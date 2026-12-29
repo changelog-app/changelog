@@ -897,7 +897,8 @@ class MacBuilderTests(unittest.TestCase):
             self.assertEqual(git("diff", "--name-only", "main", own, at=hub).split(), ["App/A.swift", "App/D.swift"])
             self.assertEqual((run("brief", 10)[0]["MERGE"], run("brief", 10)[0]["READY"]), (git("rev-parse", "main", at=hub), "true"))
             # #8 is still open then: the same, and still one commit of its own.
-            _, own = fresh(built=lambda: commit("main", "main", flow="new checks"))
+            under, own = fresh(built=lambda: commit("main", "main", flow="new checks"))
+            self.assertEqual(git("log", "-1", "--format=%P", f"{own}^", at=hub), f"{under} {git('rev-parse', 'main', at=hub)}")
             self.assertEqual(git("show", f"{own}:.github/workflows/ci.yml", at=hub), "new checks")
             self.assertEqual(git("diff", "--name-only", f"{own}^", own, at=hub).split(), ["App/A.swift", "App/D.swift"])
             merged()

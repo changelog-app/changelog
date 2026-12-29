@@ -959,8 +959,8 @@ def push():
             if files or said or wrong:
                 raise SystemExit("::error::Not pushed: workflows on `main` have changed since this run started, and the result doesn't merge "
                                  f"with it: {'; '.join(said + wrong)}. It stays in this run's artifact `mac-builder`.")
-            if on:  # Its own change stays one commit, on top of a merge.
-                now = joined(past, merge(past, begin, now)[0], begin, now)
+            if on:  # Its own change stays one commit, on top of the merge of both. Not of the older merge, with workflows of that time.
+                now = joined(past, merge(past, begin, now)[0], base, now)
             head = read(*git, "commit-tree", tree, *["-p", base] * bool(number), "-p", now, "-m", message, env=dated).strip()
     if os.environ["BRANCH"] and (why := held(api(f"issues/{issue}"), number and api(f"pulls/{int(number)}"))):
         raise SystemExit(f"::error::Not pushed: {why}.")
