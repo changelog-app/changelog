@@ -1,0 +1,108 @@
+body { margin: 0; width: 402px; height: 874px; color: var(--text-primary); font: 500 16px/21px var(--font-rounded) }
+.light {
+  --today: url(baseline/quick-log-light-practice.png);
+  --history: url(baseline/timeline-light-practice.png);
+  --clay: #FFF3E1;
+  --vibrant: #291828;
+}
+.dark {
+  --today: url(baseline/quick-log-dark-practice.png);
+  --history: url(baseline/timeline-dark-practice.png);
+  --clay: #32251F;
+  --vibrant: white;
+}
+.phone { --real: var(--today) }
+.real-tabs { clip-path: inset(0 237px 0 0); left: 43px }
+.real-tabs:last-child { clip-path: inset(0 0 0 251px); left: -43px }
+.real-tabs:last-child::after {
+  content: "Trends"; position: absolute; left: 269px; top: 52px; width: 50px;
+  font: 600 10px/13px var(--font-text); text-align: center; background: #FEF4E3
+}
+.dark .real-tabs:last-child::after { background: #3A342C }
+.summary { height: 491px }
+.diaper {
+  position: absolute; top: 320px; width: 100%; padding: 8px 0; text-align: center;
+  background: var(--surface-recessed); color: var(--text-secondary); font-size: 15px; line-height: 20px
+}
+.diaper header { display: flex; align-items: center; justify-content: center; gap: 12px; color: var(--text-primary); font-weight: 600 }
+.diaper header::before {
+  content: ""; width: 22px; height: 20px; background: var(--real) -123px -354px / 402px 874px;
+  filter: brightness(120%); mix-blend-mode: multiply
+}
+.light .diaper header::before { background-image: url(../baseline/quick-log-light-practice.png) }
+.dark .diaper header::before { background-image: url(../baseline/quick-log-dark-practice.png); filter: contrast(125%); mix-blend-mode: screen }
+.diaper strong { display: block; margin: 4px 0; color: var(--timer); font: 700 22px/28px var(--font-rounded) }
+.estimate { position: absolute; top: 430px; left: 60px; right: 46px; padding: 1px 2px 5px; background: var(--background) }
+small { display: block; margin-top: 2px; font: 400 13px/17px var(--font-rounded); color: var(--text-secondary) }
+.actions { top: 502px; height: 140px; background-position: 0 -627px }
+.history { --real: var(--history); top: 654px; height: 124px; background-position: 0 -116px }
+.history::before {
+  content: ""; position: absolute; top: 68px; left: 107px; width: 30px; height: 27px;
+  background: var(--background)
+}
+/* Centre relative to the real now dot. Leave the dot and axis intact. */
+i {
+  position: absolute; left: var(--x); top: var(--y); transform: translate(-50%,-50%);
+  width: var(--diameter, 17px); aspect-ratio: 1; border: 1.5px dashed var(--day-line-estimate);
+  border-radius: 50%; box-sizing: border-box
+}
+.history { --x: 201px; --y: 96px; --diameter: 20px }
+
+/* Native-size Care times faces and both rectangular widgets. */
+.board { display: grid; grid-template-columns: 164px 164px; gap: 18px 22px; align-content: center; justify-content: center }
+.board section { position: relative; border-radius: 22px; overflow: hidden; background-size: 100% 100% }
+.light .mini { background-image: url(../baseline/widget-face-small-idle-light.png) }
+.dark .mini { background-image: url(../baseline/widget-face-small-idle-dark.png) }
+.light .medium { background-image: url(../baseline/widget-face-medium-idle-light.png) }
+.dark .medium { background-image: url(../baseline/widget-face-medium-idle-dark.png) }
+.light .large { background-image: url(../baseline/widget-face-large-idle-light.png) }
+.dark .large { background-image: url(../baseline/widget-face-large-idle-dark.png) }
+.light .locks article { background-image: url(../baseline/widget-face-lock-rows-light.png) }
+.dark .locks article { background-image: url(../baseline/widget-face-lock-rows-dark.png) }
+.medium, .large { grid-column: span 2; width: 350px; --diameter: 17px; height: 164px; --x: 280px; --y: 84px }
+.large { height: 365px; --x: 278px; --y: 170px; --diameter: 21px }
+.mini { height: 164px; --x: 122px; --y: 126px; --diameter: 12px }
+.board section::before {
+  content: ""; position: absolute; left: calc(var(--x) + 5px); top: calc(var(--y) - 32px);
+  width: 32px; height: 32px; background: var(--clay)
+}
+.board .mini::before { left: 122px; height: 29px }
+.board footer {
+  position: absolute; bottom: 16px; left: 38px; width: 240px; background: var(--clay);
+  font: 500 13px/19px var(--font-rounded)
+}
+.locks { display: grid; gap: 12px; align-content: center; color: var(--vibrant) }
+.locks article { position: relative; width: 164px; height: 72px; border-radius: 16px; overflow: hidden; background-size: 402px 874px }
+.care { background-position: -16px -101px; --x: 140.3px; --y: 17.7px; --diameter: 10px; --day-line-estimate: currentColor }
+.care::before { content: ""; position: absolute; left: 144px; top: 0; width: 20px; height: 17px; background: inherit; background-position: -16px -132px }
+.care::after { content: ""; position: absolute; inset: 34px 0 0; background: inherit; background-position: -16px -144px }
+.next { background-position: -204px -106px }
+.next b {
+  position: absolute; left: 42px; right: 0; top: 39px; font: 700 16px/31px var(--font-rounded);
+  background-image: inherit; background-size: inherit; background-position: -210px -171px
+}
+
+/* Short phone: trim vertical air, not type or targets. */
+@media (width: 375px) and (height: 667px) {
+  body, .phone { width: 375px; height: 667px }
+  .summary { top: -30px; background-position-x: -13px; height: 338px }
+  .summary::before {
+    content: ""; position: absolute; top: 30px; width: 375px; height: 27px;
+    background: var(--real) -13px -19px / 402px 874px
+  }
+  .light .summary::before { --real: url(../baseline/quick-log-light-practice.png) }
+  .dark .summary::before { --real: url(../baseline/quick-log-dark-practice.png) }
+  .diaper { top: 290px; padding: 4px 0 }
+  .estimate { top: 386px; left: 47px; right: 33px }
+  .estimate::before, .estimate::after {
+    content: ""; position: absolute; left: -36px; top: 9px; width: 26px; height: 26px;
+    background: var(--real) -24px -439px / 402px 874px
+  }
+  .estimate::after { left: auto; right: -26px; background-position-x: -361px }
+  .light .estimate { --real: url(../baseline/quick-log-light-practice.png) }
+  .dark .estimate { --real: url(../baseline/quick-log-dark-practice.png) }
+  .actions { top: 444px; left: 16px; width: 343px; height: 132px; border-radius: var(--radius-strip); background-position: center -631px }
+  .history { display: none }
+  .real-tabs { top: 571px; left: 30px; clip-path: inset(13px 237px 0 0) }
+  .real-tabs:last-child { left: -56px; clip-path: inset(13px 0 0 251px) }
+}
