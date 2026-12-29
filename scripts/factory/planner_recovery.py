@@ -5,7 +5,7 @@ import json
 import re
 
 from scripts.factory.planner import (
-    ACTION_BOT_ID, check_design, PLAN_FAILED_LABEL, PLAN_FAILED_MARKER, InvalidPlan, PlanReason, admitted_issue, check_plan,
+    ACTION_BOT_ID, check_design, PLAN_FAILED_LABEL, PLAN_FAILED_MARKER, InvalidPlan, PlanReason, admitted_issue, check_files, check_plan,
     form_requires_decision, parse_comment, retry_context, revision, verify_comment,
 )
 
@@ -101,6 +101,7 @@ def resume(repo, issue, comments, plan_comment, write_json):
         verify_comment(plan_comment, number)
         plan = parse_comment(plan_comment["body"])
         check_plan(plan, form_requires_decision(issue["body"]))
+        check_files(issue, plan_comment["body"])
         verify_design(repo, issue, plan)
     except InvalidPlan as error:
         # It would fail every wake without a trace: drop it and spend the bounded retry. #690 (2026-12-24): the security

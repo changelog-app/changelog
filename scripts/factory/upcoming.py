@@ -1,5 +1,6 @@
 """What lands before an idea (owner 2026-12-28): its plan and design are for the app as it will be then, not for `main` today.
 
+Also what the planner has to know about the idea itself: the owner's comments on it and, for a red `main`, what fails there.
 Material for the planner to read. Nothing here decides or starts anything.
 """
 
@@ -7,8 +8,10 @@ import json
 import os
 from pathlib import Path
 import re
+import secrets
 
-from scripts.factory.assignment import STOP
+from scripts.factory.assignment import STOP, WAITS, Reads, failing
+from scripts.factory.canary import RED, red_idea
 from scripts.factory.design import TASK, comments, labels
 from scripts.factory.owner_identity import APP_ID, is_owner
 from scripts.factory.planner import PLAN_HEADER, ROOT
@@ -96,6 +99,21 @@ def page(repo, idea, after, pull, out):
     return line
 
 
+def own(repo, idea):
+    """(the owner's comments on this idea, what fails on `main` if it is a repair of that). The builder reads only comments newer than
+    the plan, so the older ones have to be in it. The lines are those of the builder's brief, from the same rule: `fix`, because without
+    a plan there is no Mac to hold back yet, and no `logs`, because this job may not read them."""
+    said = [f"{c['created_at']}:\n{c['body']}" for c in comments(repo, idea["number"]) if is_owner(c.get("user") or {})
+            and not c["body"].lstrip().startswith(("/", "@copilot")) and "<!-- factory-" not in c["body"]]
+    try:
+        why, lines = failing(Reads(repo), idea, frozenset(), fix=True, logs=False) if red_idea(idea) else ("", "Nothing, this idea is no repair.")
+    except RuntimeError as error:  # `autonomy.verdicts` needs the log of a failed `testflight`.
+        if "HTTP 403" not in str(error):
+            raise
+        why, lines = "", "\n".join(f"- {job}: its error is only in its log." for job in RED.search(idea["body"])[3].split(","))
+    return cut("\n\n".join(said) or "None.", newest=True), cut(lines or f"No error line: {WAITS[why or 'unclear']}.")
+
+
 def main():
     repo, out = os.environ["GH_REPO"], Path(os.environ["RUNNER_TEMP"]) / "ahead"
     out.mkdir()
@@ -105,7 +123,10 @@ def main():
     text = "\n".join(f"{k}. {line}" for k, line in enumerate(found, 1)) or "Nothing."
     (out / "index.md").write_text(text + "\n", encoding="utf-8")  # The upload needs a file, also when nothing lands before.
     with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as output:
-        print(f"text<<EOF_AHEAD\n{text}\nEOF_AHEAD", file=output)
+        said, fails = own(repo, next(i for i in issues if i["number"] == int(os.environ["ISSUE_NUMBER"])))
+        for name, value in (("text", text), ("said", said), ("fails", fails)):
+            fence = "EOF_" + secrets.token_hex(16)
+            print(f"{name}<<{fence}\n{value}\n{fence}", file=output)
 
 
 if __name__ == "__main__":

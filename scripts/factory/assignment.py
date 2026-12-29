@@ -400,11 +400,11 @@ def builder_base(repo, number, allowed, given=""):
     return start_on(read, issue, None, issues, pulls, unrecorded(read, in_flight, read, issues, pulls, taken, allowed, stands), stands, given)
 
 
-def failing(read, issue, allowed, base="main", fix=False):
+def failing(read, issue, allowed, base="main", fix=False, logs=True):
     """(why no Mac may repair a red `main` for this idea (`red_idea`): a key of WAITS or "", what fails there). The one rule for a
     start by itself, by hand, both looks of the build and its fix rounds. Real = the App's own words, a plan, and the newest result
     of the job is an error in an app or test file that nothing merged up to `base` has touched. A `fix` works on an open pull
-    request, so there only an edit or a job that passed again ends it."""
+    request, so there only an edit or a job that passed again ends it. No `logs`: whoever asks may not read them, like the planner's job."""
     n, plan, lines, where, heads = issue["number"], None, [], set(), set()
     if not main_red(issue) or read(f"graph:{n}")["lastEditedAt"]:
         return "changed", ""
@@ -425,6 +425,9 @@ def failing(read, issue, allowed, base="main", fix=False):
         own = [(note["path"], note["start_line"], f"{note['title'] or ''} {note['message']}") for note in
                autonomy.api(f"repos/{read.repo}/check-runs/{job['id']}/annotations?per_page=50")
                if note["annotation_level"] == "failure" and hit(note["path"] or "", CODE)]
+        if not own and not logs:
+            lines.append(f"- {name}: its error is only in its log.")
+            continue
         if not own:  # A failed test has an annotation (scripts/xcfail.py), a compiler error only its line in the log.
             own = BROKEN.findall(autonomy.read("--allow-escape-sequences", f"repos/{read.repo}/actions/jobs/{job['id']}/logs"))
         if not fix and (not red or job["conclusion"] != "failure" or not own):

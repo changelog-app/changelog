@@ -37,6 +37,7 @@ class MacBuilderTests(unittest.TestCase):
         comments = [
             comment(bot, "Factory plan (v1)\nold", "2026-12-01T00:00:00Z"),
             comment(owner, "went into the new plan", "2026-12-01T12:00:00Z"),
+            comment(owner, "written while it was planned", "2026-12-01T23:50:00Z"),
             comment(bot, "Factory plan (v1)\nnew", "2026-12-02T00:00:00Z"),
             comment(7, "Factory plan (v1)\nfake", "2026-12-03T00:00:00Z"),
             comment(7, "do this instead", "2026-12-03T00:00:00Z"),
@@ -45,7 +46,7 @@ class MacBuilderTests(unittest.TestCase):
             comment(owner, "edited later", "2026-12-03T00:00:00Z", "2026-12-09T00:00:00Z"),
             comment(owner, "it shipped like this", "2026-12-08T00:00:00Z"),
         ]
-        self.assertEqual(mac_builder.plan_and_decisions(comments, "2026-12-05T00:00:00Z"), ("Factory plan (v1)\nnew", ["keep it small"]))
+        self.assertEqual(mac_builder.plan_and_decisions(comments, "2026-12-05T00:00:00Z"), ("Factory plan (v1)\nnew", ["written while it was planned", "keep it small"]))
         with self.assertRaises(SystemExit):
             mac_builder.plan_and_decisions(comments, "2026-12-01T00:00:00Z")
 
@@ -1088,7 +1089,7 @@ class MacBuilderTests(unittest.TestCase):
                     clock[0] += timedelta(minutes=1)
                     return json.dumps(answers[args[-1].removeprefix("repos/o/r/").split("?")[0]])
                 with mock.patch.object(mac_builder, "ROOT", root / "pilot"), mock.patch.dict("os.environ", env), \
-                        mock.patch.object(mac_builder, "read", read), mock.patch.object(mac_builder, "datetime", SimpleNamespace(now=lambda _: clock[0])), \
+                        mock.patch.object(mac_builder, "read", read), mock.patch.object(mac_builder, "datetime", SimpleNamespace(now=lambda _: clock[0], fromisoformat=datetime.fromisoformat)), \
                         mock.patch("scripts.factory.diagnose.failures", return_value=failed), contextlib.redirect_stdout(io.StringIO()):
                     mac_builder.brief()
                 self.assertFalse((root / "pilot/history").exists())

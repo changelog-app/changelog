@@ -55,7 +55,14 @@ class PlanReason(StrEnum):
     RECOMMENDATION_LETTER = "recommendation_letter"
     PLANNER_DECIDES = "planner_decides"
     DESIGN_SHOTS = "design_shots"
+    BUILDER_FILES = "builder_files"
     VERIFICATION_ERROR = "verification_error"
+
+
+# What a retry tells the planner beyond the code.
+ADVICE = {PlanReason.BUILDER_FILES: (
+    "builder_files: the plan had a file in backticks that the Mac builder may not change, under .github/ or scripts/factory/ or a .git* file. "
+    "Take each one out. If the idea needs it, write the line By a person, with the path but no backticks")}
 
 
 class InvalidPlan(ValueError):
@@ -279,6 +286,16 @@ def check_plan(plan, sensitive):
         raise InvalidPlan(PlanReason.PLANNER_DECIDES)
     if plan.decision_needed and not plan.context:
         raise InvalidPlan(PlanReason.DECISION_CONTEXT)
+
+
+def check_files(issue, body):
+    """Builder changes one file it may not → its whole build is refused at the end (#838: 110 min, every proof passed). In backticks =
+    the idea changes it (`assignment.PATHS`). A repair of a red `main` may name one: no Mac starts, a person does it (`assignment.failing`)."""
+    from scripts.mac_builder import refused
+    from .canary import red_idea
+
+    if not red_idea(issue) and any(refused(path) for path in re.findall(r"`([^`\s]+)`", body)):
+        raise InvalidPlan(PlanReason.BUILDER_FILES)
 
 
 def check_design(plan, approved, required=(), root=ROOT):
