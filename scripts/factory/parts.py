@@ -59,8 +59,8 @@ def note(repo, idea, pull, comments):
             f"[Its review]({url}) doesn't say what is missing." if url else "Its final version has no review that says what is missing.")
     copilot = ("Unassign Copilot first, or the builder takes the idea for Copilot's work. "
                if any(a["id"] == COPILOT_ID for a in idea["assignees"]) else "")
-    return (f"#{n} is merged, but it delivers only a part of this idea. The idea stays open, and ideas that wait for it keep waiting.\n\n{what}\n\n"
-            f"Nothing builds the rest by itself. {copilot}To start it, open [Actions > Mac builder pilot](https://github.com/{repo}/actions/workflows/"
+    return (f"#{n} is merged. Its description calls it a part of this idea, so the idea stays open, and ideas that wait for it keep waiting.\n\n{what}\n\n"
+            f"Nothing builds the rest by itself. {copilot}To build it, open [Actions > Mac builder pilot](https://github.com/{repo}/actions/workflows/"
             f"mac-builder.yml), choose **Run workflow** and type only the idea's number, {number}. The builder gets the same plan and what "
             "is missing.\n\nThe next part won't close the idea by itself either, because its review sees only what that part changes. Close the "
             f"idea by hand once nothing is missing.\n\n{MARK.format(number, n)}{state or 'unknown'} -->")
