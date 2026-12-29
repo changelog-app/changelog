@@ -47,7 +47,7 @@ made mergeable by one agent on a free Mac. Planning, review and release stay.
   |---|---|
   | Nothing in B's way | From newest `main` |
   | Only A in its way (shared files, `blocked_by` or both). A = builder's PR into `main`, `ci-core` green on newest version, no draft, stop label or stall note, idea not halted or rejected | B starts from A's newest commit merged with `main` of its own start (2026-12-29), picked in `start`. Brief names A, has its diff, says: not your job |
-  | Same, but A conflicts with `main` | B waits, no Mac. Usual rules solve A's conflict; B starts once A has merged, or earlier if A's newest version merges cleanly again. One comment on B, board: "Waits for #N to merge, which conflicts with main". GitHub's `mergeable` keeps it from starting; no answer yet → git in `start` decides, that refusal counts for an hour |
+  | Same, but A conflicts with `main` | B waits, no Mac. Usual rules solve A's conflict; B starts once A has merged, or earlier if A's newest version merges cleanly again. One comment on B per version of A, board: "Waits for #N to merge, which conflicts with main". GitHub's `mergeable` keeps it from starting; no answer yet → git in `start` decides, that refusal counts for an hour |
   | Two in the way. Or A red, still running, held, parked, halted, or itself on top of an unmerged PR. Or a blocker without such a PR | B waits. Started by hand: refused, blocker named. Before, a start by hand didn't look at `blocked_by` |
   | A changes, merges or gets a label while B waits for its Mac or builds | B keeps both start commits, unless something else came in its way |
   | A closed unmerged while B waits for its Mac | Mac refuses before it builds. B may start anew an hour later |

@@ -252,7 +252,7 @@ class RepairTests(unittest.TestCase):
                       "head": PR["head"] | {"ref": "mac-builder/70-900"}}
         done = {"name": "ci-core", "app": {"id": 15368}, "head_sha": HEAD, "id": 5, "status": "completed", "conclusion": "success"}
         red, runs = done | {"conclusion": "failure"}, []
-        def rounds(comments=(), pr=clean, check=done, held=(), idea=(), builds=(), timeline=(), live=None, switch="on", fails=None, more=(), halted=(), checked=(7,), queue="clear", mac=()):
+        def rounds(comments=(), pr=clean, check=done, held=(), idea=(), builds=(), timeline=(), live=None, switch="on", fails=None, more=(), halted=(), checked=(7,), queue="clear", mac=((7, HEAD, "e" * 40, False),)):
             """(note, who was asked): `builder` with the idea's number, `copilot`, `repair` for a design, or nobody."""
             said, asked = [], []
             def api(path, **_):
@@ -326,10 +326,11 @@ class RepairTests(unittest.TestCase):
         self.assertEqual(rounds(pr=dirty, check=red)[1], build)
         self.assertEqual(rounds(pr=dirty)[1], [("copilot", self.worker["conflict_text"](7, HEAD, "e" * 40))])
         # 2026-12-29: both changed an app source file (`repair.for_mac`), so someone has to run the app. For exactly this version.
-        said, asked = rounds(pr=dirty, mac=[[7, HEAD]])
+        said, asked = rounds(pr=dirty, mac=[[7, HEAD, "e" * 40, True]])
         self.assertEqual((asked, "Fix round 1 of 2 for merge conflict: starting the Mac builder." in said), (build, True))
-        self.assertIn("switched off. Start the Mac builder by hand for #70.", rounds(pr=dirty, mac=[[7, HEAD]], switch="")[0])
-        self.assertEqual([rounds(pr=dirty, mac=[[7, old]])[1][0][0], rounds(pr=dirty, mac=[[8, HEAD]])[1][0][0]], ["copilot"] * 2)
+        self.assertIn("switched off. Start the Mac builder by hand for #70.", rounds(pr=dirty, mac=[[7, HEAD, "e" * 40, True]], switch="")[0])
+        for moved in ([], [[7, old, "e" * 40, True]], [[8, HEAD, "e" * 40, True]], [[7, HEAD, "f" * 40, False]]):  # Next pass.
+            self.assertEqual(rounds(pr=dirty, mac=moved), ("", []))
         # Owner 2026-12-28: next to other builds, never twice for one idea. Copilot's merge needs no Mac.
         other, twin = ({"status": "in_progress", "display_title": f"Mac builder pilot, idea {n}"} for n in (170, "070, newest version"))
         self.assertEqual(rounds(pr=dirty, builds=[other, twin])[1][0][0], "copilot")
@@ -1056,12 +1057,12 @@ class StopTests(unittest.TestCase):
             request = lambda _, path: {"sha": BASE} if path == "commits/main" else {"mergeable_state": state}
             with patch.object(repair.mac_builder, "history"), patch.object(repair.mac_builder, "merge", return_value=("t", files, ["CONFLICT"], list(wrong))):
                 return repair.for_mac(request, pull | change, REPO)
-        self.assertTrue(for_mac(["docs/PRODUCT.md", "App/TodayScreen.swift"]))
-        self.assertTrue(for_mac(["Packages/Core/Sources/Core/Summary.swift"]))
-        for files, options in ((["AppTests/A.swift", "QuickLogUITests/A.swift", "scripts/screenshot-sets/today.json"], {}), (["App/A.swift"], {"state": "clean"}),
-                               (["App/A.swift"], {"wrong": [".github/workflows/ci.yml"]}),  # The builder refuses that merge.
-                               (["App/A.swift"], {"head": pull["head"] | {"ref": "copilot/x"}})):
-            self.assertFalse(for_mac(files, **options), (files, options))
+        for files, options, solver in ((["docs/PRODUCT.md", "App/TodayScreen.swift"], {}, True), (["Packages/Core/Sources/Core/Summary.swift"], {}, True),
+                                       (["AppTests/A.swift", "QuickLogUITests/A.swift", "scripts/screenshot-sets/today.json"], {}, False),
+                                       (["App/A.swift"], {"wrong": [".github/workflows/ci.yml"]}, False)):  # The builder refuses that merge.
+            self.assertEqual(for_mac(files, **options), [7, HEAD, BASE, solver], files)
+        for options in ({"state": "clean"}, {"head": pull["head"] | {"ref": "copilot/x"}}):
+            self.assertIsNone(for_mac(["App/A.swift"], **options))
 
     def test_infra_red_reruns_once_then_one_issue_line_and_never_a_round_or_copilot(self):
         # Retro 2026-12-19: #428 spent 3 Copilot rounds on CI plumbing (simctl launch race, "Incompatible device",

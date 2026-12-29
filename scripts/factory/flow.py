@@ -500,8 +500,9 @@ class Flow:
         if over := self.after_build(n):
             return over
         told, why = said("repair")
-        if told and (under := re.fullmatch(r"under(\d+)", why)):  # `assignment.start_on`. It ends with that merge.
-            if self.items.get(int(under[1]), {}).get("state") == "open":
+        if told and (under := re.fullmatch(r"under(\d+)_(\w+)", why)):  # `assignment.start_on`: about this version of that pull request.
+            below = self.items.get(int(under[1]), {})
+            if below.get("state") == "open" and (below.get("sha") or under[2]).startswith(under[2]):
                 return f"Waits for #{under[1]} to merge, which conflicts with main", told
         elif told and why != "moved" and not self.builds.get(n):  # Moved: the next run of that job settles it.
             return "Stopped, needs a look by hand", told

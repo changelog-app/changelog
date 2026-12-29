@@ -498,7 +498,7 @@ def select(repo, allowed):
             if not update:
                 why, on = unrecorded(read, start_on, read, issue, grant["plan"], issues, pulls, busy(), stands) or ("nobody can tell what is in its way", None)
                 if why and on:  # GitHub takes the last line of an output.
-                    told.append([n, f"under{on['number']}", why])
+                    told.append([n, f"under{on['number']}_{on['head']['sha'][:7]}", why])
                     tell(waits=told)
                 if not why:
                     own = stands.get(n)

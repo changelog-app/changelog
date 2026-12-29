@@ -257,7 +257,7 @@ def brief():
         run = api(f"actions/runs/{int(resume)}")
         if (run["path"], run["head_branch"]) != (".github/workflows/mac-builder.yml", "main"):
             raise SystemExit("`resume` is not a run of this workflow on main.")
-        if base and not (number or on) and api(f"compare/{run['head_sha']}...{base}")["status"] not in ("behind", "identical"):
+        if base and not (pull or on) and api(f"compare/{run['head_sha']}...{base}")["status"] not in ("behind", "identical"):
             # That run stood on a pull request, which may have moved or merged since. This one stands on the same.
             refs = sorted((p["number"], p["head"]["ref"]) for p in api(f"commits/{base}/pulls") if p["head"]["ref"].startswith("mac-builder/"))
             on = refs[0][1] if refs else ""
@@ -316,8 +316,8 @@ def brief():
         shutil.rmtree(ROOT / "history")
     if on:
         below = api(f"pulls?state=all&base=main&head={repo.split('/')[0]}:{on}")[0]
-        if said:  # Only on Linux: the Mac merges the same two commits.
-            stop(f"#{issue} waits: it would stand on #{below['number']}, which conflicts with `main` in {', '.join(files)}. "
+        if said or wrong:  # Only on Linux: the Mac merges the same two commits.
+            stop(f"#{issue} waits: it would stand on #{below['number']}, which conflicts with `main` in {', '.join(files or wrong)}. "
                  "Start it again when that one has merged.")
         conflict = main
         fixes = [f"# Underneath: pull request #{below['number']}, {below['title']}", f"Your checkout is `main` with everything in it, `{ROOT}/under.diff` "

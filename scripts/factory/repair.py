@@ -35,16 +35,17 @@ def inspect(rows, operation):
 
 
 def for_mac(request, pr, repo):
-    """Whether the Mac builder solves the conflict of its own pull request with `main`: only if both changed an app source file (ADR 0026)."""
+    """The builder's pull request in conflict with `main`: [number, its commit, `main`'s, whether the Mac builder solves that]. It does if
+    both changed an app source file (ADR 0026), else Copilot."""
     if not built(pr) or request("GET", f"pulls/{positive(pr['number'])}")["mergeable_state"] != "dirty":
-        return False
+        return None
     head, base = pr["head"]["sha"], request("GET", "commits/main")["sha"]
     try:
         with tempfile.TemporaryDirectory() as store:
             _, files, _, wrong = mac_builder.merge(mac_builder.history(repo, Path(store), head, base), head, base)
     except subprocess.SubprocessError:
         raise RuntimeError("Git could not merge") from None  # The next pass tries again.
-    return not wrong and any(hit(path, SOURCE) for path in files)
+    return [pr["number"], head, base, not wrong and any(hit(path, SOURCE) for path in files)]
 
 
 def main(mode):
@@ -91,8 +92,7 @@ def main(mode):
         else:
             hold = guardrail_report.reconcile_red(request, pr, repo, allowed, log)
         if SHA.fullmatch(head):
-            if for_mac(request, pr, repo):
-                conflicts.append([n, head])
+            conflicts.extend(filter(None, [for_mac(request, pr, repo)]))
             # Held (CI infra or a known flake): repair starts no round for it. `compile` still gets one, `running`
             # only for a red ci-core.
             checked.append([n, head, hold] if hold else [n, head])

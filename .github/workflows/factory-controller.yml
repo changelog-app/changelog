@@ -993,10 +993,15 @@ jobs:
               # Under way: a start GitHub doesn't list yet, or a build that got no Mac and starts again within minutes (builder-restart).
               fresh = head in dict(spent) and now - max(t for t in (dict(spent)[head], *(stamp(r["updated_at"]) for r in own)) if t) < timedelta(hours=1)
               working = any(r["status"] != "completed" for r in own)
-              ask = reason == CONFLICT and [n, head] not in json.loads(os.environ.get("CONFLICTS") or "[]")
+              if reason == CONFLICT:  # Decided for exactly these two commits. One of them has moved since: next pass.
+                  main = api(f"{root}/commits/main")["sha"]
+                  solver = next((own[3] for own in json.loads(os.environ.get("CONFLICTS") or "[]") if own[:3] == [n, head, main]), None)
+                  if solver is None:
+                      return
+                  main = None if solver else main  # `main` from here on: Copilot merges it.
               # The builder doesn't take a conflict outside app files; Copilot takes any. No literal mention: admission would read it
               # as a request and wait for a session.
-              by_hand = ("Mention Copilot in a comment here and ask it to merge `main` and resolve the conflicts." if ask else
+              by_hand = ("Mention Copilot in a comment here and ask it to merge `main` and resolve the conflicts." if main else
                          f"Start the Mac builder by hand for #{idea}.")
               code, text = None, ""
               if source["state"] != "open" or any(l["name"] == "factory:rejected" for l in source["labels"]):
@@ -1012,10 +1017,8 @@ jobs:
                   code, text = "fixes_used", f"{what}, and both automatic fix rounds are used. {by_hand}"
               if code:
                   return None if working or fresh else hold(issue, comments, head, code, text)
-              if ask:
-                  main = api(f"{root}/commits/main")["sha"]
               # Next to other builds, never two for one idea. One start per pass: GitHub lists it late.
-              elif starts or working:
+              if not main and (starts or working):
                   return
               # The note first: a start that fails afterwards still counts, so nothing starts twice.
               how = "asking Copilot to merge `main`" if main else "starting the Mac builder"

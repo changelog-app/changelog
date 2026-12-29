@@ -608,7 +608,7 @@ class AssignmentTests(unittest.TestCase):
             self.assertIsNone(self.number(read))
             with open(f"{folder}/out") as out:
                 said = dict(line.rstrip("\n").split("=", 1) for line in out)  # As GitHub reads it: the last line of a name.
-        self.assertEqual(json.loads(said["waits"]), [[1, "under10", "it would be built on top of #10, which conflicts with `main`"]])
+        self.assertEqual(json.loads(said["waits"]), [[1, f"under10_{SHA[:7]}", "it would be built on top of #10, which conflicts with `main`"]])
 
     def test_a_repair_of_main_never_starts_on_an_unmerged_pull_request(self):
         for repair, starts in ((False, (None, "mac-builder/2-900")), (True, (f"https://github.com/{REPO}/issues/2 blocks it", None))):

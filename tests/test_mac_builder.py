@@ -877,6 +877,23 @@ class MacBuilderTests(unittest.TestCase):
             start, stopped = run("brief", 9, BASE=under, RESUME="5")
             self.assertEqual((stopped, start["BASE"], start["MERGE"], start["UNDER"]), (None, under, lost, "mac-builder/721-1"))
 
+            # #798 started before 2026-12-29: its one commit stands on #8 itself. It opens the same way, also in conflict.
+            for later, on in ({"C": "newer\n"}, "main"), ({"A": swift(l1="the idea underneath\n", l7="changed later\n")}, "main^"):
+                under = opened(before=lambda: commit("main", "main", E="merged since\n"))
+                commit("mac-builder/722-9", "mac-builder/721-1", **built)
+                git("commit", "-q", "--amend", "-m", f"{words.strip()}\n\nRefs #722\nStands on mac-builder/721-1")
+                git("push", "-q", "-f", hub, "mac-builder/722-9")
+                merged(**later)
+                start, stopped = run("brief", 10)
+                self.assertEqual((stopped, start["READY"], start["MERGE"]), (None, "true", git("rev-parse", on, at=hub)))
+                self.assertIsNone(run("push", 10, **{name: start[name] for name in ("BASE", "BRANCH", "MERGE", "READY")})[1])
+                self.assertEqual(git("diff", "--name-only", "main...mac-builder/722-9", at=hub).split(), ["App/A.swift", "App/D.swift"])
+
+            # Git takes an edit of #8 along into a folder no builder may change, without a conflict: refused as well.
+            opened()
+            with mock.patch.object(mac_builder, "merge", return_value=("t", [], [], ["scripts/factory/a.py"])):
+                self.assertIn("conflicts with `main` in scripts/factory/a.py", run("brief", 9)[1])
+
             # Its review changed the same line: the pull request opens as the build was, in conflict, for the usual rules.
             _, own = fresh()
             commit("mac-builder/721-1", "mac-builder/721-1", A=swift(l1="the idea underneath\n", l7="fixed in its review\n"))
@@ -1114,7 +1131,7 @@ class MacBuilderTests(unittest.TestCase):
                 return {"author": user and {"id": user}, "commit": {"author": {"date": date}}}
             built = by(mac_builder.BOT, known)
 
-            def brief(comments, inline=(), reviews=(), failed=(), timeline=(), pulls=(pull,), idea=(), mac=False, merge="", commits=(built,), runs=(), **change):
+            def brief(comments, inline=(), reviews=(), failed=(), timeline=(), pulls=(pull,), idea=(), mac=False, merge="", commits=(built,), runs=(), resume="", **change):
                 shutil.rmtree(root / "pilot", ignore_errors=True)
                 (root / "out").unlink(missing_ok=True)
                 live = pull | change
@@ -1123,9 +1140,10 @@ class MacBuilderTests(unittest.TestCase):
                     "issues/722/comments": [[row("Factory plan (v1)\nplan", minutes=-400)]], "issues/8/comments": [comments],
                     "issues/8/timeline": [timeline], "pulls/8/comments": [inline], "pulls/8/reviews": [reviews], "pulls/8": live,
                     "actions/workflows/mac-builder.yml/runs": {"workflow_runs": runs},
+                    "actions/runs/5": {"path": ".github/workflows/mac-builder.yml", "head_branch": "main", "head_sha": "b" * 40},
                     "pulls/8/commits": [commits], "commits/main": {"sha": git("rev-parse", "main")}, "pulls": [[p | change for p in pulls]]}
                 env = {"GH_REPO": "o/r", "ISSUE": "722", "BASE": head if mac else "", "NUMBER": "8" if mac else "", "MAIN": "b" * 40, "MERGE": merge, "ALLOWED_AUTHORS": '["me"]',
-                       "UNTIL": "", "RESUME": "", "GITHUB_OUTPUT": str(root / "out"), "GIT_CONFIG_COUNT": "1",
+                       "UNTIL": "", "RESUME": resume, "GITHUB_OUTPUT": str(root / "out"), "GIT_CONFIG_COUNT": "1",
                        "GIT_CONFIG_KEY_0": f"url.{root}/hub/.insteadOf", "GIT_CONFIG_VALUE_0": "https://github.com/"}
                 clock = [now]
 
@@ -1155,6 +1173,8 @@ class MacBuilderTests(unittest.TestCase):
             with mock.patch("scripts.factory.assignment.failing", return_value=("", "")) as asked:  # A fix round of a repair of `main`.
                 brief([start, *must], idea={"user": {"id": mac_builder.FACTORY_APP}, "body": "<!-- factory-main-red:v1:x -->"})
             self.assertIs(asked.call_args.args[-1], True)
+            brief([start, *must], resume="5")  # Its own pull request is not one it stands on.
+            self.assertIn("under=\n", (root / "out").read_text())
             brief([start, *must])
             self.assertEqual((root / "out").read_text().splitlines(), [
                 f"base={head}", "number=8", "branch=mac-builder/722-1", "merge=", "under=", "ready=", f"wording={mac_builder.wording(pull)}",
