@@ -527,9 +527,11 @@ def select(repo, allowed, limit):
     with open(os.environ.get("GITHUB_OUTPUT", os.devnull), "a") as out:  # `builder-restart` says it on the idea.
         print("dropped=" + json.dumps([[n, own["run"], own["on"]["number"]] for n, own in (stands or {}).items() if own["dropped"]]), file=out)
     starts = os.environ.get("BUILDER_STARTS") == "on" and not any("factory:halt" in labels(i) for i in issues)
-    # Until its first build. No answer: it waits, and nobody is told.
-    repairs = {i["number"]: (unrecorded(read, failing, read, i, allowed) or ("unknown",))[0] for i in issues
-               if starts and red_idea(i) and not labels(i) & STOP and unrecorded(read, had_build, read, i) is False}
+    pushed = {n: own for n, own in (stands or {}).items() if not own["opened"]}
+    # Repairs without a build, or whose pushed one waits for its pull request, as a fix, or was dropped. No answer: it waits, nobody is told.
+    repairs = {n: (unrecorded(read, failing, read, i, allowed, "main", n in pushed and not pushed[n]["dropped"]) or ("unknown",))[0]
+               for n, i in ((i["number"], i) for i in issues) if starts and red_idea(i) and not labels(i) & STOP
+               and unrecorded(read, had_build, read, i, pushed[n]["run"] if n in pushed else 0) is False}
     with open(os.environ.get("GITHUB_OUTPUT", os.devnull), "a") as out:
         print("waits=" + json.dumps([[n, why, WAITS[why]] for n, why in repairs.items() if WAITS.get(why) and why != "plan"]), file=out)
     # FIFO; an unblocker jumps the line but never gets an extra seat.
@@ -557,8 +559,7 @@ def select(repo, allowed, limit):
             if builder:
                 why, _ = unrecorded(read, start_on, read, issue, grant["plan"], issues, pulls, busy(), stands) or ("nobody can tell what is in its way", None)
                 if not why:
-                    own = stands.get(n)
-                    if unrecorded(read, had_build, read, issue, own["run"] if own and not own["opened"] else 0) is not False:
+                    if unrecorded(read, had_build, read, issue, pushed[n]["run"] if n in pushed else 0) is not False:
                         why = "it had a Mac build, or nobody can tell. The next one starts by hand"
                     elif red_idea(issue) and (key := repairs.get(n, "unknown")):
                         why = WAITS.get(key, "nobody can tell what fails on `main`")

@@ -502,12 +502,13 @@ class AssignmentTests(unittest.TestCase):
                 self.assertEqual(a.failing(read, item, ALLOWED), ("unclear", ""))
 
     def test_a_repair_of_main_goes_to_the_mac_or_waits_for_a_person_never_to_copilot(self):
-        def chosen(switch="on", past=(), own=(), **case):
+        def chosen(switch="on", past=(), own=(), stands={}, **case):
             read, item = self.broken_main(**{"log": self.error} | case)
             read["issues?state=open&per_page=100"] += own
             read[a.BUILDER_PAST.format("2026-01-01")] = list(past)
             with tempfile.NamedTemporaryFile("r") as out, patch.dict(os.environ, BUILDER_STARTS=switch, GITHUB_OUTPUT=out.name), \
-                    patch.object(a, "Reads", return_value=read), patch.object(a.subprocess, "check_output", return_value="model"):
+                    patch.object(a, "Reads", return_value=read), patch.object(a.subprocess, "check_output", return_value="model"), \
+                    patch.object(a, "standing", return_value=stands):
                 got = a.select(REPO, ALLOWED, 1)
                 waits = json.loads(re.search("(?m)^waits=(.*)$", out.read())[1])
             return got and got.get("builder", "Copilot"), [key for _, key, _ in waits]
@@ -521,6 +522,11 @@ class AssignmentTests(unittest.TestCase):
         run = {"id": 5, "status": "completed", "conclusion": "success", "run_attempt": 1, "created_at": self.now, "head_branch": "main",
                "display_title": "Mac builder pilot, idea 1, newest version"}
         self.assertEqual(chosen(past=[run]), (None, []))  # One build by itself, as for his ideas.
+        # Built on top of a pull request that has merged: one more run opens its own. By then `main` has changed the same files.
+        mine = {"run": 5, "head": {"ref": "mac-builder/1-5", "sha": SHA}, "opened": False, "dropped": False, "files": [], "on": {"number": 10, "merged_at": self.now}}
+        self.assertEqual(chosen(past=[run], stands={1: mine}, moved=["App/Today.swift"]), (True, []))
+        self.assertEqual(chosen(past=[run], stands={1: mine | {"dropped": True}}), (True, []))  # From scratch, so proven again.
+        self.assertEqual(chosen(past=[run], stands={1: mine | {"dropped": True}}, moved=["App/Today.swift"]), (None, ["moved"]))
         self.assertEqual(chosen(body="Do something else", user={"id": 7, "login": "someone", "type": "User"}), (None, []))
         # The App's other ideas stay with Copilot, also with that label.
         spent = {"title": canary.followup_title(5, 6), "body": canary.followup_body(5, 6)}
