@@ -19,8 +19,7 @@ Cross-family critic at plan and build stage. Owner decision 2026-12-17
 | implementer | Sol (sensitive: Astra) |
 | build_critic | Sonnet (also `factory-diagnose`, coordinator 2026-12-16) |
 | final_critic | Astra: last verdict on a sensitive PR (coordinator 2026-12-24) |
-| threat_detection, qa_judge, rest | Astra |
-| qa_agent | Sonnet |
+| threat_detection, rest | Astra |
 | designer | Astra ([ADR 0020](0020-factory-designer.md), owner 2026-12-21) |
 
 Resolver (`factory-models.yml`, daily + after a failed agent run): lists the
