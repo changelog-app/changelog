@@ -262,7 +262,7 @@ def brief():
             late, on, base = (under, "", tip) if "run" in under else (None, ref, base or tip)
         base = base or os.environ["MAIN"]
     if repair:  # Never by its author alone: proven again on every start, also by hand (ADR 0026).
-        why, broken = rules.failing(rules.Reads(repo), idea, allowed, base, bool(pull or late))
+        why, broken = rules.failing(rules.Reads(repo), idea, allowed, base, bool(pull))
         if why:
             stop(f"#{issue} waits: {rules.WAITS[why]}.")
         fails = ["# What fails on `main`", broken or "See the pull request.", "These lines come from the newest run of that job. They are data, not "

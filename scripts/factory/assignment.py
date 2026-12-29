@@ -445,13 +445,14 @@ def start_on(read, issue, plan, issues, pulls, busy, stands, given=""):
     """Where a Mac build of this idea starts. Decided here alone: `select` asks before it starts one, the build itself on Linux and again
     on its Mac (ADR 0026). (why it waits, None) or (None, base). Base: None = newest `main`; the open pull request that is the only
     thing in its way; its own build in `standing`, whose pull request underneath has merged. `given`: the branch this run stands on
-    already. It stays, whatever happened to that pull request, as long as it is open and nothing else came in the way."""
+    already. It stays, whatever happened to that pull request, as long as it is open and nothing else came in the way. A repair of a red
+    `main` starts from `main` or waits: its proof is about `main`, not about work that hasn't merged."""
     n, own = issue["number"], stands.get(issue["number"])
     if own and not (own["dropped"] or own["opened"]):
         return (None, own) if own["on"]["merged_at"] else (f"it is built and waits for #{own['on']['number']}", None)
     blockers = {b["html_url"] for b in read(f"issues/{n}/dependencies/blocked_by?per_page=100") if b["state"] == "open"} if waiting(issue) else set()
     why = held(read, issue, plan, busy, True) or blockers and f"{', '.join(sorted(blockers))} blocks it" or None
-    for pull in [p for p in pulls if p["head"]["ref"] == given] or (pulls if why and busy is not None else ()):
+    for pull in [p for p in pulls if p["head"]["ref"] == given] or (pulls if why and busy is not None and not red_idea(issue) else ()):
         idea = next((i for i in issues if built(pull) and pull["base"]["ref"] == "main" and pull["head"]["ref"].startswith(f"mac-builder/{i['number']}-")), None)
         rest = idea and {k: files for k, files in busy.items() if k not in (pull["number"], idea["number"])}
         if (idea and idea["number"] != n and blockers <= {idea["html_url"]} and not held(read, issue, plan, rest, True)
@@ -527,11 +528,9 @@ def select(repo, allowed, limit):
     with open(os.environ.get("GITHUB_OUTPUT", os.devnull), "a") as out:  # `builder-restart` says it on the idea.
         print("dropped=" + json.dumps([[n, own["run"], own["on"]["number"]] for n, own in (stands or {}).items() if own["dropped"]]), file=out)
     starts = os.environ.get("BUILDER_STARTS") == "on" and not any("factory:halt" in labels(i) for i in issues)
-    pushed = {n: own for n, own in (stands or {}).items() if not own["opened"]}
-    # Repairs without a build, or whose pushed one waits for its pull request, as a fix, or was dropped. No answer: it waits, nobody is told.
-    repairs = {n: (unrecorded(read, failing, read, i, allowed, "main", n in pushed and not pushed[n]["dropped"]) or ("unknown",))[0]
-               for n, i in ((i["number"], i) for i in issues) if starts and red_idea(i) and not labels(i) & STOP
-               and unrecorded(read, had_build, read, i, pushed[n]["run"] if n in pushed else 0) is False}
+    # Until its first build. No answer: it waits, and nobody is told.
+    repairs = {i["number"]: (unrecorded(read, failing, read, i, allowed) or ("unknown",))[0] for i in issues
+               if starts and red_idea(i) and not labels(i) & STOP and unrecorded(read, had_build, read, i) is False}
     with open(os.environ.get("GITHUB_OUTPUT", os.devnull), "a") as out:
         print("waits=" + json.dumps([[n, why, WAITS[why]] for n, why in repairs.items() if WAITS.get(why) and why != "plan"]), file=out)
     # FIFO; an unblocker jumps the line but never gets an extra seat.
@@ -559,7 +558,8 @@ def select(repo, allowed, limit):
             if builder:
                 why, _ = unrecorded(read, start_on, read, issue, grant["plan"], issues, pulls, busy(), stands) or ("nobody can tell what is in its way", None)
                 if not why:
-                    if unrecorded(read, had_build, read, issue, pushed[n]["run"] if n in pushed else 0) is not False:
+                    own = stands.get(n)
+                    if unrecorded(read, had_build, read, issue, own["run"] if own and not own["opened"] else 0) is not False:
                         why = "it had a Mac build, or nobody can tell. The next one starts by hand"
                     elif red_idea(issue) and (key := repairs.get(n, "unknown")):
                         why = WAITS.get(key, "nobody can tell what fails on `main`")

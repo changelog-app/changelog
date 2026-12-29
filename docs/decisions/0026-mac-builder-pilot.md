@@ -161,6 +161,7 @@ made mergeable by one agent on a free Mac. Planning, review and release stay.
   | Plan names no workflow, factory, signing or upload file | `files` |
   | Nothing merged since that run changed a file with an error or one the plan names | `moved`, until the job's next run |
 
+  Starts from `main` only, never on top of an open PR: the proof is about `main`. A blocker → waits for its merge.
   Not started = stays open: one comment per reason on the idea (`builder-restart`), board says "Stopped, needs a look by hand". Person fixes it
   or closes it; no way around the rule by hand. Fix round of a repair: only an edit or a job that passed again stops it.
   Weak spots: `moved` compares files, so a fix merged elsewhere that no newer run has tested yet still looks red. So the brief says: can't see why it
