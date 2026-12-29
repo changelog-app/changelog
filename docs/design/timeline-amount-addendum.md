@@ -50,7 +50,7 @@ Replace the signed change with “Minimum” at the last positive step or “Max
 Tick only when the value changes. Keep measuring from the original hold, even beyond a limit.
 On reversal, leave the limit only after crossing back inside the threshold that reached it.
 For example, from 495 mL, sliding right 72 pt shows 500 mL. Returning to 24 pt still shows 500 mL; 23 pt restores 495 mL.
-If conversion already exceeds the cap, keep the original on hold and allow only a decrease to a valid amount.
+If the original already exceeds the cap, keep it on hold and allow only a decrease. The first step left goes to the cap or one step below the original, whichever is less: 600 mL → 500 mL → 490 mL.
 Never save a conversion alone.
 
 ## D. Release and recovery
@@ -59,6 +59,7 @@ Commit one editor correction on lift ([Pebble §§13–16](pebble-spec.md)). Unc
 Keep time, milk, duration, side and attribution. If the entry changed remotely, use the editor's conflict handling.
 Only after local success give `.success`, refresh the row and show “Changes saved” with Undo above the tabs or nursing accessory.
 Undo restores the exact old amount and unit. Refresh totals, widgets, estimate and shared log as for a sheet edit in both directions.
+Banner and Undo stay 8 s; Undo ends early on any later save. The button says “Undo”; a removal keeps “Undo removal”.
 Pump never counts as a feed. On failure keep the original, give `.warning` and show the normal error with recovery actions.
 
 ## E. Access and fit

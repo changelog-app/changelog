@@ -177,7 +177,7 @@ func point(_ o: CGPoint, _ r: CGFloat, _ deg: Double) -> CGPoint {
 ### 3.8 After a save on Today: banner with Undo and Edit
 
 - Same banner after ring, sheet and Stop: bottle, diaper, nursing start and stop, past feed, pump. Chosen by entry kind, not by ring use.
-- Everything else keeps the plain line: edits, removals, side switches, pump amounts, growth, notes, and all saves shown on Trends. There a stop keeps its plain Undo.
+- Everything else keeps the plain line: edits, removals, side switches, pump amounts, growth, notes, and all saves shown on Trends. There a stop keeps its plain Undo. An [amount slide](timeline-amount-addendum.md) adds "Undo" below the plain line.
 - Saved banner (§11), 8 s (as Undo stop, pump §4). Title + detail, then raised 44 pt capsules "Undo" and "Edit".
 - No storage wording (#446): "Wet diaper saved", "At 2:26 PM, 15min ago". "Ago" is fixed when the save confirms.
 - **Undo:** removes the new entry by its ID (section 7). Stops keep `stopUndone`: the feed runs again. A past feed goes as a whole.

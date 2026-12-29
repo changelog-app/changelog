@@ -3,13 +3,26 @@ import SwiftUI
 
 extension QuickLogStore {
   func savedAnnouncement(for event: CareEvent) -> AttributedString {
+    let changedAmount = offersAmountUndo(for: event)
     var text = AttributedString(
-      event.saveAnnouncement(endedAt: timeline.session(event.id)?.end))
-    // Timeline moves VoiceOver to another row at the same time, which would cut this off.
-    if case .correction(_, nil, _) = event.kind {
+      changedAmount
+        ? event.amountAnnouncement
+        : event.saveAnnouncement(endedAt: timeline.session(event.id)?.end))
+    // Timeline moves VoiceOver to another row at the same time, or rereads the changed one: that would cut this off.
+    if case .correction(_, let replacement, _) = event.kind, replacement == nil || changedAmount {
       text.accessibilitySpeechAnnouncementPriority = .high
     }
     return text
+  }
+
+  /// As long as the save can be undone from the footer.
+  func savedBannerDuration(for event: CareEvent, receipt: SavedReceipt?) -> Duration {
+    if case .nursingStop = event.kind { return Pebble.undoAutoDismiss }
+    return receipt != nil || offersAmountUndo(for: event) ? Pebble.undoAutoDismiss : .seconds(4)
+  }
+
+  private func offersAmountUndo(for event: CareEvent) -> Bool {
+    undoOffer?.id == event.id && undoOffer?.edited != nil
   }
 }
 
