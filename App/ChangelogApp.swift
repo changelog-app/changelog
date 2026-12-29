@@ -62,7 +62,7 @@ private struct LocalJournalRoot: View {
 }
 
 struct PebbleRoot: View {
-  private enum Page { case today, timeline, growth }
+  private enum Page { case today, timeline, trends }
 
   @State private var runtime: PracticePushRuntime
   private var store: QuickLogStore { runtime.store }
@@ -141,9 +141,9 @@ struct PebbleRoot: View {
           .environment(\.ownsStopFocus, page == .timeline)
           .id(store.eraseGeneration)
         }
-        Tab("Growth", systemImage: "chart.line.uptrend.xyaxis", value: Page.growth) {
-          journalNavigation(palette) { GrowthScreen(store: store) }
-            .environment(\.ownsStopFocus, page == .growth)
+        Tab("Trends", systemImage: "chart.bar", value: Page.trends) {
+          journalNavigation(palette) { TrendsScreen(store: store, now: now) }
+            .environment(\.ownsStopFocus, page == .trends)
             .id(store.eraseGeneration)
         }
       }

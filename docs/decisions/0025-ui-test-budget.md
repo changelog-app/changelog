@@ -13,11 +13,11 @@ feature (#509, #531, #549, #557, #585, #631). Main's full suite: 14 runs, none.
 - One Mac per PR round (owner 2026-12-28, from chat; was ≤30 min, else two). Two only when one could run into the job's 120 min
   limit: 75 planned min, slow Macs took 1.5 times the plan. Main's full suite: two. Widget
   boards and editor share a Mac: the boards warm its simulator.
-- PR the Mac builder made (`ci_paths.built`: `mac-builder/*` in this repository, opened by factory App or owner) runs only the areas it is really
-  about (`ci_paths.about`; owner 2026-12-28, from chat): an area with ≥10% of the changed lines that show on a screen (app, widgets, shared,
-  Core; a file nobody claims and no picture shows doesn't count), or whose own test, set or icon changed, or whose picture the plan names. No area
-  fits, or any doubt → all it touches. A test helper's edit adds no area beside others. All unit tests as before. Its agent compiled and tested it on a Mac; Copilot on Linux
-  can't, so its PRs keep every area they touch. Later round: an area changed since the passed one runs if that change alone, or the whole PR, is really about it.
+- PR the Mac builder made (`ci_paths.built`: `mac-builder/<idea>-<run>` in this repository, opened by factory App or owner): all unit tests before the
+  merge, no screen test, `EveryRound` neither (owner 2026-12-28, from chat). The two widget drawing suites keep their rule. Review compares pictures from
+  the builder's own run (`review.builder_pictures`). Other PRs keep every area they touch: Copilot on Linux can't compile or run the app.
+  Accepted risk: a screen its builder didn't test breaks → main's full suite finds it ≤12 h later (18 h while PRs wait), maybe after TestFlight. Same
+  for a commit someone, Copilot too, pushes to such a branch.
 - PR rounds run touched areas only, light and dark, plus one test every round:
   the nursing timer keeps working after a failed save, and its retry saves. Unclaimed UI file → Today pictures, never none.
 - A PR runs only its own areas (owner 2026-12-25, changed files only): a screen's file runs the area it belongs to, not
@@ -51,7 +51,12 @@ feature (#509, #531, #549, #557, #585, #631). Main's full suite: 14 runs, none.
   card's drawing, text or buttons changed. Same job name: a red one on a PR's newest version still holds
   the merge and gets a repair request; no red round, no diagnosis (only `ci.yml` runs count for those).
 - Prefer a unit test. New UI test or `QATour/` step → PR names the serious failure
-  only it catches. New screen joins the test that opens its area.
+  only it catches.
+- An idea's pictures: a short test of their own, own launch, own list in `scripts/screenshot-sets/`, ≤4 min; needs no serious failure named.
+  Decided by factory (2026-12-28). Before: new screen joined the test that opens its area, which saved Mac time while every PR round ran
+  screen tests. The builder runs its own now: in #836 `testTimeline` took 12 min twice, about 2.5 of each about the idea. Copilot's PRs still run
+  their areas: a new area with its own `paths` runs instead of the long one. An older test runs in a build only if the idea had to edit it.
+  Price: main's full suite grows. Planned 62 of 75 min per Mac: room for 6 lists of 4 min, then merge or drop some.
 
 ## Numbers for "own areas only"
 68 PRs replayed (12-18 to 12-26), minutes estimated from CI times after #753:
@@ -73,21 +78,20 @@ them, 2% of the rule's minutes.
 Of 10 screen test failures in them, 1 would have shown on main first: `testPracticeLight` (#631, "Timed out while evaluating UI
 query"), an unreliable test that failed on five branches that day and passed on a second try in two of them.
 
-## Numbers for "one Mac, own areas for the Mac builder"
-Last round of each PR, minutes measured, tests and second Macs that fall away subtracted, no re-run:
+## Numbers for "one Mac, no screen test for the Mac builder"
+Last round of each PR, minutes measured; new = same job up to the end of its unit tests:
 
-| PR | Mac min | Lists corrected | + one Mac, `about` | Areas |
-|---|---|---|---|---|
-| #780 | 66 | 34 | 29 | 3 → 2 → 1 |
-| #791 | 59 | 59 | 33 | 6 → 6 → 1 |
-| #813 | 46 | 38 | 38 | 2 → 2 → 2, without the Lock Screen test |
-| #815 | 92 | 92 | 46 | 12 → 12 → 5 |
-| Average | 66 | 56 | 37 | |
+| PR | Mac min | New |
+|---|---|---|
+| #780 | 66 | 24, widget drawing suites included |
+| #791 | 59 | 17 |
+| #813 | 46 | 20, widget drawing suites included |
+| #815 | 92 | 13 |
+| Average | 66 | 18 |
 
+Not counted: screens the builder now tests itself, on the Mac it already has.
 One Mac takes longer than two: median 20 min per round that had two.
-Of 14 PRs with a real bug caught in a round since 12-14, `about` leaves out the area that caught it in one: #679, labels in the radial ring, 5% of its
-lines. Copilot built it, so it keeps every area. A Mac builder's bug like it → main's full suite, ≤12 h later (18 h while PRs wait).
-Mac-built PRs so far: 30, no real bug in a round; four of them by the Mac builder.
+29 rounds caught a real bug, all on code Copilot wrote on Linux; none of 46 on code built on a Mac.
 Timer job 12-19 to 12-27: 46 finished runs, 23 red, none for a fault of the app: 19 the capture script or its reader, 2 Homebrew, 2 compile errors the
 required jobs showed too. A picture it took while green (#598) shows the one fault known from there: time not bold, not at the right edge (#754);
 it measures both since.

@@ -10,6 +10,7 @@ one annotation, then the first EVIDENCE_MAX with their assertion. `xcfail.py fir
 Each failing test also gets one annotation with its last assertion, file and line (coordinator 2026-12-23: the repair
 note quotes annotations; Copilot cannot run iOS). A multi-line thrown error keeps its first line and the labels in its
 element subtree; UI tests append the labels on screen (EvidenceTestCase).
+ci-core's `swift test` and `python3 -m unittest` run through it for these annotations alone: TRIES no test ever reaches.
 """
 
 import json
@@ -26,6 +27,9 @@ ENDED = re.compile(r"Test Case '-\[([\w.]+) (\w+)\]' (passed|failed|skipped)")
 ISSUE = re.compile(r"^(\S+\.swift):(\d+): error: -\[([\w.]+) (\w+)\] : (.*)$")
 # #602 run 51221720242: parameterized tests print `recorded an issue with 2 arguments … at F.swift:L:C: …`.
 SWIFT_TESTING = re.compile(r"Test (\w+)\(.*?\) recorded an issue(?: with \d+ arguments? .*?)? at (\S+?\.swift):(\d+):\d+: (.*)$")
+# `python3 -m unittest`'s summary: test, traceback, first line of the error. The last frame in tests/ is the assertion.
+PYTHON = re.compile(r"(?m)^(?:FAIL|ERROR): \w+ \((?:[\w.]+\.)?(\w+\.\w+)\).*\n(?:.*\n)?-{70}\n((?:Traceback .*\n| .*\n|\n)*)(.*)")
+FRAME = re.compile(r'(?m)^  File "(.*\btests/.*)", line (\d+)')
 # A thrown error's message runs on (Attributes, Element subtree) until xcodebuild's next activity or test line.
 NEXT = re.compile(r"^\s*(?:t = |Test Case '|Test Suite '|\*\* |\u200b?[\u2718\u2714\u25c7] )")
 # #585 run 51212354979: `Could not place small` named no cause; the widget's own labels in the subtree did.
@@ -78,7 +82,7 @@ def sibling_failed(env=os.environ):
 def run(tries, command, stdout=sys.stdout, poll=POLL, check=sibling_failed, record=None):
     """`record`: file for the shard's failed tests; without one, fast fail."""
     fast = record is None
-    proc = subprocess.Popen(command, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, bufsize=1,
+    proc = subprocess.Popen(command, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, errors="replace", bufsize=1,
                             env=os.environ | {"NSUnbufferedIO": "YES"})
     reason, done = [], threading.Event()
 
@@ -95,9 +99,10 @@ def run(tries, command, stdout=sys.stdout, poll=POLL, check=sibling_failed, reco
 
     if fast:
         threading.Thread(target=watch, daemon=True).start()
-    counts, issues, ended, last, running = {}, {}, {}, None, set()
+    counts, issues, ended, last, running, said = {}, {}, {}, None, set(), []
     for line in proc.stdout:
         stdout.write(line)
+        said.append(line)
         text = line.rstrip("\n")
         if match := ISSUE.search(text):
             last = f"{match[3].rsplit('.', 1)[-1]}.{match[4]}"
@@ -130,6 +135,8 @@ def run(tries, command, stdout=sys.stdout, poll=POLL, check=sibling_failed, reco
         proc.kill()
         code = proc.wait()
     if reason or code:
+        for name, trace, error in PYTHON.findall("".join(said)):
+            issues.setdefault(name, (*(FRAME.findall(trace) or [("tests", 1)])[-1], [error]))
         failing = [(name, found) for name, found in issues.items() if ended.get(name) not in ("passed", "skipped")]
         notes = {name: evidence(name, path, number, condensed(lines)) for name, (path, number, lines) in failing}
         if fast:

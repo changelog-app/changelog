@@ -145,8 +145,9 @@ jobs:
       - name: Build and test Core
         run: |
           swift build --package-path Packages/Core
-          swift test --package-path Packages/Core --enable-code-coverage
-          python3 -m unittest discover -s tests -v
+          # A failed test's name and file as an annotation: a fix run and the pull request show only those.
+          python3 -I scripts/xcfail.py 99 swift test --package-path Packages/Core --enable-code-coverage
+          python3 -I scripts/xcfail.py 99 python3 -m unittest discover -s tests -v
           ruby tests/workflow_invariants_test.rb
       - name: Format and lint
         run: swift format lint --strict --recursive App Packages/Core/Sources Packages/Core/Tests QuickLogUITests
@@ -185,7 +186,7 @@ jobs:
   # ci-ios-screens takes half. Required `ci-ios` passes only when every job with selected areas did.
   ci-ios-test:
     name: ci-ios-test
-    # PR rounds: unit tests and the touched areas. Main full suite: half of every area. Never on merge groups (owner
+    # PR rounds: unit tests and the touched areas (a Mac builder's: unit tests alone). Main full suite: half of every area. Never on merge groups (owner
     # 2026-12-26: 115 compiles there since 12-20, 47 lost their Mac, none found a failure): the PR's round is the proof.
     # Owner 2026-12-15: no TRIGGERS path → skip.
     needs: [paths]
@@ -222,13 +223,13 @@ jobs:
           LAYOUT: ${{ needs.paths.outputs.layout }}  # `false` skips the suites that draw every widget state.
         run: bash scripts/ci-ios.sh test
       - name: Extract synthetic screenshots
-        if: needs.paths.outputs.test_areas != 'none'
+        if: needs.paths.outputs.test_areas != 'none' && needs.paths.outputs.test_areas != 'units'
         env:
           AREAS: ${{ needs.paths.outputs.test_areas }}
           PLANNED: ${{ needs.paths.outputs.planned }}
         run: bash scripts/ci-ios.sh extract test
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        if: needs.paths.outputs.test_areas != 'none'
+        if: needs.paths.outputs.test_areas != 'none' && needs.paths.outputs.test_areas != 'units'
         with:
           name: quick-log-screenshots
           path: ${{ runner.temp }}/quick-log-shots/*.png

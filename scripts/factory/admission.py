@@ -692,9 +692,10 @@ def changed_since(reviewed, head, counts=lambda path: ci_paths.touches([path])):
 def design_deferred(n, head, p):
     """Coordinator 2026-12-21 (#541 drifted from #528's mockups): a PR whose plan maps approved mockups to screenshots
     gets its critic once this head's CI run has completed, so the critic sees the screenshots. No Mac time: shards
-    still run. Bounded: no run, a completed run (any conclusion) or a lookup error requests the critic now."""
+    still run. Bounded: no run, a completed run (any conclusion) or a lookup error requests the critic now. A Mac builder's
+    pictures are there already."""
     try:
-        return bool(review.design_shots(repo, p.get("body"))) and review.ci_running(repo, n, head)
+        return not ci_paths.built(p) and bool(review.design_shots(repo, p.get("body"))) and review.ci_running(repo, n, head)
     except (*errors, subprocess.SubprocessError):
         print(f"::warning::Design fidelity check skipped on #{n}; requesting the critic now.")
         return False

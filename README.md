@@ -13,7 +13,7 @@ AI agents, mostly GitHub Copilot, write the code through an automated "factory" 
   </tr>
   <tr>
     <td align="center"><img src="docs/readme/log-picker.jpg" width="180" alt="Log picker with bottle, diaper, nursing, pump, growth and note"><br><sub>Log picker</sub></td>
-    <td align="center"><img src="docs/readme/growth.jpg" width="180" alt="Growth list with weight and length"><br><sub>Growth</sub></td>
+    <td align="center"><img src="docs/readme/trends.jpg" width="180" alt="Trends with a week of bottle volume in columns and the matching entries"><br><sub>Trends</sub></td>
     <td align="center"><img src="docs/readme/widget.jpg" width="180" alt="Medium Care times widget on the Home Screen"><br><sub>Care times widget</sub></td>
     <td align="center"><img src="docs/readme/lock-screen.jpg" width="180" alt="Feeding timer Live Activity on the Lock Screen"><br><sub>Lock Screen timer</sub></td>
   </tr>
@@ -26,7 +26,7 @@ AI agents, mostly GitHub Copilot, write the code through an automated "factory" 
 - Today shows a running timer or the last feed, the latest entries and an estimate of the next feed from an interval you set. The estimate is labeled as one and never raises an alarm.
 - Log bottles (breast milk or formula, in mL or fl oz), wet, dirty or mixed diapers, nursing with a side and mid-feed switching, and pumping. The + button opens one picker for all six kinds of entry, growth and notes included. The bottle, diaper, nursing and pump sheets start at Now and step back five minutes at a time when you're logging late.
 - Timeline lists each day's entries under a day line. You can edit any entry. Swipe one left to delete it, or delete it from the editor, which asks first. Both can be undone.
-- Growth records weight and length in metric or imperial units.
+- Trends charts feeding, diapers, pumping and growth by week or month, with the matching entries below. Tap a day to see only its entries. Growth covers weight, length and head size, in metric or imperial units.
 - Two Home Screen widgets. Care times shows feed and diaper times in three sizes, with an opt-in Lock Screen version. Quick log repeats your last bottle, logs a mixed diaper, and starts and stops nursing, and opens the pump sheet. For separate Wet and Dirty buttons, edit the widget.
 - A running nursing timer appears on the Lock Screen and in the Dynamic Island. So far that's been checked in the simulator only.
 - Siri can log a bottle, a diaper or a pump, start and stop nursing, and say when the last feed was. Running these on a locked phone hasn't been checked on a device yet.

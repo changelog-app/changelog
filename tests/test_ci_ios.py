@@ -140,7 +140,7 @@ case " $* " in *QuickLog.xcresult*) [ -z "$UI_FAILS" ] || { red Today; exit 65; 
             IOS + "27-9": [phone("iPhone 17", 2)],
             IOS + "27-10": [phone("iPad Pro", 3), preferred],
             IOS + "28-0": [phone("iPhone 17", 4, available=False), phone("iPhone 18", 5)],
-        }})
+        }}, AREAS="none")  # Not main's half: which one waits for the widget editor depends on the minutes in the lists.
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual((polls, delays), (1, []))
         self.assert_build(args, preferred)
@@ -169,17 +169,24 @@ case " $* " in *QuickLog.xcresult*) [ -z "$UI_FAILS" ] || { red Today; exit 65; 
         return [*common, *(f"-only-testing:{t}" for t in tests),
                 "-resultBundlePath", f"/runner-temp/{bundle}.xcresult", "test-without-building"]
 
+    @staticmethod
+    def listed(*areas):
+        """The UI tests of these areas, or all. From the lists: an idea adds its own picture test."""
+        return sorted({t if t.startswith("QATour/") else f"QuickLogUITests/{t}" for p in (SCRIPT.parent / "screenshot-sets").glob("*.json")
+                       if (own := json.loads(p.read_text()))["area"] in areas or not areas for t in own["tests"]})
+
     def test_test_job_runs_units_then_its_areas(self):
         common, args = self.capture_args("test", AREAS="Today")
-        suite = "QuickLogUITests/QuickLogScreenshotTests/test"
         timer = "QuickLogUITests/TimerFailureTests/testTimerControlsPreserveFailedDiaperUntilRetry"
         # Unit tests alone first (review 2026-12-21 item 3): a Swift Testing failure ends the job before UI tests.
         unit = self.one(common, "QuickLogUnit", "CoreAppTests")
-        everything = [*unit, "appearance light", *self.one(common, "QuickLog", f"{suite}Today", timer), "appearance light"]
+        everything = [*unit, "appearance light", *self.one(common, "QuickLog", *self.listed("Today", "EveryRound")), "appearance light"]
         self.assertEqual(args, everything)
         # No area: the unit tests and the one test every round runs.
         self.assertEqual(self.capture_args("test", AREAS="none")[1],
                          [*unit, "appearance light", *self.one(common, "QuickLog", timer), "appearance light"])
+        # A Mac builder's pull request: no screen test at all, and nothing to extract.
+        self.assertEqual(self.capture_args("test", AREAS="units")[1], [*unit, "appearance light"])
         # Skipped only on a clear `false`: main and a failed check pass nothing.
         skips = [f"-skip-testing:CoreAppTests/{suite}" for suite in ("WidgetFaceLayoutTests", "FeedTimerFaceLayoutTests")]
         for layout, more in (("false", skips), ("true", []), ("", [])):
@@ -208,24 +215,22 @@ case " $* " in *QuickLog.xcresult*) [ -z "$UI_FAILS" ] || { red Today; exit 65; 
 
     def test_screens_job_runs_only_its_areas_and_the_widget_editor_last_and_once(self):
         common, args = self.capture_args("screens", AREAS="DayLine,LockWidgets,WidgetEditor,Widgets")
-        suite, widget = "QuickLogUITests/QuickLogScreenshotTests/test", "QuickLogUITests/WidgetScreenshotTests/test"
-        redaction = "QATour/ShippedFlowsTests/testRedactedWidgetsHidePrivateSpeech"
+        editor = "QuickLogUITests/WidgetScreenshotTests/testQuickLogEditor"
+        others = [test for test in self.listed("DayLine", "LockWidgets", "WidgetEditor", "Widgets") if test != editor]
         self.assertEqual(args, [
             "appearance light", "redaction 1 in ci-ios-failure/widget-redaction",
-            *self.one(common, "QuickLog", redaction, f"{suite}DayLine", f"{widget}LockWidgetFaces", f"{widget}WidgetBoards"),
+            *self.one(common, "QuickLog", *others),
             # Its SpringBoard appearance switch left later launches light, and a retry finds the widget placed.
             # The Home Screen follows that switch only once the simulator has been dark.
             "appearance dark", "appearance light",
-            *self.one(common[:-3], "WidgetEditor", f"{widget}QuickLogEditor"), "appearance light"])
+            *self.one(common[:-3], "WidgetEditor", editor), "appearance light"])
 
     def test_both_jobs_run_every_ui_test_once_when_no_area_is_named(self):
         # Main, and a round whose paths GitHub couldn't tell.
         def ran(shard, **env):
             return sorted(a.removeprefix("-only-testing:") for a in self.capture_args(shard, **env)[1]
                           if a.startswith("-only-testing:") and not a.endswith("CoreAppTests"))
-        listed = [t if t.startswith("QATour/") else f"QuickLogUITests/{t}"
-                  for p in (SCRIPT.parent / "screenshot-sets").glob("*.json") for t in json.loads(p.read_text())["tests"]]
-        self.assertEqual(sorted(ran("test") + ran("screens")), sorted(listed))
+        self.assertEqual(sorted(ran("test") + ran("screens")), self.listed())
         test, screens = shares(areas(None))
         self.assertEqual((ran("test"), ran("screens")), (ran("test", AREAS=test), ran("screens", AREAS=screens)))
 
@@ -302,7 +307,7 @@ case " $* " in *QuickLog.xcresult*) [ -z "$UI_FAILS" ] || { red Today; exit 65; 
         result, polls, delays, args = self.run_build(None, {"devices": {}}, {"devices": {
             "com.apple.CoreSimulator.SimRuntime.tvOS-27-0": [phone("iPhone 17", 2)],
             IOS + "27-5": [phone("iPad Pro", 3), fallback, phone("iPhone 17 Pro", 4)],
-        }})
+        }}, AREAS="none")
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual((polls, delays), (3, ["5", "10"]))
         self.assert_build(args, fallback)
@@ -361,7 +366,7 @@ class ScreenshotExportTests(unittest.TestCase):
         names = self.named(self.AREAS)
         self.assertGreater(len(names), 25)
         # Another area's picture and XCTest's own attachments stay behind; further pages of a named page 1 come along.
-        extra = ["quick-log-light-3", "settings-dark", "growth-dark-2", "Screenshot", "quick-log-light-12"]
+        extra = ["quick-log-light-3", "settings-dark", "trends-dark-2", "Screenshot", "quick-log-light-12"]
         self.assertEqual(self.export([*names, *extra]), (0, "", sorted([*names, "quick-log-light-3"])))
         # XCTest retry: only the last repetition counts (#401 run 50265498398).
         self.assertEqual(self.export(names, stale=names[:4]), (0, "", sorted(names)))
@@ -402,6 +407,8 @@ class ScreenshotExportTests(unittest.TestCase):
                                   ("Export failure screenshots", f"failures {shard}")):
                 self.assertEqual(steps[name]["run"], f"bash scripts/ci-ios.sh {command}")
                 self.assertEqual(steps[name]["env"]["AREAS"], areas_from)
+        self.assertEqual([step["if"] for step in jobs["ci-ios-test"]["steps"] if "test_areas !=" in step.get("if", "")],
+                         ["needs.paths.outputs.test_areas != 'none' && needs.paths.outputs.test_areas != 'units'"] * 2)
 
 
 class QATourManifestTests(unittest.TestCase):

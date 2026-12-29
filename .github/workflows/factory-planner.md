@@ -319,7 +319,8 @@ cases and why yours wins. Never ask the owner those; validation code
   capture for that state and mode, e.g.
   `"docs/design/mockups/feed-estimate/long-light.png": "estimate-light-details-long"`.
   One distinct stem per mockup. Name the stems in the test checklist line
-  (add them to the area's `scripts/screenshot-sets/` list). The build critic
+  (add them to the `scripts/screenshot-sets/` list of the idea's own picture
+  test). The build critic
   compares each screenshot with its mockup. Otherwise omit the key.
 - Routine plan: set `decision_needed` to `false`; `question`, `context`,
   `recommendation` and `decision_class` to `""`; `options` to `[]`.
@@ -350,8 +351,8 @@ Problem, Desired outcome, Acceptance criteria and Sensitive areas headings,
 and each of these checkboxes, exactly once: Data or privacy, Money or billing,
 Authentication or authorization.
 Tests: ask for unit tests. Ask for a new UI test or `QATour/` step only with
-the serious failure nothing else can catch, named in one sentence. A new
-screen joins the UI test that already opens its area.
+the serious failure nothing else can catch, named in one sentence. An idea's
+pictures need none: they go in a short UI test of their own (`AGENTS.md`).
 Include in the test checklist: stop after two red CI rounds; the weekly
 retro must flag the stalled change.
 Assign no one. Take no other actions.

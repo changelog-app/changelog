@@ -166,7 +166,7 @@ Pebble's capsule and tray rules:
 | Caregivers (Settings): invite a partner or scan their QR | `person.2` |
 | Add entry (Timeline nav) | `plus` |
 | Disclosure | `chevron.right` |
-| Tabs | Today `clock`, Timeline `list.bullet`, Growth `chart.line.uptrend.xyaxis` |
+| Tabs | Today `clock`, Timeline `list.bullet`, Trends `chart.bar` |
 
 The custom glyphs are 24 × 24 outline paths with a 1.8 stroke and round caps and joins. Two ways to use them:
 - **Preferred:** turn them into custom SF Symbols with the SF Symbols app's template, so they follow Dynamic Type and weight.
@@ -283,19 +283,19 @@ Section rules:
 - Morning is 5:00 to 11:59, Afternoon 12:00 to 4:59 PM, Evening 5:00 to 11:59 PM, and After midnight 12:00 to 4:59 AM.
 - A section from the previous calendar day gets the weekday in front, for example "SUNDAY EVENING".
 
-### Growth and notes
+### Trends and notes
 
-**Growth nav bar.** Inline "Growth". Add measurement (`plus`) trails.
+[Trends addendum](trends-addendum.md) owns the Trends screen: categories, week and month, chart, entries.
+
+**Trends nav bar.** Inline "Trends". Add measurement (`plus`) trails.
 
 [Recorded choice A](https://github.com/changelog-app/changelog/issues/233#issuecomment-7732022835):
-Growth lists measurements newest first. Show only the recorded weight, length
-and head circumference. Per the [owner answer on #353](https://github.com/changelog-app/changelog/issues/353#issuecomment-7804667656),
-show a Metric / Imperial switch above the list, even when empty. Leave `screenMargin`
-above the switch and between the switch and the measurement tray. The switch sets the same
-display units as Settings for both Growth and Timeline. Use kg/cm or lb/in with
+Growth category shows recorded weight, length and head circumference only. Per the [owner answer on #353](https://github.com/changelog-app/changelog/issues/353#issuecomment-7804667656),
+Trends and Timeline share one display unit. Only Settings changes it
+([owner approval on #801](https://github.com/changelog-app/changelog/issues/801#issuecomment-8148159794)). Use kg/cm or lb/in with
 at most two decimal places. Drop trailing zeros. VoiceOver reads the same values.
 The editor defaults to the display units; changing input units leaves the list alone.
-No charts, percentiles or judgments. Use the `plus` button to add
+No percentiles or judgments. Use the `plus` button to add
 a measurement; tap a row to edit or remove it.
 
 Today and Timeline can add a note. Timeline shows the text inline and wraps
@@ -424,7 +424,7 @@ confirmation. Use the active Pebble palette throughout.
 - Clear it automatically after a successful sync. Never show it on a phone that does not share.
 
 ### Tab bar
-- Native `TabView` with the `Tab` API: Today, Timeline and Growth.
+- Native `TabView` with the `Tab` API: Today, Timeline and Trends.
   The Today gear opens Settings ([#345](https://github.com/changelog-app/changelog/issues/345)).
 - Use `.tint(palette.tabSelected)`. Keep native glass and system styling for inactive tabs.
 
@@ -518,7 +518,7 @@ Voice: plain, short and calm. No exclamation marks. Never cute about the baby, a
 **Empty states**
 - Today: "Nothing here yet. Your first entry starts the day."
 - Timeline: "No entries yet."
-- Growth: "No measurements yet."
+- Trends: see [Trends addendum](trends-addendum.md#reading-the-chart).
 
 **Formatting rules**
 - Today and Timeline timers: "8m 42s". [Live Activities](live-activity-addendum.md#c-time-and-island):
@@ -566,7 +566,7 @@ All text uses text styles. At accessibility sizes (`dynamicTypeSize.isAccessibil
 - **Today glyphs:** scale card, tray and action glyphs with Dynamic Type. Cap them to leave room for their labels.
 - **Tray rows:** subtitles wrap, and the chip stays. Timeline trailing times move under the title.
 - **Bottom accessory:** pin Switch and Stop above the tab bar. Stack them when they do not fit side by side. Wrap the full Switch label onto two lines when needed; never truncate it. Keep controls tappable without scrolling.
-- **AX tray:** Today, Timeline and Growth use `surfaceRecessed`, radius 34, inset by `screenMargin`. Leave gaps and corners clear. No bar backing.
+- **AX tray:** Today, Timeline and Trends use `surfaceRecessed`, radius 34, inset by `screenMargin`. Leave gaps and corners clear. No bar backing.
 - **Tab bar:** native, with Large Content Viewer.
 - **Timeline Undo:** Keep the banner, Undo button and reason in the footer. The last row must scroll fully above them at AX5.
 - Check the glyph caps and pinned controls at AX5 on the smallest supported iPhone, with nursing running.
@@ -582,7 +582,7 @@ All text uses text styles. At accessibility sizes (`dynamicTypeSize.isAccessibil
 - Offline button label: "Offline, newer entries may be missing". Hint: "Opens Caregivers".
 - Add "Not synced yet" to the unsent Timeline row's spoken text. Do not make the row icon a separate focus stop.
 - Announce save results once with `AccessibilityNotification.Announcement`. Say nothing about healthy sync.
-- VoiceOver and Switch Control hold Undo if Timeline or Growth was visible when the offer appeared. A Today offer still expires after 8 seconds.
+- VoiceOver and Switch Control hold Undo if Timeline or Trends was visible when the offer appeared. A Today offer still expires after 8 seconds.
 - Release the hold when the person logs an entry, leaves the tab, or removes another entry. Running and failed Undo keep their status and reason.
 
 ### Other settings

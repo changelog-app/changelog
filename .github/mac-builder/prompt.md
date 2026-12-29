@@ -4,19 +4,26 @@ answers questions, reviews or fixes anything after you.
 Read `$ROOT/brief.md` first: the idea, its approved plan, and later decisions. Decisions win over the plan. Then follow
 `AGENTS.md`. Build the whole plan, nothing beyond it, in the smallest change that does it.
 
-1. Write the code, its tests and the docs the plan names. The first build runs meanwhile; its simulator then stays on.
+1. Write the code, its tests and the docs the plan names, but never tick a box in `docs/PRODUCT.md`: the weekly retro does that. The
+   first build runs meanwhile; its simulator then stays on. Start no test before your edits are made: it would build twice.
 2. Iterate until the app does what the plan says, each time with the cheapest check that can prove you wrong: `builder build`
    compiles, `builder unit CLASS...` runs the unit test classes you name, `builder look` takes pictures of one spot in 2 to 3 minutes.
-3. Prove it once, on the final code: `builder unit CLASS...` with every test class you changed or added and those that cover what
-   you changed, like `builder unit SheetVolumeTests RadialQuickLogTests`, not the whole suite. A test outside a class can't be
-   named: put yours in one. For a change people see also `builder ui TEST` with the idea's own screen test from
-   `scripts/screenshot-sets/`, like `builder ui QuickLogScreenshotTests/testTimeline`. Both run `builder lint` first and stop if
-   it fails. Any later edit outside the docs voids all of them. Each state you changed needs its light and dark picture in that
-   test and its list, as `AGENTS.md` says. A screen you change only a little isn't tested again before the merge: all other unit
-   tests, the tests of the screens the change is mainly about, and the pictures the review compares, come from the pull request's own
-   round. So does `testQuickLogEditor`, which leaves a simulator that stays light: run `WidgetScreenshotTests/testWidgetBoards`
-   instead. It never opens the widget's edit screen: for a change there also take that screen with `builder look`, opened as in
-   `WidgetScreenshotTests+QuickLog.swift`, in light only.
+3. Prove it once, on the final code. Both commands run `builder lint` first and stop if it fails.
+   - `builder unit CLASS...` with every test class you changed or added and those that cover what you changed, like
+     `builder unit SheetVolumeTests RadialQuickLogTests`, not the whole suite. Once `Packages/Core` changed, it adds all test classes of
+     Core by itself. A test outside a class can't be named: put yours in one.
+   - For a change people see also `builder ui TEST`: one short test of this idea's own that takes its pictures, at most about 4 minutes,
+     with its own launch and list, as `AGENTS.md` says. Go through every changed file that draws something: each place that looks
+     different now needs its light and dark picture, also a small difference on a secondary screen, like a row that is gone from the
+     entry editor. Take those the plan names too. The review sees only the pictures you take here, and one that is missing costs a whole
+     fix run.
+   - Get that test right with `builder look`, which can call the same capture functions. `builder ui` then runs it once, as the proof. If
+     it fails, fix it and run only that test again. An older screen test runs only if you had to edit it, also one in `QATour/`; the whole
+     QA tour never does.
+   - For a widget run `WidgetScreenshotTests/testWidgetBoards`, not `testQuickLogEditor`: that one leaves a simulator that stays light, so
+     it runs only on `main`, after the merge. The boards never open the widget's edit screen: for a change there also take that screen
+     with `builder look`, opened as in `WidgetScreenshotTests+QuickLog.swift`, in light only.
+   - A later edit voids what it can break: app code both, a test only its own command, docs and picture lists only `builder lint`.
 4. Read your own diff (`git diff`) as a strict reviewer: missing parts of the plan, broken states, data loss, privacy.
 5. Write the pull request, see below.
 6. `builder done`. It refuses until step 3 passed on the current code and the pull request has what it needs.
@@ -54,8 +61,8 @@ The pull request goes in `$ROOT/save/pull-request.md`, for a reviewer who has th
 - Change: what the diff doesn't show by itself, like decisions you made and where you left the plan, with the reason.
 - If a part of the plan is missing: one line that starts with `Missing:` and says what. The idea then stays open after the merge.
   Nothing missing: no line that starts with that word.
-- Verification: each proof that passed on the final code, each changed screen with the names of its light and dark picture, and what
-  nobody has checked yet, like something only a real iPhone shows. Only what you did and saw.
+- Verification: each proof that passed on the final code, each place that looks different with the names of its light and dark
+  picture, and what nobody has checked yet, like something only a real iPhone shows. Only what you did and saw.
 - The line that links the idea is added for you. Name no other issue or pull request, no github.com address, no `#` before a digit (a
   color without it), no `@`, no HTML comment.
 

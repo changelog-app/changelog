@@ -1,5 +1,5 @@
 Changelog: native iPhone app, dependency-free domain core.
-Quick log, Timeline, Growth, imports and Siri use one app-private journal. Widgets read a separate
+Quick log, Timeline, Trends, imports and Siri use one app-private journal. Widgets read a separate
 [local care summary](decisions/0002-storage.md#widget-snapshot); they cannot read the journal.
 Quick log sends explicit starts, stops, diapers and bottle repeats to the app process. The app checks
 real mode, resolves open sessions by kind and uses the same verified commit as Siri.
@@ -123,8 +123,11 @@ toward the estimate. Today's [details sheet](design/feed-estimate-addendum.md)
 reads the counted starts, gaps, medians and fallback reason from that same result.
 Neither the explanation nor the learned state persists. The widget receives only
 `nextFeedAround`, computed at `generatedAt`.
-Growth filters the projection for measurements. New readings use grams and centimeters;
-Growth and Timeline share one display preference. The app runs the local
+Trends reads the same local projection. Core's `Trends` groups entries by local start day,
+once per change of entries, calendar or date, never on the minute tick; `TrendsPeriod` holds
+week and month bounds. Selecting a day reuses those values. Swift Charts supplies grid, scale
+and line. Nothing Trends computes is stored, logged or sent.
+New readings use grams and centimeters; Trends and Timeline share one display preference. The app runs the local
 [growth upgrade](decisions/0002-storage.md#growth-and-notes) before edits and
 keeps the original journal for seven days if rewritten. A journal-side receipt
 prevents later imports or sync deliveries from being rewritten on relaunch.
@@ -176,7 +179,7 @@ a temporary broadcast channel and a dummy authorization code.
 `supabase/functions/_shared/apns.ts` signs APNs requests. Isolates share one
 provider JWT through `apns_token_cache` (`supabase/migrations/`).
 
-Today, Timeline and Growth are the only tabs. Today's gear opens Settings.
+Today, Timeline and Trends are the only tabs. Today's gear opens Settings.
 Today's Log button and Timeline's Add entry open the same six-kind picker.
 Log sheets save stepper offsets relative to the save tap and wheel picks at their chosen clock time.
 Growth and Note keep their date picker.
@@ -509,7 +512,7 @@ sensitive file even that can't show → `review_hold`: PR note + `factory:parked
 it; way out = new, smaller PR. No critic review after the last one: what it didn't confirm as delivered stays unconfirmed.
 After verdict verification, the route job posts a separate comment with the
 bound PR head's `quick-log-screenshots`, `quick-log-screenshots-screens` and
-`quick-log-screenshots-earlier` artifact URLs when available.
+`quick-log-screenshots-earlier` artifact URLs when available; Mac builder's PR: `mac-builder` artifacts.
 Models per role: `.github/factory/models.yml` (role → family → pinned version, ADR 0015).
 `factory-models.yml` (autonomy dispatch once per UTC day on a sweep wake; also after a failed
 planner, review, diagnose or QA judge run): `resolve` (env `factory`) lists and probes models,
@@ -600,8 +603,8 @@ Guide: [`docs/design/designer.md`](design/designer.md).
   screenshot stem; `planner.check_design`, reason `design_shots`).
   Admission: PR closing such a plan → critic requested once this head's PR
   CI run completes, any conclusion; no run or lookup error → now
-  (`review.ci_running`). Collect downloads that head's
-  screenshot artifacts, composes mockup | screenshot pairs with Chrome,
+  (`review.ci_running`); Mac builder's PR → now. Collect downloads that head's
+  screenshot artifacts (Mac builder's: from its runs), composes mockup | screenshot pairs with Chrome,
   uploads `design-fidelity`; the critic's agent job downloads it to
   `/tmp/gh-aw/fidelity` and views each. Missing or diverged state →
   must-fix → one repair round. iOS shards wait ≤10 min grace for a
@@ -942,11 +945,10 @@ from GitHub → every area.
 GitHub's difference of the two versions, only files the PR touches, plus those of them `main` changed too, merged in or not. App code among them →
 the plan's areas too. `paths` hands the other pictures of that round to the review as artifact `quick-log-screenshots-earlier`; an owed picture it
 lacks → its area runs. Doubt → all touched areas.
-`ci_paths.about`: a PR the Mac builder made runs, of the areas it touches, only those it is really about: ≥10% of the changed lines that show on a screen,
-own test or set changed, picture named by the plan (ADR 0025).
+`ci_paths.built`: a PR the Mac builder made runs unit tests only; review gets the pictures of its builder's run (`review.builder_pictures`, ADR 0025).
 `ci_paths.shares`: setup 16.2 min (+5 with the layout suites) + `minutes` ≤ 75 → all on `ci-ios-test`, else (main's full suite always) the longest
 areas go in turn to the job with less; the widget editor runs after the widget boards, in the same job, Lock Screen faces too.
-`ci-ios-test` adds unit tests and `EveryRound`. Two of the suites draw every widget and Live Activity state (5 min):
+`ci-ios-test` adds unit tests and, but for a Mac builder's PR, `EveryRound`. Two of the suites draw every widget and Live Activity state (5 min):
 they run when a PR changes what they draw (`ci_paths.LAYOUT`; after a passed round, since then) or GitHub gives no file list, else only in main's full
 suite. Update `minutes` when a test grows.
 Both run `scripts/ci-ios.sh`: build, boot, unit tests (`ci-ios-test`), UI tests, widget editor. Same signing
@@ -1012,6 +1014,8 @@ arguments` too; #602). A multi-line thrown error keeps its first line plus `Subt
 SpringBoard icons (#585: "Could not place small" named no cause; the widget's labels did). UI test classes extend
 `EvidenceTestCase`: on a failure it attaches the screenshot and UI tree (`ci-ios-failure`) and appends
 "Visible: <first 25 labels>" to the assertion; stalled accessibility (UI query timeout) → screenshot only.
+`ci-core` runs `swift test` and the Python tests through it too, no fast fail: one annotation per failed test, first 7 (#835: a fix
+run's brief said only "Process completed with exit code 1"). A compile, lint or Ruby error still shows only in the log.
 `ci-ios-test` runs CoreAppTests alone first, same build,
 boot and retry: a red unit pass, Swift Testing included, ends a fast-fail shard in minutes (throughput review 2026-12-21 item 3;
 run 50705471833 printed one at 01:31, UI tests ran to 02:03). Drop the split if green overhead beats the catches.
@@ -1090,7 +1094,8 @@ unit test classes it names and the idea's own screen test once at the end, Mac f
 opens the PR as the factory App. Started again with an open PR of its own: `start` (Linux) collects must-fix, failed checks, owner's
 comments; the Mac fixes only those, a conflict with `main` in app files too; same branch, `open` closes and reopens for the checks. With variable `MAC_BUILDER_FIXES` = `on`, controller job `repair` starts such a run itself, twice
 per PR at most. Job `builder-restart` starts a build again that GitHub never gave a Mac; giving up, it comments on the idea. With
-`MAC_BUILDER_STARTS` = `on` it also starts his planned ideas, once each. At most one start per controller pass. The PR round is the proof.
+`MAC_BUILDER_STARTS` = `on` it also starts his planned ideas, once each. At most one start per controller pass. The PR round proves unit tests,
+the builder's own run its screens.
 Any number at once, one per idea (`assignment.ahead`: of two in each other's way the later one stops). Overlap check before it starts: at most
 two app source files shared with each piece of current work; until it ends, its idea counts as current work for assignment. Review: narrower
 must-fix on those branches.

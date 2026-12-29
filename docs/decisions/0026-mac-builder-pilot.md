@@ -30,9 +30,9 @@ made mergeable by one agent on a free Mac. Planning, review and release stay.
   `issues: read`, `pull-requests: read` for that; still no write.
 - Review ([owner 2026-12-27, from chat](https://github.com/changelog-app/changelog/pull/785#issuecomment-8132258441)): PR from `mac-builder/*` in this repository, never a fork → must-fix only for a real
   defect, a missing part of the idea, a data or privacy risk, a security problem; a changed
-  screen needs its light and dark picture (outside the areas its round runs, [ADR 0025](0025-ui-test-budget.md): a screen test that takes both). Rest = nit
+  screen needs its light and dark picture from the builder's own run (widget's edit screen: light). Rest = nit
   ([ADR 0015](0015-adversarial-review.md)). Still one independent review per PR, same tests, same merge rules.
-  Branch name decides: a hand-pushed commit on such a branch gets the same list. Pushing there needs write access.
+  `ci_paths.built` decides (branch, repository, who opened it): a hand-pushed commit on such a branch gets the same list. Pushing there needs write access.
 - PR the factory App opened from `mac-builder/*` in this repository = the owner's own
   ([owner 2026-12-28, from chat](https://github.com/changelog-app/changelog/pull/810#issuecomment-8147795490): the builder may open its
   own PRs with the App's existing key, limited to pull requests).
@@ -56,19 +56,27 @@ made mergeable by one agent on a free Mac. Planning, review and release stay.
      Fail fast: standard means can't do what the plan promises, or third attempt failed → `builder stuck`, report in the
      job summary. No workaround.
   3. `builder done` needs lint, unit test classes the agent names and, for a changed app file, the idea's own screen test on the
-     same code. Then the Mac is free. Which screen test is the agent's choice; the PR round runs the areas the change is really about ([ADR 0025](0025-ui-test-budget.md)). Stops mistakes,
+     same code. Then the Mac is free. Which screen tests is the agent's choice, told to take every screen it visibly changes: the PR round runs none ([ADR 0025](0025-ui-test-budget.md)). Stops mistakes,
      not a hostile agent: it could write the marks itself.
 - Only necessary tests, each once (owner 2026-12-28, from chat). `builder unit CLASS...`: classes for this change, every changed or
   new one among them, or `builder done` refuses. Rest: `ci-ios-test` runs all of `CoreAppTests` in each PR round that touches the
   app, before merge; the two widget drawing suites when what they draw changed (`ci_paths.LAYOUT`). Tests outside a class (three Core
-  files) can't be named: `ci-core` runs them, no Mac. `unit` and `ui` lint first and stop if it fails. Why: run
+  files) can't be named: `ci-core` runs them, no Mac. `unit` and `ui` lint first and stop if it fails. `ui` refuses the whole QA tour: 30 min
+  until the limit in run 52399815783, proves nothing for the PR. Why: run
   [52320446090](https://github.com/changelog-app/changelog/actions/runs/52320446090) (69 min) ran all unit tests three times, 28 min
   without builds; its two changed classes take about a second. One lint error voided 18 min of passed tests.
+- One pass, little Mac time (owner 2026-12-28, from chat). #823, #835 and #836 needed four fix rounds, each about 2 h with the wait for a Mac. So, details
+  decided by factory: `Packages/Core` changed → `unit` adds every Core class, 65 s on the Mac (#835: a test nobody had named broke). `lint` runs each
+  Python test that reads files a builder changes and passes on macOS; `builder done` wants it for the docs' last version too (#836: a ticked
+  `docs/PRODUCT.md` item without its QA area, red only on Linux). Agent names pictures for every place that looks different (#823, #835: entry editor).
+  No check for that in `builder done`: by the picture lists' `paths` it would have asked for 3 of 4 areas in #823 and 7 of 11 in #835; the review
+  wanted one in each. An edit voids only the proofs that read the file: a UI test's `ui`, a unit test's `unit`, texts, mockups and picture lists
+  neither, `lint` always. A fix that only takes a picture needs no unit test. In #836 a new `minutes` value cost a second 14 min proof.
 - Two PRs, each with a passed iPhone round, can break `main` together without a text conflict: merge queue has no Mac job. Its `ci-core` tests
   Core on the merged result; the TestFlight job compiles the app after each app merge; the rest (app unit tests, screens) shows in `main`'s full
   suite, every 12 h in drain mode, up to 18 h with Macs busy. Red opens a fix idea; a build may reach TestFlight before. No Mac time added.
-- PR round is the proof: agent can't touch it, tests the merge with `main`, last iPhone tests before `main`. Its pictures are
-  the only ones review compares. Builder has no test round of its own.
+- PR round is the proof for unit tests: agent can't touch it, tests the merge with `main`, last iPhone tests before `main`. Screens and pictures:
+  the builder's own run alone (owner 2026-12-28, from chat; [ADR 0025](0025-ui-test-budget.md)). Review reads them from artifact `mac-builder` of the runs that pushed.
 - One simulator, on for the whole run, app deleted before each test command. No automatic second try.
 - One agent step for the whole run, 300 min instead of 180 ([owner 2026-12-27, from chat](https://github.com/changelog-app/changelog/pull/792#issuecomment-8142182389)).
   Before: five slices of 30 min. Agent stops 280 min after setup starts, the rest is for the last upload. A CLI
@@ -111,7 +119,7 @@ made mergeable by one agent on a free Mac. Planning, review and release stay.
   Before, each review found a new way past, because Markdown shows other text than it holds
   ([#810](https://github.com/changelog-app/changelog/pull/810)). Plainer to read, on purpose. Refused all the same, for the factory's
   own code: issue, `@`, HTML comment; also characters nobody sees. `builder done` and `push` run the same check. Privacy scan and
-  gitleaks read the words directly, not as a diff. Title = commit message too. No pictures in it: PR round takes them.
+  gitleaks read the words directly, not as a diff. Title = commit message too. No pictures in it, only their names.
 - `push` hands title and text to `open` as a job output in hex pairs. Not base64: the runner masks every denylist line, also base64
   of its last letters, and drops an output that holds one.
 - `open` (Linux; owner 2026-12-28, from chat): the builder opens its own PRs with the factory App's existing key, in this job only,
@@ -152,7 +160,7 @@ made mergeable by one agent on a free Mac. Planning, review and release stay.
   start by itself and doesn't count here; on the PR it does, like every other stop label. `factory:halt` counts wherever it sits, on any open issue or PR,
   as for all work the factory starts itself. A build he starts by hand only looks at its own idea and PR.
   Decided by factory (2026-12-28): conflict alone → existing `@copilot` merge request instead, counted as a round. No Mac for it, the PR's
-  iPhone round tests the merge. After two rounds the PR waits for a person, the 4 h stall note points at it.
+  round runs the merge's unit tests, `main`'s full suite its screens. After two rounds the PR waits for a person, the 4 h stall note points at it.
 - No Mac at all: GitHub sometimes drops the job after 15 min before any step ("not acquired by Runner"; 2 of 4 starts in the night to
   2026-12-28). Owner 2026-12-28, from chat: the factory may start a build of his again then, with his token, at most five times per run,
   within 24 h of his start, never under `factory:halt`, not a fix round. Controller job `builder-restart`, on the end of a builder run and later wakes.

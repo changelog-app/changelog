@@ -4,6 +4,7 @@ import XCTest
 extension QuickLogScreenshotTests {
   @MainActor
   func captureNursingSplits() throws {
+    var trendsStates: [Palette: [UIImage]] = [:]
     for (size, suffix) in [
       (UIContentSizeCategory.large, "line"),
       (.accessibilityExtraExtraExtraLarge, "ax5"),
@@ -33,7 +34,7 @@ extension QuickLogScreenshotTests {
         try capture("editor summary", in: app)
       }
       try capture("editor", in: app)
-      if suffix == "ax5" { try captureAX5Swipe(app) }
+      if suffix == "ax5" { try captureAX5Swipe(app) } else { try captureTrends(app) }
 
       app.terminate()
       let trayApp = try launchNursingSplitFixture("tray", size: size)
@@ -41,6 +42,7 @@ extension QuickLogScreenshotTests {
       try revealNursingPanel(trayRow, in: trayApp)
       assertNursingSplit(trayRow, total: 6, left: 6, right: "under 1 minute")
       try capture("tray", in: trayApp)
+      try captureTrendsStates(trayApp, ax5: suffix == "ax5", into: &trendsStates)
       trayApp.terminate()
 
       let names =
@@ -53,17 +55,19 @@ extension QuickLogScreenshotTests {
         addNursingSplitBoard(images, named: "nursing-split-\(suffix)-\(mode)", mode: mode)
       }
     }
+    addTrendsBoards(trendsStates, named: "trends-states", panels: 4)
   }
 
   @MainActor
   private func launchNursingSplitFixture(
     _ fixture: String, size: UIContentSizeCategory
   ) throws -> XCUIApplication {
-    let clock = fixture == "standard" ? "2026-01-05T09:28" : "2026-01-05T10:00"
+    let clock = fixture == "standard" ? "2026-12-01T09:28" : "2026-12-01T10:00"
     let app = try launchOnFreshSimulator(
       arguments: [
         "-qaJournal", UUID().uuidString, "-qaNursingSplitFixture", fixture,
-        "-qaNow", clock, "-AppleLanguages", "(en)", "-AppleLocale", "en_US",
+        "-qaNow", clock, "-AppleLanguages", "(en)", "-AppleLocale", "en_US@fw=mon",
+        "-bottleVolumeUnit", fixture == "standard" ? "milliliters" : "fluidOunces",
         "-UIPreferredContentSizeCategoryName", size.rawValue, "-qaHoldRemovalUndo", "YES",
       ])
     let probe = element("qaProbe", in: app)
@@ -205,7 +209,7 @@ extension QuickLogScreenshotTests {
   }
 
   @MainActor
-  private func addNursingSplitBoard(_ panels: [UIImage], named name: String, mode: Palette) {
+  func addNursingSplitBoard(_ panels: [UIImage], named name: String, mode: Palette) {
     let source = panels[0].size
     let width: CGFloat = 600
     let panel = CGSize(width: width, height: (source.height * width / source.width).rounded())

@@ -546,7 +546,7 @@ def finish():
     state, rows = load(), [r.split("\t") for r in (SAVE / "vitals.tsv").read_text().splitlines()]
     rows = [r for r in rows if r[2]]
     # Edits after `builder done` were never tested.
-    done = state.get("finished") == "done" and tree() == state["proven"]
+    done = state.get("finished") == "done" and tree("lint") == state["proven"]
     notes = OUT / "notes.md"
     text = "\n".join([
         f"### Mac builder: {state.get('finished', 'ran out of time')}", "",
@@ -575,10 +575,12 @@ def changed():
     return read("git", "diff", "--name-only", "-z", "--no-renames", "HEAD", cwd=APP).split("\0")[:-1]
 
 
-def tree():
-    """What was tested. Docs change without a new test; XcodeGen rewrites the project."""
+def tree(proof):
+    """What this proof tested: an edit of files it doesn't read leaves it valid. XcodeGen rewrites the project."""
+    unread = () if proof == "lint" else ("*.md", "docs/readme", "docs/design/mockups", "scripts/screenshot-sets", *(
+        ("QuickLogUITests", "QATour") if proof == "unit" else ("AppTests", "Packages/Core/Tests")))
     sh("git", "add", "-AN", cwd=APP)
-    return hashlib.sha256(read("git", "diff", "--binary", "HEAD", "--", ".", ":(exclude)docs", ":(exclude)*.md",
+    return hashlib.sha256(read("git", "diff", "--binary", "HEAD", "--", ".", *(f":(exclude){path}" for path in unread),
                                ":(exclude)Changelog.xcodeproj", cwd=APP).encode()).hexdigest()
 
 
@@ -647,13 +649,13 @@ def look():
         (APP / SCRATCH).unlink()
 
 
-def prove(tests, *names):
+def prove(tests, kind, *names):
     """Lint first, once per state of the code: an error it finds later would void these tests."""
-    mark = tree()
-    if load()["passed"].get("lint") != mark:
+    mark = tree(kind)
+    if load()["passed"].get("lint") != tree("lint"):
         lint()
     test(*tests)
-    passed(mark, *names)
+    passed(mark, kind, *names)
 
 
 def suites(paths):
@@ -663,27 +665,34 @@ def suites(paths):
 
 
 def unit(*names):
-    """Never all of them, 9 minutes: the pull request's own round runs those (ci-ios-test)."""
-    unknown = set(names) - suites(read("git", "ls-files", "-co", "--exclude-standard", cwd=APP).splitlines())
+    """Never all of them, 9 minutes: the pull request's own round runs those (ci-ios-test). All of Core's, a minute, once Core
+    changed: a test nobody had named broke (#835)."""
+    files = read("git", "ls-files", "-co", "--exclude-standard", cwd=APP).splitlines()
+    unknown = set(names) - suites(files)
     if unknown or not names:
         raise SystemExit(f"error: name test classes, like `builder unit SheetVolumeTests`. No such class: {', '.join(sorted(unknown)) or '(no name)'}")
+    if any(path.startswith("Packages/Core/") for path in changed()):
+        names = sorted({*names, *suites(path for path in files if path.startswith("Packages/Core/"))})
     prove([f"CoreAppTests/{name}" for name in names], "unit", *names)
 
 
 def ui(*names):
-    if not names or not all("/test" in name for name in names):  # No name runs every test, a class hides a wrong one.
-        raise SystemExit("error: name tests from scripts/screenshot-sets/, like QuickLogScreenshotTests/testTimeline")
+    # No name runs every test, a class hides a wrong one, the whole QA tour takes over LIMIT.
+    if not names or not all("/test" in name for name in names) or "QATour/QATourTests/testTour" in names:
+        raise SystemExit("error: name tests from scripts/screenshot-sets/, like QuickLogScreenshotTests/testTimeline, not the whole QA tour")
     prove([name if name.startswith("QATour/") else f"QuickLogUITests/{name}" for name in names], "ui")
 
 
 def lint():
-    mark = tree()
+    mark = tree("lint")
     sh("xcrun", "swift", "format", "lint", "--strict", "--recursive", "App", "Packages/Core/Sources", "Packages/Core/Tests",
        "QuickLogUITests", cwd=APP)
     sh("swiftlint", "lint", "--strict", "--quiet", cwd=APP)
-    # Not QATourManifestTests: it needs a newer bash than macOS has. The pull request's Linux job runs it.
-    sh("python3", "-m", "unittest", "tests.test_ci_paths", "tests.test_ci_ios.CIIOSSimulatorTests",
-       "tests.test_ci_ios.ScreenshotExportTests", "tests.test_pebble_tokens", "tests.test_target_sources", cwd=APP)
+    # What reads files a builder changes. Not QATourManifestTests: it needs a newer bash than macOS has. Not testflight_upload: 20 s,
+    # and only a new target breaks it.
+    sh("python3", "-m", "unittest", *(f"tests.test_{name}" for name in (
+        "agent_qa", "ci_ios.CIIOSSimulatorTests", "ci_ios.ScreenshotExportTests", "ci_paths", "design", "factory_assignment",
+        "handoff_contracts", "invite_camera", "pebble_tokens", "review", "target_sources")), cwd=APP)
     passed(mark, "lint")
 
 
@@ -731,15 +740,18 @@ def written(folder, issue, pull):
 
 
 def done():
-    mark, state, paths = tree(), load(), changed()
-    needed = ["lint", "unit", *sorted(suites(paths))] + ["ui"] * any(path.startswith(("App/", "Shared/", "Widgets/")) for path in paths)
-    missing = [name for name in needed if state["passed"].get(name) != mark] + ["a change"] * (not paths and not state["merge"])
+    state, paths, marks = load(), changed(), {proof: tree(proof) for proof in ("lint", "unit", "ui")}
+    screens = ("QuickLogUITests/", "QATour/", "scripts/screenshot-sets/")  # A picture alone needs no unit test.
+    needed = ["lint", *["unit"] * bool(state["merge"] or any(not path.startswith(screens) for path in paths)), *sorted(suites(paths)),
+              *["ui"] * any(path.startswith(("App/", "Shared/", "Widgets/", *screens[:2])) for path in paths)]
+    retaken = state.get("pull") and state["passed"].get("ui") == marks["ui"]  # The review missed a picture: its test alone is the fix.
+    missing = [name for name in needed if state["passed"].get(name) != marks.get(name, marks["unit"])] + ["a change"] * (not (paths or state["merge"] or retaken))
     if missing:
         raise SystemExit(f"Not done. Missing for the current code: {', '.join(missing)}.")
     if state["merge"] and (left := unsolved(APP, state["conflicts"])):
         raise SystemExit(f"Not done. Conflict markers are left in {', '.join(left)}.")
     written(SAVE, state["issue"], state["pull"])
-    update(finished="done", proven=mark, ended=time.time())
+    update(finished="done", proven=marks["lint"], ended=time.time())
     print("Done. End your turn.")
 
 
@@ -837,11 +849,11 @@ def push():
     git, message = ["git", *IDENTITY, "-C", str(work)], f"{title}\n\nRefs #{issue}"
     past, _, files = merged(os.environ["GH_REPO"], work, base, main)
     begin = read(*git, "rev-parse", "HEAD").strip()
-    sh(*git, "apply", "--index", *["--allow-empty"] * bool(main), result / "change.patch")
-    paths = check_paths(*git, main=main)
+    sh(*git, "apply", "--index", *["--allow-empty"] * bool(main or number), result / "change.patch")
+    paths = check_paths(*git, main=main or number)
     if main and (left := unsolved(work, files)):
         raise SystemExit(f"Conflict markers are left in {', '.join(left)}.")
-    sh(*git, "commit", "-q", *["--allow-empty"] * bool(main), "-m", message, env=dated)
+    sh(*git, "commit", "-q", *["--allow-empty"] * bool(main or number), "-m", message, env=dated)
     head = read(*git, "rev-parse", "HEAD").strip()
     output = work.parent / f"{work.name}.scan"
     # Main's scanner on the other repository: `git` reads GIT_DIR.

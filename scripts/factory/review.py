@@ -16,6 +16,7 @@ import subprocess
 import sys
 import zipfile
 
+from scripts import ci_paths
 from . import design
 from .owner_identity import author, is_owner, owner_login
 from .watchdog import BOT_ID, COPILOT_ID, LINKS, GitHubOperationError, api, run, timestamp
@@ -63,8 +64,6 @@ DIFF_CAP, PIECE, MAX_LISTED = 195_000, 99_000, 300
 # The last review must see every sensitive file: more of the same pieces (#681: 309 KB in 74 sensitive files).
 LAST_VIEW = {"cap": 480_000, "parts": 5}
 PARTIAL = "factory:critic-partial"
-# Owner 2026-12-27 (ADR 0026): narrower must-fix on these branches of this repository; `pull` refuses forks.
-BUILDER = "mac-builder/"
 PARTIAL_MARK = "<!-- factory-review-partial:v1:{} -->"
 # Generated or binary: listed with line counts, never inlined.
 SUMMARIZED = re.compile(r"\.lock\.yml$|\.(?:png|jpe?g|gif|webp|pdf|zip|ipa)$|(?:^|/)pebble-tokens\.json$"
@@ -395,8 +394,24 @@ def compose(approved, shot, target):
         shutil.rmtree(work, ignore_errors=True)
 
 
-def artifact_pngs(urls, wanted):
-    """{stem: PNG bytes} for the wanted stems in this head's screenshot artifacts, its own before the earlier round's."""
+def builder_pictures(repo, ref):
+    """Artifact URLs of the Mac builder's runs that pushed to its branch `mac-builder/<idea>-<first run>`, newest first
+    (space-joined), or None. A run whose agent gave up is green too, with pictures of code nobody pushed."""
+    idea, first = map(int, re.fullmatch(r"mac-builder/(\d+)-(\d+)", ref).groups())
+    urls = []
+    for row in api(f"repos/{repo}/actions/workflows/mac-builder.yml/runs?branch=main&per_page=100")["workflow_runs"]:
+        run_id = int(row["id"])
+        if (run_id >= first and re.search(rf"\bidea\W*0*{idea}\b", row["display_title"])
+                and any(job["name"] == "push" and job["conclusion"] == "success"
+                        for job in api(f"repos/{repo}/actions/runs/{run_id}/jobs")["jobs"])):
+            urls += [f"https://github.com/{repo}/actions/runs/{run_id}/artifacts/{int(own['id'])}" for own in
+                     api(f"repos/{repo}/actions/runs/{run_id}/artifacts?name=mac-builder")["artifacts"] if not own["expired"]]
+    return " ".join(urls[:3]) or None
+
+
+def artifact_pngs(urls, wanted=None):
+    """{stem: PNG bytes} for the wanted stems (None: all) in these artifacts. The first that has one wins: this head's own
+    before the earlier round's, the builder's newest run before its older ones."""
     found = {}
     for url in urls.split():
         run_id, artifact_id = re.fullmatch(r"https://github\.com/[^/]+/[^/]+/actions/runs/([1-9]\d*)/artifacts/([1-9]\d*)",
@@ -407,7 +422,7 @@ def artifact_pngs(urls, wanted):
         with zipfile.ZipFile(io.BytesIO(blob)) as z:
             for info in z.infolist():
                 stem = info.filename.rsplit("/", 1)[-1].removesuffix(".png")
-                if stem in wanted and info.filename.endswith(".png") and stem not in found:
+                if (wanted is None or stem in wanted) and info.filename.endswith(".png") and stem not in found:
                     found[stem] = z.read(info)
     return found
 
@@ -417,7 +432,7 @@ def fidelity(pairs, evidence, out, root, shots=artifact_pngs, pair=compose):
     if not pairs:
         return ""
     lines = ["Design fidelity (approved mockup left, this head's screenshot right, or the last passed "
-             "round's if this pull request changed no app code since; the plan maps each):"]
+             "round's if this pull request changed no app code since, or a Mac builder's before its last fix; the plan maps each):"]
     if not evidence or evidence == "pending":
         why = "CI still running" if evidence == "pending" else "none found"
         return "\n".join(lines + [f"Screenshots unavailable ({why}). Check from the code that each mapped screenshot "
@@ -599,11 +614,16 @@ def collect():
     diffs, unreviewed = diff_sections(files, **(LAST_VIEW if last else {}))
     if last and any(map(sensitive, unreviewed)):  # Admission checked this; the file list was read again.
         raise ValueError("The last review can't see every sensitive file")
+    builder, names = ci_paths.built(pr), []
     try:
         # One look, no 10-min poll (factory review 2026-12-18: 10 of 14 reviews spent >=10 min in collect). Design-
         # bound PRs are requested only after green CI, so their screenshots are here (fidelity below).
-        evidence = screenshot_status(repo, n, head)
+        evidence = builder_pictures(repo, pr["head"]["ref"]) if builder else screenshot_status(repo, n, head)
+        names = [", ".join(sorted(filter(re.compile("[A-Za-z0-9-]+").fullmatch, artifact_pngs(url)))) or "none"
+                 for url in (evidence or "").split()] if builder else []
     except GitHubOperationError:
+        if builder:  # The review fails and is asked again: "none" has to mean that there is none.
+            raise
         print("::warning::Quick Log screenshot artifact lookup failed.")
         evidence = None
     body = (pr["body"] or "")[:8_000]  # Claimed evidence, checked against plan and diff (#206 screenshots).
@@ -611,16 +631,13 @@ def collect():
              # Owner 2026-12-25: a round captures what the diff touches (scripts/ci_paths.py `areas`).
              "present; the factory links it under your verdict. A round captures light and dark only for the areas "
              "this diff touches and the pictures its plan maps; do not require others")
-    builder = (pr["head"].get("ref") or "").startswith(BUILDER)
-    if builder:  # ADR 0025, `ci_paths.about`: demanding the others would cost a fix round that can't take them either.
-        shots += (". This pull request's round captures only the areas the diff is mainly about and the pictures its plan maps. "
-                  "Another screen it visibly changes has its valid pictures when a screen test captures it in light and "
-                  "dark: main's full suite takes them")
+    if builder:  # Its round runs no screen test (ADR 0025).
+        shots = "taken by its Mac builder: " + ("; before a later fix: ".join(names) or "none")
     adds, dels = sum(f["additions"] for f in files), sum(f["deletions"] for f in files)
     # Coordinator 2026-12-21 (#541 built #528's sparse and long-gap states off the approved mockups).
     try:
         pairs = design_shots(repo, pr["body"])
-        paired = fidelity(pairs, screenshot_status(repo, n, head, success=False) if pairs else None, out, root)
+        paired = fidelity(pairs, evidence if builder else screenshot_status(repo, n, head, success=False) if pairs else None, out, root)
     except (OSError, ValueError, KeyError, TypeError, RuntimeError, AttributeError, SystemExit,
             subprocess.SubprocessError, zipfile.BadZipFile) as error:  # Fail open like every critic input.
         print(f"::warning::Design fidelity pairs unavailable ({type(error).__name__}).")
@@ -631,7 +648,7 @@ def collect():
             f"Source acceptance criteria (the issue text each plan was made from):\n\n{sources}\n\n"
             f"Owner decision on the plan (overrides its options):\n\n{decision}\n\n"
             f"Pull request description:\n\n{body}\n\n" + history(thread, pr, last) +
-            f"Quick Log screenshots artifact (found by the factory in this PR's CI): {shots}\n\n"
+            "Quick Log screenshots artifact (found by the factory" + ("" if builder else " in this PR's CI") + f"): {shots}\n\n"
             + (f"{paired}\n\n" if paired else "") +
             f"Changed files ({len(files)}, +{adds} -{dels}):\n{file_list(files, unreviewed)}\n\n"
             f"Pull request diff (whole files, app code first):")

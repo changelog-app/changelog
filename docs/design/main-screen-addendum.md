@@ -1,7 +1,7 @@
 # Pebble addendum: one main screen
 
 **Approved design: Today, round 3, variant 1.** [Owner approval on #798, 2026-12-28](https://github.com/changelog-app/changelog/issues/798#issuecomment-8147627392).
-Today replaces the separate Today and Timeline tabs. Growth stays the second tab.
+Today replaces the separate Today and Timeline tabs. Trends stays the second tab.
 The [Mac builder](https://github.com/changelog-app/changelog/issues/798#issuecomment-8146810646) implements this design after merge.
 
 [Main run 52263626398](https://github.com/changelog-app/changelog/actions/runs/52263626398) supplies the real controls and Timeline.
@@ -33,11 +33,11 @@ Keep a 44 pt minimum target and scroll clearance above footers.
 
 Use one list with two scroll destinations ([Pebble §10](pebble-spec.md#10-screens)).
 Launch at the top. Keep Settings at top left and Add entry at top right at every depth.
-Use the existing picker, including Note and past entries. Growth keeps its own navigation.
+Use the existing picker, including Note and past entries. Trends keeps its own navigation.
 
 - Today links, the widget Today URL, timer intents and Live Activity opens select the top, even from deep history.
   Keep requested sheets and quick actions. Timeline opens go to the first day line. Entry links reveal the matching row by ID.
-  Return from Settings, Growth or editing to the same entry and offset. Reselect the main tab to return to the top.
+  Return from Settings, Trends or editing to the same entry and offset. Reselect the main tab to return to the top.
 - Keep the [day line](widgets-addendum.md), Tonight grouping, part-of-day bands, totals and newest-first entries.
   A mark reveals and highlights its row. A row opens its editor. Keep [swipe Delete and Undo](timeline-swipe-addendum.md).
   Show an open session once, in the summary. Keep its day mark and editing route. Never offer Delete while running.
@@ -59,7 +59,7 @@ At the top, Stop nursing replaces Nursing even if normally hidden. Before the sl
 move Stop nursing to the accessory. Show it immediately on direct entry into history.
 Restore the grid control only when fully visible. Never expose two active copies.
 Stop at tap time. Keep radial actions and Undo. A failed stop leaves Stop nursing reachable.
-Growth keeps its nursing accessory.
+Trends keeps its nursing accessory.
 
 ## D. Empty, offline and feedback
 

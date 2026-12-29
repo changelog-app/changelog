@@ -19,19 +19,18 @@ extension QATourTests {
   private var addMeasurement: XCUIElement { app.buttons["addMeasurement"] }
 
   @MainActor
-  private var displayPicker: XCUIElement { app.segmentedControls["growthDisplayUnits"] }
-
-  @MainActor
   private var inputPicker: XCUIElement { app.segmentedControls["measurementUnits"] }
 
   @MainActor
   private func metricGrowth() {
     step("growth-open", flow: "growth") {
-      app.tabBars.buttons["Growth"].tap()
-      XCTAssertTrue(app.navigationBars["Growth"].waitForExistence(timeout: 10))
+      app.tabBars.buttons["Trends"].tap()
+      XCTAssertTrue(app.navigationBars["Trends"].waitForExistence(timeout: 10))
+      try tap(app.buttons["Growth"])
       XCTAssertTrue(addMeasurement.waitForExistence(timeout: 10))
-      XCTAssertTrue(app.staticTexts["No measurements yet."].waitForExistence(timeout: 10))
-      try tap(displayPicker.buttons["Metric"])
+      let headline = element("trendsHeadline")
+      XCTAssertTrue(headline.waitForExistence(timeout: 10))
+      XCTAssertTrue(headline.label.hasPrefix("No readings"), headline.label)
     }
     captureEditor("measurement-editor", flow: "growth") {
       try openEditor(addMeasurement, title: "Add measurement")
@@ -43,7 +42,7 @@ extension QATourTests {
       {
         try saveEditor("Add measurement")
         assertSaved("Measurement saved")
-        XCTAssertTrue(row("growthRow", labeled: "Weight 4.2 kg").waitForExistence(timeout: 10))
+        try reveal(row("trendsRow", labeled: "Weight 4.2 kg"))
       })
   }
 
@@ -82,15 +81,14 @@ extension QATourTests {
   @MainActor
   private func displayUnits() {
     step("growth-list", flow: "growth") {
-      try tap(app.tabBars.buttons["Growth"])
-      XCTAssertTrue(displayPicker.buttons["Metric"].isSelected, "Input changed the display units")
-      try checkRows("growthRow", metric: true)
+      try tap(app.tabBars.buttons["Trends"])
+      try checkRows("trendsRow", metric: true)
       try checkInputDefault("Metric")
     }
     step("growth-list-imperial", flow: "growth") {
-      try tap(displayPicker.buttons["Imperial"])
-      XCTAssertTrue(displayPicker.buttons["Imperial"].isSelected)
-      try checkRows("growthRow", metric: false)
+      try chooseGrowthUnits("Pounds and inches")
+      try tap(app.tabBars.buttons["Trends"])
+      try checkRows("trendsRow", metric: false)
       try checkInputDefault("Imperial")
     }
     step("timeline-growth-imperial", flow: "growth") {
@@ -98,9 +96,9 @@ extension QATourTests {
       try checkRows("timelineRow", metric: false)
     }
     step("timeline-growth-metric", flow: "growth") {
-      try tap(app.tabBars.buttons["Growth"])
-      try tap(displayPicker.buttons["Metric"])
-      try checkRows("growthRow", metric: true)
+      try chooseGrowthUnits("Kilograms and centimeters")
+      try tap(app.tabBars.buttons["Trends"])
+      try checkRows("trendsRow", metric: true)
       try tap(app.tabBars.buttons["Timeline"])
       try checkRows("timelineRow", metric: true)
     }
@@ -123,9 +121,30 @@ extension QATourTests {
       metric
       ? ["Weight 4.2 kg", "Weight 9.53 kg, Length 24.13 cm"]
       : ["Weight 9.26 lb", "Weight 21 lb, Length 9.5 in"]
-    for label in labels {
-      try require(row(id, labeled: label).waitForExistence(timeout: 10), "\(id) missing: \(label)")
+    for label in labels { try reveal(row(id, labeled: label)) }
+  }
+
+  /// Rows far below the chart load only when scrolled to.
+  @MainActor
+  private func reveal(_ row: XCUIElement) throws {
+    var found = row.waitForExistence(timeout: 10)
+    for _ in 0..<8 where !found {
+      app.journalScroll.swipeUp()
+      found = row.waitForExistence(timeout: 1)
     }
+    try require(found, "Row missing: \(row)")
+  }
+
+  @MainActor
+  private func chooseGrowthUnits(_ units: String) throws {
+    try tap(app.tabBars.buttons["Today"])
+    try tap(app.buttons["settings"])
+    let choice = app.buttons[units]
+    let scroll = app.scrollViews["settingsScroll"]
+    try require(scroll.waitForExistence(timeout: 10), "Settings did not open")
+    for _ in 0..<12 where !choice.isHittable { scroll.swipeUp() }
+    try tap(choice)
+    try tap(app.buttons["settingsDone"])
   }
 
   @MainActor

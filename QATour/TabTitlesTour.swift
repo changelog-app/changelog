@@ -10,13 +10,13 @@ final class TabTitlesTour: XCTestCase {
   private enum Tab: String, CaseIterable {
     case today = "Today"
     case timeline = "Timeline"
-    case growth = "Growth"
+    case trends = "Trends"
 
     var toolbar: [String] {
       switch self {
       case .today: ["settings", "logAnything"]
       case .timeline: ["addEntry"]
-      case .growth: ["addMeasurement"]
+      case .trends: ["addMeasurement"]
       }
     }
   }
@@ -85,6 +85,8 @@ final class TabTitlesTour: XCTestCase {
   private func select(_ tab: Tab, in tour: QATour) throws {
     let target = tour.tab(tab.rawValue)
     if !target.isSelected { try tour.press(target) }
+    guard tab == .trends else { return }
+    for choice in ["Growth", "Month"] { try tour.press(tour.app.buttons[choice]) }
   }
 
   @MainActor
@@ -131,10 +133,10 @@ final class TabTitlesTour: XCTestCase {
         tour.app.buttons.matching(identifier: "timelineRow").element(boundBy: 0),
         tour.app.buttons.matching(identifier: "timelineRow").element(boundBy: 1)
       )
-    case .growth:
+    case .trends:
       (
-        tour.app.buttons.matching(identifier: "growthRow").element(boundBy: 0),
-        tour.app.buttons.matching(identifier: "growthRow").element(boundBy: 1)
+        tour.app.buttons.matching(identifier: "trendsRow").element(boundBy: 0),
+        tour.app.buttons.matching(identifier: "trendsRow").element(boundBy: 1)
       )
     }
   }
@@ -151,12 +153,12 @@ final class TabTitlesTour: XCTestCase {
       try tour.require(bottle)
       try tour.check(bottle.frame.minY >= bar.maxY, "Log strip overlaps title.")
       return
-    } else if tab == .growth {
-      let picker = tour.app.segmentedControls["growthDisplayUnits"]
+    } else if tab == .trends {
+      let picker = tour.app.segmentedControls["trendsSpan"]
       try tour.require(picker)
       let frame = picker.frame
       try tour.check(
-        frame.minY >= bar.maxY && frame.maxY <= first.minY, "Growth picker overlaps content.")
+        frame.minY >= bar.maxY && frame.maxY <= first.minY, "Week and Month overlap content.")
     }
     try tour.require(rows.next)
     let next = rows.next.frame
