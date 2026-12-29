@@ -253,24 +253,28 @@ Same shell as the amount stepper (pump §9). Sheet mockups predate D21 and still
 
 ### 5.1 Rule (D9)
 
-1. **Order:** the user's order from Settings › Log buttons (settings §7). Default: Bottle, Diaper, Nursing, Pump.
-2. **Slots:** pairs in that order. Slots 1 and 2 are the top row, 3 and 4 the bottom row (pump §2 geometry).
+1. **Order:** the user's order from Settings › Log buttons (settings §7). Default: Bottle, Diaper, Nursing, Pump, then Growth, off (#839).
+2. **Slots:** pairs in that order: 1 and 2 the top row, 3 and 4 the next (pump §2 geometry), 5 the last, full width. Hidden Growth takes no slot, wherever it sits in the order.
 3. **Shown set:** buttons not hidden, **plus any kind with a running session** (5.2).
 4. **Hidden button:** its row partner spans the row. A row with neither shown goes. Other buttons never change rows, so a Stop stays where it was.
 5. **Two or fewer shown:** one row, in the user's order.
 6. Each row splits evenly: width = (screen − 32 − 12 × (n − 1)) / n. Height 60, gaps 12 (pump §2).
 7. Dock height and the banner slot follow the row count. One row frees 72 pt.
 8. At least one stays shown (D17).
+9. **Growth:** tap opens the drawer that + and Growth open. No ring: hold acts like a tap, logs nothing. VoiceOver: "Log growth", hint "Opens the growth form".
+10. **Saved order without Growth** (before #839): Growth goes last, hidden. Order and hidden buttons stay.
 
 | Shown (default order) | Top row | Bottom row |
 |---|---|---|
-| All | Bottle, Diaper | Nursing, Pump |
+| All four, Growth off | Bottle, Diaper | Nursing, Pump |
 | No Pump | Bottle, Diaper | Nursing (full) |
 | No Nursing | Bottle, Diaper | Pump (full) |
 | No Bottle | Diaper (full) | Nursing, Pump |
 | No Diaper | Bottle (full) | Nursing, Pump |
 | Two | n/a | Both, in order |
 | One | n/a | It, full width |
+
+With Growth: Bottle, Diaper / Nursing, Pump / Growth (full).
 
 Custom order example (`drawer-light.png` frame 6): Nursing, Bottle, Pump, Diaper with Pump hidden gives Nursing, Bottle / Diaper (full).
 
@@ -291,6 +295,7 @@ The stacked rows (§15) drop hidden kinds; order unchanged. Pinned Stops follow 
   buttons in Settings order. Off omits a slot. Explicit picks take priority; skip duplicates.
 - Default order on both sizes: Bottle, Mixed, Nursing, Pump.
   Hiding Diaper in Settings removes Mixed from the fallback, not explicit picks.
+- Growth is never a tile or a choice (#839). Only Growth shown: the four default buttons, never blank.
 - Running timers keep their Stop. If needed, a Stop replaces the last non-running action.
   Displaced buttons return after the timer ends.
 - WidgetKit stores explicit slots per widget. Settings still supplies defaults through
@@ -386,7 +391,7 @@ Specified in settings §7 and §8. Keys are the implementation's call.
 
 | Value | Default | Used by |
 |---|---|---|
-| Log button order and hidden set (`logButtonBottle` … `logButtonPump`; at least one shown) | Bottle, Diaper, Nursing, Pump; none hidden | Today's log buttons (5.1), Quick log widget (App Group key, D15) |
+| Log button order and hidden set (`logButtonBottle` … `logButtonGrowth`; at least one shown) | Bottle, Diaper, Nursing, Pump, Growth; Growth hidden | Today's log buttons (5.1), Quick log widget (App Group key, D15) |
 | Time shortcuts (`timeShortcut1` … `timeShortcut3`) | 5, 15, 30 min | Radial ring 2 and the Stop ring only (D14) |
 | Bottle amount shortcuts (`settingsBottleShortcuts`) | Based on last bottle | Three exact amounts per unit when set. Bottle sheet unchanged. |
 | Time ring (`timeRingEnabled`) | On | Radial ring 2 and the Stop ring |

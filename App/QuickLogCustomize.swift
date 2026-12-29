@@ -146,7 +146,10 @@ private struct LogButtonsSettings: View {
         }
         SettingsFootnote {
           Text(
-            "Hidden buttons also leave the Quick log widget. + in Today and Siri can still log them."
+            """
+            Growth never appears on the Quick log widget. Other buttons you hide leave it too. \
+            You can still log everything with +.
+            """
           )
         }
       }
@@ -162,7 +165,7 @@ private struct LogButtonsSettings: View {
           HStack(spacing: Preview.gap) {
             ForEach(row, id: \.self) { kind in
               VStack(spacing: 2) {
-                Image(kind.glyph).resizable().scaledToFit()
+                kind.glyph.resizable().scaledToFit()
                   .frame(width: Preview.glyph, height: Preview.glyph)
                   .foregroundStyle(palette.logButtonGlyph)
                 Text(kind.title).font(Pebble.TypeStyle.pillLabel)
@@ -187,7 +190,7 @@ private struct LogButtonsSettings: View {
       typeSize.isAccessibilitySize ? AnyLayout(VStackLayout()) : AnyLayout(HStackLayout())
     return SettingsRow(
       title: title, symbol: "", subtitle: shown ? nil : "Hidden", stackTrailing: true,
-      image: Image(kind.glyph),
+      image: kind.glyph,
       titleIsDecorative: true, chipOpacity: shown ? 1 : 0.45
     ) {
       layout {
@@ -355,12 +358,13 @@ private struct TimeShortcutsSettings: View {
 extension LogButtonKind {
   fileprivate var title: String { rawValue.capitalized }
 
-  fileprivate var glyph: String {
+  fileprivate var glyph: Image {
     switch self {
-    case .bottle: "glyph-bottle"
-    case .diaper: "glyph-diaper"
-    case .nursing: "glyph-nurse"
-    case .pump: "glyph-pump"
+    case .bottle: Image("glyph-bottle")
+    case .diaper: Image("glyph-diaper")
+    case .nursing: Image("glyph-nurse")
+    case .pump: Image("glyph-pump")
+    case .growth: Image(systemName: "ruler")
     }
   }
 }

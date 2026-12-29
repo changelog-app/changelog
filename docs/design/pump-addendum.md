@@ -24,12 +24,12 @@ Replaces "Log buttons" in §10 and §11, and the "log buttons are not capsules" 
 
 | Item | Value |
 |---|---|
-| Grid | Up to 2 columns × 2 rows, 12 pt gaps, 16 pt side margins. A hidden button's partner spans its row. Two or fewer shown share one row |
+| Grid | Up to 2 columns × 2 rows, a third full-width row once Growth is on (#839), 12 pt gaps, 16 pt side margins. A hidden button's partner spans its row. Two or fewer shown share one row |
 | Button | `Capsule()`, height 60, `.pebbleRaised` (§4). Leading glyph 26, gap 10, label `logButtonLabel` |
 | Row 1 | Bottle, Diaper by default. Order and visibility follow Settings › Log buttons ([settings addendum](settings-addendum.md) §2, §7); hidden buttons: [quick-log addendum](quick-log-addendum.md) §5.1 |
-| Row 2 (lowest) | **Nursing** left, **Pump** right by default. Slots follow the user's order (settings addendum §2, §7). Stop nursing replaces Nursing in place; nothing moves while it runs |
+| Row 2 (lowest without Growth) | **Nursing** left, **Pump** right by default. Slots follow the user's order (settings addendum §2, §7). Stop nursing replaces Nursing in place; nothing moves while it runs |
 | Stop | Nursing's slot becomes its Stop even when its button is hidden: `stopFill`, then the **nursing glyph** (24, in `stopLabel`) and "Stop nursing" (`logButtonLabel` size, `stopLabel` color). `stop.fill` is not used here. |
-| Block height | 132 pt for two rows, 60 pt for one. Pinned 24 pt above the tab bar |
+| Block height | 204 pt for three rows, 132 pt for two, 60 pt for one. Pinned 24 pt above the tab bar |
 | Pinning | Reserve the measured dock height plus `Pebble.Spacing.sectionGapToday`. Use `.safeAreaInset(edge: .bottom)` with `.scrollEdgeEffectStyle(.soft, for: .bottom)` (§10). At AX sizes, give the pinned timer controls their own space below the scroll view. Every row must scroll fully clear of the dock |
 
 Row 2 states (default order):
@@ -161,7 +161,7 @@ The editor accepts an unchanged legacy amount, even above the limit, so other fi
 
 | Where | String |
 |---|---|
-| Log buttons | "Bottle", "Diaper", "Nursing", "Pump", "Stop nursing" |
+| Log buttons | "Bottle", "Diaper", "Nursing", "Pump", "Growth", "Stop nursing" |
 | Bottle title | "Bottle, 120 mL formula" / "Bottle, 90 mL breast milk" / "Bottle, formula" (no amount) / "Bottle, 120 mL" (no type) / "Bottle" |
 | Pump title | "Pump, 110 mL, 15min" / "Pump, 110 mL" / "Pump, 15min" / "Pump" |
 | Timeline row time | Start time, as for nursing |
