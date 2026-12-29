@@ -69,8 +69,9 @@ side switches, past feeds, pumps with amount and duration, diapers, measurements
 Core reads legacy records and writes [v2 events](sync-design.md#2-event-format-v2).
 Pump has no timer ([#807](https://github.com/changelog-app/changelog/issues/807)). `Journal.finishOpenPumps` runs before a journal opens for load, publish or
 upload, and restore does the same: each visible unfinished pump of this phone gets one correction, a finished pump at its shown
-start without amount or duration. No room in the line → a stop at that start. Old lines stay and still decode.
-Unfinished pumps from a shared log wait in the sync checkpoint, unconverted.
+start without amount or duration. No room in the line, or this phone's saved clock over 24 h ahead (journal checks would wait for the correction) → a stop at that
+start. Running = as the app shows it, clock quarantine ignored: else an edit made then is undone. Old lines stay and still decode.
+Unfinished pumps from a shared log wait in the sync checkpoint, unconverted. Practice journal: never converted, restore refused.
 `Journal.loadWithNewerEntries` returns readable events and the update notice
 state from one replay. `QuickLogStore` refreshes both even when catch-up
 adds only unsupported lines. The notice stays separate from delivery status.
@@ -376,6 +377,7 @@ The host uses Agent QA’s `idb` lock button to lock and wake the same phone wit
 SpringBoard exposes no accessibility tree for the Lock Screen card, so the host reads it like the Island:
 Vision OCR (`scripts/ocr-lines.swift`, built for and run inside the simulator: host Vision fails on CI).
 On the first activity the Lock Screen asks to allow Live Activities; the script taps Allow.
+After Stop, only a frame with the Lock Screen's date and no text of the card proves it gone; any other → next frame.
 
 Before merging [#568](https://github.com/changelog-app/changelog/issues/568), inspect both
 kinds in light and dark in the reviewed build's `feed-timer-surfaces` artifact.

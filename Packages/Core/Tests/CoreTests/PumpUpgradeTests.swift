@@ -94,11 +94,13 @@ struct PumpUpgradeTests {
     }
   }
 
-  @Test(arguments: [0, 200])
-  func aLongEditHistoryStillFits(edits: Int) async throws {
+  /// The correction names the start and every edit, 39 bytes each. An entry without an author has room for one more.
+  @Test(arguments: [0, 96, 97, 98, 200], [true, false])
+  func aLongEditHistoryStillFits(edits: Int, author: Bool) async throws {
     try await withJournalFile { url in
       let journal = Journal(url: url, now: { [now] in now })
-      let pump = pumpStart(40)
+      let most = author ? 96 : 97
+      let pump = CareEvent(date: now - 2400, kind: .pumpStart, by: author ? mine : nil)
       try await journal.appendUnchecked(pump)
       var history = try Data(contentsOf: url)
       for _ in 0..<edits {
@@ -119,11 +121,52 @@ struct PumpUpgradeTests {
         return
       }
       #expect(end == pump.date && (duration ?? 0) == 0)
-      if case .pumpStop = events.last?.kind {
-        #expect(edits > 0)
+      let finish = try #require(events.last)
+      let size = try Journal.line(for: finish).count
+      if case .correction = finish.kind {
+        #expect(edits <= most)
+        // The longest one leaves no room for another ID: the clock's reserve forces no early stop.
+        #expect((size + 39 > Journal.maximumLineBytes) == (edits == most))
       } else {
-        #expect(edits == 0)
+        #expect(edits > most)
       }
+    }
+  }
+
+  /// The journal's own checks wait for a correction stamped over 24 h ahead. The app shows it at once.
+  @Test func aDateSetBackKeepsASavedAmount() async throws {
+    try await withJournalFile { url in
+      let journal = Journal(url: url, now: { [now] in now })
+      let pump = pumpStart(40)
+      try await journal.appendUnchecked(pump)
+      try await journal.finishOpenPumps()
+      let amount = Volume(value: 90, unit: .milliliters)
+      try await journal.append(
+        CareEvent(date: now, kind: .pumpAmount(stopID: pump.id, amount: amount)))
+      let bytes = try Data(contentsOf: url)
+      try await Journal(url: url, now: { [now] in now - 2 * 86_400 }).finishOpenPumps()
+      #expect(try Data(contentsOf: url) == bytes)
+    }
+  }
+
+  @Test func aClockOnceFarAheadBlocksNothing() async throws {
+    try await withJournalFile { url in
+      let pump = pumpStart(40)
+      try await Journal(url: url, now: { [now] in now + 30 * 86_400 }).appendUnchecked(pump)
+      let journal = Journal(url: url, now: { [now] in now })
+      try await journal.finishOpenPumps()
+      try await journal.append(CareEvent(date: now, kind: .pump(amount: nil, duration: 600)))
+      let edited = Entry.pump(
+        end: now - 1200, amount: Volume(value: 90, unit: .milliliters), duration: 1200)
+      let seen = try await Timeline.observedIDs(for: pump.id, in: journal.load())
+      try await journal.append(
+        CareEvent(
+          date: now, kind: .correction(entryID: pump.id, replacement: edited, observed: seen)))
+      let bytes = try Data(contentsOf: url)
+      try await Journal(url: url, now: { [now] in now }).finishOpenPumps()
+      #expect(try Data(contentsOf: url) == bytes)
+      let entries = try await Timeline(events: journal.load()).entries
+      #expect(entries.first { $0.id == pump.id }?.value == edited)
     }
   }
 
@@ -164,6 +207,21 @@ struct PumpUpgradeTests {
         #expect(timeline.entries.map(\.value) == [point(pump.date)])
         #expect(timeline.openSessions.isEmpty)
       }
+    }
+  }
+
+  /// A practice log can hold a partner's running pump. It isn't ours to finish, and restore refuses the log.
+  @Test func aPracticeJournalIsLeftAlone() async throws {
+    try await withJournalFile { url in
+      let journal = Journal(practiceURL: url, readBack: nil)
+      try await journal.appendUnchecked(pumpStart(40))
+      let bytes = try Data(contentsOf: url)
+      try await journal.finishOpenPumps()
+      #expect(try Data(contentsOf: url) == bytes)
+      await #expect(throws: JournalError.invalidLocation) {
+        try await journal.restore([CareEvent(date: now, kind: .diaper(.wet))])
+      }
+      #expect(try Data(contentsOf: url) == bytes)
     }
   }
 

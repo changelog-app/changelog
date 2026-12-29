@@ -57,7 +57,7 @@ Older bottles decode without a milk type. Builds predating pumping cannot
 read journals containing pump events.
 No pump timer since [#807](https://github.com/changelog-app/changelog/issues/807) (approved plan; owner answer A: such an entry is shared like any other).
 A pump still running at the update gets one appended correction: finished at its start, no amount or duration.
-Line too long → a stop at the start. Original lines stay.
+Line too long, or saved clock over 24 h ahead → a stop at the start. Original lines stay.
 
 ## Widget snapshot
 [Recorded choice A on #359](https://github.com/changelog-app/changelog/issues/359#issuecomment-7796461196)
