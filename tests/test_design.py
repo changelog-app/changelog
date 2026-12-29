@@ -665,24 +665,14 @@ class RoutingTests(unittest.TestCase):
                                                    (f"repos/{REPO}/{planner_recovery.WORKFLOW}/dispatches", "POST")])
         self.assertEqual(writes[2][2]["inputs"]["reason"], "design_shots")
 
-    def test_design_tasks_take_no_build_seat(self):
+    def test_design_tasks_hold_no_build_back(self):
         task = {"number": 11, "state": "open", "user": BOT, "assignees": [{"id": 198982749}],
                 "labels": [{"name": "factory:design"}]}
         pull = {"number": 12, "user": {"id": 198982749}, "head": {"repo": {"full_name": REPO}, "ref": "copilot/x"},
                 "assignees": [], "labels": [], "body": "Fixes #11", "created_at": "t"}
-        reads = []
-
-        class Read:
-            repo = REPO
-
-            def __call__(self, path):
-                reads.append(path)
-                return {"timelineItems": {"nodes": []}, "closedByPullRequestsReferences": {"totalCount": 0, "nodes": []}}
-
-        self.assertEqual(assignment.occupied([task], [pull], set(), Read()), {})
-        self.assertEqual(reads, ["graph:11"])  # Still read: the assign verifier replays every Copilot issue.
+        self.assertEqual(assignment.copilots([task], [pull], {}, REPO), set())
         forged = task | {"user": OWNER}  # Label alone frees nothing: only the controller's own task issue.
-        self.assertIn(12, assignment.occupied([forged], [pull], set(), Read()))
+        self.assertEqual(assignment.copilots([forged], [pull], {}, REPO), {12})
 
 
 class RelayTests(unittest.TestCase):

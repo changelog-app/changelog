@@ -531,9 +531,11 @@ class Flow:
             return f"Fix round {fix} of 2, being checked", fixed
         if state == "requested" and not (read and read > asked):
             return "In review", asked
+        held, _ = said("held")
+        stuck = held and held > (latest("committed") or opened)
         if stage == "Fixing":
             red = max((r[1] for r in rounds if r[2] == "red"), default=None)
-            return ("Stopped, needs a fix by hand" if mac and fix == 2 else "Tests failed, the factory checks what's next"), red
+            return ("Stopped, needs a fix by hand" if mac and fix == 2 or stuck else "Tests failed, the factory checks what's next"), red
         running = [ts(r.get("started") or r["created"]) for r in self.ci_runs[pr]
                    if r["event"] == "pull_request" and r["status"] != "completed"]
         if running:
@@ -543,8 +545,7 @@ class Flow:
         since = max(t for t in (opened, stopped, latest("reopened", [pr]), rounds and rounds[-1][1]) if t)
         if not rounds:
             return "Waits for its tests to start", since
-        held, _ = said("held")
-        if held and held > (latest("committed") or opened):
+        if stuck:
             return "Stopped, needs a look by hand", held
         return "Tests passed, the factory checks if it can merge", since
 
