@@ -370,6 +370,8 @@ def brief():
             # On top of the merge it waited for, so that it shows only its own change. If that conflicts too: as it was built.
             if not (conflict or any(merge(git, base, there)[1:])):
                 conflict = there
+        if pull:
+            update(old=re.findall(r"\bfunc (test\w+)\(", git("grep", "-h", "func test", main, "--", TESTS[0], check=False).stdout))  # For `added`.
         shutil.rmtree(ROOT / "history")
     if on:
         below = api(f"pulls?state=all&base=main&head={repo.split('/')[0]}:{on}")[0]
@@ -738,6 +740,10 @@ def test(*names, whole=False):
         shutil.rmtree(path, ignore_errors=True)
     sh("xcrun", "simctl", "bootstatus", load()["phone"], "-b", quiet=True)
     sh("xcrun", "simctl", "uninstall", load()["phone"], "com.kivarsha.changelog")
+    if any(name.endswith("/testQuickLogEditor") for name in names):  # As scripts/ci-ios.sh: else the Home Screen never turns dark (#857).
+        sh("xcrun", "simctl", "ui", load()["phone"], "appearance", "dark")
+        time.sleep(5)
+        sh("xcrun", "simctl", "ui", load()["phone"], "appearance", "light")
     try:
         xcodebuild(*only, "-parallel-testing-enabled", "NO", "-resultBundlePath", result, "test-without-building")
     finally:
@@ -802,33 +808,34 @@ def unit(*names):
 
 
 def screen_tests():
-    """{Class/test: its name for xcodebuild} of every UI test in the checkout."""
+    """{Class/test: (its name for xcodebuild, its file)} of every UI test in the checkout."""
     found = {}
     for folder in TESTS:
         for file in sorted((APP / folder).glob("*.swift")):
             own = ""
             for line in file.read_text(errors="replace").splitlines():
-                if match := re.match(r"\s*(?:@?\w+ )*(?:class|extension) (\w+)", line):
+                if match := re.match(r"\s*(?:@?\w+ )*(?:class|extension) (?!(?:func|var|let|subscript)\b)(\w+)", line):
                     own = match[1]
                 elif match := re.match(r"\s*(?:@?\w+ )*func (test\w+)\(\)", line):
-                    found[f"{own}/{match[1]}"] = f"{folder}{own}/{match[1]}"
+                    found[f"{own}/{match[1]}"] = f"{folder}{own}/{match[1]}", folder + file.name
     return found
 
 
 def added():
     """The screen tests this idea adds: (those from its open pull request, those of this run). One moved or renamed is an old one. So
-    is one that `main` or a pull request underneath brings: `checkout` commits that merge, HEAD has it."""
-    old, mine = set(), [set(), set()]
+    is one that `main` or a pull request underneath brings: `checkout` commits that merge, HEAD has it; `pull.diff` can too, so `brief`
+    notes the names on `main`."""
+    old, mine = set(load().get("old", ())), [set(), set()]
     sh("git", "add", "-AN", cwd=APP)
     pull = ROOT / "pull.diff"
     for own, diff in zip(mine, (pull.read_text(errors="replace") if pull.exists() else "", read("git", "diff", "HEAD", cwd=APP, errors="replace"))):
-        files = [part for part in re.split(r"(?m)^diff --git ", diff) if f" b/{TESTS[0]}" in part.partition("\n")[0]]
-        edits = [[set(re.findall(rf"(?m)^{sign}.*\bfunc (test\w+)\(", edit)) for sign in ("-", r"\+")]
-                 for part in files for edit in re.findall(r"(?m)(?:^[-+].*\n?)+", part)]
-        old |= {name for gone, _ in edits for name in gone} - mine[0]
-        own |= {name for gone, new in edits if not gone & old for name in new - old}
-    ids = [name for name, path in screen_tests().items() if path.startswith(TESTS[0])]
-    return [{name for name in ids if name.split("/")[1] in own} for own in (mine[0] - mine[1], mine[1] - mine[0])]
+        files = [(match[1], part) for part in re.split(r"(?m)^diff --git ", diff) if (match := re.match(rf".* b/({TESTS[0]}.*)", part))]
+        edits = [(file, *(set(re.findall(rf"(?m)^{sign}.*\bfunc (test\w+)\(", edit)) for sign in ("-", r"\+")))
+                 for file, part in files for edit in re.findall(r"(?m)(?:^[-+].*\n?)+", part)]
+        old |= {name for _, gone, _ in edits for name in gone} - {name for _, name in mine[0]}
+        own |= {(file, name) for file, gone, new in edits if not gone & old for name in new - old}
+    known = screen_tests().items()
+    return [{name for name, (_, file) in known if (file, name.split("/")[1]) in own} for own in (mine[0] - mine[1], mine[1])]
 
 
 def draws_widgets(paths):
@@ -857,7 +864,7 @@ def ui(*names):
     if not names or (wrong := [name for name in names if name not in known]):  # A wrong name runs nothing.
         raise SystemExit(f"error: name this idea's own test, like QuickLogScreenshotTests/testTimelineAmount. No such test: {', '.join(names and wrong) or '(no name)'}")
     may_run(names)
-    prove([known[name] for name in names], "ui", *names)
+    prove([known[name][0] for name in names], "ui", *names)
 
 
 def allowed(paths):
@@ -930,10 +937,11 @@ def done():
     allowed(paths)
     has, folders = state["passed"], (*TESTS, "scripts/screenshot-sets/")  # A picture alone needs no unit test.
     (before, new), app = added(), any(path.startswith(("App/", "Shared/", "Widgets/")) for path in paths)
-    code = app or any(path.startswith((*TESTS, "Packages/Core/Sources/")) for path in paths)
+    code = any(not path.startswith(("AppTests/", "Packages/Core/Tests/", "docs/", "scripts/")) and not path.endswith(".md") for path in paths)
     # Each new test, and the widget's pictures or, for a repair of `main`, what failed there. Else one the pull request has already, or a look.
-    due = state.get("failed") or [BOARDS] * draws_widgets(paths)
-    screens = {*new, *(set(due) & screen_tests().keys() if code else ())}
+    known = screen_tests().keys()
+    due = known & {*state.get("failed", ())} or known & {*[BOARDS] * draws_widgets(paths)}
+    screens = {*new, *(due if code else ())}
     if not screens and before and (app or any(path.startswith(TESTS[0]) for path in paths)):
         screens = {"ui"}
     elif not screens and app and has.get("ui") != marks["ui"]:

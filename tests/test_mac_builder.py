@@ -341,6 +341,10 @@ class MacBuilderTests(unittest.TestCase):
                 self.assertEqual(missing(), ["Shots/testOwn", "Shots/testSecond", "build"])
                 mac_builder.ui("Shots/testOwn", "Shots/testSecond")
                 self.assertEqual(missing(), [])
+                write(QuickLogUITests__Second="class Other: X {\n  func testTimeline() throws {\n")  # Same name in another class.
+                self.assertEqual(refused("Other/testTimeline", "Shots/testTimeline"), ["Shots/testTimeline"])
+                (app / "QuickLogUITests/Own.swift").unlink()
+                (app / "QuickLogUITests/Second.swift").unlink()
                 reset()
                 write(QATour__Tour="final class Tour: X {\n  func testTour() async throws {\n", QuickLogUITests__Shots=swift("testTimeline", "testToday", "testTrends", ).replace("open", "start"))
                 self.assertEqual(missing(), ["build"])  # Only adapted: it has to compile.
@@ -370,6 +374,11 @@ class MacBuilderTests(unittest.TestCase):
                 for change in ({"App__A": "3"}, {"QuickLogUITests__Own": swift("testOwn").replace("open", "start")}):
                     write(**change)
                     self.assertEqual((missing()[0], refused(boards, "Shots/testOwn", *old), missing()), ("ui", old, []))
+                for change in ({"QuickLogUITests__Own": swift("testOwn").replace("() throws", "() async throws")},
+                               {"QuickLogUITests__Own": "", "QuickLogUITests__Moved": swift("testOwn")}, {"QuickLogUITests__Moved": swift("testNamed")}):
+                    write(**change)  # Its first line edited, moved, renamed: still its own.
+                    mine = "Shots/testNamed" if "testNamed" in str(change) else "Shots/testOwn"
+                    self.assertEqual((missing(), refused(mine, *old), missing()), ([mine, "build"], old, []))
                 # A repair of a red `main`: all that failed there, nothing else.
                 reset()
                 failed = ["Shots/testToday", "Tour/testTour", editor, "Gone/testGone"]
@@ -380,6 +389,21 @@ class MacBuilderTests(unittest.TestCase):
                 self.assertEqual(missing(), ["Tour/testTour"])
                 mac_builder.ui("QATour/Tour/testTour")
                 self.assertEqual((missing(), ran["test"].call_args), ([], mock.call("QATour/Tour/testTour", whole=True)))
+                subprocess.run([*git, "checkout", "-q", "App/A.swift"], check=True)
+                write(**{"project.yml": "a repair without app code"})
+                self.assertEqual(missing(), ["Shots/testToday", "Tour/testTour", editor])
+                (app / "project.yml").unlink()
+                write(Widgets__A="5")
+                mac_builder.update(failed=["SyncConfigTests/testUnit"])  # Only a unit test failed: the widget's pictures are still due.
+                self.assertEqual(missing(), [boards])
+                # What stood underneath reached `main` since: its test can be in the pull request's diff and is still an old one.
+                reset()
+                (root / "pull.diff").write_text("".join(f"diff --git a/QuickLogUITests/{name}.swift b/QuickLogUITests/{name}.swift\n+  func test{name}() throws {{\n" for name in ("Own", "Main")))
+                mac_builder.update(pull="8", old=["testMain"])
+                write(QuickLogUITests__Main=swift("testMain"), QuickLogUITests__Own="class Own: X {\n  override class func setUp() {\n  func testOwn() throws {\n")
+                subprocess.run([*git, "add", "-A"], check=True)
+                subprocess.run([*git, "commit", "-q", "-m", "both"], check=True)
+                self.assertEqual(refused("Shots/testMain", "Own/testOwn"), ["Shots/testMain"])
 
     def test_an_edited_tour_only_has_to_compile(self):
         with tempfile.TemporaryDirectory() as folder, contextlib.redirect_stdout(io.StringIO()):
