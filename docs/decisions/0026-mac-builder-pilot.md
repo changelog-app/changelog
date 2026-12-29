@@ -88,7 +88,10 @@ made mergeable by one agent on a free Mac. Planning, review and release stay.
   new one among them, or `builder done` refuses. Rest: `ci-ios-test` runs all of `CoreAppTests` in each PR round that touches the
   app, before merge; the two widget drawing suites when what they draw changed (`ci_paths.LAYOUT`). Tests outside a class (three Core
   files) can't be named: `ci-core` runs them, no Mac. `unit` and `ui` lint first and stop if it fails. `ui` refuses all of `QATour/` but the widget
-  redaction test (1.2 min): 30 min until the limit in runs 52399815783 (`testTour`) and 52475191646 (`testShippedFlows`), proves nothing for the PR. Why: run
+  redaction test (1.2 min): 30 min until the limit in runs 52399815783 (`testTour`) and 52475191646 (`testShippedFlows`), proves nothing for the PR.
+  Widget boards get their own `ui` when other
+  screens need proof too (2026-12-29): run [52456589792](https://github.com/changelog-app/changelog/actions/runs/52456589792) hit the limit in them, a stopped command keeps
+  no pictures, so three passed tests ran again. After a limit only that command's tests repeat. Why: run
   [52320446090](https://github.com/changelog-app/changelog/actions/runs/52320446090) (69 min) ran all unit tests three times, 28 min
   without builds; its two changed classes take about a second. One lint error voided 18 min of passed tests.
 - One pass, little Mac time (owner 2026-12-28, from chat). #823, #835 and #836 needed four fix rounds, each about 2 h with the wait for a Mac. So, details

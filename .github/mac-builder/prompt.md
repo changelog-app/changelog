@@ -27,6 +27,10 @@ another name. If one is wrong in a way that changes what people see or the chose
    - For a widget run `WidgetScreenshotTests/testWidgetBoards`, not `testQuickLogEditor`: that one leaves a simulator that stays light, so
      it runs only on `main`, after the merge. The boards never open the widget's edit screen: for a change there also take that screen
      with `builder look`, opened as in `WidgetScreenshotTests+QuickLog.swift`, in light only.
+   - Those boards take the longest. If other screens need proof too, run them in a `builder ui` of their own. A command that hits its
+     limit of 30 minutes keeps no picture, not even of its tests that passed: run only that command's tests again, split over two
+     commands, and nothing that passed in another one. `builder done` can't tell that one of several `builder ui` is missing: call it
+     only once each has passed on the final code.
    - A later edit voids what it can break: app code both, a test only its own command, docs and picture lists only `builder lint`.
 4. Read your own diff (`git diff`) as a strict reviewer: missing parts of the plan, broken states, data loss, privacy.
 5. Write the pull request, see below.
@@ -52,7 +56,7 @@ extension QuickLogScreenshotTests {
       "-qaJournal", UUID().uuidString, "-qaNow", "2026-12-15T15:00", "-qaDayLineFixture", "YES",
     ])
     // Largest text: relaunchAtAX5(app)
-    app.tabBars.buttons["Timeline"].tap()
+    app.tabBars.buttons["Trends"].tap()
     try shoot(app, named: "look-light")  // Takes light and dark.
   }
 }
