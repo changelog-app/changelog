@@ -59,11 +59,12 @@ def code(repo, pull, out):
     files = [f for f in rows if f["status"] != "removed" and not f["filename"].endswith(".png")]
     (owner, name), room, left = repo.split("/"), CODE_MAX, [f["filename"] for f in files[FILES_MAX:]]
     for part in (files[i:i + 50] for i in range(0, min(len(files), FILES_MAX), 50)):
-        blobs = " ".join(f'f{k}: object(oid: "{f["sha"]}") {{ ... on Blob {{ text }} }}' for k, f in enumerate(part))
+        blobs = " ".join(f'f{k}: object(oid: "{f["sha"]}") {{ ... on Blob {{ text isTruncated }} }}' for k, f in enumerate(part))
         found = json.loads(run("api", "graphql", "-f", f'query={{ repository(owner: "{owner}", name: "{name}") {{ {blobs} }} }}'))
         for k, f in enumerate(part):
-            text = found["data"]["repository"][f"f{k}"]["text"]
-            if text is None or len(text) > room:  # Not text, or too much.
+            blob = found["data"]["repository"][f"f{k}"]
+            text = blob["text"]
+            if text is None or blob["isTruncated"] or len(text) > room:  # Not text, or too much.
                 left.append(f["filename"])
                 continue
             room -= len(text)

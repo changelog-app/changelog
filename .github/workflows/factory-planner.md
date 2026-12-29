@@ -156,6 +156,7 @@ jobs:
         with:
           name: ahead
           path: ${{ runner.temp }}/ahead
+          include-hidden-files: true  # A pull request's changes under `.github`.
           if-no-files-found: error
           retention-days: 1
       - name: Verify and supply the exact controller idea (CodeQL, red main or Agent QA finding)

@@ -266,9 +266,9 @@ class StepTests(unittest.TestCase):
             self.assertEqual(self.step(1, item(1, labels=labels), events={1: earlier}), (want, None))
 
     def test_waiting_and_held_ideas_are_not_work(self):
-        blocked = {1: [ev("blocked_by_added", t(1), blocker=8)]}
-        self.assertEqual(self.step(1, item(1, labels=["design:approved"]), item(8), events=blocked), "line")
-        self.assertEqual(self.step(1, item(1), item(8), events=blocked)[0], "Being planned")  # Owner 2026-12-28.
+        blocked, idea = {1: [ev("blocked_by_added", t(1), blocker=8)]}, item(1, labels=["design:approved"])
+        self.assertEqual(self.step(1, idea, item(8), events=blocked)[0], "Being planned")  # Owner 2026-12-28.
+        self.assertEqual(self.step(1, idea, item(8, design_for=1), events=blocked), "line")  # Its own design isn't merged.
         self.assertEqual(self.step(1, item(1, labels=["plan:posted"])), "line")
         follow_up = item(2, pr=True, fixes=[3], part=[1])
         self.assertEqual(self.step(1, item(1), item(3), follow_up), "line")  # Row 3 shows the work.
