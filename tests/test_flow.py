@@ -261,6 +261,9 @@ class StepTests(unittest.TestCase):
                 (("Planned, the factory checks when it can start", t(5)), dict(items=[planned, part], events={  # Went into the plan.
                     1: [ev("labeled", t(5), human=False, label="plan:posted")]})),
                 (("Being planned", t(1)), dict(items=[idea, part])),
+                (("A part is missing, needs a start by hand", t(3)), dict(items=[planned, part], events={1: [  # Same plan: nothing starts by itself.
+                    ev("labeled", t(2), human=False, label="plan:posted"), ev("closed", t(4)), ev("reopened", t(5))]})),
+                (("Planned, the factory checks when it can start", None), dict(items=[planned, part | {"fixes": [1]}], events={1: [ev("reopened", t(5))]})),
                 (("Waits for its tests to start", t(2)), dict(items=[idea, pr])),
                 (("Waits for its tests to start", t(9)), dict(items=[idea, pr], events={2: [
                     ev("copilot_work_started", t(3), human=False), ev("copilot_work_finished", t(9), human=False)]})),

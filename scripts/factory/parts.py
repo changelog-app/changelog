@@ -8,8 +8,7 @@ from .owner_identity import APP_ID, is_owner
 from .watchdog import BOT_ID, COPILOT_ID, PART, api, write_json
 
 MARK = "<!-- factory-part:v1:{}:{}:"
-# The Mac builder's own words in its pull request (`mac_builder.described`), wrapped lines included.
-MISSING = re.compile(r"(?m)^[^A-Za-z\n]*(?:M(?i:issing)(?![A-Za-z])|missing[^\w\n]*:)[^\w\n]*(\S.*(?:\n(?![`>#]|\s*$|\s*[-*] ).+)*)")
+MISSING = re.compile(r"[^A-Za-z]*(?:M(?i:issing)(?![A-Za-z])|missing\W*:)\W*(.*)")  # Like `mac_builder.described`.
 ERRORS = (OSError, KeyError, TypeError, ValueError, RuntimeError)
 
 
@@ -35,9 +34,23 @@ def merged(timeline, number, repo, since):
     return sorted(found, key=found.get)
 
 
+def own_words(body):
+    """What the pull request itself calls missing: the rest of that line with its wrapped lines, or the paragraph or list below it."""
+    lines = iter((body or "").splitlines())
+    for line in lines:
+        if match := MISSING.fullmatch(line):
+            found = [match[1]] if match[1] else []
+            for line in lines:
+                if line.lstrip().startswith(("#", "```")) or found and (not line.strip() or match[1] and re.match(r"\s*[-*>] ", line)):
+                    break
+                found += [line] if line.strip() else []
+            return " ".join(found)
+    return ""
+
+
 def left(pull, comments, number):
     """(state, what is missing, link to the review): the newest review of the merged version, and the pull request's own words."""
-    head, own = pull["head"]["sha"], MISSING.search(pull["body"] or "")
+    head, own = pull["head"]["sha"], own_words(pull["body"])
     mine = [c for c in comments if (v := review.verdict(c)) and v[0] == head]
     state, said, url = "", [], ""
     if mine:
@@ -46,7 +59,8 @@ def left(pull, comments, number):
         said = [text for n, _, text in review.entries(body) or () if n == number and text] or [line[2:] for line in review.must_fix(body)]
         if state == "complete" and (own or any(review.bot(c) and c["body"] == review.partial_mark(head, mine[-1]) for c in comments)):
             state = "inconclusive"
-    said = [" ".join(text.replace("<!--", "").replace("@", "").split()).lstrip("—–-:,. ")[:600] for text in [*said, *(own.groups() if own else ())]]
+    # The bot repeats this: no mention, no marker, and no first line of a plan or review (`decisions.verified_plan`).
+    said = [" ".join(text.replace("@", "").replace("<!", "‹!").replace("(v1)", "(v 1)").split()).lstrip("—–-:,. ")[:600] for text in [*said, own]]
     return state, list(dict.fromkeys(filter(None, said))), url
 
 
@@ -67,9 +81,9 @@ def note(repo, idea, pull, comments):
 
 
 def tell(repo):
-    """The newest merges that delivered a part: one comment per part on its open idea."""
+    """The newest merges that delivered a part: one comment per part on its open idea, the newest merge last (`Flow.step` reads that one)."""
     root, told = f"repos/{repo}", []
-    for pull in api(f"{root}/pulls?state=closed&base=main&sort=updated&direction=desc&per_page=30"):
+    for pull in sorted(api(f"{root}/pulls?state=closed&base=main&sort=updated&direction=desc&per_page=100"), key=lambda p: p["merged_at"] or ""):
         for number in sorted({int(m) for m in PART.findall(pull["body"] or "")}) if pull["merged_at"] and ours(pull["user"]) else ():
             try:
                 idea = api(f"{root}/issues/{number}")

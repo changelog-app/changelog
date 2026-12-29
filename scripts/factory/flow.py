@@ -475,7 +475,8 @@ class Flow:
         if pr:
             return self.in_review(pr, stage, latest, said)
         (part, state), planned = said("part"), latest("labeled", label="plan:posted")
-        merged = max((ts(self.items[p]["merged"]) for p in self.prs_of[n] if self.items[p].get("merged")), default=part)
+        merged = max((ts(self.items[p]["merged"]) for p in self.prs_of[n] if self.items[p].get("merged") and n not in self.items[p].get("fixes", [])),
+                     default=part)
         if stage == "Building":
             # Assigned again after an earlier part: being built. Not since: nobody has said yet who does the rest.
             assigned = latest("assigned", to=COPILOT)
@@ -492,7 +493,7 @@ class Flow:
             # One label hands over to the other: the design began with the first one, as in `segments`.
             return "Being designed", labeled(DESIGNING) and min(
                 ts(e["t"]) for e in self.events[n] if e["e"] == "labeled" and e["label"] in DESIGNING)
-        if merged and stage != "Idea" and merged > max(t for t in (latest("reopened"), planned, ts(item["created"])) if t):
+        if merged and stage != "Idea" and merged > (planned or ts(item["created"])):  # As `assignment.begun`.
             whole = part and part >= merged and state == "complete"
             return self.after_build(n, merged) or (
                 "Merged, close it by hand if nothing is missing" if whole else "A part is missing, needs a start by hand", merged)

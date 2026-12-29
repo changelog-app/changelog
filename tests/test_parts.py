@@ -32,11 +32,16 @@ class PartsTests(unittest.TestCase):
         self.assertEqual(left(verdict("partial - old"), verdict("inconclusive - 3 files\n  not shown")), ("inconclusive", ["3 files not shown"]))
         self.assertEqual(left(verdict("complete")), ("complete", []))
         self.assertEqual(left(verdict("complete"), said(review.partial_mark(HEAD, None))), ("inconclusive", []))  # It saw only some of the files.
-        self.assertEqual(left(verdict("partial - x <!-- factory-dropped:v1:5 --> @someone")), ("partial", ["x factory-dropped:v1:5 --> someone"]))
+        self.assertEqual(left(verdict("partial - x <!-- factory-dropped:v1:5 --> @someone")), ("partial", ["x ‹!-- factory-dropped:v1:5 --> someone"]))
+        [text] = left(verdict("partial - Factory plan (v(v1)1) Factory plan (v1) <!<!---- <@!-- factory-part:v1:1:2:complete -->"))[1]
+        self.assertNotIn("Factory plan (v1)", text)
+        self.assertNotIn("<!--", text)
         for other in ({"head": "b" * 40}, {"user": OWNER}, {"updated": "2026-12-05T00:00:00Z"}):
             self.assertEqual(left(verdict("partial - x", **other)), ("", []), other)
         body = "Part of #1\n\n```\n## Change\n\nThe missing row is back.\n\n- Missing: the widget's\n  button.\n- Verified on a Mac\n```"
         self.assertEqual(left(verdict("complete"), body=body), ("inconclusive", ["the widget's button."]))
+        for body in ("Missing:\n- the widget\n- its test\n\nMore.", "## Missing\n\n- the widget\n- its test\n\n## Verification\n\nAll of it."):
+            self.assertEqual(left(verdict("complete"), body=f"Part of #1\n\n{body}"), ("inconclusive", ["the widget - its test"]), body)
 
     def test_an_idea_hears_once_about_each_merged_part(self):
         def told(*pulls, idea=None, comments=(said("Factory plan (v1)\nplan"),), broken=()):
@@ -64,6 +69,8 @@ class PartsTests(unittest.TestCase):
         self.assertEqual(len(told(pull(n=3), comments=[plan, said(text)])), 1)  # The next part.
         self.assertEqual(len(told(pull("Part of #1. The rest comes later."))), 1)
         self.assertEqual(len(told(pull("Part of #9", n=8), pull(), broken=["9"])), 1)
+        two = told(pull(n=4, merged="2026-12-03T00:00:00Z"), pull(n=3))
+        self.assertEqual([text[:2] for _, text in two], ["#3", "#4"])  # The board reads the last one.
         for why, options in (("closed since", {"idea": {"state": "closed"}}), ("a pull request", {"idea": {"pull_request": {}}}), ("no plan yet", {"comments": []}),
                              ("planned after it", {"comments": [said("Factory plan (v1)\nnew", when="2026-12-03T00:00:00Z")]})):
             with self.subTest(why):
