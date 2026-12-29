@@ -51,6 +51,7 @@ APP, SAVE, OUT, STATE = ROOT / "app", ROOT / "save", ROOT / "out", ROOT / "state
 DERIVED = ROOT.parent / "derived"
 TOOLS_AT = Path("/opt/mac-builder")
 SCRATCH = "QuickLogUITests/BuilderLook.swift"
+SHORT = "QATour/ShippedFlowsTests/testRedactedWidgetsHidePrivateSpeech"  # 1.2 min. All others there take over LIMIT or need their script.
 
 
 def sh(*args, check=True, quiet=False, **options):
@@ -693,13 +694,24 @@ def unit(*names):
 
 
 def ui(*names):
-    # No name runs every test, a class hides a wrong one, the whole QA tour takes over LIMIT.
-    if not names or not all("/test" in name for name in names) or "QATour/QATourTests/testTour" in names:
-        raise SystemExit("error: name tests from scripts/screenshot-sets/, like QuickLogScreenshotTests/testTimeline, not the whole QA tour")
+    # No name runs every test, a class hides a wrong one.
+    if not names or not all("/test" in name for name in names):
+        raise SystemExit("error: name tests from scripts/screenshot-sets/, like QuickLogScreenshotTests/testTimeline")
+    if long := [name for name in names if name.startswith("QATour/") and name != SHORT]:
+        raise SystemExit(f"error: {', '.join(long)} can't finish here. Prove the change with this idea's own short test, like "
+                         f"QuickLogScreenshotTests/testTimeline. An edited tour only has to compile: `builder build`. Of QATour/ only {SHORT} runs here")
     prove([name if name.startswith("QATour/") else f"QuickLogUITests/{name}" for name in names], "ui")
 
 
+def allowed(paths):
+    """`push` refuses the whole change for one such file. `lint` looks too: it runs before the tests, `done` after them."""
+    if bad := [path for path in paths if refused(path)]:
+        raise SystemExit(f"error: a build may not change {', '.join(bad)}. Put it back: `git checkout HEAD -- FILE`, or delete it if it is new. "
+                         "If it needs a change, say so in the pull request")
+
+
 def lint():
+    allowed(changed())
     mark = tree("lint")
     sh("xcrun", "swift", "format", "lint", "--strict", "--recursive", "App", "Packages/Core/Sources", "Packages/Core/Tests",
        "QuickLogUITests", cwd=APP)
@@ -757,6 +769,7 @@ def written(folder, issue, pull):
 
 def done():
     state, paths, marks = load(), changed(), {proof: tree(proof) for proof in ("lint", "unit", "ui")}
+    allowed(paths)
     screens = ("QuickLogUITests/", "QATour/", "scripts/screenshot-sets/")  # A picture alone needs no unit test.
     needed = ["lint", *["unit"] * bool(state["merge"] or any(not path.startswith(screens) for path in paths)), *sorted(suites(paths)),
               *["ui"] * any(path.startswith(("App/", "Shared/", "Widgets/", *screens[:2])) for path in paths)]

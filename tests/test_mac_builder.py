@@ -131,8 +131,15 @@ class MacBuilderTests(unittest.TestCase):
                     command(*names)
                 return [name for name, mark in mac_builder.load()["passed"].items() if mark == "now"]
             with mock.patch.multiple(mac_builder, ROOT=root, STATE=root / "state.json"):
-                for names in ([], ["Timeline"], ["A", "A/testB"], ["A/testB", "QATour/QATourTests/testTour"]):
+                for names in ([], ["Timeline"], ["A", "A/testB"], ["A/testB", "QATour/QATourTests/testTour"],
+                              ["QATour/ShippedFlowsTests/testShippedFlows"], [f"{mac_builder.SHORT}()"], ["QATour/TabTitlesTour/testEvidence"]):
                     self.assertEqual((proven(mac_builder.ui, *names), ran), ([], []))
+                with self.assertRaisesRegex(SystemExit, "testShippedFlows can't finish here.*own short test.*builder build"):
+                    mac_builder.ui("A/testB", "QATour/ShippedFlowsTests/testShippedFlows")
+                self.assertEqual(proven(mac_builder.ui, mac_builder.SHORT), ["lint", "ui"])
+                self.assertIn(f"-only-testing:{mac_builder.SHORT}", ran)
+                self.assertIn(mac_builder.SHORT, json.loads((Path(__file__).parents[1] / "scripts/screenshot-sets/widget-redaction.json").read_text())["tests"])
+                self.assertEqual((proven(mac_builder.ui, "A/testB", changed=[".github/agent-qa/areas.json"]), ran), ([], []))  # #838
                 self.assertEqual(proven(mac_builder.ui, "A/testB", passedTests=0), ["lint"])
                 self.assertEqual(proven(mac_builder.ui, "A/testB"), ["lint", "ui"])
                 self.assertLess(ran.index("QuickLogUITests"), ran.index("swiftlint"))  # As in ci-core.
@@ -201,6 +208,12 @@ class MacBuilderTests(unittest.TestCase):
                     mac_builder.done()
                 self.assertEqual(result("new"), "done=false")
                 (root / "pull-request.md").write_text(f"{TITLE}\n\n{TEXT}\n")
+                for path in (".github/agent-qa/areas.json", "scripts/factory/flow.py", "App/.gitattributes"):  # As in `push`.
+                    changed.return_value = ["App/A.swift", path]
+                    with self.assertRaisesRegex(SystemExit, f"may not change {path}. Put it back"):
+                        mac_builder.done()
+                self.assertEqual(result("new"), "done=false")
+                changed.return_value = ["App/A.swift"]
                 mac_builder.done()
                 self.assertEqual(result("new"), "done=true")
                 self.assertEqual(result("edited after done"), "done=false")
@@ -335,7 +348,7 @@ class MacBuilderTests(unittest.TestCase):
                 if swiftlint is not None:
                     tool(root, "swiftlint", swiftlint)
                 with mock.patch.multiple(mac_builder, ROOT=root, APP=root, SAVE=root, STATE=root / "state.json"), \
-                        mock.patch.object(mac_builder, "tree", return_value="now"), mock.patch.dict(os.environ, {"PATH": folder}), \
+                        mock.patch.multiple(mac_builder, tree=lambda _: "now", changed=lambda: []), mock.patch.dict(os.environ, {"PATH": folder}), \
                         contextlib.redirect_stdout(io.StringIO()):
                     if swiftlint == 0:
                         mac_builder.lint()

@@ -87,8 +87,8 @@ made mergeable by one agent on a free Mac. Planning, review and release stay.
 - Only necessary tests, each once (owner 2026-12-28, from chat). `builder unit CLASS...`: classes for this change, every changed or
   new one among them, or `builder done` refuses. Rest: `ci-ios-test` runs all of `CoreAppTests` in each PR round that touches the
   app, before merge; the two widget drawing suites when what they draw changed (`ci_paths.LAYOUT`). Tests outside a class (three Core
-  files) can't be named: `ci-core` runs them, no Mac. `unit` and `ui` lint first and stop if it fails. `ui` refuses the whole QA tour: 30 min
-  until the limit in run 52399815783, proves nothing for the PR. Why: run
+  files) can't be named: `ci-core` runs them, no Mac. `unit` and `ui` lint first and stop if it fails. `ui` refuses all of `QATour/` but the widget
+  redaction test (1.2 min): 30 min until the limit in runs 52399815783 (`testTour`) and 52475191646 (`testShippedFlows`), proves nothing for the PR. Why: run
   [52320446090](https://github.com/changelog-app/changelog/actions/runs/52320446090) (69 min) ran all unit tests three times, 28 min
   without builds; its two changed classes take about a second. One lint error voided 18 min of passed tests.
 - One pass, little Mac time (owner 2026-12-28, from chat). #823, #835 and #836 needed four fix rounds, each about 2 h with the wait for a Mac. So, details
@@ -115,7 +115,8 @@ made mergeable by one agent on a free Mac. Planning, review and release stay.
 - Everything sent is public before the privacy scan. Mac holds public code, public issue text and
   synthetic data only; saved files are searched for the key first.
 - `push` (Linux): only main's code runs, patch is data. Privacy scan, gitleaks, then branch
-  `mac-builder/<issue>-<run>`. Workflow and factory files refused. Build on top of a PR: no PR yet, see the table.
+  `mac-builder/<issue>-<run>`. Workflow and factory files refused (`refused`); `builder lint` and `builder done` refuse
+  them on the Mac already (#838: 110 min, all proofs passed, then refused for one line in `.github/`). Build on top of a PR: no PR yet, see the table.
 - `.github/workflows` changed on `main` during a build → `push` first lets git merge the result with the newest `main`: one commit on top of
   it, in a conflict fix the merge of both. GitHub refuses it otherwise: without `workflows` permission a push may bring a workflow file only as
   some branch has it now. Conflict, or git itself changes a refused path → no push, the run names the files, result stays in the artifact.
