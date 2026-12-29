@@ -51,7 +51,7 @@ flowchart TD
     Plan <--> PlanCritic[Plan critic<br>GPT Astra]
     Plan -- owner call --> Decide[Owner answers<br>on the idea]
     Decide --> Build
-    Plan --> Build[Copilot cloud agent<br>GPT Sol]
+    Plan --> Build[Mac builder<br>Claude Opus]
     Build --> CI[CI: ci-core and<br>iPhone test shards]
     Build --> Critic[Build critic<br>Claude Sonnet]
     CI -- red --> Fix[Fix round<br>or diagnosis]
@@ -65,9 +65,9 @@ flowchart TD
 
 1. An idea starts as an issue from the [Idea form](https://github.com/changelog-app/changelog/issues/new?template=idea.yml). The planner (Claude Opus) posts a plan on it after a model from another family (GPT Astra) critiques the draft.
 2. The planner makes most choices itself, design included, and cites the product doc, design spec or decision record behind each one. It asks the owner only about money, privacy or where people's data lives, health wording, losing people's data, weaker tests, undoing an earlier owner decision, or a new product direction. The question appears as a comment on the idea: a few lines of context, the options with their tradeoffs, and a recommendation. The owner replies there with a letter, `ok` or their own words, and the factory records the answer beside it.
-3. The controller assigns the plan to Copilot's cloud agent, which runs on GPT Sol, or GPT Astra for sensitive work. [Owner setup](docs/OWNER-SETUP.md#which-models-do-the-work) explains how the models are picked and updated.
+3. The Mac builder, a Copilot agent running Claude Opus on a GitHub-hosted Mac, builds and tests the plan and opens a pull request. Copilot's cloud agent only draws designs, merges `main` into a pull request with a simple conflict and reviews major dependency updates. [Owner setup](docs/OWNER-SETUP.md#which-models-do-the-work) explains how the models are picked and updated.
 4. `ci-core` runs on Linux: Core tests, lint, factory tests, database tests, a secret scan and a commit identity check. When app code changes, iPhone simulator shards run the UI tests and capture screenshots. A build critic (Claude Sonnet) reviews the diff and screenshots at the same time.
-5. A red check or a must-fix review sends Copilot one fix round. After a second red round, a diagnosis agent reads the failure logs and posts what to fix. If that doesn't work either, the pull request is marked stalled for a person to look at.
+5. A red check or a must-fix review sends the pull request back to the Mac builder, at most twice. After a second red round, a diagnosis agent reads the failure logs and posts what to fix. If no fix round is left, the pull request says so and waits for a person.
 6. Green pull requests go through GitHub's merge queue into `main`. Each push to `main` uploads an internal TestFlight build, and changes under `supabase/` deploy the backend.
 
 A privacy scan also checks every push to `main`. A hit opens a pull request that restores the previous version, held with `factory:halt` until the owner reviews it.

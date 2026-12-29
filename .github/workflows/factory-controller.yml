@@ -947,7 +947,8 @@ jobs:
               comments, now = api(issue + "/comments?per_page=100", paginate=True), datetime.now(timezone.utc)
               # An edited note counts as well: it can't give a round back.
               spent = [(m[1], stamp(c["created_at"])) for c in comments if c["user"]["id"] == 41898282 and (m := BUILDER_ROUND.search(c["body"]))]
-              if reviewing(comments, now):
+              judging = reviewing(comments, now)
+              if idea and judging:
                   return
               verdict, main = must_fix(comments, head), None
               red = held in (None, "compile") and problem(pr | {"mergeable_state": ""}, timeouts(repo, head_runs(repo, head)), "clear") == CHECKS
@@ -974,7 +975,7 @@ jobs:
               if not idea:
                   if reason == CONFLICT:
                       return repair(pr, repo, allowed, owner, token, held)
-                  return hold(issue, comments, head, "by_hand", f"{what}, and this isn't the Mac builder's pull request, so no fix "
+                  return None if judging else hold(issue, comments, head, "by_hand", f"{what}, and this isn't the Mac builder's pull request, so no fix "
                               "round starts. Someone has to push the fix. Copilot only draws designs and merges `main` into a pull request.")
               source = api(f"{root}/issues/{idea}")
               own = [r for r in api(f"{root}/{BUILDS}/runs?per_page=100")["workflow_runs"] if re.search(rf"\bidea\W*0*{idea}\b", r["display_title"])]

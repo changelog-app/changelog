@@ -20,7 +20,7 @@ SwiftUI previews need Mac minutes; HTML + headless Chrome runs on Linux.
 - Controller job `design` (no secret) opens one bot task issue
   `factory:design` per idea, native blocker of the idea; `design-relay`
   (checkout-free, owner PAT, re-reads inputs) assigns Copilot with the
-  designer model. Design work takes no build seat; at most 2 open at once.
+  designer model. Design work holds no build back; at most 2 open at once.
   Task names the ideas that land first (owner 2026-12-28): designer reads their plans and merged designs.
 - Amendment 2026-12-22 ([owner answer #578](https://github.com/changelog-app/changelog/issues/578#issuecomment-7951241700)):
   show light and dark variants. Old night mockups remain historical.

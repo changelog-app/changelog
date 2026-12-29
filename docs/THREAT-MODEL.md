@@ -138,7 +138,7 @@ proof of enforcement.
   comments on the idea: `issues: write` on GitHub's own token, this job only; his token still makes only the start call. Text is fixed,
   plus idea number, count, time and run ID. Worst case: a bug comments again and again or changes issues. Deleting the comment brings it back.
   Same day, from chat: planned ideas he filed may start by themselves. `builder-restart` makes the same start call with the same token, after `assign`
-  checked the same evidence as for Copilot. No new secret or permission; off unless variable `MAC_BUILDER_STARTS` is `on`. Limits: ideas filed by his
+  checked the evidence. No new secret or permission; off unless variable `MAC_BUILDER_STARTS` is `on`. Limits: ideas filed by his
   account only, plan and idea unedited, one per controller pass, one build by itself per idea, none under any open `factory:halt`. No limit on
   how many ideas a day. Worst case: someone who can file issues as him, or an idea he no longer wants, gets a build: up to 5 h of a Mac and 3,000 credits
   each, before anyone looks. Its PR still passes the same scans, review and checks. A deleted run counts as never built: the idea could start once more.
@@ -340,6 +340,8 @@ Controller separates credentials by job. `assign`, `repair`, `builder-restart` a
 `factory-assign`; none checks out code. `design-relay` re-reads each input
 (bot design task, Copilot PR, owner comment, approval receipt, factory
 judge pick) before it assigns the designer or posts `@copilot` (ADR 0020).
+Since 2026-12-29 ([ADR 0026](decisions/0026-mac-builder-pilot.md)) `assign` gives Copilot no idea: its one write is the fixed request to review a major update. `repair`
+mentions `@copilot` on designs, and on other PRs only to merge `main`. Same token, fewer writes; no idea text or plan reaches the cloud agent from there.
 Judge pick only chooses among the round's variants; an injected round can
 steer the pick, never skip the build critic, CI or admission. `design`
 (no secret) holds `actions: write` only to dispatch the judge; `project`
@@ -405,7 +407,7 @@ controller writes receipts, after verified owner emoji on the card or an
 owner reply on the same source issue newer than the card (owner 2026-12-22:
 cards live on the idea; #79 hub closed). Free-text reply → quoted custom
 receipt (≤1000 chars, no HTML comments);
-assign tells Copilot to follow the owner's words.
+the Mac builder's brief carries the owner's words.
 Label or collapsed card alone cannot authorize. Reads and assignment not
 atomic: hold blocks next assignment, cannot cancel a started session.
 
@@ -439,7 +441,7 @@ Controller opens or reuses a PR restoring the pre-push tree. It applies
 `factory:halt` and `factory:privacy` to the revert PR, not the whole
 factory. Any open halt pauses fix and follow-up ideas, automatic Mac builder
 starts, conflict fixes on the builder's PRs and most Project updates; merges
-and planned ideas for Copilot go on. The
+and Copilot's work on designs and major updates go on. The
 [card helper](../scripts/factory/health_cards.py) posts one generic
 `privacy check failed` card per push on the revert PR and labels it
 `needs:decision`; unanswered for a day → one mention. Owner reviews the revert.

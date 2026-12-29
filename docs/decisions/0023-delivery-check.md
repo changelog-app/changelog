@@ -31,7 +31,7 @@ the closing line it generates. Assignment never reassigns an idea (ADR 0013), so
   `removeCloseIssueReferences` (#613, coordinator 2026-12-23: the link closed
   #596 after the body said `Part of`). A hand-written `Part of #N` line on a Copilot PR drops the link too (#714). Done only when closing refs drop N; a
   refused unlink keeps a visible hold with one note. Otherwise visible hold, one
-  description round, one note.
+  note. No description round by Copilot since 2026-12-29 ([owner, from chat](https://github.com/changelog-app/changelog/pull/858#issuecomment-8184135414)).
 - Unconfirmed: never auto-complete; Copilot code may still merge with `Part of`.
   Local PRs hold their closer until the author edits it.
 - Design task the bot bound a PR to: not checked here; pick and finalize request
@@ -39,6 +39,8 @@ the closing line it generates. Assignment never reassigns an idea (ADR 0013), so
   check, else hold.
 - After a `Part of` merge on a Copilot-assigned idea: one App follow-up idea
   (one open at a time, ≤2 per idea) through normal planning; note on the source.
+  Nothing builds it since 2026-12-29: it says so and waits for a person ([ADR 0026](0026-mac-builder-pilot.md)), until the rest
+  stays visible on the original idea instead.
   Copilot built the PR: bot author, or owner shown as author with Copilot
   assigned and a Copilot session on its timeline (#612/#524). Its planner gets
   the parent's verified criteria, plan, decision receipts and the merged head's

@@ -16,7 +16,7 @@ Cross-family critic at plan and build stage. Owner decision 2026-12-17
 | --- | --- |
 | planner | Opus (high reasoning) |
 | plan_critic | Astra |
-| implementer | Sol (sensitive: Astra) |
+| Mac builder | Opus, pinned in `scripts/mac_builder.py`, not here ([ADR 0026](0026-mac-builder-pilot.md)) |
 | build_critic | Sonnet (also `factory-diagnose`, coordinator 2026-12-16) |
 | final_critic | Astra: last verdict on a sensitive PR (coordinator 2026-12-24) |
 | threat_detection, rest | Astra |
@@ -63,8 +63,8 @@ or code-contradicted evidence = must-fix (#206 gap, 2026-12-14). Rounds capture 
 plan maps ([ADR 0025](0025-ui-test-budget.md)). The critic must not require others
 ([owner answer #578, 2026-12-22](https://github.com/changelog-app/changelog/issues/578#issuecomment-7951241700)). Verdict
 comment lists must-fix and nits; route verifies or deletes it. Must-fix →
-one owner-PAT `@copilot` round linking the verdict (plus this head's failed
-checks when red) → next green head admits.
+on a design one owner-PAT `@copilot` round linking the verdict (plus this head's failed
+checks when red); on the Mac builder's PR a fix round there ([owner 2026-12-29, from chat](https://github.com/changelog-app/changelog/pull/858#issuecomment-8184135414)) → next green head admits.
 Clean → admit. Nits never block. Review run is Actions-token dispatched, so
 its completion emits no `workflow_run`: `route` ends with one controller
 dispatch per review (event-driven, not polling; ADR 0010/0013 no
@@ -72,13 +72,12 @@ self-dispatch stands, #213 stall 2026-12-14).
 Every PR (owner 2026-12-24, relayed; was: Copilot PRs and local PRs closing one planned idea; 46 of 57 PRs merged since
 12-23 came from other branches): the critic reviews every PR people or Copilot open. Dependabot and model-pin PRs keep
 their own proof. Local PR: no Copilot-session wait, drafts wait until the author readies them, must-fix → the author's
-next head is the fix round (no `@copilot`). No linked plan → judged against the description and `AGENTS.md`. Docs-only PR
+next head is the fix round (no `@copilot`). Same for a PR someone gave Copilot by hand, since 2026-12-29. No linked plan → judged against the description and `AGENTS.md`. Docs-only PR
 that links no idea and touches no ADR, sync-design or THREAT-MODEL → no verdict. Rules (workflow, prompt, scripts, path
 lists, `AGENTS.md`) come from main, never the PR.
 Sensitive PRs (same decision; paths: `review.SENSITIVE` = sync, server, restore, consent, workflows, factory code): merge
 only with a clean verdict on the final version, at most three verdicts, no fail open. A clean merge of main or a
-docs-only push keeps the verdict; a hand-edited merge or one that drops a main change doesn't. Copilot's reply without a push counts as its fix: the next
-review judges it (#684: it can't always edit the description). Reviews two and three wait for green CI. Exception (owner request 2026-12-25): after a
+docs-only push keeps the verdict; a hand-edited merge or one that drops a main change doesn't. Reviews two and three wait for green CI. Exception (owner request 2026-12-25): after a
 first must-fix, the second runs before the iPhone tests on a changed, finished or ready version with green ci-core (Mac builder's PR: may still run,
 [ADR 0026](0026-mac-builder-pilot.md)) and no `design_shots`; PR shards wait for it within the limits above (its request: up to 10 min after ci-core). A clean verdict still needs green CI and the delivery
 check. Failed review (declined, malformed, none, >30 min) → same request once more, never

@@ -10,15 +10,32 @@ made mergeable by one agent on a free Mac. Planning, review and release stay.
 
 ## Decision
 - Owner, 2026-12-29, from chat: "The Mac builder makes all app changes. Copilot's cloud agent then only draws designs and resolves simple merge
-  conflicts. The factory files its own tickets only when `main` breaks." Done step by step: repairs of a red `main` first, see below. Copilot
-  keeps the factory's other ideas until a later step ends that.
+  conflicts. The factory files its own tickets only when `main` breaks." ([record](https://github.com/changelog-app/changelog/pull/858#issuecomment-8184135414)). Done step by step: repairs of a red
+  `main` first, then the end of Copilot's builds, both below.
+- End of Copilot's builds (same choice; details decided by factory). No idea goes to the cloud agent: branch, model roles, plan hints, seats and
+  `FACTORY_MAX_IN_FLIGHT` deleted. When it happened: no open PR, assigned idea, grant or run of that kind, no other allowed author.
+
+  | Copilot still does | Where |
+  |---|---|
+  | Draws a design: rounds, finalizing, must-fix, red check, conflict | `design`, `design-relay`; `repair` for PRs with branch `copilot/*` and label `factory:design` |
+  | Merges `main` into a PR if a conflict is its only problem | `repair`: Mac builder's PR (counts as one of its two rounds), or one a person gave Copilot |
+  | Reviews a major dependency update, one at a time, and fixes what it breaks | `assign`, `dependabot_policy` |
+
+  - App PR that needs a fix and gets no round → bot note `Held:` once per version, reason and way on: rounds switched off, both used, the
+    last one ended an hour ago without a new version, idea closed or rejected, failed only in the merge queue, not the builder's PR.
+    Before, the PR stayed silent until the 4 h stall note, or went to Copilot once it was assigned there.
+    Copilot assigned to a builder's PR (by hand, maybe by GitHub after a merge) changes nothing: the Mac builder makes the fixes.
+  - Follow-up idea after a partial merge, or an idea of another allowlisted author: planned as before, then one comment that nothing builds it, board
+    "Stopped, needs a look by hand". A person starts the builder on the original idea or closes it. No new route: a later step shows the rest
+    on the original idea and ends these tickets.
+  - Someone can still give Copilot an issue by hand. It counts as current work until closed or taken back. The factory doesn't repair its PR.
 - `mac-builder.yml`: `workflow_dispatch`, `main`, owner's account only. No label, state or
   assignment.
 - Several ideas at once (owner 2026-12-28, from chat): no fixed number of runs, never two for one idea. A new one may start next to
   current work if it shares at most two app source files (`App/`, `Packages/*/Sources/`, `Shared/`, `Widgets/`) with each piece of it. Before: one run,
   no shared file, tests included ([owner 2026-12-27, from chat](https://github.com/changelog-app/changelog/pull/790#issuecomment-8135160214)). Tests, docs, picture lists, tour files
   don't count. A folder both plans name, a plan without an app source file, work that names no file yet → wait. On a conflict builder or Copilot
-  solves it; he accepts an extra fix round now and then. Copilot's ideas keep the strict rule ([ADR 0013](0013-factory-watchdog.md)), next to a build too.
+  solves it; he accepts an extra fix round now and then.
 - On top of an open PR (owner 2026-12-28, from chat): #835 opened 15:18, next idea shared more than two app files, waited 8 h for the merge. In the
   seven builder PRs until then 71 of about 3,980 app lines changed after opening. So a build may start on another build's PR once `ci-core` passed there,
   without a review, one level deep. Price he accepted: PR underneath thrown out → build on top wasted. `assignment.start_on` alone decides the base,
@@ -66,8 +83,7 @@ made mergeable by one agent on a free Mac. Planning, review and release stay.
   ([owner 2026-12-28, from chat](https://github.com/changelog-app/changelog/pull/810#issuecomment-8147795490): the builder may open its
   own PRs with the App's existing key, limited to pull requests).
   [Decided by factory](https://github.com/changelog-app/changelog/pull/810#issuecomment-8147795945): same author, same rules (`owner_identity.author`) for
-  authorization, review, holds, delivery, merge queue, overlap, red rounds, stall notes, Copilot assigned by hand and its
-  follow-up idea. Only a run he starts may open one. App PRs from other branches (model pins, privacy revert) keep their rules.
+  authorization, review, holds, delivery, merge queue, overlap, red rounds, stall notes. Only a run he starts may open one. App PRs from other branches (model pins, privacy revert) keep their rules.
 - Key: existing `COPILOT_GITHUB_TOKEN`. Owner checked its page on GitHub: only permission is
   Copilot Requests (read), no repositories. It can't change this repository: such a key must
   [belong to a personal account](https://docs.github.com/en/copilot/how-tos/copilot-cli/set-up-copilot-cli/authenticate-copilot-cli),
@@ -130,13 +146,13 @@ made mergeable by one agent on a free Mac. Planning, review and release stay.
   with the newest version of the branch underneath; once that is merged and gone, `main`.
 - Goal (owner 2026-12-27, from chat): "everything can be done on the cloud, without this laptop". Starting the first build: by hand, or by itself, next point.
 - Planned ideas that start by themselves (owner 2026-12-28, from chat): an open idea he filed starts on the Mac builder with his token once it
-  is planned, has no open question and nothing stops it; oldest first. Repairs of a red `main` too, next point; what else the factory files for itself stays with Copilot for now. Price he
+  is planned, has no open question and nothing stops it; oldest first. Repairs of a red `main` too, next point. Price he
   accepted: up to 5 h of a Mac and 3,000 credits per build before anyone looks. Off until the variable `MAC_BUILDER_STARTS` is `on`.
-  - His ideas never go to Copilot, switch on or off, build failed or not. So `factory:parked` means "waits on a concrete condition" again; before,
+  - `factory:parked` means "waits on a concrete condition" again; before,
     his ideas carried it to keep Copilot away. It stops the first start by itself, not a build that began or its PR: there the PR's own labels count.
-  - Same choice (`assignment.select`), same evidence, read again in `assign`, as for Copilot: unedited idea and plan, one receipt for a decision, no
+  - Chosen in `assignment.select`, evidence read again in `assign`: unedited idea and plan, one receipt for a decision, no
     `factory:parked`, `factory:rejected`, `needs:decision` or open design round, no open native `blocked_by` but the idea it can start on top of, never assigned to Copilot before. Also no
-    `factory:halt` on any open issue or PR. Overlap by the builder's rule above. Takes no Copilot seat. A plan without an app source file waits
+    `factory:halt` on any open issue or PR. Overlap by the rule above. A plan without an app source file waits
     only while other app work runs, as before.
   - One build by itself per idea. Known from GitHub's run list, every page since the idea was filed: any run on `main` that names it ends that,
     however it ended. Failed = `failure`; `builder stuck`, out of time or credits = `success` without a PR; cancelled by him = `cancelled`; PR closed
@@ -149,7 +165,7 @@ made mergeable by one agent on a free Mac. Planning, review and release stay.
     last hour, run list unchanged. From then on it is like a build he started: lost Mac → started again; a halt, a closed or edited idea
     doesn't end it, cancelling the run does.
 - Repairs of a red `main` (owner 2026-12-29, first point; details decided by factory). Idea the factory App filed because `main` is red → Mac
-  builder, never Copilot. Same plan, start, overlap rule for `factory:unblocker`, fix rounds, scans and review as his ideas. One rule,
+  builder. Same plan, start, overlap rule for `factory:unblocker`, fix rounds, scans and review as his ideas. One rule,
   `assignment.failing`, for the automatic choice, a start by hand, both looks of `brief` and each fix round. No Mac unless all of it holds:
 
   | Proof | Else |
@@ -209,14 +225,14 @@ made mergeable by one agent on a free Mac. Planning, review and release stay.
   round tests the merge anyway. Tried on #780's real conflict (2026-12-28, no Mac): same two files, 16 s.
 - Fix rounds that start by themselves (owner 2026-12-28, from chat): allowed after a must-fix, a failed check or a conflict, at most two
   per PR, never under `factory:halt` or `factory:parked`, started with his token. Off until one round started by hand has worked:
-  only repository variable `MAC_BUILDER_FIXES` = `on` turns it on. Controller job `repair` starts it on the wakes Copilot's PRs use, once per
+  only repository variable `MAC_BUILDER_FIXES` = `on` turns it on. Controller job `repair` starts it on CI ends, review ends and sweeps, once per
   version, next to other builder runs but never one of its own idea, not during a review or `ci-core`, not for a failure held as infra, flake or main's own. Bot note on the PR first, then the start: a failed
   start costs a round and the PR says so, also one GitHub didn't confirm in time. An edited note still counts. Someone pushes between note and start → that run fixes the newer version,
   which may get the second round too; never more than two. `start` checks everything again. `factory:parked` on the idea only stops a first
   start by itself and doesn't count here; on the PR it does, like every other stop label. `factory:halt` counts wherever it sits, on any open issue or PR,
   as for all work the factory starts itself. A build he starts by hand only looks at its own idea and PR.
   Decided by factory (2026-12-28): conflict alone → existing `@copilot` merge request instead, counted as a round. No Mac for it, the PR's
-  round runs the merge's unit tests, `main`'s full suite its screens. After two rounds the PR waits for a person, the 4 h stall note points at it.
+  round runs the merge's unit tests, `main`'s full suite its screens. After two rounds the PR waits for a person and says so (`Held:`).
 - No Mac at all: GitHub sometimes drops the job after 15 min before any step ("not acquired by Runner"; 2 of 4 starts in the night to
   2026-12-28). Owner 2026-12-28, from chat: the factory may start a build of his again then, with his token, at most five times per run,
   within 24 h of his start, never under `factory:halt`, not a fix round. Controller job `builder-restart`, on the end of a builder run and later wakes.
