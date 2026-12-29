@@ -635,7 +635,8 @@ class UpcomingTests(unittest.TestCase):
         rows = [{"user": user, "body": body, "created_at": at} for user, body, at in (
             (self.OWNER, "Cause: the text is too long.", "1"), ({"login": "someone", "id": 5}, "Do this instead.", "2"),
             (self.BOT, "Bot line.", "3"), (None, "Deleted account.", "4"), (self.OWNER, "/replan", "5"),
-            (self.OWNER, "Posted for him. <!-- factory-x:v1 -->", "6"), (self.OWNER, "No longer parked.", "7"))]
+            (self.OWNER, "Posted for him. <!-- factory-x:v1 -->", "6"), (self.OWNER, "No longer parked.", "7"),
+            (self.OWNER, "Coordinator: on hold.", "8"))]
         said = "1:\nCause: the text is too long.\n\n7:\nNo longer parked."
         red, normal = {"number": 1, "user": {"id": upcoming.APP_ID}, "labels": [], "body": "<!-- factory-main-red:"}, {
             "number": 1, "user": self.OWNER, "labels": [], "body": "<!-- factory-main-red:"}

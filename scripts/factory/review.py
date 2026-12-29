@@ -79,6 +79,11 @@ def bot(c):
     return (c.get("user") or {}).get("id") == BOT_ID and c["created_at"] == c["updated_at"]
 
 
+def decides(c):
+    """A comment of the owner's account on an idea: his word, or a factory call. Notes the coordinator signs are neither."""
+    return is_owner(c.get("user") or {}) and (c["body"].startswith("Decided by factory: ") or not COORDINATOR.search(c["body"]))
+
+
 # One entry per issue; its text runs on over directly following lines, up to a blank one.
 DELIVERY = re.compile(r"\nDelivery:\n+((?:- #[1-9]\d*: (?:complete|partial|inconclusive)\b[^\n]*(?:\n(?!- #)[^\n]*\S[^\n]*)*(?:\n\s*|$))+"
                       r"|- none[ \t]*(?:\n|$))")
@@ -584,14 +589,13 @@ def collect():
         receipts = [c["body"] for c in rows if bot(c) and c["body"].startswith(("Recorded your choice", "Recorded your answer"))]
         if receipts:
             decisions.append(prefix + receipts[-1].split("\n\n<!--", 1)[0][:2_000])
-        # #631 (coordinator 2026-12-24): the owner's own unedited comments on the idea after its plan decide too, and so
-        # do factory calls made there, by the bot or signed by the coordinator.
+        # #631 (coordinator 2026-12-24): the owner's own unedited comments on the idea decide too, and so do factory calls made
+        # there, by the bot or signed by the coordinator. Those before the plan went into it (`upcoming.own`), also against the issue.
         for c in rows if len(plans) == 1 else ():
-            mine = is_owner(c.get("user") or {})
-            called = (mine or bot(c)) and c["body"].startswith("Decided by factory: ")
-            if (c["created_at"] == c["updated_at"] and c["created_at"] > plans[0]["created_at"]
-                    and (called or mine and not COORDINATOR.search(c["body"]))):
-                decisions.append(f"{prefix}{'Factory decision' if called else 'Owner comment'} after the plan "
+            called = c["body"].startswith("Decided by factory: ")
+            if c["created_at"] == c["updated_at"] and (decides(c) or called and bot(c)):
+                when = "after" if c["created_at"] > plans[0]["created_at"] else "before"
+                decisions.append(f"{prefix}{'Factory decision' if called else 'Owner comment'} {when} the plan "
                                  f"({c['html_url']}):\n\n" + quoted(c["body"]))
     root = Path(__file__).resolve().parents[2]  # This checkout of main.
     plan = "\n\n".join(found) or ("No linked plan found. Judge the diff against the pull request description and these "
