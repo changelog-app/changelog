@@ -412,7 +412,7 @@ class MacBuilderTests(unittest.TestCase):
                     self.assertEqual((missing(), refused(mine, *old), missing()), ([mine, "build"], old, []))
                 # `main`'s new test, renamed after the merge: still old. A comment is no call.
                 write(QuickLogUITests__Main=swift("testAgain").replace("Again", "FromMain", 2).replace("testFromMain", "testAgain"),
-                      QuickLogUITests__Moved=swift("testNamed").replace("    try", "    // Like testToday(), but\n    try"))
+                      QuickLogUITests__Moved=swift("testNamed").replace("    try", "    // Like testToday(), but\n    try /* not testTrends() */ again() // As testTimeline().\n    try"))
                 self.assertEqual(refused("Shots/testAgain", "Shots/testNamed"), ["Shots/testAgain"])
                 subprocess.run([*git, "checkout", "-q", "QuickLogUITests/Main.swift"], check=True)
                 mac_builder.update(old={})

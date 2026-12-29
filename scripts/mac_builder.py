@@ -866,7 +866,8 @@ def may_run(names, does=""):
     """Old screen tests run only on `main`, twice a day (owner 2026-12-29, ADR 0025). `does`: what a look runs, it may not call one either."""
     known, own, failed = screen_tests(), added(), load().get("failed")
     does += "\n".join(line for name in own & {*names} for line in known[name][1])
-    called = [name for name in known if name not in own and re.search(rf"(?m)^(?!\s*//).*\b{name.split('/')[1]}\(", does)]
+    does = re.sub(r"(?s)/\*.*?\*/|//[^\n]*", "", does)
+    called = [name for name in known if name not in own and re.search(rf"\b{name.split('/')[1]}\(", does)]
     fine = own | {*(failed or ())}
     if BOARDS in names and failed is None:  # For this change, or the pull request it fixes. A repair of `main` runs what failed there.
         pull = ROOT / "pull.diff"

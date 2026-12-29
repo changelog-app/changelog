@@ -556,6 +556,17 @@ class AssignmentTests(unittest.TestCase):
                 self.assertEqual(why(**case), (key, ""))
                 # A fix round works on what the repair's own pull request left: only an edit, or a job that passed again, ends it.
                 self.assertEqual(why(fix=True, **case)[0], key if key in ("changed", "gone") else "")
+        for log, more in (("", ""), (self.error, "- build, App/Today.swift:24: 'x' is inaccessible\n")):  # A time limit. Or it didn't compile.
+            read, item = self.broken_main(log=log, notes=["QuickLogUITests/A.swift"], listed="T.testA, T.testH")
+            asked, github = [], autonomy.api
+
+            def api(path):
+                asked.append(path)
+                return [] if "/annotations" in path and sum("/annotations" in old for old in asked) == 1 else github(path)
+            with self.subTest("a fix round while the newest run names no test", log=log), patch.object(autonomy, "api", side_effect=api):
+                self.assertEqual(a.failing(read, item, ALLOWED, fix=True),
+                                 ("", more + "- build: Tests failed: T.testA, T.testH.\n- build, QuickLogUITests/A.swift:4: T.testA failed"))
+            self.assertIn(f"/actions/runs/{canary.main_red(item)[1]}/jobs", asked[-2])
         with self.subTest("time limit"):  # #757: red, but no test failed.
             read, item = self.broken_main(job="cancelled", log=self.error)
             with patch.object(autonomy, "verdicts", return_value={"build": True}):
