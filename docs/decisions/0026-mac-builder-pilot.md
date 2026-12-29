@@ -61,9 +61,17 @@ made mergeable by one agent on a free Mac. Planning, review and release stay.
 - Only necessary tests, each once (owner 2026-12-28, from chat). `builder unit CLASS...`: classes for this change, every changed or
   new one among them, or `builder done` refuses. Rest: `ci-ios-test` runs all of `CoreAppTests` in each PR round that touches the
   app, before merge; the two widget drawing suites when what they draw changed (`ci_paths.LAYOUT`). Tests outside a class (three Core
-  files) can't be named: `ci-core` runs them, no Mac. `unit` and `ui` lint first and stop if it fails. Why: run
+  files) can't be named: `ci-core` runs them, no Mac. `unit` and `ui` lint first and stop if it fails. `ui` refuses the whole QA tour: 30 min
+  until the limit in run 52399815783, proves nothing for the PR. Why: run
   [52320446090](https://github.com/changelog-app/changelog/actions/runs/52320446090) (69 min) ran all unit tests three times, 28 min
   without builds; its two changed classes take about a second. One lint error voided 18 min of passed tests.
+- One pass, little Mac time (owner 2026-12-28, from chat). #823, #835 and #836 needed four fix rounds, each about 2 h with the wait for a Mac. So, details
+  decided by factory: `Packages/Core` changed → `unit` adds every Core class, 65 s on the Mac (#835: a test nobody had named broke). `lint` runs each
+  Python test that reads files a builder changes and passes on macOS; `builder done` wants it for the docs' last version too (#836: a ticked
+  `docs/PRODUCT.md` item without its QA area, red only on Linux). Agent names pictures for every place that looks different (#823, #835: entry editor).
+  No check for that in `builder done`: by the picture lists' `paths` it would have asked for 3 of 4 areas in #823 and 7 of 11 in #835; the review
+  wanted one in each. An edit voids only the proofs that read the file: a UI test's `ui`, a unit test's `unit`, texts, mockups and picture lists
+  neither, `lint` always. A fix that only takes a picture needs no unit test. In #836 a new `minutes` value cost a second 14 min proof.
 - Two PRs, each with a passed iPhone round, can break `main` together without a text conflict: merge queue has no Mac job. Its `ci-core` tests
   Core on the merged result; the TestFlight job compiles the app after each app merge; the rest (app unit tests, screens) shows in `main`'s full
   suite, every 12 h in drain mode, up to 18 h with Macs busy. Red opens a fix idea; a build may reach TestFlight before. No Mac time added.

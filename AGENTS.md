@@ -40,8 +40,10 @@ information, secrets or private fixtures. Keep Core independent of UI and
 backend frameworks. Test affected behavior. Run applicable checks; never
 claim unrun checks passed. Prefer a unit test. New UI test or `QATour/` step →
 PR names the serious failure only it catches (owner 2026-12-25, UI tests cut;
-[ADR 0025](docs/decisions/0025-ui-test-budget.md)). New screen → `shoot` it
-in the UI test that already opens its area; no new launch.
+[ADR 0025](docs/decisions/0025-ui-test-budget.md)). Exempt: a test that only
+takes an idea's pictures. They go in a short test of the idea's own: own launch,
+own list, ≤4 min. List: new `area` with the idea's new files as `paths`; no new
+file → the screen's `area`, no `paths`.
 UI test → its area's `scripts/screenshot-sets/<area>.json` (`tests`, `minutes`,
 picture names; one picture-taking test per set). Screen file → `paths` of its
 own area, not of all that picture it (shared Today files: two). PR rounds run touched areas,

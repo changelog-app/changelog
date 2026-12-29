@@ -114,8 +114,10 @@ class MacBuilderTests(unittest.TestCase):
                 (app / path).mkdir(parents=True)
             (app / "AppTests/Volumes.swift").write_text("@Suite(.serialized)\nstruct VolumeTests {\n}\n#if DEBUG\n  extension RingTests {\n// struct OldTests\n")
             (root / "look.swift").touch()
+            (app / "Packages/Core/Tests").mkdir(parents=True)
+            (app / "Packages/Core/Tests/Sync.swift").write_text("struct SyncTests {\n}\n")
 
-            def proven(command, *names, linted="old", failing="", **counts):
+            def proven(command, *names, linted="old", failing="", changed=(), **counts):
                 ran.clear()
                 mac_builder.update(passed={"lint": linted}, phone="phone")
 
@@ -124,16 +126,21 @@ class MacBuilderTests(unittest.TestCase):
                     if command[0] == failing:
                         raise SystemExit(1)
                 with contextlib.suppress(SystemExit), contextlib.redirect_stdout(io.StringIO()), mock.patch.multiple(
-                        mac_builder, ROOT=root, APP=app, SAVE=root, sh=run, tree=lambda: "now",
-                        read=lambda *command, **_: "AppTests/Volumes.swift\nAppTests/Gone.swift" if command[0] == "git" else json.dumps({"passedTests": 1} | counts)):
+                        mac_builder, ROOT=root, APP=app, SAVE=root, sh=run, tree=lambda *_: "now", changed=lambda: changed,
+                        read=lambda *command, **_: "AppTests/Volumes.swift\nAppTests/Gone.swift\nPackages/Core/Tests/Sync.swift" if command[0] == "git" else json.dumps({"passedTests": 1} | counts)):
                     command(*names)
                 return [name for name, mark in mac_builder.load()["passed"].items() if mark == "now"]
             with mock.patch.multiple(mac_builder, ROOT=root, STATE=root / "state.json"):
-                for names in ([], ["Timeline"], ["A", "A/testB"]):
+                for names in ([], ["Timeline"], ["A", "A/testB"], ["A/testB", "QATour/QATourTests/testTour"]):
                     self.assertEqual((proven(mac_builder.ui, *names), ran), ([], []))
                 self.assertEqual(proven(mac_builder.ui, "A/testB", passedTests=0), ["lint"])
                 self.assertEqual(proven(mac_builder.ui, "A/testB"), ["lint", "ui"])
                 self.assertLess(ran.index("QuickLogUITests"), ran.index("swiftlint"))  # As in ci-core.
+                python = [part for part in ran if str(part).startswith("tests.")]
+                self.assertIn("tests.test_agent_qa", python)  # #836: it reads docs/PRODUCT.md, and only Linux ran it.
+                loader = unittest.TestLoader()
+                loader.loadTestsFromNames(python)
+                self.assertEqual(loader.errors, [])
                 self.assertLess(ran.index("swiftlint"), ran.index("build-for-testing"))
                 self.assertLess(ran.index("build-for-testing"), ran.index("test-without-building"))
                 self.assertIn("-only-testing:QuickLogUITests/A/testB", ran)
@@ -146,6 +153,10 @@ class MacBuilderTests(unittest.TestCase):
                     self.assertEqual((proven(mac_builder.unit, *names), ran), ([], []))
                 self.assertEqual(proven(mac_builder.unit, "VolumeTests", "RingTests", passedTests=1, expectedFailures=1), ["lint", "unit", "VolumeTests", "RingTests"])
                 self.assertEqual([part for part in ran if str(part).startswith("-only-")], ["-only-testing:CoreAppTests/VolumeTests", "-only-testing:CoreAppTests/RingTests"] * 2)
+                # #835: a Core test nobody had named broke.
+                self.assertEqual(proven(mac_builder.unit, "VolumeTests", passedTests=2, changed=["App/A.swift", "Packages/Core/Sources/A.swift"]),
+                                 ["lint", "unit", "SyncTests", "VolumeTests"])
+                self.assertIn("-only-testing:CoreAppTests/SyncTests", ran)
                 for command, name in ((mac_builder.unit, "VolumeTests"), (mac_builder.ui, "A/testB")):
                     self.assertEqual((proven(command, name, failing="swiftlint"), "xcodebuild" in ran), ([], False))  # Before anything is built.
                     self.assertIn("lint", proven(command, name, linted="now"))
@@ -214,6 +225,34 @@ class MacBuilderTests(unittest.TestCase):
                 mac_builder.stuck("no way")
                 self.assertEqual(result("new"), "done=false")
             self.assertIn("what I tried", (root / "summary").read_text())
+
+    def test_an_edit_voids_only_the_proofs_that_read_the_file(self):
+        with tempfile.TemporaryDirectory() as folder, contextlib.redirect_stdout(io.StringIO()):
+            root, app = Path(folder), Path(folder) / "app"
+            subprocess.run(["git", "init", "-q", app], check=True)
+            subprocess.run(["git", "-C", app, "-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "-q", "--allow-empty", "-m", "base"], check=True)
+            (root / "pull-request.md").write_text(f"{TITLE}\n\n{TEXT}\n")
+            (app / "App").mkdir()
+            (app / "App/View.swift").write_text("one")
+            with mock.patch.multiple(mac_builder, ROOT=root, APP=app, SAVE=root, STATE=root / "state.json"):
+                for path, void in (("docs/PRODUCT.md", "lint"), ("docs/design/mockups/a.png", "lint"),
+                                   ("docs/design/pebble-tokens.json", "lint, unit, ui"),  # The unit tests read it.
+                                   ("README.md", "lint"), ("scripts/screenshot-sets/a.json", "lint"),
+                                   ("QuickLogUITests/A.swift", "lint, ui"), ("QATour/A.swift", "lint, ui"), ("AppTests/A.swift", "lint, unit"),
+                                   ("Packages/Core/Tests/A.swift", "lint, unit"), ("App/A.swift", "lint, unit, ui")):
+                    mac_builder.update(issue="7", pull="", merge="", passed={proof: mac_builder.tree(proof) for proof in ("lint", "unit", "ui")})
+                    mac_builder.done()
+                    (app / path).parent.mkdir(parents=True, exist_ok=True)
+                    (app / path).write_text("two")
+                    with self.subTest(path=path), self.assertRaisesRegex(SystemExit, f"current code: {void}\\."):
+                        mac_builder.done()
+                # Only a UI test or a list changed, like a picture the review misses: that test has to run, no unit test.
+                for command in (["reset", "-q"], ["clean", "-qfd", "-e", "QuickLogUITests", "-e", "scripts"]):
+                    subprocess.run(["git", "-C", app, *command], check=True)
+                for merge, missing in (("", "lint, ui"), ("a" * 40, "lint, unit, ui")):
+                    mac_builder.update(merge=merge, passed={})
+                    with self.assertRaisesRegex(SystemExit, f"current code: {missing}\\."):
+                        mac_builder.done()
 
     def test_the_agent_sees_pictures_and_errors_or_else_how_a_failed_command_ended(self):
         noise = "error: the following command failed with exit code 0 but produced no further output"
@@ -596,7 +635,7 @@ class MacBuilderTests(unittest.TestCase):
                     mock.patch.dict("os.environ", env), contextlib.redirect_stdout(io.StringIO()):
                 mac_builder.checkout()
                 self.assertEqual((root / "app/A.swift").read_text(), "idea")  # Deleted on `main`, kept until the agent decides.
-                mark = mac_builder.tree()
+                mark = mac_builder.tree("lint")
                 mac_builder.update(issue="722", pull="8", base=base, merge=main, passed={"unit": mark, "lint": mark})
                 (root / "fix.md").write_text("fix(widget): keep the file")
                 mac_builder.done()

@@ -1010,6 +1010,8 @@ arguments` too; #602). A multi-line thrown error keeps its first line plus `Subt
 SpringBoard icons (#585: "Could not place small" named no cause; the widget's labels did). UI test classes extend
 `EvidenceTestCase`: on a failure it attaches the screenshot and UI tree (`ci-ios-failure`) and appends
 "Visible: <first 25 labels>" to the assertion; stalled accessibility (UI query timeout) → screenshot only.
+`ci-core` runs `swift test` and the Python tests through it too, no fast fail: one annotation per failed test, first 7 (#835: a fix
+run's brief said only "Process completed with exit code 1"). A compile, lint or Ruby error still shows only in the log.
 `ci-ios-test` runs CoreAppTests alone first, same build,
 boot and retry: a red unit pass, Swift Testing included, ends a fast-fail shard in minutes (throughput review 2026-12-21 item 3;
 run 50705471833 printed one at 01:31, UI tests ran to 02:03). Drop the split if green overhead beats the catches.

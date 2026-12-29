@@ -51,7 +51,12 @@ feature (#509, #531, #549, #557, #585, #631). Main's full suite: 14 runs, none.
   card's drawing, text or buttons changed. Same job name: a red one on a PR's newest version still holds
   the merge and gets a repair request; no red round, no diagnosis (only `ci.yml` runs count for those).
 - Prefer a unit test. New UI test or `QATour/` step → PR names the serious failure
-  only it catches. New screen joins the test that opens its area.
+  only it catches.
+- An idea's pictures: a short test of their own, own launch, own list in `scripts/screenshot-sets/`, ≤4 min; needs no serious failure named.
+  Decided by factory (2026-12-28). Before: new screen joined the test that opens its area, which saved Mac time while every PR round ran
+  screen tests. The builder runs its own now: in #836 `testTimeline` took 12 min twice, about 2.5 of each about the idea. Copilot's PRs still run
+  their areas: a new area with its own `paths` runs instead of the long one. An older test runs in a build only if the idea had to edit it.
+  Price: main's full suite grows. Planned 62 of 75 min per Mac: room for 6 lists of 4 min, then merge or drop some.
 
 ## Numbers for "own areas only"
 68 PRs replayed (12-18 to 12-26), minutes estimated from CI times after #753:

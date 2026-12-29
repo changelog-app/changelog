@@ -267,6 +267,11 @@ class RepairTests(unittest.TestCase):
         self.assertNotIn("exit code", text)
         self.assertTrue(text.endswith("These are all failed tests of these jobs. Fix them all in one push."), text)
         full = notes[6]
+        core = {"id": 7, "name": "ci-core"}  # It stops at its first red command, so the names it gives are no full list.
+        for named, end in (("", "Fix them all in one push."), ("SyncFixtureTests", "so later tests may fail too.")):
+            notes[7] = [note("Process completed with exit code 1."), *[note("wrong", named)] * bool(named)]
+            with patch.dict(self.worker, api_pages=lambda _: [{"check_runs": [failed | core, failed | {"id": 6, "name": "ci-ios-screens"}]}]):
+                self.assertTrue(self.worker["detail"](REPO, HEAD, None).endswith(end), named)
         for short in ([note("Fast fail: ci-ios-test failed first; this shard stopped.")], full[2:],  # Stopped; no list.
                       [*full, note("A test run ended early (exit 1), so later tests did not run; this shard stopped.")]):
             notes[6] = short

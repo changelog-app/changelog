@@ -219,7 +219,8 @@ extension XCUIApplication {
                                   (shared, text)):
                 (Path(directory) / name).parent.mkdir(exist_ok=True)
                 (Path(directory) / name).write_text(content)
-            areas = lambda **more: ci_paths.areas(self.changed(shared, **more))  # noqa: E731
+            sets = {key: own | {"minutes": 1 if own["area"] == "DayLine" else 9} for key, own in ci_paths.registry().items()}
+            areas = lambda **more: ci_paths.areas(self.changed(shared, **more), sets=sets)  # noqa: E731
             self.assertEqual(ci_paths.areas(self.changed("App/New.swift")), {"Today"})
             self.assertEqual(ci_paths.areas(self.changed("App/NewClient.swift")), set())
             # Its own test; a helper's area, through another helper too, the shortest of several; Today without a picture. A
@@ -273,7 +274,9 @@ extension XCUIApplication {
             path = f"QuickLogUITests/{name}.swift"
             text = (ROOT / path).read_text(encoding="utf-8")
             line = next(n for n, row in enumerate(text.splitlines(), 1) if code in row)
-            found = ci_paths.areas(self.changed(path, **self.edit(text, line)))
+            # Beside two short areas that never use it. Not every list: an idea's own picture test may use it too, and be shorter.
+            sets = {key: own for key, own in ci_paths.registry().items() if own["area"] in {*areas, "DayLine", "Practice"}}
+            found = ci_paths.areas(self.changed(path, **self.edit(text, line)), sets=sets)
             self.assertLessEqual(found, areas, code)
             self.assertEqual(len(found - {"WidgetEditor"}), 1, code)  # The editor brings the boards.
 
@@ -379,7 +382,8 @@ extension XCUIApplication {
         areas, _, kept = self.later_round(timeline + erase, timeline + erase, erase)
         self.assertEqual(areas, {"Settings"})
         self.assertIn("timeline-light-1", kept)
-        self.assertFalse({name for name in kept if name.startswith("settings-")})  # Retaken: never the old one.
+        own = {name for own in ci_paths.registry().values() if own["area"] == "Settings" for name in own.get("light", []) + own.get("dark", [])}
+        self.assertFalse(kept & own)  # Retaken: never the old one.
         # `main` merged in, other files only: nothing to test again. The Mac still builds and runs the unit tests.
         areas, out, kept = self.later_round(timeline + erase, timeline + erase, other)
         self.assertEqual((areas, out["skip"], out["test_areas"], out["layout"]), (set(), "false", "none", "false"))
