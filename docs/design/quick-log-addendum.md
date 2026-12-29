@@ -28,8 +28,8 @@ Extends [`pebble-spec.md`](pebble-spec.md), [`pump-addendum.md`](pump-addendum.m
 | D7 | Time ring on by default, with a switch in Settings (settings §8) | owner, chat 2026-12-19 |
 | D8 | Sheets: a WHEN **stepper**. Not chosen: a pill row, a segmented control | owner, chat 2026-12-19 |
 | D9 | Hidden buttons: rows keep their place; a hidden button's row partner spans the row, so a Stop never moves. Not chosen: refill in order, one row of tiles | owner, chat 2026-12-19 |
-| D10 | "+" in Today's toolbar; Timeline "Add entry" opens the same picker. Not chosen: a slot among the log buttons, a floating button | owner, chat 2026-12-19 |
-| D11 | Hiding a button removes it from Today's log buttons and the Quick log widget's Settings defaults. Timeline, "+" and Siri log every kind | owner, chat 2026-12-19; widget slots in [§5.4](#54-quick-log-widget-widgets-addendum-6) |
+| D10 | "+" in Today's toolbar, at every scroll depth. Not chosen: a slot among the log buttons, a floating button | owner, chat 2026-12-19 |
+| D11 | Hiding a button removes it from Today's log buttons and the Quick log widget's Settings defaults. "+" and Siri log every kind | owner, chat 2026-12-19; widget slots in [§5.4](#54-quick-log-widget-widgets-addendum-6) |
 | D12 | Rings, not floating circles: a band with notches; ring 2 concentric outside ring 1 | owner, chat 2026-12-19 |
 | D13 | Log sheets sized to content; Log sits right under the content | owner, chat 2026-12-19 |
 | D14 | Settings › Time shortcuts feed the radial time ring only. The sheet stepper steps 5 min | derived from owner's P3 pick, chat 2026-12-19 |
@@ -177,7 +177,7 @@ func point(_ o: CGPoint, _ r: CGFloat, _ deg: Double) -> CGPoint {
 ### 3.8 After a save on Today: banner with Undo and Edit
 
 - Same banner after ring, sheet and Stop: bottle, diaper, nursing start and stop, past feed, pump. Chosen by entry kind, not by ring use.
-- Everything else keeps the plain line: edits, removals, side switches, pump amounts, growth, notes, and all saves shown on Timeline.
+- Everything else keeps the plain line: edits, removals, side switches, pump amounts, growth, notes, and all saves shown on Trends. There a stop keeps its plain Undo.
 - Saved banner (§11), 8 s (as Undo stop, pump §4). Title + detail, then raised 44 pt capsules "Undo" and "Edit".
 - No storage wording (#446): "Wet diaper saved", "At 2:26 PM, 15min ago". "Ago" is fixed when the save confirms.
 - **Undo:** removes the new entry by its ID (section 7). Stops keep `stopUndone`: the feed runs again. A past feed goes as a whole.
@@ -245,7 +245,7 @@ Same shell as the amount stepper (pump §9). Sheet mockups predate D21 and still
 - Running nursing: tap stops at once.
 - VoiceOver hint per button: "Opens the bottle drawer", "Opens the diaper drawer", "Opens the nursing drawer", "Opens the pump drawer".
 - Diaper tile glyphs: Wet has a drop; Dirty has a dot; Mixed has a left dot and a right drop.
-- Nursing tiles and Today's last-nursing row share glyphs. Left and Right fill their half; Both fills the circle; no side leaves it hollow.
+- Nursing tile glyphs: Left and Right fill their half; Both fills the circle; no side leaves it hollow.
 
 ## 5. Hidden log buttons
 
@@ -306,7 +306,6 @@ The stacked rows (§15) drop hidden kinds; order unchanged. Pinned Stops follow 
   - 3 × 2 raised tiles, 104 tall, radius 28, gap 12: Bottle, Diaper, Nursing / Pump, Growth, Note. Glyph 32 `logButtonGlyph` above `headline`.
   - Every kind, hidden or not (D11).
   - Bottle → Bottle sheet; Diaper, Nursing, Pump → their sheets (4.2); Growth → `GrowthEntrySheet`; Note → `EntryEditor(creatingNoteIn:)`.
-- **Timeline:** "Add entry" (`addEntry`) opens the same picker.
 - VoiceOver: "Log", hint "Choose what to log". Tiles read "Bottle", "Diaper", and so on.
 
 ## 7. Data each action writes

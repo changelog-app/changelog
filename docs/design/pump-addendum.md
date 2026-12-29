@@ -53,7 +53,7 @@ Behavior:
 
 - **Nursing card:** unchanged, including its Switch pill.
 - **Idle:** the "Last feed" card is unchanged. It shows nursing or bottle, never pump.
-- **Tray:** the latest Nursing, Bottle, Pump and Diaper entries in that order, minus any kind shown in a card above:
+- **Tray:** gone since the [one main screen](main-screen-addendum.md), which shows only the last diaper. Before: the latest Nursing, Bottle, Pump and Diaper entries in that order, minus any kind shown in a card above:
   - 3 rows, nursing or idle.
   - Fewer if a kind has no entries yet.
   - Pump row title: "Pump, 110 mL, 15min". Subtitle: "1h 6min ago, by you", measured from the end time (owner chat, 2026-12-21).
@@ -66,13 +66,17 @@ Behavior:
 - **Undo stop:** a mistaken Stop must be reversible.
   - After Stop nursing, the saved banner gets a trailing raised capsule "Undo" (`arrow.uturn.backward`, 44 tall). With Undo present, the banner stays 8 s instead of 4.
   - Undo reopens the same session (same start ID, timer continues from the original start), closes the banner, and fires `.success` after the commit. VoiceOver announces "Nursing resumed".
-  - After the banner is gone, fix mistakes in the Timeline editor.
+  - After the banner is gone, fix mistakes in the entry's editor.
 - **Stale or duplicate stops are harmless:** each Stop carries its start ID and acts only while that session is open.
   For a known prior stop, keep the existing feedback and skip the success haptic.
   Running timers stay on the device that started them.
 - **VoiceOver:** never announce elapsed seconds on a timer.
 
 ## 5. Timeline
+
+The [main screen addendum](main-screen-addendum.md) replaces this section's running row and accessory:
+one nursing band with Switch at the top of Today, one full-width Stop nursing, no Pump beside it.
+The rest is history.
 
 - **Running row:** nursing only. Show chip, title, elapsed time and start time.
   No sync icon or text on it. Running timers never count as unsent.
@@ -109,7 +113,7 @@ Rule: **never stop a session by guessing.** Every reply comes after the save com
 
 Shared: [quick-log §4.3](quick-log-addendum.md#43-sized-to-content-d13) governs detents and primary placement. Keep the drag indicator, sheet background with light-mode grain, and 16 pt side margins.
 
-**Log mode**, title "Pump". Same sheet from Today, "+", Timeline accessory and widget:
+**Log mode**, title "Pump". Same sheet from Today, "+" and widget:
 - **Close:** a leading 44 pt glass circle with `xmark` (label "Cancel").
 - **Amount control:** see section 9. Starts at last pumped amount, shown in the selected unit. None yet, or over the unit's limit: "Not set".
   - Fill once, when the journal is ready. Refresh, sync, or unit switch never refills a changed or cleared amount.
@@ -120,11 +124,8 @@ Shared: [quick-log §4.3](quick-log-addendum.md#43-sized-to-content-d13) governs
 - **On commit:** dismiss, show "Pump saved, 90 mL" with Undo and Edit on Today ([quick log §3.8](quick-log-addendum.md#38-after-a-save-on-today-banner-with-undo-and-edit)), "Pump saved" elsewhere, and fire `.success`.
 - Available while nursing runs.
 
-**Add amount mode**, title "Pump", for a saved pump without one (its row on Today or Timeline):
-- **Close:** as in log mode. "Ended" with date and time above the amount.
-- **Amount control:** starts at last pumped amount, same rule as log mode.
-- **Primary:** "Add amount". Disabled (opacity 0.42) while the amount is "Not set".
-- Attaches the amount to the same pump by ID. After the commit: `.success` and "Pump amount saved".
+**Missing amount:** no sheet of its own since the [one main screen](main-screen-addendum.md) dropped the last-pump row.
+Tap the pump's entry on Today and add the amount in the editor. It attaches to the same pump by ID.
 
 ## 8. Bottle sheet
 
@@ -232,7 +233,7 @@ case pump(amount: Volume?, duration: TimeInterval?)   // event date = end time
 - **Open sessions:** nursing only on screen. An open pump start of this phone converts before load ([ARCHITECTURE](../ARCHITECTURE.md)); starting nursing while it runs is refused.
 - **Amounts** attach to the saved pump's ID, never to "the latest pump".
 - **Huckleberry import:** use the pump amount from Start Condition in its original unit. End Condition can repeat that amount; do not add it twice. Keep duration when End is present. Bottle rows map to Breast milk or Formula only when the CSV says so; otherwise there is no milk type.
-- **Local journal version:** omit caregiver attribution and sync status. Today and Timeline share the same open sessions. Show the next-feed estimate on Today when enabled.
+- **Local journal version:** omit caregiver attribution and sync status. Show the next-feed estimate on Today when enabled.
 
 ## Files
 

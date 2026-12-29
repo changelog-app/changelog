@@ -53,6 +53,9 @@ private struct LocalJournalRoot: View {
 
   private var journal: some View {
     PebbleRoot(runtime: .shared)
+      #if DEBUG && targetEnvironment(simulator)
+        .modifier(QASmallPhone())
+      #endif
       .task(id: scenePhase) {
         guard scenePhase == .active else { return }
         SnapshotPublisher.live.clearConfirmation()
@@ -62,8 +65,6 @@ private struct LocalJournalRoot: View {
 }
 
 struct PebbleRoot: View {
-  private enum Page { case today, timeline, trends }
-
   @State private var runtime: PracticePushRuntime
   private var store: QuickLogStore { runtime.store }
   private var caregiverFlow: CaregiverFlow? { runtime.flow }
@@ -71,7 +72,8 @@ struct PebbleRoot: View {
   @Environment(\.colorScheme) private var colorScheme
   @Environment(\.scenePhase) private var scenePhase
   @Environment(\.dynamicTypeSize) private var systemTypeSize
-  @State private var page: Page = .today
+  @State private var routing = MainScreenRouting()
+  @State private var clearance = ListClearance()
   @State private var radial = RadialInteraction()
   @State private var stopAccessibilityFocus = StopAccessibilityFocus()
   @State private var account = AccountHolder()
@@ -113,7 +115,6 @@ struct PebbleRoot: View {
   }
 
   private var journal: some View {
-    @Bindable var store = store
     let openToday = NotificationCenter.default.publisher(for: OpenTodayForTimerIntent.notification)
     return TimelineView(.everyMinute) { context in
       #if DEBUG && targetEnvironment(simulator)
@@ -126,41 +127,33 @@ struct PebbleRoot: View {
       let preferredScheme = PebbleMode.preferredScheme(hour: hour)
       let mode: PebbleMode = (preferredScheme ?? colorScheme) == .dark ? .dark : .light
       let palette = Pebble.palette(for: mode)
-      let nativeAccessoryEnabled = !typeSize.isAccessibilitySize && showsAccessory
-      TabView(selection: $page) {
-        Tab("Today", systemImage: "clock", value: Page.today) {
+      TabView(selection: Binding(get: { routing.page }, set: { routing.select($0) })) {
+        Tab("Today", systemImage: "clock", value: MainPage.today) {
           navigation(palette) {
-            QuickLogView(store: store, account: account, now: now, radial: radial)
+            withPinnedStop(includesSwitch: true) {
+              QuickLogView(
+                store: store, account: account, now: now, radial: radial, routing: routing,
+                clearance: clearance)
+            }
+            .radialHost(radial)
           }
-          .environment(\.ownsStopFocus, page == .today)
+          .environment(\.ownsStopFocus, routing.page == .today)
         }
-        Tab("Timeline", systemImage: "list.bullet", value: Page.timeline) {
-          journalNavigation(palette) {
-            TimelineScreen(store: store, now: now, account: account)
+        Tab("Trends", systemImage: "chart.bar", value: MainPage.trends) {
+          navigation(palette) {
+            withPinnedStop(includesSwitch: false) { TrendsScreen(store: store, now: now) }
           }
-          .environment(\.ownsStopFocus, page == .timeline)
+          .environment(\.ownsStopFocus, routing.page == .trends)
           .id(store.eraseGeneration)
-        }
-        Tab("Trends", systemImage: "chart.bar", value: Page.trends) {
-          journalNavigation(palette) { TrendsScreen(store: store, now: now) }
-            .environment(\.ownsStopFocus, page == .trends)
-            .id(store.eraseGeneration)
         }
       }
       .disabled(account.service?.isErasing == true)
       .tabBarMinimizeBehavior(.never)
-      // Switch the accessory, not the tab hierarchy that owns the sheets.
-      .tabViewBottomAccessory(isEnabled: nativeAccessoryEnabled) {
-        RunningFeedAccessory(store: store)
-          .environment(\.ownsStopFocus, nativeAccessoryEnabled)
-      }
+      .modifier(
+        StopAccessory(
+          store: store, routing: routing, clearance: clearance, radial: radial, typeSize: typeSize)
+      )
       .overlay { RadialOverlay(radial: radial) }
-      .sheet(item: $store.timelineSheet) { sheet in
-        switch sheet {
-        case .nursing: NursingEntrySheet(store: store)
-        case .pump: PumpEntrySheet(store: store)
-        }
-      }
       .fontDesign(.rounded)
       .tint(palette.tabSelected)
       .environment(\.pebbleMode, mode)
@@ -232,9 +225,9 @@ struct PebbleRoot: View {
       }
     }
     .onReceive(openToday) { _ in
-      page = .today
+      routing.openToday()
     }
-    .onChange(of: page, initial: true) { old, new in
+    .onChange(of: routing.page, initial: true) { old, new in
       if old != new { store.updateUndoPresentation(visible: false, assistiveTechnology: false) }
       updateUndoAccessibility()
     }
@@ -244,11 +237,7 @@ struct PebbleRoot: View {
     .onReceive(NotificationCenter.default.publisher(for: Self.switchControlStatusChanged)) { _ in
       updateUndoAccessibility()
     }
-    .onOpenURL { url in
-      if url == CareWidgetFile.todayURL {
-        NotificationCenter.default.post(name: OpenTodayForTimerIntent.notification, object: nil)
-      }
-    }
+    .onOpenURL { routing.open($0) }
     .sensoryFeedback(.success, trigger: store.savedCount)
     .sensoryFeedback(.warning, trigger: store.failedCount)
     // Bodies live in typed methods: inline, they made `body` one expression too slow to type-check under load
@@ -273,7 +262,7 @@ extension PebbleRoot {
 
   private func updateUndoAccessibility() {
     store.updateUndoPresentation(
-      visible: page != .today,
+      visible: true,
       assistiveTechnology: UIAccessibility.isVoiceOverRunning
         || UIAccessibility.isSwitchControlRunning)
   }
@@ -294,7 +283,7 @@ extension PebbleRoot {
 
   private func showSavedBanner() async {
     guard case .saved(let event) = store.banner else { return }
-    let receipt = page == .today ? store.receipt : nil
+    let receipt = routing.page == .today ? store.receipt : nil
     if scenePhase == .active {
       AccessibilityNotification.Announcement(
         receipt.map { AttributedString($0.announcement) } ?? store.savedAnnouncement(for: event)
@@ -334,20 +323,14 @@ extension PebbleRoot {
     return { try await account.erasePhone() }
   }
 
-  private var showsAccessory: Bool {
-    page != .today && store.summary?.openNursing != nil
-  }
-
-  private func journalNavigation<Content: View>(
-    _ palette: PebblePalette, @ViewBuilder content: () -> Content
+  private func withPinnedStop<Content: View>(
+    includesSwitch: Bool, @ViewBuilder content: () -> Content
   ) -> some View {
-    navigation(palette) {
-      VStack(spacing: 0) {
-        // Keep the sheet owner mounted. At standard sizes, clip outside the visible screen.
-        content().clipShape(Rectangle().inset(by: typeSize.isAccessibilitySize ? 0 : -4096))
-        if typeSize.isAccessibilitySize, showsAccessory {
-          RunningFeedAccessory(store: store).pinnedFeedTray()
-        }
+    VStack(spacing: 0) {
+      // Keep the sheet owner mounted. At standard sizes, clip outside the visible screen.
+      content().clipShape(Rectangle().inset(by: typeSize.isAccessibilitySize ? 0 : -4096))
+      if typeSize.isAccessibilitySize, store.summary?.openNursing != nil {
+        RunningFeedAccessory(store: store, includesSwitch: includesSwitch).pinnedFeedTray()
       }
     }
   }
@@ -358,7 +341,7 @@ extension PebbleRoot {
     case .staleStop(let message): return message
     case .rejected(let reason): return "Change not saved. \(reason)"
     case .unreadable: return "Can't read your journal. Reload it to keep logging."
-    case .alreadySaved: return "Already saved. You can remove this entry in Timeline."
+    case .alreadySaved: return "Already saved. You can remove this entry in Today."
     default: return nil
     }
   }

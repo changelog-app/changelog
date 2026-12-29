@@ -68,6 +68,14 @@ final class RadialInteraction {
     private let previews = QAHooks.enabled && UserDefaults.standard.bool(forKey: "qaRadialPreview")
   #endif
 
+  var isOpen: Bool {
+    #if DEBUG && targetEnvironment(simulator)
+      presentation != nil || qaPreview != nil
+    #else
+      presentation != nil
+    #endif
+  }
+
   func place(in frame: CGRect) {
     if self.frame != frame { cancel() }
     self.frame = frame
@@ -113,7 +121,8 @@ final class RadialInteraction {
     let slot = anchor.slot
     guard presentation == nil, store.phase == .ready,
       let layout = RadialLayout(
-        origin: origin, safeFrame: frame.insetBy(dx: 8, dy: 0), count: choices.count,
+        origin: origin, safeFrame: frame.union(anchor.frame).insetBy(dx: 8, dy: 0),
+        count: choices.count,
         accessibility: anchor.accessibility, stop: slot.isStop,
         timeRingEnabled: !anchor.times.isEmpty, centerMiddle: slot.offersAmounts)
     else { return }
@@ -164,7 +173,18 @@ extension EnvironmentValues {
   @Entry var radialInteraction: RadialInteraction?
 }
 
+private struct HiddenBehindRing: ViewModifier {
+  @Environment(\.radialInteraction) private var radial
+
+  func body(content: Content) -> some View {
+    content.opacity(radial?.isOpen == true ? 0 : 1)
+  }
+}
+
 extension View {
+  /// A ring's numbers and words never sit on the name of a button behind it.
+  func hiddenBehindRing() -> some View { modifier(HiddenBehindRing()) }
+
   @MainActor func radialHost(_ radial: RadialInteraction) -> some View {
     environment(\.radialInteraction, radial)
       .onGeometryChange(for: CGRect.self) {

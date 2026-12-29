@@ -21,10 +21,8 @@ final class WidgetScreenshotTests: EvidenceTestCase {
   func testQuickLogEditor() throws {
     let app = try launchOnFreshSimulator()
     let springboard = XCUIApplication(bundleIdentifier: "com.apple.springboard")
-    tapWhenEnabled(app.tabBars.buttons["Timeline"])
-    let empty = app.staticTexts["No entries yet."]
+    let empty = app.staticTexts[XCUIApplication.emptyLog]
     XCTAssertTrue(empty.waitForExistence(timeout: Self.busyTimeout))
-    tapWhenEnabled(app.tabBars.buttons["Today"])
     XCUIDevice.shared.press(.home)
 
     let rows = app.buttons.matching(identifier: "timelineRow")
@@ -38,9 +36,7 @@ final class WidgetScreenshotTests: EvidenceTestCase {
       XCTAssertTrue(save.waitForExistence(timeout: Self.busyTimeout))
       tapWhenEnabled(app.buttons["Cancel"])
       XCTAssertTrue(save.waitForNonExistence(timeout: Self.busyTimeout))
-      tapWhenEnabled(app.tabBars.buttons["Timeline"])
       XCTAssertTrue(empty.waitForExistence(timeout: Self.busyTimeout))
-      tapWhenEnabled(app.tabBars.buttons["Today"])
       XCUIDevice.shared.press(.home)
       try showHomeWidgetPage(page, on: springboard)
       XCTAssertTrue(bottle.waitForExistence(timeout: Self.busyTimeout))
@@ -50,7 +46,7 @@ final class WidgetScreenshotTests: EvidenceTestCase {
       seedJournal(app)
       tapWhenEnabled(app.buttons["stopNursing"])
       assertSaved("Feed saved", in: app)
-      tapWhenEnabled(app.tabBars.buttons["Timeline"])
+      app.showEntries()
       XCTAssertTrue(rows.firstMatch.waitForExistence(timeout: Self.busyTimeout))
       newest = rows.firstMatch.label
       XCTAssertFalse(newest.hasPrefix("Bottle"), newest)

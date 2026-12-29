@@ -44,15 +44,14 @@ extension QuickLogScreenshotTests {
     let attribution = "by Partner."
     let today = app.descendants(matching: .any).matching(identifier: "lastDiaper")
       .matching(NSPredicate(format: "label CONTAINS[c] %@", attribution)).firstMatch
-    let scroll = app.scrollViews.firstMatch
     let dock = app.buttons["logBottle"]
     XCTAssertTrue(dock.waitForExistence(timeout: 10))
     revealPracticeRow(today, in: app, dock: dock)
     XCTAssertFalse(today.label.contains("Synced"))
     XCTAssertFalse(app.buttons["offlineSync"].exists)
-    try shoot(app, scroll: scroll, named: "quick-log-light-practice")
+    try shoot(app, scroll: app.timelineList, named: "quick-log-light-practice")
 
-    app.tabBars.buttons["Timeline"].tap()
+    app.showEntries()
     let matchesPartnerUpload = NSPredicate(
       format: "label BEGINSWITH %@ AND value CONTAINS[c] %@",
       "Bottle, 120 milliliters, formula", attribution)
@@ -62,7 +61,6 @@ extension QuickLogScreenshotTests {
     let spokenValue = (timeline.value as? String ?? "").lowercased()
     XCTAssertFalse(spokenValue.contains("synced"))
     XCTAssertFalse(app.buttons["offlineSync"].exists)
-    try shoot(app, scroll: app.timelineList, named: "timeline-light-practice")
   }
 
   @MainActor

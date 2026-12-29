@@ -5,7 +5,6 @@ import UIKit
 enum QuickLogSheet: Identifiable {
   case picker, bottle, estimateDetails
   case entry(LogPicker.Kind)
-  case addAmount(UUID, TimelineEntry)
   case edit(TimelineEntry)
   case settings(focusEstimate: Bool)
 
@@ -15,7 +14,6 @@ enum QuickLogSheet: Identifiable {
     case .bottle: "bottle"
     case .estimateDetails: "estimateDetails"
     case .entry(let kind): kind.rawValue
-    case .addAmount(let target, _): target.uuidString
     case .edit(let entry): "edit-\(entry.id)"
     case .settings: "settings"
     }
@@ -26,8 +24,7 @@ extension QuickLogStore {
   func canOpen(
     _ requested: LogSheetRequest.Sheet, _ account: AccountHolder, over sheet: QuickLogSheet?
   ) -> Bool {
-    guard phase == .ready, account.service?.isErasing != true,
-      timelineSheet == nil, journal === CareJournal.shared
+    guard phase == .ready, account.service?.isErasing != true, journal === CareJournal.shared
     else { return false }
     switch sheet {
     case nil, .estimateDetails: return true
@@ -97,12 +94,19 @@ struct QuickLogActions: View {
       hint: "Opens the diaper drawer")
   }
 
-  private var nursing: some View {
-    NursingSlot(store: store) { showEntry(.nursing) }
+  @ViewBuilder private var nursing: some View {
+    if typeSize.isAccessibilitySize {
+      NursingSlot(store: store) { showEntry(.nursing) }
+    } else {
+      GridNursingSlot(store: store) { showEntry(.nursing) }
+    }
   }
 
   private var pump: some View {
-    PumpSlot(store: store) { showEntry(.pump) }
+    RadialSlotControl(
+      slot: .pump, store: store, face: SlotFace(title: "Pump", glyph: "glyph-pump"),
+      label: "Log pump", id: "logPump", primary: { showEntry(.pump) },
+      hint: "Opens the pump drawer")
   }
 }
 
@@ -155,19 +159,6 @@ struct NursingSwitchButton: View {
   }
 }
 
-struct PumpSlot: View {
-  let store: QuickLogStore
-  var accessory = false
-  let open: () -> Void
-
-  var body: some View {
-    RadialSlotControl(
-      slot: .pump, store: store,
-      face: SlotFace(title: "Pump", glyph: "glyph-pump", accessory: accessory),
-      label: "Log pump", id: "logPump", primary: open, hint: "Opens the pump drawer")
-  }
-}
-
 struct NursingSlot: View {
   let store: QuickLogStore
   var accessory = false
@@ -213,5 +204,35 @@ struct NursingSlot: View {
   private func stop(_ id: UUID) {
     let tapTime = RadialSlot.now
     Task { _ = await store.save(.nursingStop(startID: id), at: tapTime) }
+  }
+}
+
+/// The grid's Nursing or Stop nursing slot. An inert copy keeps its place while Stop is in the accessory.
+struct GridNursingSlot: View {
+  let store: QuickLogStore
+  let open: () -> Void
+  @Environment(\.listClearance) private var clearance
+  @State private var owner = UUID()
+
+  var body: some View {
+    let placement = StopPlacement(
+      nursing: store.summary?.openNursing != nil, page: .today, accessibilitySize: false,
+      slotClear: clearance?.stopSlotClear ?? true)
+    Group {
+      if placement == .accessory {
+        SlotFace(title: "Nursing", glyph: "glyph-nurse")
+          .opacity(Pebble.Size.disabledOpacity)
+          .hiddenBehindRing()
+          .accessibilityHidden(true)
+      } else {
+        NursingSlot(store: store, open: open)
+      }
+    }
+    .onGeometryChange(for: CGRect.self) {
+      $0.frame(in: .global)
+    } action: {
+      clearance?.place(slot: $0, owner: owner)
+    }
+    .onDisappear { clearance?.removeSlot(owner: owner) }
   }
 }

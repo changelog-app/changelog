@@ -6,11 +6,12 @@ struct QuickLogView: View {
   let account: AccountHolder
   let now: Date
   let radial: RadialInteraction
+  let routing: MainScreenRouting
+  let clearance: ListClearance
   @Environment(\.pebblePalette) private var palette
   @Environment(\.scenePhase) private var scenePhase
   @Environment(\.dynamicTypeSize) private var typeSize
   @Environment(\.accessibilityReduceMotion) private var reduceMotion
-  @ScaledMetric(relativeTo: .subheadline) private var bannerSlotHeight = Pebble.Size.bannerMinHeight
   @State private var sheet: QuickLogSheet?
   @State private var restoreEstimateFocus = false
   @AccessibilityFocusState private var estimateCardFocused: Bool
@@ -18,147 +19,115 @@ struct QuickLogView: View {
   var estimatePresentation = EstimatePresentation()
   var drawerSettings = LogDrawerSettings()
 
+  @State private var shortScreen = false
+
   var body: some View {
     let request = LogSheetRequest.shared
     let candidate = request.candidate(
       whenReady: scenePhase == .active && store.canOpen(request.sheet, account, over: sheet))
-    journalContent
-      .navigationTitle(
-        (6..<20).contains(Calendar.current.component(.hour, from: now)) ? "Today" : "Tonight"
-      )
-      .navigationBarTitleDisplayMode(.inline)
-      .id(store.eraseGeneration)
-      .navigationDestination(isPresented: $showCaregivers) {
-        if let flow = account.caregiverFlow { CaregiversScreen(flow: flow, store: store) }
-      }
-      .onChange(of: LogDrawerSettings.running(in: store.summary), initial: true) { _, running in
-        drawerSettings.track(running)
-      }
-      .onChange(of: scenePhase) {
-        if scenePhase == .background { radial.cancel() }
-      }
-      .onChange(of: store.eraseGeneration) {
-        radial.cancel()
-        LogSheetRequest.shared.pending = nil
-        restoreEstimateFocus = false
-        if case .settings = sheet { return }
-        sheet = nil
-      }
-      .onChange(of: canShowEstimateDetails) {
-        if !canShowEstimateDetails, case .estimateDetails = sheet { sheet = nil }
-      }
-      .onChange(of: sheet?.id) {
-        if let sheet, case .estimateDetails = sheet { return }
-        if sheet != nil { restoreEstimateFocus = false }
-      }
-      .task(id: candidate) {
-        if await request.take(candidate) { showEntry(request.sheet == .pump ? .pump : .bottle) }
-      }
-      .toolbar {
-        ToolbarItem(placement: .topBarLeading) {
-          Button {
-            sheet = .settings(focusEstimate: false)
-          } label: {
-            Label("Settings", systemImage: "gearshape")
-              .labelStyle(.iconOnly)
-          }
-          .accessibilityIdentifier("settings")
-          .accessibilityShowsLargeContentViewer { Label("Settings", systemImage: "gearshape") }
-        }
-        ToolbarItem(placement: .topBarTrailing) {
-          Button {
-            sheet = .picker
-          } label: {
-            Label("Log", systemImage: "plus")
-              .labelStyle(.iconOnly)
-              .frame(width: Pebble.Size.navButton, height: Pebble.Size.navButton)
-          }
-          .accessibilityLabel("Log")
-          .accessibilityHint("Choose what to log")
-          .accessibilityIdentifier("logAnything")
-          .accessibilityShowsLargeContentViewer { Label("Log", systemImage: "plus") }
-          .disabled(store.phase != .ready)
-        }
-      }
-      .routedLogSheet(item: $sheet, onDismiss: sheetDismissed, content: sheetContent)
-  }
-
-  private var journalContent: some View {
-    Group {
-      if typeSize.isAccessibilitySize {
-        VStack(spacing: 0) {
-          journalScroll.clipped()
-          if store.summary?.openNursing != nil {
-            RunningFeedAccessory(store: store, includesSwitch: true)
-              .pinnedFeedTray()
-          }
-        }
-      } else {
-        journalScroll
-          .safeAreaInset(edge: .bottom, spacing: Pebble.Spacing.sectionGapToday) { dock }
-          .scrollEdgeEffectStyle(.soft, for: .bottom)
-      }
+    TimelineScreen(
+      store: store, now: now, routing: routing, clearance: clearance, sheet: $sheet
+    ) { header }
+    .onGeometryChange(for: Bool.self) {
+      $0.size.height < Self.shortHeight
+    } action: {
+      shortScreen = $0
     }
-    .foregroundStyle(palette.textPrimary)
-    .radialHost(radial)
-  }
-
-  private var dock: some View {
-    actions
-      .padding(.horizontal, Pebble.Spacing.screenMargin)
-      .padding(.bottom, Pebble.Size.LogButtonGrid.aboveTabBar)
-      .fixedSize(horizontal: false, vertical: true)
-      .accessibilityElement(children: .contain)
-      .accessibilityIdentifier("logTray")
-  }
-
-  private var journalScroll: some View {
-    ScrollViewReader { scroll in
-      ScrollView { journalRows }
-        .revealNewestFailure(store, using: scroll)
+    .navigationTitle(
+      (6..<20).contains(Calendar.current.component(.hour, from: now)) ? "Today" : "Tonight"
+    )
+    .navigationBarTitleDisplayMode(.inline)
+    .id(store.eraseGeneration)
+    .navigationDestination(isPresented: $showCaregivers) {
+      if let flow = account.caregiverFlow { CaregiversScreen(flow: flow, store: store) }
     }
+    .onChange(of: showCaregivers) { _, showing in if showing { store.leaveUndoTab() } }
+    .onChange(of: routing.topRequests) { showCaregivers = false }
+    .onChange(of: LogDrawerSettings.running(in: store.summary), initial: true) { _, running in
+      drawerSettings.track(running)
+    }
+    .onChange(of: scenePhase) {
+      if scenePhase == .background { radial.cancel() }
+    }
+    .onChange(of: store.eraseGeneration) {
+      radial.cancel()
+      LogSheetRequest.shared.pending = nil
+      restoreEstimateFocus = false
+      if case .settings = sheet { return }
+      sheet = nil
+    }
+    .onChange(of: canShowEstimateDetails) {
+      if !canShowEstimateDetails, case .estimateDetails = sheet { sheet = nil }
+    }
+    .onChange(of: sheet?.id) {
+      if let sheet, case .estimateDetails = sheet { return }
+      if sheet != nil { restoreEstimateFocus = false }
+    }
+    .task(id: candidate) {
+      if await request.take(candidate) { showEntry(request.sheet == .pump ? .pump : .bottle) }
+    }
+    .modifier(
+      MainToolbar(
+        store: store, flow: account.caregiverFlow,
+        openSettings: { sheet = .settings(focusEstimate: false) },
+        openPicker: { sheet = .picker }, openCaregivers: { showCaregivers = true })
+    )
+    .routedLogSheet(item: $sheet, onDismiss: sheetDismissed, content: sheetContent)
   }
 
-  private var journalRows: some View {
-    VStack(alignment: .leading, spacing: Pebble.Spacing.readingInset) {
-      if typeSize.isAccessibilitySize {
-        FailedEntryBanners(store: store).padding(.horizontal, Pebble.Spacing.screenMargin)
+  /// On the smallest iPhone the last feed, diaper, estimate and four buttons just fit with tighter gaps.
+  private static var shortHeight: CGFloat { 640 }
+
+  /// The list's first rows. At the largest sizes the log buttons come before the bands.
+  @ViewBuilder private var header: some View {
+    if typeSize.isAccessibilitySize {
+      if !store.failures.isEmpty {
+        VStack(spacing: 8) { FailedEntryBanners(store: store) }
+          .padding(.horizontal, Pebble.Spacing.screenMargin)
+          .padding(.bottom, Pebble.Spacing.sectionGapTimeline)
       }
-      JournalSyncNotice(
-        store: store, flow: account.caregiverFlow, showCaregivers: $showCaregivers)
-      if typeSize.isAccessibilitySize {
-        actions.padding(.horizontal, Pebble.Spacing.screenMargin)
-      }
-      if let summary = store.summary {
-        cards(summary)
-      } else if store.phase != .unavailable {
-        ProgressView("Opening journal").padding(.horizontal, Pebble.Spacing.readingInset)
-      }
-      if !typeSize.isAccessibilitySize {
-        FailedEntryBanners(store: store).padding(.horizontal, Pebble.Spacing.screenMargin)
-      }
-      if let summary = store.summary {
-        RecordTray(store: store, summary: summary, now: now) { entry in
-          if let target = store.pumpAmountTarget(for: entry.id) {
-            sheet = .addAmount(target, entry)
-          }
-        }
-        .padding(.horizontal, Pebble.Spacing.readingInset)
-        .disabled(store.phase != .ready)
-        estimateBox(summary).padding(.horizontal, Pebble.Spacing.readingInset)
-      }
+      SyncRetryNotice(store: store, flow: account.caregiverFlow)
+      actions
+    } else {
+      SyncRetryNotice(store: store, flow: account.caregiverFlow)
     }
-    .padding(.top, 8)
-    .padding(.bottom, typeSize.isAccessibilitySize ? Pebble.Spacing.readingInset : 0)
+    if let summary = store.summary {
+      // The notice alone explains a log with only unreadable entries.
+      if !store.entries.isEmpty || store.newerEntriesMessage == nil { cards(summary) }
+      if let diaper = diaperCopy(summary) {
+        LastDiaperBand(copy: diaper).padding(.top, Pebble.Spacing.sectionGapToday)
+      }
+      if summary.openNursing == nil {
+        estimateBox(summary)
+          .padding(.horizontal, Pebble.Spacing.readingInset)
+          .padding(.top, shortScreen ? 4 : Pebble.Spacing.sectionGapToday)
+      }
+    } else if store.phase != .unavailable {
+      ProgressView("Opening journal").padding(.horizontal, Pebble.Spacing.readingInset)
+    }
+    if !typeSize.isAccessibilitySize {
+      actions.padding(.top, shortScreen ? 8 : Pebble.Spacing.bannerAboveButtons)
+    }
+    Color.clear.frame(height: Pebble.Spacing.bannerAboveButtons).accessibilityHidden(true)
+  }
+
+  private func diaperCopy(_ summary: Summary) -> LastDiaperBand.Copy? {
+    LastDiaperBand.Copy(
+      diaper: summary.lastDiaper, now: now,
+      author: summary.lastDiaper.flatMap { RowSync($0.id, in: store)?.author })
   }
 
   private func cards(_ summary: Summary) -> some View {
     let animated = !reduceMotion
     let insertion: AnyTransition = animated ? .opacity.combined(with: .move(edge: .top)) : .identity
     return VStack(spacing: 0) {
-      FeedCard(store: store, summary: summary, now: now) { startID, side in
-        save(.nursingSwitch(startID: startID, side: side))
-      }
+      FeedCard(
+        store: store, summary: summary, now: now,
+        switchSide: { startID, side in save(.nursingSwitch(startID: startID, side: side)) },
+        editRunning: { id in
+          if let entry = store.entries.first(where: { $0.id == id }) { sheet = .edit(entry) }
+        }
+      )
       .id(summary.openNursing?.id)
       .transition(insertion)
     }
@@ -171,42 +140,15 @@ struct QuickLogView: View {
     .disabled(store.phase != .ready)
   }
 
-  private var actions: some View {
-    VStack(spacing: Pebble.Spacing.bannerAboveButtons) {
-      if !typeSize.isAccessibilitySize, store.summary != nil {
-        ZStack {
-          Color.clear
-            .frame(height: max(Pebble.Size.bannerMinHeight, bannerSlotHeight))
-            .accessibilityHidden(true)
-            .allowsHitTesting(false)
-          feedback
-        }
-      } else if store.banner != nil {
-        feedback
-      }
-      if store.summary != nil {
-        QuickLogActions(
-          store: store, preferences: drawerSettings.value, showEntry: showEntry
-        )
+  @ViewBuilder private var actions: some View {
+    if store.summary != nil {
+      QuickLogActions(store: store, preferences: drawerSettings.value, showEntry: showEntry)
         .disabled(store.phase != .ready)
-      }
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("logTray")
+        .padding(.horizontal, Pebble.Spacing.screenMargin)
+        .padding(.bottom, typeSize.isAccessibilitySize ? Pebble.Spacing.sectionGapTimeline : 0)
     }
-  }
-
-  private var feedback: some View {
-    ZStack {
-      if let receipt = store.receipt {
-        RadialSavedBanner(receipt: receipt, store: store) { sheet = .edit($0) }
-      } else if let banner = store.banner {
-        QuickLogBanner(banner: banner, phase: store.phase) {
-          Task { await store.refresh() }
-        }
-        .transition(reduceMotion ? .identity : .opacity)
-      }
-    }
-    .animation(
-      reduceMotion ? nil : .spring(response: 0.4, dampingFraction: 0.9),
-      value: store.banner != nil)
   }
 
   private func showEntry(_ kind: LogPicker.Kind) {
@@ -246,8 +188,6 @@ extension QuickLogView {
     case .picker: LogPicker(store: store, select: showEntry)
     case .bottle: BottleEntrySheet(store: store)
     case .entry(let kind): LogDestination(store: store, kind: kind)
-    case .addAmount(let target, let entry):
-      PumpEntrySheet(mode: .addAmount(targetID: target, entry: entry), store: store)
     case .edit(let entry): EntryEditDestination(store: store, entry: entry)
     case .settings(let focus): SettingsView(store: store, account: account, focusEstimate: focus)
     case .estimateDetails:

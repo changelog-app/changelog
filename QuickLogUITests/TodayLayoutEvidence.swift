@@ -39,7 +39,7 @@ struct TodayLayout {
     }
     visit(snapshot)
     self.frames = frames
-    tray = frames["logTray"] ?? frames["pinnedTray"]
+    tray = frames["pinnedTray"]
     guard let scrollFrame, let navigationFrame, let dock = tray ?? tabFrame else { return nil }
     scroll = scrollFrame
     let top = max(scroll.minY, navigationFrame.maxY)
@@ -51,7 +51,7 @@ struct TodayLayout {
 }
 
 extension QuickLogScreenshotTests {
-  private static let contentSizeArgument = "-UIPreferredContentSizeCategoryName"
+  static let contentSizeArgument = "-UIPreferredContentSizeCategoryName"
 
   @MainActor
   func relaunchAtAX5(_ app: XCUIApplication) {
@@ -86,64 +86,12 @@ extension QuickLogScreenshotTests {
     }
     return nil
   }
-
-  @MainActor
-  func assertTodayBottom(
-    _ app: XCUIApplication, rows: [String], showsEstimate: Bool
-  ) throws {
-    let scroll = app.scrollViews.firstMatch
-    let ids = rows + (showsEstimate ? ["nextFeedEstimate"] : [])
-    guard let bottomID = ids.last else { return XCTFail("No bottom content to check") }
-    // Measure one hierarchy per scroll position. Separate live frame queries timed out on a busy simulator.
-    var layout = try TodayLayout.settled(in: app)
-    func move(from start: CGFloat, to end: CGFloat) throws {
-      drag(scroll, from: start, to: end)
-      layout = try TodayLayout.settled(in: app)
-    }
-    func scrollTowardBottom() throws {
-      let bounds = layout.viewport
-      guard bounds.height > 0, layout.scroll.height > 0 else {
-        return XCTFail("Empty Today viewport")
-      }
-      let start = bounds.minY + bounds.height * 0.88
-      let end = bounds.minY + bounds.height * 0.12
-      try move(from: layout.normalizedY(start), to: layout.normalizedY(end))
-    }
-    func clearsTray(_ id: String) -> Bool {
-      guard let frame = layout.frames[id], !frame.isEmpty else { return false }
-      return layout.viewport.contains(frame) && frame.maxY + 12 <= layout.clearanceTop + 1
-        && element(id, in: app).isHittable
-    }
-
-    XCTAssertNotNil(layout.tray)
-    for _ in 0..<8 {
-      let before = layout.frames[bottomID]
-      try scrollTowardBottom()
-      if layout.frames[bottomID] == before, clearsTray(bottomID) { break }
-    }
-    XCTAssertTrue(clearsTray(bottomID), "\(bottomID) does not clear the log tray")
-    XCTAssertEqual(layout.frames["nextFeedEstimate"] != nil, showsEstimate)
-    for id in ids.reversed() {
-      for _ in 0..<8 {
-        guard let frame = layout.frames[id], !clearsTray(id) else { break }
-        let bounds = layout.viewport
-        let offset = bounds.midY - frame.midY
-        let limit = bounds.height * 0.38
-        try move(
-          from: layout.normalizedY(bounds.midY),
-          to: layout.normalizedY(bounds.midY + min(limit, max(-limit, offset))))
-      }
-      XCTAssertTrue(clearsTray(id), "\(id) does not clear the log tray")
-    }
-    for _ in 0..<8 where !clearsTray(bottomID) { try scrollTowardBottom() }
-    XCTAssertTrue(clearsTray(bottomID))
-  }
 }
 
 extension QuickLogScreenshotTests {
   @MainActor
   func captureEstimate(_ app: XCUIApplication, named name: String) throws {
-    let scroll = app.scrollViews.firstMatch
+    let scroll = app.timelineList
     let stop = app.buttons["stopNursing"]
     let estimate = element("nextFeedEstimate", in: app)
     // After relaunch, wait for the journal before testing the idle state.
@@ -192,14 +140,8 @@ extension QuickLogScreenshotTests {
 
   @MainActor
   func dockTop(_ app: XCUIApplication) -> CGFloat {
-    let tray = todayTray(in: app)
+    let tray = element("pinnedTray", in: app)
     return tray.exists ? tray.frame.minY : app.tabBars.firstMatch.frame.minY
-  }
-
-  @MainActor
-  private func todayTray(in app: XCUIApplication) -> XCUIElement {
-    let tray = element("logTray", in: app)
-    return tray.exists ? tray : element("pinnedTray", in: app)
   }
 
   @MainActor

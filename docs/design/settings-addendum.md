@@ -207,7 +207,7 @@ Pushed from Customize. Inline title "Log buttons", system back button. Mockups: 
 
 1. **PREVIEW:** a recessed tray (radius 26, padding 14) with Today's buttons in miniature: capsules 44 tall, glyph 20, `pillLabel`, 10 gap, two columns, laid out as Today (quick-log addendum §5.1). Decorative: hidden from VoiceOver.
 2. **SHOWN ON TODAY:** one tray, one row per button in the user's order: Bottle, Diaper, Nursing, Pump by default. Each row: glyph chip, title, switch, reorder handle. A hidden row shows subtitle "Hidden" and its chip at 45% opacity; the title keeps full contrast.
-3. **Footnote:** "Hidden buttons also leave the Quick log widget. Timeline and Siri can still log them."
+3. **Footnote:** "Hidden buttons also leave the Quick log widget. + in Today and Siri can still log them."
 
 Rules:
 - At least one button stays shown. Disable the last shown button's switch.
@@ -343,7 +343,7 @@ No new colors. The switch reuses existing tokens (section 5). The implementation
 | Caregivers, no enrollment | “This iPhone only” |
 | Estimate | "Show next feed estimate", "Feed interval", "Automatic", "Estimates the next feed from the last 48 hours of feed logs." |
 | Customize | "Log buttons", "Time shortcuts", "5, 15, 30 min ago. Ring on." |
-| Log buttons page | "Preview", "Shown on Today", "Hidden", "Hidden buttons also leave the Quick log widget. Timeline and Siri can still log them." |
+| Log buttons page | "Preview", "Shown on Today", "Hidden", "Hidden buttons also leave the Quick log widget. + in Today and Siri can still log them." |
 | Time shortcuts page | "Shortcuts", "Shortcut 1", "5 min ago", "Used by the time ring. Sorted shortest first.", "Long-press", "Time ring", "Hold a log button to pick a time" |
 | About | "Version", "Account", "Sync" (problems only), "Last backup", "Copy diagnostics", "Copied" |
 
@@ -351,9 +351,9 @@ Partner Off reuses #408 Leave copy. Owner Off uses [End sharing](sharing-addendu
 
 ## 12. Tests and QA tour
 
-- **`QATour/SharingExitTour.swift`:** check the unconfirmed warning, then relaunch to an empty Timeline. After interrupted erase, relaunch, log locally, and check the Data footnote. Check wrapping at AX5 and one VoiceOver announcement on device.
+- **`QATour/SharingExitTour.swift`:** check the unconfirmed warning, then relaunch to an empty Today. After interrupted erase, relaunch, log locally, and check the Data footnote. Check wrapping at AX5 and one VoiceOver announcement on device.
 
-- **`QATour/steps/settings.json`:** retake every `settings` and `settings-about` frame (light, dark, ax5). The erase steps show the Data row (`erase-phone`), dialog, result, then the empty Timeline.
+- **`QATour/steps/settings.json`:** retake every `settings` and `settings-about` frame (light, dark, ax5). The erase steps show the Data row (`erase-phone`), dialog, result, then the empty Today.
 - **New steps:** `light:settings-log-buttons`, `dark:settings-log-buttons`, `ax5:settings-log-buttons`, `light:settings-time-shortcuts`, `dark:settings-time-shortcuts`, `light:settings-sync-off`.
 - **`QATour/SettingsTour.swift`:** check Automatic in the `feedInterval` menu.
 - **UI tests:** `settingsExport` and `settingsRestore` keep their IDs (`QuickLogUITests/BackupScreens.swift`).

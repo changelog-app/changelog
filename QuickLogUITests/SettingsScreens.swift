@@ -50,7 +50,7 @@ extension QuickLogScreenshotTests {
     assertSavedRow("lastDiaper", prefix: "Diaper, wet", in: app)
     startNursing("Left", in: app)
     XCTAssertTrue(app.buttons["stopNursing"].waitForExistence(timeout: 10))
-    tapWhenEnabled(app.tabBars.buttons["Timeline"])
+    app.showEntries()
     let diaper = app.buttons.matching(identifier: "timelineRow")
       .matching(NSPredicate(format: "label BEGINSWITH %@", "Diaper, wet")).firstMatch
     tapWhenEnabled(diaper)
@@ -118,7 +118,7 @@ extension QuickLogScreenshotTests {
     XCTAssertFalse(element("versionFooter", in: app).exists)
 
     try shoot(
-      app, scroll: app.scrollViews.firstMatch, named: "settings-gear")
+      app, scroll: app.journalScroll, named: "settings-gear")
 
     gear.tap()
     try captureSettingsSheet(in: app, named: "settings-light")
@@ -245,7 +245,7 @@ extension QuickLogScreenshotTests {
     let spoken = card.label.split(whereSeparator: \.isWhitespace).joined(separator: " ")
     XCTAssertTrue(spoken.contains("around 5:41 PM"), spoken)
     XCTAssertTrue(spoken.contains("Using 3 hours as a fallback."), spoken)
-    let today = app.scrollViews.firstMatch
+    let today = app.journalScroll
     for _ in 0..<4 where card.frame.maxY > dockTop(app) || !card.isHittable {
       drag(today, from: 0.5, to: 0.25)
     }
@@ -270,7 +270,7 @@ extension QuickLogScreenshotTests {
     XCTAssertTrue(estimate.waitForExistence(timeout: 10))
     XCTAssertTrue(estimate.label.contains("Next feed estimate is off"))
     XCTAssertTrue(estimate.label.contains("Turn it on in Settings."))
-    let today = app.scrollViews.firstMatch
+    let today = app.journalScroll
     for _ in 0..<4 where !estimate.isHittable { drag(today, from: 0.45, to: 0.25) }
     XCTAssertTrue(estimate.isHittable)
     XCTAssertGreaterThanOrEqual(estimate.frame.height, 44)

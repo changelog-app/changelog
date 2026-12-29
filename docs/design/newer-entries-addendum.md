@@ -3,12 +3,12 @@
 **Approved design: Full-width band before the first day, round 1, variant 1.** [Factory pick on #656](https://github.com/changelog-app/changelog/issues/656#issuecomment-8046992486).
 [Flat surfaces](flat-addendum.md) supersedes [Pebble](pebble-spec.md) on layout. Synthetic examples from [main run 51586388356](https://github.com/changelog-app/changelog/actions/runs/51586388356).
 
-## A. Where should Timeline explain the gap?
+## A. Where should Today explain the gap?
 
 <img src="mockups/newer-entries/band-light.png" width="200" alt="Update notice between All entries synced and the first day">
 
 Use a full-width band with sharing on or off. Keep the sync line, running timers and failed saves in their existing order.
-Insert one scrolling notice before the first day. With no readable entries, replace “No entries yet.” with the notice alone.
+Insert one scrolling notice before the first day. With no readable entries, replace the empty text with the notice alone.
 Keep Add, edit, delete and sync available for supported entries. Keep Retry specific to sync.
 
 Use `surfaceRecessed`, 24 pt reading insets, 12 pt vertical padding and 4 pt between headline and `meta`.

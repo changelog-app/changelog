@@ -19,13 +19,13 @@ extension QuickLogScreenshotTests {
     try captureRow(notice, in: app, name: "newer-caregivers-light")
     tapWhenEnabled(app.navigationBars["Caregivers"].buttons.firstMatch)
     tapWhenEnabled(app.buttons["settingsDone"])
-    tapWhenEnabled(app.tabBars.buttons["Timeline"])
+    revealNotice(in: app)
     let band = newerNotice(in: app, headline: headline)
     let row = app.buttons.matching(identifier: "timelineRow").firstMatch
-    XCTAssertTrue(row.waitForExistence(timeout: Self.busyTimeout))
+    for _ in 0..<4 where !row.exists { drag(app.timelineList, from: 0.6, to: 0.4) }
+    XCTAssertTrue(row.exists)
     XCTAssertLessThanOrEqual(band.frame.maxY, row.frame.minY)
     try captureRow(band, in: app, name: "newer-band-light")
-    tapWhenEnabled(app.tabBars.buttons["Today"])
     tapWhenEnabled(app.buttons["settings"])
     let result = blockedExport(in: app, headline: headline)
     try captureRow(result, in: app, name: "newer-export-light")
@@ -55,11 +55,20 @@ extension QuickLogScreenshotTests {
   @MainActor
   private func newerNotice(in app: XCUIApplication, headline: String) -> XCUIElement {
     let notices = app.descendants(matching: .any).matching(identifier: "newerEntriesNotice")
-    let notice = notices.firstMatch
-    waitForLabel(notice, "\(headline) Update the app to see everything.", in: app)
-    XCTAssertEqual(notices.count, 1)
-    XCTAssertFalse(app.staticTexts["No entries yet."].exists)
+    waitForLabel(notices.firstMatch, "\(headline) Update the app to see everything.", in: app)
+    // Today keeps its own notice behind the Settings sheet.
+    let all = notices.allElementsBoundByIndex
+    XCTAssertLessThanOrEqual(all.count, app.navigationBars["Caregivers"].exists ? 2 : 1)
+    let notice = all.first(where: \.isHittable) ?? notices.firstMatch
+    XCTAssertFalse(app.staticTexts[XCUIApplication.emptyLog].exists)
     return notice
+  }
+
+  /// The notice follows the summary and log buttons on Today.
+  @MainActor
+  private func revealNotice(in app: XCUIApplication) {
+    let notice = element("newerEntriesNotice", in: app)
+    for _ in 0..<8 where !notice.exists { drag(app.timelineList, from: 0.6, to: 0.3) }
   }
 
   @MainActor
@@ -74,14 +83,13 @@ extension QuickLogScreenshotTests {
     let ax5 = app.descendants(matching: .any).matching(identifier: "qaProbe")
       .matching(NSPredicate(format: "value CONTAINS %@", "ax5=true")).firstMatch
     XCTAssertTrue(ax5.waitForExistence(timeout: Self.busyTimeout))
-    tapWhenEnabled(app.tabBars.buttons["Timeline"])
+    revealNotice(in: app)
     let headline = "1 entry needs a newer version of Changelog."
     let notice = newerNotice(in: app, headline: headline)
     let spoken = notice.label
     XCTAssertFalse(app.buttons["timelineRow"].exists)
-    XCTAssertTrue(app.buttons["addEntry"].isEnabled)
+    XCTAssertTrue(app.buttons["logAnything"].isEnabled)
     try captureRow(notice, in: app, name: "newer-empty-ax5-light")
-    tapWhenEnabled(app.tabBars.buttons["Today"])
     tapWhenEnabled(app.buttons["settings"])
     let link = app.buttons["settingsCaregivers"]
     XCTAssertTrue(link.waitForExistence(timeout: Self.busyTimeout))

@@ -9,13 +9,11 @@ final class TabTitlesTour: XCTestCase {
 
   private enum Tab: String, CaseIterable {
     case today = "Today"
-    case timeline = "Timeline"
     case trends = "Trends"
 
     var toolbar: [String] {
       switch self {
       case .today: ["settings", "logAnything"]
-      case .timeline: ["addEntry"]
       case .trends: ["addMeasurement"]
       }
     }
@@ -127,12 +125,7 @@ final class TabTitlesTour: XCTestCase {
   @MainActor
   private func topRows(on tab: Tab, in tour: QATour) -> (first: XCUIElement, next: XCUIElement) {
     switch tab {
-    case .today: (tour.element("runningFeed"), tour.element("lastPump"))
-    case .timeline:
-      (
-        tour.app.buttons.matching(identifier: "timelineRow").element(boundBy: 0),
-        tour.app.buttons.matching(identifier: "timelineRow").element(boundBy: 1)
-      )
+    case .today: (tour.element("runningFeed"), tour.element("logTray"))
     case .trends:
       (
         tour.app.buttons.matching(identifier: "trendsRow").element(boundBy: 0),

@@ -10,8 +10,8 @@ extension QuickLogScreenshotTests {
     let pages = try captureJournal(app)
     show(.dark)
     pause(1)
-    try assertDarkTab("Timeline", in: app)
-    app.tabBars.buttons["Timeline"].tap()
+    try assertDarkTab("Trends", in: app)
+    app.tabBars.buttons["Trends"].tap()
     try assertDarkTab("Today", in: app)
 
     // Largest text has its own layout: Stop and Switch stay pinned and the log buttons go full width.
@@ -20,7 +20,7 @@ extension QuickLogScreenshotTests {
     XCTAssertGreaterThan(feed.frame.height, standard.feedHeight)
     assertPinned(app, "stopNursing", "switchSide")
     XCTAssertTrue(element("pinnedTray", in: app).waitForExistence(timeout: 10))
-    try shoot(app, scroll: app.scrollViews.firstMatch, named: "quick-log-ax-nursing") {
+    try shoot(app, scroll: app.timelineList, named: "quick-log-ax-nursing") {
       try assertAXTray(app, image: $0, palette: $1)
     }
     XCTAssertGreaterThan(app.buttons["logBottle"].frame.width, standard.buttonWidth)

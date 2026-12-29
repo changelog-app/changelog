@@ -183,7 +183,7 @@ final class QATourTests: TourCase {
     let rows = app.descendants(matching: .any).matching(identifier: "timelineRow")
     let mixed = rows.matching(NSPredicate(format: "label CONTAINS[c] %@", "mixed"))
     step("timeline-open", flow: "timeline") {
-      app.tabBars.buttons["Timeline"].tap()
+      app.showEntries()
       XCTAssertTrue(rows.firstMatch.waitForExistence(timeout: 10), "Timeline shows no entries")
     }
     step("timeline-edit", flow: "timeline", restore: { self.closeEditor() }, {

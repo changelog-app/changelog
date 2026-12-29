@@ -5,7 +5,7 @@ import XCTest
 extension QuickLogScreenshotTests {
   @MainActor
   func exerciseTimelineSwipe(_ app: XCUIApplication) throws {
-    tapWhenEnabled(app.tabBars.buttons["Timeline"])
+    app.showEntries()
     let note = row("timelineRow", labeled: "Note: \(Self.note)", in: app)
     let diaper = row("timelineRow", labeled: "Diaper, dirty", in: app)
     let delete = app.buttons["Delete"]
@@ -64,12 +64,12 @@ extension QuickLogScreenshotTests {
   @MainActor
   func captureAX5Swipe(_ app: XCUIApplication) throws {
     app.buttons["Cancel"].tap()
-    openNote(from: "addEntry", in: app)
+    openNote(from: "logAnything", in: app)
     typeFocused("Nap", into: element("noteText", in: app))
     app.buttons["entrySave"].tap()
     let nap = row("timelineRow", labeled: "Note: Nap", in: app)
-    XCTAssertTrue(nap.waitForExistence(timeout: 10))
     waitForBannerToClear(app)
+    revealRow(nap, in: app)
     try captureSwipe(on: nap, named: "timeline-swipe-ax5-light", in: app)
     try captureRemoval(of: nap, named: "timeline-swipe-undo-ax5-light", in: app)
   }
@@ -142,13 +142,13 @@ extension QuickLogScreenshotTests {
     func shown() -> Bool {
       guard row.exists, row.isHittable else { return false }
       let dock = app.buttons["stopNursing"]
-      let bottom = min(
-        app.tabBars.firstMatch.frame.minY, dock.exists ? dock.frame.minY : .infinity)
+      let docked = dock.exists && dock.frame.minY > row.frame.midY
+      let bottom = min(app.tabBars.firstMatch.frame.minY, docked ? dock.frame.minY : .infinity)
       return row.frame.minY >= app.navigationBars.firstMatch.frame.maxY
         && row.frame.maxY <= bottom - 8
     }
     let upward = Array(repeating: (from: CGFloat(0.3), to: CGFloat(0.7)), count: 3)
-    let downward = Array(repeating: (from: CGFloat(0.6), to: CGFloat(0.45)), count: 12)
+    let downward = Array(repeating: (from: CGFloat(0.6), to: CGFloat(0.4)), count: 14)
     for step in upward + downward {
       if shown() { break }
       drag(app.timelineList, from: step.from, to: step.to)

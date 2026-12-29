@@ -241,7 +241,6 @@ extension Pebble.Size {
   static let pillGlyphMax: CGFloat = 28
   static let rowMinHeightToday: CGFloat = 64
   static let rowMinHeightTimeline: CGFloat = 58
-  static let runningRowMinHeightTimeline: CGFloat = 68
   static let bannerMinHeight: CGFloat = 56
   static let bottomAccessoryHeight: CGFloat = 60
   static let accessoryButtonHeight: CGFloat = 46

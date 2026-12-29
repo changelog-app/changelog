@@ -196,7 +196,7 @@ extension QATourTests {
       XCTAssertEqual(result.label, "Couldn't finish erasing this iPhone. Try again.")
 
       launchCaregivers(mode, role: "owner", journal: journal, signedOut: true, extra: fixture)
-      press(app.tabBars.buttons["Timeline"])
+      app.showEntries()
       XCTAssertTrue(element("timelineRow").waitForExistence(timeout: 10))
       press(app.tabBars.buttons["Today"])
       press(app.buttons["logDiaper"])
@@ -243,8 +243,8 @@ extension QATourTests {
     }
     step("settings-erase-unconfirmed-cleared", flow: "settings") {
       launchCaregivers(mode, role: "owner", journal: journal, signedOut: true)
-      press(app.tabBars.buttons["Timeline"])
-      XCTAssertTrue(app.staticTexts["No entries yet."].waitForExistence(timeout: 10))
+      app.showEntries()
+      XCTAssertTrue(app.staticTexts[XCUIApplication.emptyLog].waitForExistence(timeout: 10))
       XCTAssertFalse(element("timelineRow").exists)
     }
   }
@@ -265,7 +265,7 @@ extension QATourTests {
       .erase,
       canceled: {
         self.press(self.app.buttons["settingsDone"])
-        self.press(self.app.tabBars.buttons["Timeline"])
+        self.app.showEntries()
         XCTAssertTrue(self.element("timelineRow").waitForExistence(timeout: 5))
         self.press(self.app.tabBars.buttons["Today"])
         self.press(self.app.buttons["settings"])
@@ -281,8 +281,8 @@ extension QATourTests {
       })
     step("settings-erase-cleared", flow: "settings") {
       launchCaregivers(mode, role: "owner", journal: journal, signedOut: true)
-      press(app.tabBars.buttons["Timeline"])
-      XCTAssertTrue(app.staticTexts["No entries yet."].waitForExistence(timeout: 10))
+      app.showEntries()
+      XCTAssertTrue(app.staticTexts[XCUIApplication.emptyLog].waitForExistence(timeout: 10))
       XCTAssertFalse(element("timelineRow").exists)
     }
   }

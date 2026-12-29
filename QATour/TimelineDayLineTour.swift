@@ -67,8 +67,8 @@ extension QATourTests {
 
   @MainActor
   private func openTimelineDayLine() throws -> XCUIElement {
-    let timeline = app.tabBars.buttons["Timeline"]
-    if timeline.waitForExistence(timeout: 10) { timeline.tap() }
+    XCTAssertTrue(app.buttons["stopNursing"].waitForExistence(timeout: 10))
+    app.showEntries()
     let line = element("timelineDayLine")
     return try XCTUnwrap(
       line.waitForExistence(timeout: 10) ? line : nil, "Timeline day line missing")
@@ -76,7 +76,7 @@ extension QATourTests {
 
   @MainActor
   private var dayLineViewport: CGRect {
-    let top = app.navigationBars["Timeline"].frame.maxY
+    let top = app.navigationBars.firstMatch.frame.maxY
     var bottom = app.tabBars.firstMatch.frame.minY
     let tray = element("pinnedTray")
     if tray.exists { bottom = min(bottom, tray.frame.minY) }

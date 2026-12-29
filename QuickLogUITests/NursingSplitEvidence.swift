@@ -22,7 +22,7 @@ extension QuickLogScreenshotTests {
       assertNursingSplit(card, total: 18, left: 10, right: "8 minutes")
       try capture("last feed", in: app)
 
-      tapWhenEnabled(app.tabBars.buttons["Timeline"])
+      app.showEntries()
       let row = app.buttons.matching(identifier: "timelineRow").matching(
         NSPredicate(format: "label CONTAINS[c] %@", "Nursing, both sides")
       ).firstMatch
@@ -38,15 +38,11 @@ extension QuickLogScreenshotTests {
 
       app.terminate()
       let trayApp = try launchNursingSplitFixture("tray", size: size)
-      let trayRow = element("lastNursing", in: trayApp)
-      try revealNursingPanel(trayRow, in: trayApp)
-      assertNursingSplit(trayRow, total: 6, left: 6, right: "under 1 minute")
-      try capture("tray", in: trayApp)
       try captureTrendsStates(trayApp, ax5: suffix == "ax5", into: &trendsStates)
       trayApp.terminate()
 
       let names =
-        ["timeline", "last feed", "tray", "editor"]
+        ["timeline", "last feed", "editor"]
         + (suffix == "ax5" ? ["editor summary"] : [])
       for mode in [Palette.light, .dark] {
         let images = try names.map { name in

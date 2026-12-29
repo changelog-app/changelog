@@ -240,7 +240,7 @@ extension QATour {
       let top = max(app.navigationBars.firstMatch.frame.maxY, screen.minY)
       var bottom = min(app.tabBars.firstMatch.frame.minY, screen.maxY)
       if clearingLogTray {
-        let tray = element("logTray")
+        let tray = element("pinnedTray")
         if tray.exists { bottom = min(bottom, tray.frame.minY) }
         bottom = min(bottom, scroll.frame.maxY) - 11
       }

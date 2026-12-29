@@ -28,7 +28,7 @@ extension ShippedFlowsTests {
     tour.step("huckleberry-cancel") {
       try pressPreviewButton(cancel)
       try tour.press(app.buttons["settingsDone"])
-      try tour.press(tour.tab("Timeline"))
+      tour.app.showEntries()
       try tour.require(tour.row("Diaper, dirty"))
       try tour.check(tour.rows("").count == 1, "Preview or cancel changed the journal")
     }
@@ -54,7 +54,7 @@ extension ShippedFlowsTests {
   @MainActor
   private func checkHuckleberryPersistence(_ tour: QATour) throws {
     tour.relaunch()
-    try tour.press(tour.tab("Timeline"))
+    tour.app.showEntries()
     for prefix in ["Diaper, dirty", "Diaper, mixed", "Note: Sample import note"] {
       try tour.require(tour.row(prefix))
     }

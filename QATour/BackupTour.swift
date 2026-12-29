@@ -151,7 +151,7 @@ extension ShippedFlowsTests {
       try tour.check(
         confirm.waitForNonExistence(timeout: 10), "Cancel did not dismiss the preview")
       try tour.press(app.buttons["settingsDone"])
-      try tour.press(tour.tab("Timeline"))
+      tour.app.showEntries()
       try tour.require(tour.row("Diaper, dirty"))
       try tour.check(tour.rows("").count == 1, "Cancel changed the journal")
     }
@@ -173,7 +173,7 @@ extension ShippedFlowsTests {
     }
     tour.step("backup-persisted") {
       tour.relaunch()
-      try tour.press(tour.tab("Timeline"))
+      tour.app.showEntries()
       for prefix in ["Diaper, dirty", "Diaper, wet", "Note: Sample journal note"] {
         try tour.require(tour.row(prefix))
         try tour.check(tour.rows(prefix).count == 1, "Expected one \(prefix)")

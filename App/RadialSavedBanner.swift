@@ -16,6 +16,7 @@ extension QuickLogStore {
 struct RadialSavedBanner: View {
   let receipt: SavedReceipt
   let store: QuickLogStore
+  var room: CGFloat?
   let edit: (TimelineEntry) -> Void
   @Environment(\.pebblePalette) private var palette
   @Environment(\.dynamicTypeSize) private var typeSize
@@ -37,6 +38,7 @@ struct RadialSavedBanner: View {
           .accessibilityLabel(receipt.detail(entry: entry, spoken: true))
       }
       .frame(maxWidth: .infinity, alignment: .leading)
+      .modifier(ShortDetails(room: room))
       if let entry {
         HStack(spacing: 6) {
           action("Undo", id: "bannerUndo") {

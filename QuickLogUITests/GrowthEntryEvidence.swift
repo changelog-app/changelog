@@ -111,8 +111,8 @@ extension QuickLogScreenshotTests {
     _ app: XCUIApplication, into panels: inout GrowthPanels, places: inout GrowthPanels
   ) throws {
     let label = "Weight 9 pounds 4.2 ounces"
-    tapWhenEnabled(app.tabBars.buttons["Timeline"])
-    XCTAssertTrue(row("timelineRow", labeled: label, in: app).waitForExistence(timeout: 10))
+    app.showEntries()
+    revealRow(row("timelineRow", labeled: label, in: app), in: app)
     try growthPanel("timeline", in: app, into: &places)
 
     tapWhenEnabled(app.tabBars.buttons["Trends"])

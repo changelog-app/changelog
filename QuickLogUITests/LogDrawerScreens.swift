@@ -62,7 +62,7 @@ extension QuickLogScreenshotTests {
   @MainActor
   private func captureLargestNursing(_ app: XCUIApplication) throws {
     let nursing = app.buttons["logNursing"]
-    for _ in 0..<4 where !nursing.isHittable { app.scrollViews.firstMatch.swipeUp() }
+    for _ in 0..<4 where !nursing.isHittable { app.timelineList.swipeUp() }
     tapWhenEnabled(nursing)
     XCTAssertTrue(app.buttons["Left"].waitForExistence(timeout: Self.busyTimeout))
     try shoot(app, named: "drawer-light-ax5-nursing")

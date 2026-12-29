@@ -189,6 +189,8 @@ extension XCTestCase {
     XCTAssertTrue(saveBottle.wait(for: \.isEnabled, toEqual: true, timeout: 10))
     saveBottle.tap()
     XCTAssertTrue(saveBottle.waitForNonExistence(timeout: 10), "Bottle sheet did not dismiss")
+    assertSavedRow(
+      "lastFeed", prefix: "Last feed, Logged just now, Bottle, 120 milliliters, formula", in: app)
 
     let stop = app.buttons["stopNursing"]
     let start = app.buttons["logNursing"]
@@ -199,7 +201,6 @@ extension XCTestCase {
     waitForLabel(feed, "Nursing, left side", in: app)
     tapWhenEnabled(app.buttons["switchSide"])
     waitForLabel(feed, "Nursing, right side", in: app)
-    assertSavedRow("lastBottle", prefix: "Bottle, 120 milliliters, formula", in: app)
 
     logDiaper("Wet", in: app)
     assertSavedRow("lastDiaper", prefix: "Diaper, wet", in: app)

@@ -6,6 +6,7 @@ struct FeedCard: View {
   let summary: Summary
   let now: Date
   let switchSide: (UUID, Side) -> Void
+  let editRunning: (UUID) -> Void
 
   @Environment(\.pebblePalette) private var palette
   @AppStorage("bottleVolumeUnit") private var unit = VolumeUnit.milliliters
@@ -31,23 +32,14 @@ struct FeedCard: View {
     let title = FeedText.nursingTitle(side)
     let startTime = "Started \(open.date.formatted(date: .omitted, time: .shortened))"
     let started = RowSync(open.id, in: store)?.subtitle(after: startTime) ?? "\(startTime)."
-    TimelineView(.periodic(from: open.date, by: 1)) { context in
-      let seconds = max(
-        0, Int(store.journalNow(tick: context.date).timeIntervalSince(open.date)))
-      let duration = Duration.seconds(seconds).formatted(
-        .units(allowed: [.hours, .minutes, .seconds], width: .wide))
-      VStack(spacing: 4) {
-        header(title, image: QuickLogGlyph.nursing(side).image)
-        timerDigits(seconds)
-          .contentTransition(reduceMotion ? .identity : .numericText(countsDown: false))
-          .animation(reduceMotion ? nil : .default, value: seconds)
-      }
-      .accessibilityElement(children: .combine)
-      .accessibilityLabel(title)
-      .accessibilityValue("\(duration) elapsed. \(started)")
-      .accessibilityAddTraits(.updatesFrequently)
-      .accessibilityIdentifier("runningFeed")
+    Button {
+      editRunning(open.id)
+    } label: {
+      runningTimer(open, title: title, side: side, started: started)
     }
+    .buttonStyle(.plain)
+    .accessibilityHint("Opens the entry")
+    .accessibilityIdentifier("runningFeed")
     let start = Text(started)
       .font(Pebble.TypeStyle.rowSubtitle)
       .foregroundStyle(palette.textSecondary)
@@ -68,6 +60,28 @@ struct FeedCard: View {
           control
         }
       }
+    }
+  }
+
+  private func runningTimer(
+    _ open: CareEvent, title: String, side: Side?, started: String
+  ) -> some View {
+    TimelineView(.periodic(from: open.date, by: 1)) { context in
+      let seconds = max(
+        0, Int(store.journalNow(tick: context.date).timeIntervalSince(open.date)))
+      let duration = Duration.seconds(seconds).formatted(
+        .units(allowed: [.hours, .minutes, .seconds], width: .wide))
+      VStack(spacing: 4) {
+        header(title, image: QuickLogGlyph.nursing(side).image)
+        timerDigits(seconds)
+          .contentTransition(reduceMotion ? .identity : .numericText(countsDown: false))
+          .animation(reduceMotion ? nil : .default, value: seconds)
+      }
+      .accessibilityElement(children: .combine)
+      .accessibilityLabel(title)
+      .accessibilityValue("\(duration) elapsed. \(started)")
+      .accessibilityAddTraits(.updatesFrequently)
+      .contentShape(Rectangle())
     }
   }
 
@@ -161,144 +175,5 @@ struct FeedCard: View {
       TodayGlyph(image: image)
       Text(title).font(Pebble.TypeStyle.cardTitle)
     }
-  }
-}
-
-struct RecordTray: View {
-  let store: QuickLogStore
-  let summary: Summary
-  let now: Date
-  let addAmount: (TimelineEntry) -> Void
-  @Environment(\.pebblePalette) private var palette
-  @Environment(\.dynamicTypeSize) private var typeSize
-  @ScaledMetric(relativeTo: .subheadline) private var timeWidth: CGFloat = 84
-  @AppStorage("bottleVolumeUnit") private var unit = VolumeUnit.milliliters
-
-  var body: some View {
-    let records = rows
-    if !records.isEmpty {
-      VStack(spacing: 0) {
-        ForEach(records, id: \.id) { record in
-          if case .pump(_, nil, _) = record.entry, let pump = summary.lastPump {
-            Button {
-              addAmount(pump)
-            } label: {
-              row(record)
-            }
-            .buttonStyle(.plain)
-            .accessibilityHint("Add the pump amount")
-            .accessibilityIdentifier(record.id)
-          } else {
-            row(record).accessibilityIdentifier(record.id)
-          }
-        }
-      }
-    }
-  }
-
-  private struct Record {
-    let id: String
-    let entryID: UUID
-    let entry: Entry
-    let glyph: Image
-    let date: Date
-    var split: NursingSplit?
-    var bothSides: Bool {
-      if case .nursing(_, _, .both) = entry { return true }
-      return false
-    }
-  }
-
-  private var rows: [Record] {
-    let idle = summary.openNursing == nil
-    let nursingWasLast =
-      (summary.lastNursingEnd ?? .distantPast) >= (summary.lastBottle?.date ?? .distantPast)
-    return [
-      idle && !nursingWasLast ? nursingRecord : nil,
-      idle && !nursingWasLast ? nil : bottleRecord,
-      pumpRecord,
-      diaperRecord,
-    ].compactMap { $0 }
-  }
-
-  private var nursingRecord: Record? {
-    guard let feed = summary.lastNursing, let end = summary.lastNursingEnd else { return nil }
-    let side = summary.lastNursingSide
-    let entry = Entry.nursing(start: feed.date, end: end, side: side)
-    return Record(
-      id: "lastNursing", entryID: feed.id, entry: entry,
-      glyph: Image(side == .right ? "glyph-nurseR" : "glyph-nurse"),
-      date: end, split: summary.lastNursingSplit)
-  }
-
-  private var bottleRecord: Record? {
-    guard let bottle = summary.lastBottle, case .bottle(let amount, let milk) = bottle.kind
-    else { return nil }
-    let entry = Entry.bottle(date: bottle.date, amount: amount, milk: milk)
-    return Record(
-      id: "lastBottle", entryID: bottle.id, entry: entry, glyph: Image("glyph-bottle"),
-      date: bottle.date)
-  }
-
-  private var pumpRecord: Record? {
-    guard let pump = summary.lastPump, case .pump(let end, _, _) = pump.value else { return nil }
-    return Record(
-      id: "lastPump", entryID: pump.id, entry: pump.value, glyph: Image("glyph-pump"), date: end)
-  }
-
-  private var diaperRecord: Record? {
-    guard let diaper = summary.lastDiaper, case .diaper(let kind) = diaper.kind else { return nil }
-    return Record(
-      id: "lastDiaper", entryID: diaper.id, entry: .diaper(date: diaper.date, kind: kind),
-      glyph: Image("glyph-diaper"), date: diaper.date)
-  }
-
-  private func row(_ record: Record) -> some View {
-    let age = FeedText.ago(record.date, now: now)
-    let spokenAge = FeedText.ago(record.date, now: now, spoken: true)
-    let sync = RowSync(record.entryID, in: store)
-    let spokenSubtitle = sync?.subtitle(after: spokenAge, separator: ", ") ?? spokenAge
-    let splitText = record.split.map(FeedText.nursingSplitLines)
-    let title = splitText?.title ?? record.entry.logTitle(in: unit)
-    let spoken =
-      splitText.map { "\($0.spoken) \(spokenSubtitle)" }
-      ?? "\(record.entry.logTitle(in: unit, spoken: true)), \(spokenSubtitle)"
-    let time = Text(age).font(Pebble.TypeStyle.rowSubtitle).foregroundStyle(palette.textSecondary)
-    let stackedSplit = typeSize.isAccessibilitySize && record.split != nil
-    let layout =
-      stackedSplit
-      ? AnyLayout(VStackLayout(alignment: .leading, spacing: 12))
-      : AnyLayout(HStackLayout(spacing: 12))
-    return layout {
-      if !typeSize.isAccessibilitySize {
-        time.frame(width: timeWidth, alignment: .leading)
-      }
-      if record.bothSides {
-        NursingBothSidesDot()
-          .frame(width: stackedSplit ? nil : Pebble.Size.chipGlyphToday)
-      } else {
-        TodayGlyph(image: record.glyph)
-      }
-      VStack(alignment: .leading, spacing: 4) {
-        Text(title).font(Pebble.TypeStyle.rowTitle)
-        if let split = record.split {
-          NursingSplitDetail(split: split)
-            .font(Pebble.TypeStyle.rowSubtitle)
-            .foregroundStyle(palette.textSecondary)
-        }
-        if typeSize.isAccessibilitySize { time }
-        if let sync {
-          Text(sync.subtitle())
-            .font(Pebble.TypeStyle.rowSubtitle)
-            .foregroundStyle(palette.textSecondary)
-        }
-      }
-      .fixedSize(horizontal: false, vertical: true)
-    }
-    .padding(.vertical, 4)
-    .frame(maxWidth: .infinity, minHeight: Pebble.Size.rowMinHeightToday, alignment: .leading)
-    .contentShape(Rectangle())
-    .accessibilityElement(children: .combine)
-    .accessibilityLabel(spoken)
   }
 }

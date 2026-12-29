@@ -19,9 +19,9 @@ AX5 panels show the relevant scroll positions.
 
 Keep “Nursing, both sides, 18min” together. Add “Left 10min,
 right 8min” 4 pt below, before attribution. Use the existing subtitle style.
-Keep the leading time, one filled circle and one tap target on Timeline.
-Today keeps time since the feed largest, the split above the end time,
-and the nursing row only where the tray already shows it.
+Keep the leading time, one filled circle and one tap target in the entries.
+The Last feed banner keeps time since the feed largest, the split above the end time.
+The record tray is gone ([one main screen](main-screen-addendum.md)).
 
 ## B. What counts? (Pebble §§10, 14)
 

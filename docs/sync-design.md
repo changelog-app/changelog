@@ -594,7 +594,7 @@ Keep the log and events until the owner deletes the log or their account
   “Couldn’t sync” means one thing: the last pass failed, so entries don't go up or don't come in. The
   next good pass clears it. A kept conflict shows in Settings only. Until the first pass after opening
   ends, Settings shows the state of the last sync.
-  Show pending work and problems in Settings and Caregivers. Today and Timeline use
+  Show pending work and problems in Settings and Caregivers. Today uses
   the [offline button](design/pebble-spec.md#offline-button); only unsent finished entries get row icons.
   Never claim the partner has seen something. Exported diagnostics carry one state word: `failed` for a
   failed pass or a kept conflict, `synced` if only the live connection or the summary fails

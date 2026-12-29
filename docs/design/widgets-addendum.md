@@ -2,13 +2,13 @@
 
 Extends [`pebble-spec.md`](pebble-spec.md). Section numbers (§) refer to that file.
 - **Replaces:** §11 "Home Screen widget".
-- **Adds:** the Quick log widget from #360, and a day line in each Timeline day.
-- **Unchanged:** Today (owner rule: Today stays uncluttered), and every value not listed here.
+- **Adds:** the Quick log widget from #360, and a day line above each day in the app.
+- **Unchanged:** every value not listed here.
 - **Lock Screen widgets:** [rectangular only](lock-screen-addendum.md) for Care times and Next feed estimate (owner, 2026-12-22).
 
 **Status: confirmed by the owner 2026-12-19.**
 - **Widgets:** Day line, variant B2 "Last 12 hours".
-- **App:** the day line sits at the top of each Timeline day. Timeline only; Today is unchanged.
+- **App:** the day line sits at the top of each Timeline day. Since the [one main screen](main-screen-addendum.md) that is Today, below the log buttons. "Timeline" below means those entries.
 - **Data decisions** are in section 13. ADR 0002 allows the new widget-file fields (owner choice on #432).
 
 **Mockups:** in `mockups/widgets/`.
@@ -24,10 +24,10 @@ Extends [`pebble-spec.md`](pebble-spec.md). Section numbers (§) refer to that f
 - **Separate widgets.** "Care times" (read-only; small, medium, large) and "Quick log" (buttons; small, medium) are two widget kinds.
 - **Show, don't tell.** The day line and glyph chips lead. Text is the detail.
 - **Day line B2, "Last 12 hours".** A dial was tried first and took too much space. The owner asked for the timeline in the app as well.
-- **Today stays uncluttered.** The in-app line lives on Timeline (section 7).
+- **The top of Today stays uncluttered.** The in-app line starts below the log buttons (section 7).
 - **Whole minutes only.** One timeline entry per minute (existing). No seconds, no ticking text, no countdowns.
 - **System appearance only** in widgets. Widgets must read in tinted and clear Home Screen styles.
-- **Pumps** have no timer ([#807](https://github.com/changelog-app/changelog/issues/807)), are not feeds and stay off Care times (pump addendum §1). Timeline shows them; Quick log opens their sheet.
+- **Pumps** have no timer ([#807](https://github.com/changelog-app/changelog/issues/807)), are not feeds and stay off Care times (pump addendum §1). Today's entries show them; Quick log opens their sheet.
 - **Units** follow `volumeUnit`.
 
 ## 2. Widget kinds
@@ -227,7 +227,7 @@ On the Home Screen in full color, idle keys get a 1 pt edge. Stop gets none.
 - **[#664 choice A](https://github.com/changelog-app/changelog/issues/664#issuecomment-8018608849):** allow repeats in locked StandBy after first unlock.
   After a verified Bottle, Wet, Dirty or Mixed save, replace the tapped label with “Logged”, then “Logged 2” for a second save.
   Count each action separately. Never show or speak confirmations under redaction, on the Lock Screen or in StandBy.
-  No banner. Correct mistakes in Timeline.
+  No banner. Correct mistakes in Today's entries.
 
 ## 7. The day line in the app: Timeline
 
@@ -252,9 +252,9 @@ On the Home Screen in full color, idle keys get a 1 pt edge. Stop gets none.
 - **Running mark:** tapping it opens the running row's editor (§10: running feeds are editable).
 - **Haptics:** none.
 
-**Today.** Unchanged (owner rule).
+**Top of Today.** No day line there (owner rule).
 - A slim 12-hour line inside Today's running card was considered and rejected. It adds a third visual layer to the screen that must stay calm at 3 AM.
-- Today already answers "what's happening now"; the line answers "how has the day gone", which belongs on Timeline.
+- Today already answers "what's happening now"; the line answers "how has the day gone", which belongs to the entries below.
 
 **Accessibility sizes** (`dynamicTypeSize.isAccessibilitySize`):
 - The line folds into two rows, "AM" and "PM" (each 12 h).

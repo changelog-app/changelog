@@ -21,7 +21,7 @@ extension ShippedFlowsTests {
       tour.preserveEvidence()
       try tour.press(app.buttons["savePump"])
       try tour.require(tour.banner("Pump saved, 2 fl oz"))
-      try tour.press(tour.tab("Timeline"))
+      tour.app.showEntries()
       try tour.require(tour.row("Pump, 2 fluid ounces"))
     }
   }

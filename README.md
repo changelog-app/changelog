@@ -6,10 +6,10 @@ AI agents, mostly GitHub Copilot, write the code through an automated "factory" 
 
 <table>
   <tr>
-    <td align="center"><img src="docs/readme/today.jpg" width="180" alt="Today with a nursing timer running and recent entries"><br><sub>Today</sub></td>
+    <td align="center"><img src="docs/readme/today.jpg" width="180" alt="Today with the last feed, the last diaper, the next feed estimate and the log buttons"><br><sub>Today</sub></td>
     <td align="center"><img src="docs/readme/today-night.jpg" width="180" alt="Earlier version of Today with the last feed and the next feed estimate"><br><sub>Today (retired night palette)</sub></td>
     <td align="center"><img src="docs/readme/log-sheet.jpg" width="180" alt="Nursing sheet with side choice and a start time stepper"><br><sub>Logging a feed</sub></td>
-    <td align="center"><img src="docs/readme/timeline.jpg" width="180" alt="Timeline with a day line and the day's entries"><br><sub>Timeline</sub></td>
+    <td align="center"><img src="docs/readme/timeline.jpg" width="180" alt="Today scrolled down, with a day line and the day's entries"><br><sub>Today, further down</sub></td>
   </tr>
   <tr>
     <td align="center"><img src="docs/readme/log-picker.jpg" width="180" alt="Log picker with bottle, diaper, nursing, pump, growth and note"><br><sub>Log picker</sub></td>
@@ -23,9 +23,9 @@ AI agents, mostly GitHub Copilot, write the code through an automated "factory" 
 
 ## What works today
 
-- Today shows a running timer or the last feed, the latest entries and an estimate of the next feed from an interval you set. The estimate is labeled as one and never raises an alarm.
+- Today opens with a running timer or the last feed, the last diaper, the log buttons and an estimate of the next feed from an interval you set. The estimate is labeled as one and never raises an alarm.
 - Log bottles (breast milk or formula, in mL or fl oz), wet, dirty or mixed diapers, nursing with a side and mid-feed switching, and pumping. The + button opens one picker for all six kinds of entry, growth and notes included. The bottle, diaper, nursing and pump sheets start at Now and step back five minutes at a time when you're logging late.
-- Timeline lists each day's entries under a day line. You can edit any entry. Swipe one left to delete it, or delete it from the editor, which asks first. Both can be undone.
+- Scroll down in Today for each day's entries under a day line. You can edit any entry. Swipe one left to delete it, or delete it from the editor, which asks first. Both can be undone.
 - Trends charts feeding, diapers, pumping and growth by week or month, with the matching entries below. Tap a day to see only its entries. Growth covers weight, length and head size, in metric or imperial units.
 - Two Home Screen widgets. Care times shows feed and diaper times in three sizes, with an opt-in Lock Screen version. Quick log repeats your last bottle, logs a mixed diaper, and starts and stops nursing, and opens the pump sheet. For separate Wet and Dirty buttons, edit the widget.
 - A running nursing timer appears on the Lock Screen and in the Dynamic Island. So far that's been checked in the simulator only.

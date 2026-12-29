@@ -7,7 +7,7 @@ proof of enforcement.
 ## Owner decisions and evidence
 
 - Free-text notes stay in the local journal, device backups and manual JSON exports. The app
-  shows them in Timeline and the editor; keep them out of save feedback,
+  shows them among Today's entries and in the editor; keep them out of save feedback,
   Siri replies, widgets and Lock Screen content
   ([recorded choice A](https://github.com/changelog-app/changelog/issues/233#issuecomment-7732022835)).
 - The app never covers its content when inactive. The app switcher may show the log and
@@ -47,7 +47,7 @@ proof of enforcement.
   ([choice A](https://github.com/changelog-app/changelog/issues/435#issuecomment-7875951609)).
   Anyone holding the phone can log diapers, change a visible timer or repeat a bottle
   without authentication ([#664 choice A](https://github.com/changelog-app/changelog/issues/664#issuecomment-8018608849)).
-  A mistaken tap can add a real entry. Correct it in Timeline.
+  A mistaken tap can add a real entry. Correct it in Today's entries.
   Only the app reads the last usable bottle's amount and milk type from the journal.
   Without one, Bottle opens the sheet. The app rejects stale log actions outside real mode.
   `confirmation.json` reveals only recent Bottle, Wet, Dirty and Mixed
@@ -57,7 +57,7 @@ proof of enforcement.
   Never show or speak them under redaction, on the Lock Screen or in StandBy.
 - Timeline deletion hides an entry from app reads. Original values remain
   recoverable from the local journal and device backups. The editor's confirmation
-  dialog discloses retention. Quick deletes on a Timeline row (swipe, long swipe,
+  dialog discloses retention. Quick deletes on an entry in Today (swipe, long swipe,
   VoiceOver Delete) skip it: someone who only swipes is never told
   ([owner choice A on #770](https://github.com/changelog-app/changelog/issues/770)). Purging deleted values is a follow-up
   ([recorded choice B](https://github.com/changelog-app/changelog/issues/231#issuecomment-7732024307)).

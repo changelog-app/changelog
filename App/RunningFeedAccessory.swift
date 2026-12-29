@@ -22,7 +22,7 @@ struct RunningFeedAccessory: View {
         if typeSize.isAccessibilitySize {
           VStack(spacing: gap) { slots(summary) }
         } else {
-          HStack(spacing: gap) { slots(summary) }
+          slots(summary)
         }
       }
       .padding(Pebble.Spacing.accessoryInnerPadding)
@@ -31,16 +31,37 @@ struct RunningFeedAccessory: View {
   }
 
   @ViewBuilder private func slots(_ summary: Summary) -> some View {
-    if !typeSize.isAccessibilitySize || summary.openNursing != nil {
-      NursingSlot(store: store, accessory: true) { store.timelineSheet = .nursing }
-    }
-    if !typeSize.isAccessibilitySize {
-      PumpSlot(store: store, accessory: true) { store.timelineSheet = .pump }
+    if summary.openNursing != nil {
+      // Shown only while nursing: this slot is always Stop.
+      NursingSlot(store: store, accessory: true) {}
     }
     if includesSwitch, let open = summary.openNursing {
       NursingSwitchButton(current: summary.openSide) { side in
         Task { _ = await store.save(.nursingSwitch(startID: open.id, side: side)) }
       }
+    }
+  }
+}
+
+/// Reads the Stop placement outside `PebbleRoot`, so that a scroll never updates the log.
+struct StopAccessory: ViewModifier {
+  let store: QuickLogStore
+  let routing: MainScreenRouting
+  let clearance: ListClearance
+  let radial: RadialInteraction
+  let typeSize: DynamicTypeSize
+
+  func body(content: Content) -> some View {
+    let shown =
+      StopPlacement(
+        nursing: store.summary?.openNursing != nil, page: routing.page,
+        accessibilitySize: typeSize.isAccessibilitySize, slotClear: clearance.stopSlotClear)
+      == .accessory
+    // Switch the accessory, not the tab hierarchy that owns the sheets.
+    content.tabViewBottomAccessory(isEnabled: shown) {
+      RunningFeedAccessory(store: store)
+        .environment(\.ownsStopFocus, shown)
+        .environment(\.radialInteraction, routing.page == .today ? radial : nil)
     }
   }
 }

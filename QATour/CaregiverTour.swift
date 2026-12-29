@@ -52,7 +52,7 @@ extension QATourTests {
       XCTAssertFalse(app.buttons["offlineSync"].exists)
     }
     step("caregiver-sync-online-timeline", flow: "caregivers") {
-      press(app.tabBars.buttons["Timeline"])
+      app.showEntries()
       XCTAssertTrue(element("timelineRow").waitForExistence(timeout: 10))
       XCTAssertFalse(app.buttons["offlineSync"].exists)
       XCTAssertFalse(unsentTimelineRows.firstMatch.exists)
@@ -105,7 +105,7 @@ extension QATourTests {
       assertSaved("Wet diaper saved")
     }
     step("caregiver-sync-offline-timeline", flow: "caregivers") {
-      press(app.tabBars.buttons["Timeline"])
+      app.showEntries()
       requireOfflineSyncIcon()
       let unsent = unsentTimelineRows.firstMatch
       let scroll = app.timelineList
@@ -167,7 +167,7 @@ extension QATourTests {
         press(app.navigationBars["Caregivers"].buttons.firstMatch)
         press(app.buttons["settingsDone"])
         XCTAssertTrue(app.buttons["offlineSync"].waitForNonExistence(timeout: 10))
-        press(app.tabBars.buttons["Timeline"])
+        app.showEntries()
         XCTAssertTrue(element("timelineRow").waitForExistence(timeout: 10))
         XCTAssertFalse(app.buttons["offlineSync"].exists)
         XCTAssertFalse(unsentTimelineRows.firstMatch.exists)

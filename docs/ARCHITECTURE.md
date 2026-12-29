@@ -1,5 +1,5 @@
 Changelog: native iPhone app, dependency-free domain core.
-Quick log, Timeline, Trends, imports and Siri use one app-private journal. Widgets read a separate
+Today, Trends, imports and Siri use one app-private journal. Widgets read a separate
 [local care summary](decisions/0002-storage.md#widget-snapshot); they cannot read the journal.
 Quick log sends explicit starts, stops, diapers and bottle repeats to the app process. The app checks
 real mode, resolves open sessions by kind and uses the same verified commit as Siri.
@@ -115,7 +115,7 @@ from the same projection. From 8 PM to 6 AM the top tray is
 Tonight; its line spans 8 PM to 8 AM. Marks link to existing entry IDs. The line
 stores nothing and does not read the widget snapshot.
 Summary reads that projection for last-logged times and `openSessions`; newest
-open per kind fills Today. Today, Timeline and the widget publisher call the
+open per kind fills Today. Today and the widget publisher call the
 same Core estimate with the resolved summary, local preference, clock and calendar.
 Automatic groups bottle and completed nursing starts, then counts groups within
 48 hours of the newest group's first start. With fewer than five gaps, add the fallback to the
@@ -143,7 +143,7 @@ In demo mode, Care times shows “Practice” without reading either journal’s
 On upgrade, open the app once to select the journal. A missing or unreadable selection
 never authorizes a real snapshot read.
 After a verified save or foreground refresh, the store uploads unconfirmed
-lines, records acknowledged IDs, then merges catch-up lines. Today and Timeline
+lines, records acknowledged IDs, then merges catch-up lines. Today's entries
 show who logged each entry and whether its upload was confirmed.
 Each phone keeps its journal. In a configured build, sharing starts per device: Create,
 or Join plus Add or Archive ([§15](sync-design.md#15-real-sharing)). Foreground
@@ -183,8 +183,13 @@ a temporary broadcast channel and a dummy authorization code.
 `supabase/functions/_shared/apns.ts` signs APNs requests. Isolates share one
 provider JWT through `apns_token_cache` (`supabase/migrations/`).
 
-Today, Timeline and Trends are the only tabs. Today's gear opens Settings.
-Today's Log button and Timeline's Add entry open the same six-kind picker.
+Today and Trends are the only tabs ([main screen](design/main-screen-addendum.md)). Today's gear opens Settings, its + the six-kind picker.
+Today is one lazy `List` (`TimelineScreen`): banner, diaper band, estimate and log strip are its
+first rows with fixed IDs, then day lines and entries.
+`StopPlacement` picks the grid or the bottom accessory for Stop nursing. Scrolling publishes only
+that choice and whether the list is at the top, so no scroll frame or timer tick regroups entries.
+`MainScreenRouting` is the one route in: widget links, timer and Siri intents and Live Activity taps select
+Today and scroll to the top, as reselecting the tab does. Coming back from Trends, Settings or an editor keeps the position.
 Log sheets save stepper offsets relative to the save tap and wheel picks at their chosen clock time.
 Growth logs and edits in the same sheet; its Earlier date saves a fixed instant
 ([addendum](design/growth-entry-addendum.md)). Note keeps its date picker.
@@ -338,15 +343,15 @@ iOS's editor, once and last: `widget-quick-log-edit-{light,dark}.png`, `widget-q
 The widget boards add seven synthetic panels, `widget-quick-log-board-{light,dark}.png`. Check Button 5 is readable.
 On device, check VoiceOver and that an installed widget survives upgrade.
 On device, start and stop nursing. Check both widgets refresh. Tap Pump: its sheet opens, nothing saved yet.
-With no usable bottle, try Bottle from a cold launch and from Timeline.
+With no usable bottle, try Bottle from a cold launch and from deep in Today's entries.
 Cancel and check no entry or confirmation appeared. Save a bottle, then tap Bottle twice.
-Check “Logged”, then “Logged 2” and both repeats in Timeline.
+Check “Logged”, then “Logged 2” and both repeats among Today's entries.
 Check locked StandBy logging after first unlock and redaction of elapsed time.
 Check no visible or spoken confirmation under redaction, on the Lock Screen or in StandBy.
 In practice, verify buttons open Changelog without adding real entries.
 Check Tinted and Clear on device: the simulator test switches light and dark only.
-Leave Changelog on Timeline, go Home, then tap the installed widget.
-Verify the warm app opens Today. Lock Screen capture is #358 (coordinator 2026-12-17): the iOS 26
+Leave Changelog scrolled down or on Trends, go Home, then tap the installed widget.
+Verify the warm app opens the top of Today. Lock Screen capture is #358 (coordinator 2026-12-17): the iOS 26
 posterboard editor failed at a different SpringBoard step in each of 3 CI runs;
 the Lock Screen widget stays a manual check until then.
 

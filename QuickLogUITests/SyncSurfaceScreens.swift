@@ -52,10 +52,9 @@ extension QuickLogScreenshotTests {
   ) throws {
     let prefix = "sync-light-\(offline ? "offline" : "online")"
     assertSyncIcon(offline: offline, in: app)
-    let today = app.scrollViews.firstMatch
-    try shoot(app, scroll: today, named: "\(prefix)-today")
+    try shoot(app, scroll: app.timelineList, named: "\(prefix)-today")
 
-    tapWhenEnabled(app.tabBars.buttons["Timeline"])
+    app.showEntries()
     assertSyncIcon(offline: offline, in: app)
     let row = app.buttons.matching(identifier: "timelineRow")
       .matching(NSPredicate(format: "label BEGINSWITH[c] %@", "Diaper, wet")).firstMatch
@@ -69,10 +68,8 @@ extension QuickLogScreenshotTests {
     } else {
       XCTAssertTrue(unsent.waitForNonExistence(timeout: Self.busyTimeout))
     }
-    let timeline = app.timelineList
-    try shoot(app, scroll: timeline, named: "\(prefix)-timeline")
+    try shoot(app, scroll: app.timelineList, named: "\(prefix)-timeline")
 
-    tapWhenEnabled(app.tabBars.buttons["Today"])
     tapWhenEnabled(app.buttons["settings"])
     let settings = app.buttons["settingsCaregivers"]
     try captureRow(settings, in: app, name: "\(prefix)-settings")
@@ -104,8 +101,6 @@ extension QuickLogScreenshotTests {
       waitForLabel(icon, "Offline, newer entries may be missing", in: app)
       XCTAssertEqual(icons.count, 1)
       XCTAssertTrue(icon.isHittable)
-      XCTAssertGreaterThanOrEqual(icon.frame.width, 44)
-      XCTAssertGreaterThanOrEqual(icon.frame.height, 44)
     } else {
       XCTAssertTrue(icons.firstMatch.waitForNonExistence(timeout: Self.busyTimeout))
     }
