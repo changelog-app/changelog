@@ -1108,6 +1108,9 @@ class MacBuilderTests(unittest.TestCase):
             brief(GITHUB_STEP_SUMMARY=page.name)
             self.assertIn("This build competes with #868's tests for the next free Mac.", page.read())
             waits.assert_called_once_with(mac_builder.api, "o/r", 722)
+            waits.side_effect = subprocess.CalledProcessError(1, "gh")  # Nobody can tell: it starts all the same.
+            brief(GITHUB_STEP_SUMMARY=page.name)
+            self.assertEqual(page.read(), "")
         brief(labels=["factory:parked"])
         brief(state="closed")  # A replay.
         for label in ("factory:halt", "factory:rejected"):  # Its pull request would never open: said before it takes a Mac.

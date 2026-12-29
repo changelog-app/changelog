@@ -396,9 +396,10 @@ def brief():
     (ROOT / "brief.md").write_text("\n\n".join([
         f"# Idea #{issue}: {idea['title']}", idea["body"] or "", "# Approved plan", plan,
         "# Decisions after the plan or while it was made (they win over it)", *(decisions or ["None."]), *rest, *fails, *fixes]) + "\n")
-    if "MERGE" not in os.environ and not late and (first := rules.finishing(api, repo, issue)[0]):  # On Linux, before it asks for a Mac.
+    first = "MERGE" not in os.environ and not late and rules.unrecorded(rules.Reads(repo), rules.finishing, api, repo, issue)
+    if first and first[0]:  # On Linux, before it asks for a Mac. Unknown: no word, the build goes on.
         with open(os.environ["GITHUB_STEP_SUMMARY"], "a") as page:
-            print(f"This build competes with {first} for the next free Mac. That would finish something, so the factory starts no new "
+            print(f"This build competes with {first[0]} for the next free Mac. That would finish something, so the factory starts no new "
                   "build until it has one. A build started by hand asks for a Mac all the same.", file=page)
     print(f"Brief: issue #{issue}, its plan, {len(decisions)} decisions, from {base}.")
     with open(os.environ["GITHUB_OUTPUT"], "a") as out:

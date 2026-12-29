@@ -85,7 +85,7 @@ made mergeable by one agent on a free Mac. Planning, review and release stay.
   | Test round or fix round of an open PR, TestFlight upload, repair of a red `main` | Factory starts no first build, new (`select`) or again after a drop (`builder-restart`). Fix rounds, repairs and a run that only opens a PR start as before |
   | Same, dropped by GitHub under 30 min ago | Still waits: asked again within a pass. Longer = something else holds it |
   | Got its Mac, failed, cancelled, PR has a stop label, `needs:decision` or `factory:stalled`, fork, older version, Linux part not done | Doesn't count |
-  | Over 3 h without a Mac, tries together | Doesn't count: builds start again |
+  | Over 3 h without a Mac, all tries in a row together, also as separate runs | Doesn't count: builds start again |
   | GitHub's lists unreadable | Nothing held back, as before |
 
   Running builds and requests already made stay. Start by hand: never refused, run page names what it competes with. Board: "Waits: the next Mac goes to

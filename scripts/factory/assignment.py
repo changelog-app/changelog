@@ -276,7 +276,7 @@ def finishing(get, repo, but=0):
     """(what finishes something and waits longest for a Mac, or "", the ideas whose own build does: a fix round, a repair of `main`).
     While there is one, the factory starts no other build, new or again. Decided here alone: `select`, `builder-restart`, the page of a
     start by hand and the board ask (ADR 0026). Stopped, failed, or waiting for ENOUGH: doesn't count. Nor does idea `but`."""
-    now, seen, found = datetime.now(timezone.utc), set(), []
+    now, over, found = datetime.now(timezone.utc), set(), {}
     pulls = [p for p in get("pulls?state=open&per_page=100") if (p["head"]["repo"] or {}).get("full_name") == repo
              and not labels(p) & (STOP | {"needs:decision", "factory:stalled"})]
     own = {i["number"]: "the repair of main" for i in get(f"issues?state=open&labels={UNBLOCKER}&per_page=100") if red_idea(i) and not labels(i) & STOP}
@@ -288,19 +288,20 @@ def finishing(get, repo, but=0):
             rows.append((r, ("ci-ios-test", "ci-ios-screens"), tests.get(r["head_sha"])))
         elif (r["event"], r["head_branch"]) == ("push", "main"):
             rows.append((r, ("testflight",), "the TestFlight upload"))
-    for run, names, what in rows:  # Newest first: the newest one that asked for a Mac speaks for all of its kind.
-        if not what or what in seen or run["status"] == "completed" and now - d.timestamp(run["updated_at"]) > AGAIN:
+    for run, names, what in rows:  # Newest first. A run before that asked for the same, up to AGAIN earlier, belongs to one wait.
+        asked = d.timestamp(found[what]) if what in found else now
+        if not what or what in over or run["status"] == "completed" and asked - d.timestamp(run["updated_at"]) > AGAIN:
             continue
         jobs = sorted((j for page in range(1, run["run_attempt"] // 4 + 2) for j in get(
             f"actions/runs/{run['id']}/jobs?filter=all&per_page=100&page={page}")["jobs"] if j["name"] in names), key=lambda j: -j["run_attempt"])
-        last = [j for j in jobs if j["run_attempt"] == jobs[0]["run_attempt"] and j["conclusion"] != "skipped"]
-        seen |= {what} if last else set()
-        for job in last if all(j["conclusion"] in (None, "success", "cancelled") for j in last) else ():
-            tries = list(takewhile(lambda j: not j["runner_name"], (j for j in jobs if j["name"] == job["name"])))
-            dropped = job["conclusion"] == "cancelled" and not job["steps"] and run["conclusion"] != "cancelled"
-            if tries and (job["status"] == "queued" or dropped) and now - d.timestamp(tries[-1]["created_at"]) < ENOUGH:
-                found.append((tries[-1]["created_at"], what))
-    return min(found, default=("", ""))[1], sorted(own)
+        last = [j for j in jobs if j["run_attempt"] == jobs[0]["run_attempt"] and j["conclusion"] != "skipped" and j["status"] != "pending"]
+        none = [j["name"] for j in last if not j["runner_name"] and (j["status"] == "queued" or j["conclusion"] == "cancelled" and not j["steps"]
+                                                                     and (what in found or run["conclusion"] != "cancelled"))]
+        if none and all(j["conclusion"] in (None, "success", "cancelled") for j in last):
+            found[what] = min(list(takewhile(lambda j: not j["runner_name"], (j for j in jobs if j["name"] == name)))[-1]["created_at"] for name in none)
+        if last and (not none or any(j["runner_name"] for j in jobs)):
+            over.add(what)
+    return min(((since, what) for what, since in found.items() if now - d.timestamp(since) < ENOUGH), default=("", ""))[1], sorted(own)
 
 
 def had_build(read, issue, after=0):
