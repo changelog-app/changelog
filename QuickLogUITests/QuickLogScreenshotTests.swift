@@ -29,7 +29,6 @@ final class QuickLogScreenshotTests: EvidenceTestCase {
       "-qaJournal", UUID().uuidString, "-qaNow", "2026-12-15T15:00", "-qaDayLineFixture", "YES",
       "-qaInAppTimersOnly",
     ])
-    tapWhenEnabled(app.tabBars.buttons["Timeline"])
     let row = app.buttons.matching(identifier: "timelineRow")
       .matching(NSPredicate(format: "label BEGINSWITH %@", "Bottle, 75 milliliters")).firstMatch
     XCTAssertTrue(app.timelineList.waitForExistence(timeout: 10))
@@ -55,7 +54,7 @@ final class QuickLogScreenshotTests: EvidenceTestCase {
       thenDragTo: springboard.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.2)))
 
     leaveAndReturn(to: app)
-    XCTAssertTrue(row.wait(for: \.frame, toEqual: place, timeout: 10), "Timeline lost its place")
+    XCTAssertTrue(row.wait(for: \.frame, toEqual: place, timeout: 10), "Today lost its place")
 
     tapWhenEnabled(app.tabBars.buttons["Today"])
     tapWhenEnabled(app.buttons["logBottle"])
@@ -81,7 +80,7 @@ final class QuickLogScreenshotTests: EvidenceTestCase {
 
   @MainActor
   func launchWithSyntheticJournal(extra: [String] = []) throws -> XCUIApplication {
-    // Its own journal: a pump another test logged moves Today's rows under the banner, and the widget editor needs an
+    // Its own journal: a pump another test logged adds entries below the banner, and the widget editor needs an
     // empty default one.
     let app = try launchOnFreshSimulator(
       estimateEnabled: true,
@@ -112,14 +111,13 @@ extension QuickLogScreenshotTests {
     XCTAssertEqual(runningFeed.label, "Nursing, right side")
     XCTAssertFalse((runningFeed.value as? String ?? "").isEmpty)
     XCTAssertNil(snapshotNode(tree) { $0.identifier == "nextFeedEstimate" })
-    let bottle = element("lastBottle", in: app)
     let diaper = element("lastDiaper", in: app)
 
-    let scroll = app.scrollViews.firstMatch
+    let scroll = app.timelineList
     let controls = ["logBottle", "stopNursing", "logDiaper", "logPump", "switchSide"].map {
       app.buttons[$0]
     }
-    var remaining = [feed, bottle, diaper] + controls
+    var remaining = [feed, diaper] + controls
     for page in 1...7 {
       try shoot(app, scroll: scroll, named: "quick-log-light-\(page)")
       remaining.removeAll { element in
@@ -129,9 +127,7 @@ extension QuickLogScreenshotTests {
         let bounds =
           element.elementType == .button ? app.frame : scroll.frame.intersection(app.frame)
         guard !frame.isEmpty && bounds.contains(frame) && element.isHittable else { return false }
-        if element.identifier == "lastBottle" {
-          XCTAssertTrue(element.label.hasPrefix("Bottle, 120 milliliters, formula"))
-        } else if element.identifier == "lastDiaper" {
+        if element.identifier == "lastDiaper" {
           XCTAssertTrue(element.label.hasPrefix("Diaper, wet"))
         }
         return true
@@ -149,7 +145,7 @@ extension QuickLogScreenshotTests {
   func exerciseCorrections(_ app: XCUIApplication) {
     let tabs = app.tabBars.buttons
     let rows = app.buttons.matching(identifier: "timelineRow")
-    tabs["Timeline"].tap()
+    app.showEntries()
     let wet = rows.matching(NSPredicate(format: "label == %@", "Diaper, wet")).firstMatch
     XCTAssertTrue(wet.waitForExistence(timeout: 10))
     wet.tap()
@@ -166,9 +162,7 @@ extension QuickLogScreenshotTests {
         .matching(NSPredicate(format: "label BEGINSWITH %@", "Diaper, dirty")).firstMatch
         .waitForExistence(timeout: 10))
 
-    tabs["Timeline"].tap()
-    let running = rows.firstMatch
-    XCTAssertTrue(running.label.hasPrefix("Nursing"))
+    let running = app.buttons["runningFeed"]
     running.tap()
     app.buttons["entryDelete"].tap()
     app.buttons["Remove from timeline"].tap()
@@ -178,8 +172,6 @@ extension QuickLogScreenshotTests {
     XCTAssertTrue(stop.waitForNonExistence(timeout: 10))
     undo.tap()
     XCTAssertTrue(stop.waitForExistence(timeout: 10))
-    XCTAssertTrue(rows.firstMatch.label.hasPrefix("Nursing"))
-    tabs["Today"].tap()
     XCTAssertEqual(element("runningFeed", in: app).label, "Nursing, right side")
   }
 }

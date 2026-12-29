@@ -31,7 +31,6 @@ final class QuickLogStore {
   private var pendingRadialMinutes: [UUID: Int] = [:]
   private var confirmedRadial: (id: UUID, minutes: Int)?
   private(set) var pastFeedStops: [UUID: CareEvent] = [:]
-  var timelinePumpPresented = false
   let undoClock: RemovalUndoClock
   let removalGeneration = RemovalGeneration()
   @ObservationIgnored var removalEpoch: UInt = 0
@@ -257,7 +256,6 @@ extension QuickLogStore {
     verifiedForSync.removeAll()
     recentSyncSaves.removeAll()
     catchUpFailed = false
-    timelinePumpPresented = false
     eraseGeneration = UUID()
     show(nil)
     project(([], .none))
@@ -296,11 +294,11 @@ extension QuickLogStore {
         case .nursingStop(let id):
           show(.staleStop(staleStopMessage(for: id)), id: event.id)
         case .pumpAmount, .stopUndone:
-          show(.rejected("This session changed. Check Timeline."), id: event.id)
+          show(.rejected("This session changed. Check Today."), id: event.id)
         case .pump:
           show(.rejected("Check the amount, duration and end time."), id: event.id)
         default:
-          if wasPending { show(.rejected("This session changed. Check Timeline."), id: event.id) }
+          if wasPending { show(.rejected("This session changed. Check Today."), id: event.id) }
         }
       }
       return false

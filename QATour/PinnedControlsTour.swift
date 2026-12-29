@@ -7,7 +7,7 @@ extension QATourTests {
     step("pinned-timer-controls", flow: "nursing") {
       assertPinned("switchSide", "stopNursing")
       assertTrayInset()
-      app.tabBars.buttons["Timeline"].tap()
+      app.tabBars.buttons["Trends"].tap()
       XCTAssertTrue(app.buttons["stopNursing"].waitForExistence(timeout: 10))
       assertPinned("stopNursing")
       assertTrayInset()

@@ -18,10 +18,6 @@ final class ShippedFlowsTests: XCTestCase {
       try tour.require(tour.app.staticTexts["Nothing here yet. Your first entry starts the day."])
     }
     firstFeedEstimateDetails(tour)
-    tour.step("empty-timeline") {
-      try tour.press(tour.tab("Timeline"))
-      try tour.require(tour.app.staticTexts["No entries yet."])
-    }
     tour.step("widget-opens-today") {
       try widgetLinks(tour)
     }
@@ -124,8 +120,8 @@ extension ShippedFlowsTests {
       try tour.require(rows.matching(NSPredicate(format: "label CONTAINS[c] %@", local)).firstMatch)
     }
     tour.step("practice-timeline") {
-      try tour.press(tour.tab("Timeline"))
-      try tour.check(!tour.element("offlineSync").exists, "Healthy Timeline shows an offline icon")
+      tour.app.showEntries()
+      try tour.check(!tour.element("offlineSync").exists, "Healthy Today shows an offline icon")
       for (title, metadata) in [
         ("Diaper, mixed", local), ("Bottle, 120 milliliters, formula", partner),
       ] {
@@ -135,7 +131,7 @@ extension ShippedFlowsTests {
         let value = row.value as? String ?? ""
         try tour.check(
           !value.contains("Synced") && !value.contains("Not synced yet"),
-          "Healthy Timeline row exposes sync status")
+          "Healthy row exposes sync status")
       }
     }
   }
@@ -201,43 +197,11 @@ extension ShippedFlowsTests {
       let estimate = tour.element("nextFeedEstimate")
       try tour.require(estimate)
       try tour.check(estimate.label.hasPrefix("Next feed estimate: around "), "No finished feed.")
-      try assertTodayBottom(tour, estimate: estimate, bottle: bottle)
+      try tour.reveal([estimate, bottle])
       let version = app.staticTexts
         .matching(NSPredicate(format: "label BEGINSWITH %@", "Version "))
       try tour.check(!version.firstMatch.exists, "Today must not show the app version.")
     }
-  }
-
-  @MainActor
-  private func assertTodayBottom(
-    _ tour: QATour, estimate: XCUIElement, bottle: XCUIElement
-  ) throws {
-    let app = tour.app
-    let scroll = app.scrollViews.firstMatch
-    try tour.require(scroll)
-    let viewport = scroll.frame.intersection(app.frame)
-    let top = max(viewport.minY, app.navigationBars.firstMatch.frame.maxY)
-    let bottom = min(viewport.maxY, bottle.frame.minY)
-    try tour.check(bottom > top, "No scrollable area above the log buttons.")
-    let visible = CGRect(x: viewport.minX, y: top, width: viewport.width, height: bottom - top)
-    let origin = scroll.coordinate(withNormalizedOffset: .zero)
-    let start = origin.withOffset(
-      CGVector(
-        dx: visible.midX - scroll.frame.minX,
-        dy: visible.minY + 0.8 * visible.height - scroll.frame.minY))
-    let end = start.withOffset(CGVector(dx: 0, dy: -0.6 * visible.height))
-    for _ in 0..<8 {
-      let before = estimate.frame
-      start.press(forDuration: 0.05, thenDragTo: end, withVelocity: .slow, thenHoldForDuration: 0.3)
-      let after = estimate.frame
-      if !after.isEmpty, abs(after.minY - before.minY) < 1 {
-        try tour.check(
-          visible.contains(after) && estimate.isHittable,
-          "Estimate not fully visible above the log buttons at the bottom of Today.")
-        return
-      }
-    }
-    try tour.check(false, "Could not reach the bottom of Today.")
   }
 }
 
@@ -252,7 +216,7 @@ extension ShippedFlowsTests {
       try tour.press(app.buttons["logDiaper"])
       try tour.press(app.buttons["Wet"])
       try tour.require(tour.banner("Wet diaper saved"))
-      try tour.press(tour.tab("Timeline"))
+      tour.app.showEntries()
       try requireNewerNotice(tour)
       try tour.press(wet)
       try tour.require(save)
@@ -276,8 +240,8 @@ extension ShippedFlowsTests {
       try tour.press(remove)
       try tour.require(tour.banner("Entry removed from Timeline"))
       try tour.require(undo)
-      try tour.check(!dirty.exists, "Removed entry still in Timeline")
-      try tour.require(tour.element("newerEntriesNotice"))
+      try tour.check(!dirty.exists, "Removed entry still in the log")
+      try requireNewerNotice(tour)
     }
     tour.step("timeline-restored") {
       try tour.press(undo)
@@ -318,7 +282,7 @@ extension ShippedFlowsTests {
     }
     tour.step("feed-retry-persisted") {
       tour.relaunch()
-      try tour.press(tour.tab("Timeline"))
+      tour.app.showEntries()
       let feed = tour.row("Nursing, left,")
       try tour.require(feed)
       try tour.check(tour.rows("Nursing").count == 1, "Expected one completed nursing entry")

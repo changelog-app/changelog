@@ -48,3 +48,8 @@ radius 34 and `screenMargin` from the spec. Owner can override on the idea.
 Owner decision, 2026-12-19 ([#422, choice A](https://github.com/changelog-app/changelog/issues/422#issuecomment-7863074801)):
 at AX1–AX5, put Today log buttons before cards so parents can log without
 scrolling past Last feed. See Pebble spec §§10 and 15.
+
+Owner decision, 2026-12-28 ([#798 approval](https://github.com/changelog-app/changelog/issues/798#issuecomment-8147627392)):
+one main screen, Today, replaces the Today and Timeline tabs. Summary, log buttons, day lines
+and entries share one list. At AX sizes failures come first, then log buttons, then bands.
+See the [main screen addendum](../design/main-screen-addendum.md).

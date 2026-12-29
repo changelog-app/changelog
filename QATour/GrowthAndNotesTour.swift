@@ -52,7 +52,7 @@ extension QATourTests {
     step(
       "timeline-log-picker", flow: "timeline", restore: { self.dismissLogPicker() },
       {
-        app.tabBars.buttons["Timeline"].tap()
+        app.showEntries()
         try openTimelineLogPicker()
         for kind in ["bottle", "diaper", "nursing", "pump", "growth", "note"] {
           XCTAssertTrue(app.buttons["logPicker.\(kind)"].exists, "Missing tile: \(kind)")
@@ -96,14 +96,14 @@ extension QATourTests {
       try checkInputDefault("Imperial")
     }
     step("timeline-growth-imperial", flow: "growth") {
-      try tap(app.tabBars.buttons["Timeline"])
+      app.showEntries()
       try checkRows("timelineRow", metric: false)
     }
     step("timeline-growth-metric", flow: "growth") {
       try chooseGrowthUnits("Kilograms and centimeters")
       try tap(app.tabBars.buttons["Trends"])
       try checkRows("trendsRow", metric: true)
-      try tap(app.tabBars.buttons["Timeline"])
+      app.showEntries()
       try checkRows("timelineRow", metric: true)
     }
   }
@@ -180,7 +180,7 @@ extension QATourTests {
     step(
       "note-edit", flow: "note", restore: { self.closeEditor() },
       {
-        app.tabBars.buttons["Timeline"].tap()
+        app.showEntries()
         try openEditor(originalRow, title: "Edit note")
         try fill("noteText", with: edited)
         try saveEditor("Edit note")
@@ -252,7 +252,7 @@ extension QATourTests {
   @MainActor
   private func openTimelineLogPicker() throws {
     let measurement = app.buttons["logPicker.growth"]
-    if !measurement.exists { try tap(app.buttons["addEntry"]) }
+    if !measurement.exists { try tap(app.buttons["logAnything"]) }
     try require(
       measurement.waitForExistence(timeout: 5), "Timeline log picker did not open"
     )

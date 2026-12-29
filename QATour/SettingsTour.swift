@@ -142,11 +142,11 @@ extension ShippedFlowsTests {
   @MainActor
   func widgetLinks(_ tour: QATour) throws {
     let app = tour.app
-    try tour.check(tour.tab("Timeline").isSelected, "Expected Timeline before widget URL")
+    try tour.press(tour.tab("Trends"))
     XCUIDevice.shared.press(.home)
     app.open(try XCTUnwrap(URL(string: "changelog://today?extra=1")))
-    try tour.require(app.navigationBars["Timeline"])
-    try tour.check(tour.tab("Timeline").isSelected, "Unexpected widget URL changed tabs")
+    try tour.require(app.navigationBars["Trends"])
+    try tour.check(tour.tab("Trends").isSelected, "Unexpected widget URL changed tabs")
     let url = try XCTUnwrap(URL(string: "changelog://today"))
     XCUIDevice.shared.press(.home)
     app.open(url)

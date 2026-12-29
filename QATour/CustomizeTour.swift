@@ -86,7 +86,8 @@ extension ShippedFlowsTests {
       try tour.require(app.buttons["logPicker.pump"])
       tour.launch("light", extra: suite + ["-qaShortcut", "pump"])
       try tour.requireProbe("reply=Pump saved.")
-      try tour.require(tour.element("lastPump"))
+      app.showEntries()
+      try tour.require(tour.row("Pump"))
     }
   }
 

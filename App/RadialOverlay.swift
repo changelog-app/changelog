@@ -60,6 +60,7 @@ struct RadialOverlay: View {
         if contrast == .increased {
           palette.background.opacity(0.408).ignoresSafeArea()
         }
+        clearing(state, offset: offset)
         heldButton(state, offset: offset)
         RadialFan(state: state, offset: offset, frame: frame)
           .transition(
@@ -82,6 +83,21 @@ struct RadialOverlay: View {
     if reduceMotion { return .easeOut(duration: 0.12) }
     return presentation != nil
       ? .spring(response: 0.28, dampingFraction: 0.82) : .easeOut(duration: 0.18)
+  }
+
+  /// Keeps the ring's numbers and words off the faded text of the bands and entries.
+  private func clearing(_ state: RadialInteraction.Presentation, offset: CGPoint) -> some View {
+    let reach = (state.hit.primary == nil ? 100 : 154) * state.layout.scale
+    let edge = reach + 24
+    let origin = state.layout.origin
+    return RadialGradient(
+      stops: [
+        .init(color: palette.background, location: reach / edge),
+        .init(color: palette.background.opacity(0), location: 1),
+      ], center: .center, startRadius: 0, endRadius: edge
+    )
+    .frame(width: 2 * edge, height: 2 * edge)
+    .position(x: origin.x + offset.x, y: origin.y + offset.y)
   }
 
   private func heldButton(_ state: RadialInteraction.Presentation, offset: CGPoint) -> some View {

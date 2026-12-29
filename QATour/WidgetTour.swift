@@ -129,7 +129,7 @@ extension ShippedFlowsTests {
           "Check key edges and gaps in light and dark. On device, check that the Home Screen face is one flat "
           + "color, and check Tinted and Clear. "
           + "With an empty log, tap Bottle on the installed widget. "
-          + "Cancel the sheet. Check Timeline stays empty and VoiceOver announces no confirmation. "
+          + "Cancel the sheet. Check the log on Today stays empty and VoiceOver announces no confirmation. "
           + "Start and stop nursing and check both widgets refresh."
       }
     }
@@ -154,7 +154,7 @@ extension ShippedFlowsTests {
           tour.note =
             "Tap Bottle twice, then Wet and Dirty. Check glyphs, Logged 2 and separate counts. "
             + "VoiceOver should keep action names and say Logged twice or Logged. Check expiry. "
-            + "Repeat Bottle in locked StandBy. Verify the saved amount and milk type in Timeline. "
+            + "Repeat Bottle in locked StandBy. Verify the saved amount and milk type on Today. "
             + "Check StandBy, Lock Screen and redaction never show or speak confirmations."
         }
       }

@@ -23,7 +23,7 @@ import XCTest
 
       let retry = app.buttons["Retry saving the diaper"]
       let discard = app.buttons["Discard the diaper"]
-      let scroll = app.scrollViews.firstMatch
+      let scroll = app.timelineList
       reveal(retry, in: scroll, towardTop: false)
       assertActionable(discard)
       let switchSide = app.buttons["switchSide"]

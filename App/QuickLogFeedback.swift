@@ -48,7 +48,7 @@ struct QuickLogBanner: View {
           event: event, entry: failedEntry, canAct: phase != .working, discard: discard,
           retry: retry)
       case .alreadySaved:
-        Text("Already saved. You can remove this entry in Timeline.").font(
+        Text("Already saved. You can remove this entry in Today.").font(
           Pebble.TypeStyle.bannerTitle)
       case .rejected(let reason):
         Label("Change not saved. \(reason)", systemImage: "exclamationmark.circle")
@@ -178,18 +178,10 @@ private struct FailedSaveMessage: View {
   }
 }
 
-struct JournalNotices: View {
-  let store: QuickLogStore
-
-  var body: some View {
-    FailedEntryBanners(store: store).padding(.horizontal, Pebble.Spacing.screenMargin)
-  }
-}
-
 extension View {
   /// `row`: the List row that starts with the newest failure. A List can't find an ID inside a row that is off screen.
   func revealNewestFailure(
-    _ store: QuickLogStore, using scroll: ScrollViewProxy, row: String? = nil
+    _ store: QuickLogStore, using scroll: ScrollViewProxy, row: String
   ) -> some View {
     modifier(RevealNewestFailure(store: store, scroll: scroll, row: row))
   }
@@ -198,17 +190,13 @@ extension View {
 private struct RevealNewestFailure: ViewModifier {
   let store: QuickLogStore
   let scroll: ScrollViewProxy
-  let row: String?
+  let row: String
   @Environment(\.dynamicTypeSize) private var typeSize
 
   func body(content: Content) -> some View {
     content.onChange(of: store.failedCount) {
-      if typeSize.isAccessibilitySize, let newest = store.failures.last {
-        if let row {
-          scroll.scrollTo(row, anchor: .top)
-        } else {
-          scroll.scrollTo(newest.id, anchor: .top)
-        }
+      if typeSize.isAccessibilitySize, !store.failures.isEmpty {
+        scroll.scrollTo(row, anchor: .top)
       }
     }
   }
@@ -218,20 +206,39 @@ struct JournalFeedback: View {
   let store: QuickLogStore
   /// The Undo offer to move VoiceOver to.
   var focusedOffer: UUID?
+  /// Failed saves, newest first. Trends and the largest text sizes keep them in the scrolled content.
+  var showsFailures = false
+  /// The height of the list with this footer.
+  var room: CGFloat?
+  /// Offers Edit after a save from a ring.
+  var edit: ((TimelineEntry) -> Void)?
+  private static let failuresInFull = 2
+  private static let failuresHeight: CGFloat = 260
   @AccessibilityFocusState private var undoFocused: Bool
   @Environment(\.pebblePalette) private var palette
+  @Environment(\.dynamicTypeSize) private var typeSize
 
   var body: some View {
     let offer = store.activeUndo
-    if store.banner != nil || offer != nil {
+    let failures = showsFailures ? store.failures.count : 0
+    if store.banner != nil || offer != nil || failures > 0 {
       VStack(spacing: 4) {
-        let status = store.undoStatus
-        banner(hiding: status?.failure == nil ? nil : offer?.id)
-        if let failed = status?.failure {
-          QuickLogBanner(banner: .rejected(failed.failedTitle), phase: store.phase, retry: {})
-            .accessibilityElement(children: .combine)
-            .accessibilityIdentifier("entryUndoFailure")
+        if failures > Self.failuresInFull {
+          ScrollView { FailedEntryBanners(store: store) }
+            .frame(height: Self.failuresHeight)
+        } else if failures > 0 {
+          FailedEntryBanners(store: store)
         }
+        let status = store.undoStatus
+        VStack(spacing: 4) {
+          banner(hiding: status?.failure == nil ? nil : offer?.id)
+          if let failed = status?.failure {
+            QuickLogBanner(banner: .rejected(failed.failedTitle), phase: store.phase, retry: {})
+              .accessibilityElement(children: .combine)
+              .accessibilityIdentifier("entryUndoFailure")
+          }
+        }
+        .modifier(ShortDetails(room: offer == nil ? nil : roomAboveTray))
         if let offer {
           Button("Undo removal") { Task { _ = await store.undo(offerID: offer.id) } }
             .padding(.horizontal, Pebble.Size.pillPaddingHorizontal)
@@ -260,9 +267,16 @@ struct JournalFeedback: View {
     }
   }
 
+  /// Set while Stop and Switch are pinned under the footer in large text.
+  private var roomAboveTray: CGFloat? {
+    typeSize.isAccessibilitySize && store.summary?.openNursing != nil ? room : nil
+  }
+
   @ViewBuilder private func banner(hiding removalID: UUID?) -> some View {
     if case .saved(let event) = store.banner, event.id == removalID {
       EmptyView()
+    } else if let edit, let receipt = radialReceipt {
+      RadialSavedBanner(receipt: receipt, store: store, room: roomAboveTray, edit: edit)
     } else if let banner = store.banner {
       QuickLogBanner(banner: banner, phase: store.phase, undoStop: undoNursingStop) {
         Task { await store.refresh() }
@@ -270,9 +284,39 @@ struct JournalFeedback: View {
     }
   }
 
+  private var radialReceipt: RadialReceipt? {
+    guard case .saved(let event) = store.banner else { return nil }
+    return store.radialMinutes(for: event.id).map { RadialReceipt(event: event, minutes: $0) }
+  }
+
   private var undoNursingStop: (() -> Void)? {
     guard case .saved(let event) = store.banner, case .nursingStop = event.kind else { return nil }
     return { Task { _ = await store.save(.stopUndone(stopID: event.id)) } }
+  }
+}
+
+/// Long details scroll where they don't fit in `room`, so that Undo under them stays on the screen.
+struct ShortDetails: ViewModifier {
+  /// The height that the footer and the list share. Nil: enough for everything.
+  let room: CGFloat?
+  @State private var natural: CGFloat?
+  @ScaledMetric(relativeTo: .headline) private var oneLine: CGFloat = 34
+  @ScaledMetric(relativeTo: .headline) private var undoAndList: CGFloat = 70
+
+  func body(content: Content) -> some View {
+    if let room {
+      let limit = max(oneLine, room - undoAndList)
+      ScrollView { measured(content) }
+        .scrollBounceBehavior(.basedOnSize)
+        .frame(height: min(natural ?? limit, limit))
+        .clipShape(RoundedRectangle(cornerRadius: Pebble.Radius.banner))
+    } else {
+      content
+    }
+  }
+
+  private func measured(_ content: Content) -> some View {
+    content.onGeometryChange(for: CGFloat.self, of: \.size.height) { natural = $0 }
   }
 }
 

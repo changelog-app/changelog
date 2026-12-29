@@ -2,7 +2,7 @@
 
 **Approved design: Today, round 3, variant 1.** [Owner approval on #798, 2026-12-28](https://github.com/changelog-app/changelog/issues/798#issuecomment-8147627392).
 Today replaces the separate Today and Timeline tabs. Trends stays the second tab.
-The [Mac builder](https://github.com/changelog-app/changelog/issues/798#issuecomment-8146810646) implements this design after merge.
+Built with [#798](https://github.com/changelog-app/changelog/issues/798).
 
 [Main run 52263626398](https://github.com/changelog-app/changelog/actions/runs/52263626398) supplies the real controls and Timeline.
 The two-tab preview joins the selected clock and Growth crops. Keep native glass in the app.
@@ -101,7 +101,6 @@ Move existing Today and Timeline cases to the unified screen without adding laun
 Capture top, halfway and far in light and dark, idle and nursing. Check Pump opens its sheet while nursing.
 Check AX5 and Undo above Stop nursing on the smallest phone.
 Compare open time and scrolling against main's Timeline on the same phone with months of synthetic entries.
-Update references to separate Today and Timeline tabs in product, design and usage docs when implementing [#798](https://github.com/changelog-app/changelog/issues/798).
 
 ## Rejected
 

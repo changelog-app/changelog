@@ -209,6 +209,8 @@
             CareEvent(date: fixedDate - Double($0 * 60), kind: .bottle(amount: nil))
           }
           try? seedFixture(in: directory, events: events)
+        } else if defaults.bool(forKey: "qaLongLogFixture") {
+          try? seedFixture(in: directory, events: QALongLogFixture.events(now: fixedDate))
         } else if defaults.bool(forKey: "qaGrowthFixture") {
           try? seedFixture(in: directory, events: QAGrowthFixture.events)
         } else if dayLineFixture {
@@ -329,6 +331,17 @@
         return await LastFeedIntent().reply(env: environment)
       default:
         return nil
+      }
+    }
+  }
+
+  /// Lays the whole app out as on the smallest iPhone, 375 × 667 pt with a 20 pt status bar.
+  struct QASmallPhone: ViewModifier {
+    func body(content: Content) -> some View {
+      if QAHooks.enabled, UserDefaults.standard.bool(forKey: "qaSmallPhone") {
+        content.safeAreaPadding(.top, 20).frame(width: 375, height: 667)
+      } else {
+        content
       }
     }
   }

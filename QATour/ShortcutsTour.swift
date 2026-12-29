@@ -24,11 +24,11 @@ extension ShippedFlowsTests {
   func shortcuts(_ tour: QATour) {
     let journal = UUID()
     for (id, reply, evidence) in [
-      ("bottle", "Bottle saved.", "lastBottle"),
+      ("bottle", "Bottle saved.", "lastFeed"),
       ("start", "Feed saved.", "runningFeed"),
-      ("stop", "Nursing stopped.", "lastNursing"),
+      ("stop", "Nursing stopped.", "lastFeed"),
       ("diaper", "Wet diaper saved.", "lastDiaper"),
-      ("last-feed", "Nursing, left side, ended ", "lastNursing"),
+      ("last-feed", "Nursing, left side, ended ", "lastFeed"),
     ] {
       tour.launch(
         "light", journal: journal,

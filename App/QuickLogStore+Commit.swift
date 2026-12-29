@@ -234,7 +234,7 @@ extension QuickLogStore {
     case .pump(let date, _, _): end = date
     default: end = nil
     }
-    guard let end else { return "The running session changed. Check Timeline." }
+    guard let end else { return "The running session changed. Check Today." }
     return "Already stopped at \(end.formatted(date: .omitted, time: .shortened))."
   }
 

@@ -163,9 +163,10 @@ extension QuickLogScreenshotTests {
   @MainActor
   private func revealEstimate(in app: XCUIApplication) throws -> XCUIElement {
     let card = app.buttons["nextFeedEstimate"]
-    XCTAssertTrue(card.waitForExistence(timeout: Self.busyTimeout))
-    let today = app.scrollViews.firstMatch
-    for _ in 0..<6 where !card.isHittable || card.frame.maxY > dockTop(app) {
+    let today = app.journalScroll
+    XCTAssertTrue(today.waitForExistence(timeout: Self.busyTimeout))
+    // In the largest text the estimate starts below the fold, where the list has not built it yet.
+    for _ in 0..<6 where !card.exists || !card.isHittable || card.frame.maxY > dockTop(app) {
       drag(today, from: 0.68, to: 0.25)
     }
     XCTAssertGreaterThanOrEqual(card.frame.height, 44)

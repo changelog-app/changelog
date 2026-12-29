@@ -7,7 +7,7 @@ extension QATourTests {
     let warning = text(startingWith: "Couldn't save the diaper")
     let retry = app.buttons["Retry saving the diaper"]
     let discard = app.buttons["Discard the diaper"]
-    let alreadySaved = app.staticTexts["Already saved. You can remove this entry in Timeline."]
+    let alreadySaved = app.staticTexts["Already saved. You can remove this entry in Today."]
 
     step("diaper-save-failed", flow: "diaper") {
       logWetDiaper()

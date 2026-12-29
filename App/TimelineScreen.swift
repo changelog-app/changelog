@@ -1,24 +1,14 @@
 import Core
 import SwiftUI
 
-struct TimelineScreen: View {
-  private enum Sheet: Identifiable {
-    case picker
-    case creation(LogPicker.Kind)
-    case edit(TimelineEntry)
-
-    var id: String {
-      switch self {
-      case .picker: "picker"
-      case .creation(let kind): kind.rawValue
-      case .edit(let entry): entry.id.uuidString
-      }
-    }
-  }
-
+/// Today's one list: the summary and log buttons as its first rows, then the Timeline.
+struct TimelineScreen<Header: View>: View {
   let store: QuickLogStore
   let now: Date
-  let account: AccountHolder
+  let routing: MainScreenRouting
+  let clearance: ListClearance
+  @Binding var sheet: QuickLogSheet?
+  @ViewBuilder let header: Header
   @Environment(\.calendar) private var calendar
   @Environment(\.dynamicTypeSize) private var typeSize
   @Environment(\.pebblePalette) private var palette
@@ -30,69 +20,20 @@ struct TimelineScreen: View {
   @AccessibilityFocusState private var focusedEntry: UUID?
   @State private var focusRequest: UUID?
   @State private var undoFocusRequest: UUID?
+  @State private var height: CGFloat?
   @State private var highlight: (entryID: UUID, stamp: UUID)?
-  @State private var sheet: Sheet?
-  @State private var showCaregivers = false
 
   var body: some View {
-    journalContent
-      .navigationTitle("Timeline")
-      .navigationBarTitleDisplayMode(.inline)
-      .toolbar {
-        ToolbarItem(placement: .topBarTrailing) {
-          Button("Add entry", systemImage: "plus") {
-            sheet = .picker
-          }
-          .labelStyle(.iconOnly)
-          .accessibilityIdentifier("addEntry")
-          .accessibilityHint("Choose what to log")
-          .accessibilityShowsLargeContentViewer { Label("Add entry", systemImage: "plus") }
-          .disabled(store.phase != .ready)
-        }
-      }
-      .navigationDestination(isPresented: $showCaregivers) {
-        if let flow = account.caregiverFlow { CaregiversScreen(flow: flow, store: store) }
-      }
-      .onChange(of: showCaregivers) { _, showing in if showing { store.leaveUndoTab() } }
-      .routedLogSheet(item: $sheet) { sheet in
-        switch sheet {
-        case .picker: LogPicker(store: store) { self.sheet = .creation($0) }
-        case .creation(let kind): LogDestination(store: store, kind: kind)
-        case .edit(let entry): EntryEditDestination(store: store, entry: entry)
-        }
-      }
-  }
-
-  private var journalContent: some View {
     let gap = Pebble.Spacing.sectionGapTimeline
     return ScrollViewReader { scroll in
       List {
         Group {
-          if typeSize.isAccessibilitySize {
-            JournalNotices(store: store).padding(.bottom, gap).id("journalNotices")
-          }
-          JournalSyncNotice(
-            store: store, flow: account.caregiverFlow, showCaregivers: $showCaregivers
-          )
-          .padding(.bottom, gap)
+          Color.clear.frame(height: Self.topInset).id(Self.top).accessibilityHidden(true)
+          header
           let openIDs = runningIDs
-          ForEach(store.entries.filter { openIDs.contains($0.id) }) { entry in
-            VStack(spacing: 0) {
-              entryButton(entry, running: true)
-              if entry.id == store.summary?.openNursing?.id {
-                switchButton(id: entry.id, current: store.summary?.openSide)
-              }
-            }
-            .background(palette.surfaceRecessed)
-            .padding(.bottom, gap)
-          }
-          if !typeSize.isAccessibilitySize { JournalNotices(store: store).padding(.bottom, gap) }
           if let summary = store.summary {
             NewerEntriesNotice(store: store, timeline: true).padding(.bottom, gap)
-            if store.entries.isEmpty, store.newerEntriesMessage == nil {
-              Text("No entries yet.").font(Pebble.TypeStyle.meta)
-                .padding(.horizontal, Pebble.Spacing.readingInset)
-            } else if !store.entries.isEmpty {
+            if !store.entries.isEmpty {
               let prediction = summary.nextFeedEstimate(
                 preference: preferences.estimatePreference, now: store.estimateNow,
                 calendar: calendar)
@@ -105,8 +46,6 @@ struct TimelineScreen: View {
                 dayRows(day, runningIDs: openIDs, scroll: scroll)
               }
             }
-          } else if store.phase != .unavailable {
-            ProgressView("Opening journal").padding(.horizontal, Pebble.Spacing.readingInset)
           }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -120,10 +59,29 @@ struct TimelineScreen: View {
       .scrollContentBackground(.hidden)
       .contentMargins(.bottom, gap, for: .scrollContent)
       .accessibilityIdentifier("timelineList")
-      .revealNewestFailure(store, using: scroll, row: "journalNotices")
+      .environment(\.listClearance, clearance)
+      .onGeometryChange(for: CGRect.self) {
+        $0.frame(in: .global)
+      } action: {
+        clearance.show($0)
+      }
+      .revealNewestFailure(store, using: scroll, row: Self.top)
+      .onChange(of: routing.topRequests) {
+        withAnimation(routing.animatesTop && !reduceMotion ? .default : nil) {
+          scroll.scrollTo(Self.top, anchor: .top)
+        }
+      }
     }
     .safeAreaInset(edge: .bottom, spacing: 0) {
-      JournalFeedback(store: store, focusedOffer: undoFocusRequest)
+      JournalFeedback(
+        store: store, focusedOffer: undoFocusRequest,
+        showsFailures: !typeSize.isAccessibilitySize, room: height
+      ) { sheet = .edit($0) }
+    }
+    .onGeometryChange(for: CGFloat.self) {
+      $0.size.height
+    } action: {
+      height = $0
     }
     .foregroundStyle(palette.textPrimary)
     .task(id: highlight?.stamp) {
@@ -142,14 +100,8 @@ struct TimelineScreen: View {
     Set([store.summary?.openNursing?.id].compactMap { $0 })
   }
 
-  private func switchButton(id: UUID, current: Side?) -> some View {
-    NursingSwitchButton(current: current) { side in
-      Task { _ = await store.save(.nursingSwitch(startID: id, side: side)) }
-    }
-    .padding(.horizontal, Pebble.Spacing.screenMargin)
-    .padding(.bottom, 8)
-    .disabled(store.phase != .ready)
-  }
+  private static var top: String { "top" }
+  private static var topInset: CGFloat { 8 }
 }
 
 extension TimelineScreen {
@@ -169,7 +121,7 @@ extension TimelineScreen {
         .background(palette.surfaceRecessed)
         .accessibilityAddTraits(.isHeader)
       ForEach(section.entries) { entry in
-        entryButton(entry, running: false)
+        entryButton(entry)
           .swipeToDelete(store.canDeleteFromTimeline(entry.id)) {
             remove(entry, scroll: scroll)
           }
@@ -180,8 +132,7 @@ extension TimelineScreen {
   private func remove(_ entry: TimelineEntry, scroll: ScrollViewProxy) {
     let running = runningIDs
     let shown =
-      store.entries.filter { running.contains($0.id) }.map(\.id)
-      + TimelineDays.group(store.entries, now: now, calendar: calendar)
+      TimelineDays.group(store.entries, now: now, calendar: calendar)
       .flatMap(\.rows).map(\.id).filter { !running.contains($0) }
     Task {
       guard
@@ -250,15 +201,14 @@ extension TimelineScreen {
     if focus { focusRequest = id }
   }
 
-  private func entryButton(_ entry: TimelineEntry, running: Bool) -> some View {
+  private func entryButton(_ entry: TimelineEntry) -> some View {
     let highlighted = highlight?.entryID == entry.id
     let requestsFocus = focusRequest == entry.id
     return Button {
       sheet = .edit(entry)
     } label: {
       TimelineRow(
-        item: entry, running: running,
-        clock: running ? store.estimateNow : .distantPast,
+        item: entry,
         sync: RowSync(entry.id, in: store),
         unsent: store.unsentEntry(entry.id)
       )

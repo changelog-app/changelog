@@ -20,9 +20,7 @@ extension QuickLogScreenshotTests {
     dragRadial(bottle, in: app, radius: 16)
     XCTAssertFalse(saveBottle.exists)
     XCTAssertFalse(banner.exists)
-    tapWhenEnabled(app.tabBars.buttons["Timeline"])
-    XCTAssertTrue(app.staticTexts["No entries yet."].waitForExistence(timeout: Self.busyTimeout))
-    tapWhenEnabled(app.tabBars.buttons["Today"])
+    XCTAssertTrue(app.staticTexts[XCUIApplication.emptyLog].exists)
 
     dragRadial(bottle, in: app, radius: 120)
     XCTAssertTrue(banner.waitForExistence(timeout: Self.busyTimeout))
@@ -34,7 +32,7 @@ extension QuickLogScreenshotTests {
     XCTAssertTrue(saveBottle.waitForExistence(timeout: Self.busyTimeout))
     tapWhenEnabled(app.buttons["Cancel"])
     XCTAssertTrue(saveBottle.waitForNonExistence(timeout: Self.busyTimeout))
-    tapWhenEnabled(app.tabBars.buttons["Timeline"])
+    app.showEntries()
     let rows = app.buttons.matching(identifier: "timelineRow")
       .matching(NSPredicate(format: "label BEGINSWITH %@", "Bottle"))
     XCTAssertTrue(rows.firstMatch.waitForExistence(timeout: Self.busyTimeout))
@@ -54,12 +52,13 @@ extension QuickLogScreenshotTests {
     let stop = app.buttons["stopNursing"]
     dragRadial(stop, in: app, radius: 16)
     XCTAssertTrue(stop.exists, "Releasing inside the hub must not activate Stop")
-    dragRadial(stop, in: app, radius: 66, degrees: -40)
+    // Stop sits just above mid-screen but below the middle of the safe area, so its ring opens up: 180 + 40.
+    dragRadial(stop, in: app, radius: 66, degrees: 220)
     let receipt = app.staticTexts.matching(identifier: "radialSavedBanner")
       .matching(NSPredicate(format: "label == %@", "Feed saved")).firstMatch
     XCTAssertTrue(
       receipt.waitForExistence(timeout: Self.busyTimeout), "Stop did not show a radial receipt")
-    tapWhenEnabled(app.tabBars.buttons["Timeline"])
+    app.showEntries()
     let rows = app.buttons.matching(identifier: "timelineRow")
       .matching(NSPredicate(format: "label BEGINSWITH %@", "Nursing"))
     XCTAssertTrue(rows.firstMatch.waitForExistence(timeout: Self.busyTimeout))
@@ -90,7 +89,7 @@ extension QuickLogScreenshotTests {
     tapWhenEnabled(stop)
     assertSaved("Feed saved", in: app)
     XCTAssertTrue(stop.waitForNonExistence(timeout: Self.busyTimeout))
-    tapWhenEnabled(app.tabBars.buttons["Timeline"])
+    app.showEntries()
     assertSavedRow("timelineRow", prefix: "Nursing, left", in: app)
     assertSavedRow("timelineRow", prefix: "Nursing, right", in: app)
   }
@@ -126,7 +125,7 @@ extension QuickLogScreenshotTests {
     XCTAssertTrue(readout.label.contains("120 mL"))
     try shoot(app, named: "radial-bottle-history-light")
     XCTAssertFalse(banner.exists)
-    tapWhenEnabled(app.tabBars.buttons["Timeline"])
+    app.showEntries()
     let rows = app.buttons.matching(identifier: "timelineRow")
       .matching(NSPredicate(format: "label BEGINSWITH %@", "Bottle"))
     XCTAssertTrue(rows.firstMatch.waitForExistence(timeout: Self.busyTimeout))
@@ -152,7 +151,7 @@ extension QuickLogScreenshotTests {
         "radial-time\(size)-light", button: app.buttons["logDiaper"], in: app)
 
       let log = app.buttons["logNursing"]
-      for _ in 0..<3 where !log.isHittable { app.scrollViews.firstMatch.swipeUp() }
+      for _ in 0..<3 where !log.isHittable { app.timelineList.swipeUp() }
       choose(app.buttons["Both"], from: log)
       let stop = app.buttons["stopNursing"].firstMatch
       XCTAssertTrue(stop.waitForExistence(timeout: Self.busyTimeout))

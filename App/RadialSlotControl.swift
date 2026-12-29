@@ -36,6 +36,8 @@ struct RadialSlotControl: View {
   @Environment(\.colorSchemeContrast) private var contrast
   @Environment(\.isEnabled) private var enabled
   @Environment(\.dynamicTypeSize) private var typeSize
+  @Environment(\.listClearance) private var clearance
+  @Environment(\.accessibilityReduceMotion) private var reduceMotion
   @Environment(\.accessibilityVoiceOverEnabled) private var voiceOver
   @Environment(\.accessibilitySwitchControlEnabled) private var switchControl
   @AppStorage("bottleVolumeUnit") private var unit = VolumeUnit.milliliters
@@ -63,11 +65,13 @@ struct RadialSlotControl: View {
         .modifier(PebblePressSurface(drawsSurface: false, pressed: pressed))
       }
     }
+    .hiddenBehindRing()
     .accessibilityHidden(true)
     .overlay {
       RadialMenuControl(
         primary: primary, label: label, id: id, hint: hint, enabled: enabled, canHold: canHold,
         actions: actions, store: store, pressed: $pressed, focus: focusRequest(ready: ready),
+        clearance: clearance, animatesReveal: !reduceMotion,
         update: { state, origin, point, frame in
           let times = shortcuts.value.ringMinutes(stopping: slot.isStop)
           let anchor = RadialInteraction.Anchor(
@@ -107,6 +111,8 @@ private struct RadialMenuControl: UIViewRepresentable {
   let store: QuickLogStore
   @Binding var pressed: Bool
   var focus: ((UIButton) -> Void)?
+  let clearance: ListClearance?
+  let animatesReveal: Bool
   var update: (UIGestureRecognizer.State, CGPoint, CGPoint, CGRect) -> Void
 
   func makeCoordinator() -> Coordinator { Coordinator() }
@@ -130,14 +136,16 @@ private struct RadialMenuControl: UIViewRepresentable {
   func updateUIView(_ button: Button, context: Context) {
     context.coordinator.update = update
     context.coordinator.canHold = canHold
+    button.clearance = clearance
+    button.animatesReveal = animatesReveal
     switch primary {
     case .menu(let menu):
       context.coordinator.primary = nil
       button.menu = menu
-      button.showsMenuAsPrimaryAction = true
+      button.opensMenu = true
     case .action(let action):
       context.coordinator.primary = action
-      if button.showsMenuAsPrimaryAction { button.showsMenuAsPrimaryAction = false }
+      if button.opensMenu { button.opensMenu = false }
       if button.menu != nil { button.menu = nil }
     }
     button.highlightChanged = { pressed = $0 }
@@ -158,6 +166,35 @@ private struct RadialMenuControl: UIViewRepresentable {
   final class Button: UIButton {
     var highlightChanged: ((Bool) -> Void)?
     var focus: ((UIButton) -> Void)?
+    var clearance: ListClearance?
+    var animatesReveal = true
+    var opensMenu = false {
+      didSet { showsMenuAsPrimaryAction = opensMenu }
+    }
+
+    /// Partly behind a bar or the footer.
+    var isCovered: Bool {
+      clearance.map { !$0.isClear(convert(bounds, to: nil)) } ?? false
+    }
+
+    override func hitTest(_ point: CGPoint, with event: UIEvent?) -> UIView? {
+      let hit = super.hitTest(point, with: event)
+      if hit != nil, opensMenu {
+        let opens = !isCovered
+        showsMenuAsPrimaryAction = opens
+        isContextMenuInteractionEnabled = opens
+      }
+      return hit
+    }
+
+    func reveal() {
+      var view = superview
+      while let current = view, !(current is UIScrollView) { view = current.superview }
+      guard let clearance, let list = view as? UIScrollView else { return }
+      var offset = list.contentOffset
+      offset.y += clearance.distance(to: convert(bounds, to: nil))
+      list.setContentOffset(offset, animated: animatesReveal)
+    }
 
     override var isHighlighted: Bool {
       didSet {
@@ -201,6 +238,7 @@ private struct RadialMenuControl: UIViewRepresentable {
     func activate() {
       // UIKit can deliver the primary action after the hold's release callback.
       guard !hold.recognizedCurrentTouch else { return }
+      if let button = hold.view as? Button, button.isCovered { return button.reveal() }
       primary?()
     }
 
@@ -227,7 +265,7 @@ private struct RadialMenuControl: UIViewRepresentable {
     }
 
     func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
-      canHold
+      canHold && (hold.view as? Button)?.isCovered != true
     }
 
     func gestureRecognizer(

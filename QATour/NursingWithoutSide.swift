@@ -49,7 +49,6 @@ extension QATourTests {
       press(app.buttons["logNursing"])
       app.buttons["No side"].tap()
       XCTAssertTrue(app.buttons["stopNursing"].waitForExistence(timeout: 10))
-      app.tabBars.buttons["Timeline"].tap()
       expectSidePill("Set side")
       press(picker)
       XCTAssertTrue(app.buttons["Right"].exists)

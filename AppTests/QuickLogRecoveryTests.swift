@@ -97,7 +97,7 @@ struct QuickLogRecoveryTests {
       #expect(await !store.retry(pending.id))
       #expect(store.failures.isEmpty)
       #expect(store.resultID == pending.id)
-      #expect(store.banner == .rejected("This session changed. Check Timeline."))
+      #expect(store.banner == .rejected("This session changed. Check Today."))
       #expect(try Data(contentsOf: url) == bytes)
     }
   }

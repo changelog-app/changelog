@@ -57,8 +57,8 @@ extension ShippedFlowsTests {
       tour.note = "Post-release evidence. XCTest returns after the finger lifts."
       tour.preserveEvidence(audit: false)
       try tour.press(app.buttons["bannerUndo"])
-      try tour.press(tour.tab("Timeline"))
-      try tour.require(app.staticTexts["No entries yet."])
+      tour.app.showEntries()
+      try tour.require(app.staticTexts[XCUIApplication.emptyLog])
       try tour.press(tour.tab("Today"))
       if mode == "dark" { try tour.requireDarkPixels() }
     }
@@ -88,7 +88,7 @@ extension ShippedFlowsTests {
       try tour.require(amount)
       try tour.check(amount.value as? String == "120 milliliters", "Edit opened the wrong bottle")
       try tour.press(app.buttons["Cancel"])
-      try tour.press(tour.tab("Timeline"))
+      tour.app.showEntries()
       try tour.require(tour.row("Bottle, 120 milliliters, formula"))
       try tour.check(
         tour.rows("Bottle, 120 milliliters, formula").count == 2, "Wrong repeated bottle amount")
@@ -117,8 +117,8 @@ extension ShippedFlowsTests {
     if mode != "light" { return }
     tour.step("radial-hub-cancel", flow: "radial") {
       try tour.check(!tour.element("radialSavedBanner").exists, "Hub release saved an entry")
-      try tour.press(tour.tab("Timeline"))
-      try tour.require(tour.app.staticTexts["No entries yet."])
+      tour.app.showEntries()
+      try tour.require(tour.app.staticTexts[XCUIApplication.emptyLog])
       try tour.press(tour.tab("Today"))
     }
   }
@@ -137,8 +137,8 @@ extension ShippedFlowsTests {
         try requireRadialBanner("Feed started", detail: "Both sides, at \(time)", in: tour)
         try tour.press(app.buttons["bannerUndo"])
         try tour.require(app.buttons["logNursing"])
-        try tour.press(tour.tab("Timeline"))
-        try tour.require(app.staticTexts["No entries yet."])
+        tour.app.showEntries()
+        try tour.require(app.staticTexts[XCUIApplication.emptyLog])
         try tour.press(tour.tab("Today"))
       }
     }
@@ -167,7 +167,7 @@ extension ShippedFlowsTests {
       try tour.require(app.buttons["logNursing"])
     }
     tour.step("timeline-radial-nursing-duration", flow: "timeline") {
-      try tour.press(tour.tab("Timeline"))
+      tour.app.showEntries()
       let row = tour.row("Nursing, both, under 1 minute")
       try tour.require(row)
       try tour.reveal([row])
@@ -187,7 +187,7 @@ extension ShippedFlowsTests {
       try dragRadial("logPump", in: tour)
       try requireRadialBanner("Pump saved, 90 mL", in: tour)
       tour.preserveEvidence(audit: false)
-      try tour.press(tour.tab("Timeline"))
+      tour.app.showEntries()
       try tour.require(tour.row("Pump, 90 milliliters"))
       try tour.press(tour.tab("Today"))
     }

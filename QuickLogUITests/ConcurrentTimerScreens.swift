@@ -5,7 +5,7 @@ extension QuickLogScreenshotTests {
   @MainActor
   func exerciseTimers(_ app: XCUIApplication) throws {
     func captureState(_ state: String) throws {
-      try shoot(app, scroll: app.scrollViews.firstMatch, named: "quick-log-light-\(state)")
+      try shoot(app, scroll: app.journalScroll, named: "quick-log-light-\(state)")
     }
 
     XCTAssertTrue(app.buttons["logNursing"].waitForExistence(timeout: 10))
@@ -32,16 +32,16 @@ extension QuickLogScreenshotTests {
     XCTAssertTrue(feed.waitForExistence(timeout: 10))
     let stop = app.buttons["stopNursing"]
     XCTAssertEqual(stop.label, "Stop nursing")
-    try assertTodayBottom(
-      app, rows: ["lastBottle", "lastPump", "lastDiaper"], showsEstimate: false)
-    app.tabBars.buttons["Timeline"].tap()
+    XCTAssertTrue(element("lastDiaper", in: app).isHittable)
+    XCTAssertFalse(element("nextFeedEstimate", in: app).exists)
+    app.tabBars.buttons["Trends"].tap()
     XCTAssertTrue(stop.wait(for: \.isHittable, toEqual: true, timeout: 10))
     app.tabBars.buttons["Today"].tap()
     tapWhenEnabled(stop)
     XCTAssertTrue(app.buttons["logNursing"].waitForExistence(timeout: 10))
     XCTAssertFalse(feed.exists)
     waitForBannerToClear(app)
-    try assertTodayBottom(app, rows: ["lastBottle", "lastPump", "lastDiaper"], showsEstimate: true)
+    XCTAssertTrue(element("nextFeedEstimate", in: app).isHittable)
     exerciseDeferredPumpAmount(app)
   }
 
@@ -74,7 +74,7 @@ extension QuickLogScreenshotTests {
       XCTAssertTrue(button.isEnabled)
     }
     try shoot(
-      app, scroll: app.scrollViews.firstMatch, named: "quick-log-light-save-failed")
+      app, scroll: app.journalScroll, named: "quick-log-light-save-failed")
   }
 
   @MainActor
@@ -100,26 +100,18 @@ extension QuickLogScreenshotTests {
         .firstMatch
       let retry = app.buttons["Retry saving the diaper"]
       let discard = app.buttons["Discard the diaper"]
-      let tabs = app.tabBars.buttons
-      for screen in ["Today", "Timeline"] {
-        if screen == "Timeline" { tabs[screen].tap() }
-        XCTAssertTrue(warning.wait(for: \.isHittable, toEqual: true, timeout: Self.busyTimeout))
-        let layout = try TodayLayout.settled(in: app)
-        for control in [warning, retry, discard] {
-          XCTAssertTrue(control.isHittable, control.debugDescription)
-          XCTAssertGreaterThanOrEqual(control.frame.minY, layout.viewport.minY - 4)
-          XCTAssertLessThanOrEqual(control.frame.maxY, layout.clearanceTop + 4)
-        }
-        XCTAssertLessThan(warning.frame.maxY, retry.frame.minY)
-        XCTAssertTrue(retry.isEnabled && discard.isEnabled)
-        try shoot(
-          app, scroll: app.journalScroll,
-          named: "save-failed-\(screen.lowercased())-light-ax5-\(timers)")
+      XCTAssertTrue(warning.wait(for: \.isHittable, toEqual: true, timeout: Self.busyTimeout))
+      let layout = try TodayLayout.settled(in: app)
+      for control in [warning, retry, discard] {
+        XCTAssertTrue(control.isHittable, control.debugDescription)
+        XCTAssertGreaterThanOrEqual(control.frame.minY, layout.viewport.minY - 4)
+        XCTAssertLessThanOrEqual(control.frame.maxY, layout.clearanceTop + 4)
       }
-      if verifyFailureOrder {
-        tabs["Today"].tap()
-        try assertNewestFailureRevealed(in: app)
-      }
+      XCTAssertLessThan(warning.frame.maxY, retry.frame.minY)
+      XCTAssertTrue(retry.isEnabled && discard.isEnabled)
+      try shoot(
+        app, scroll: app.timelineList, named: "save-failed-today-light-ax5-\(timers)")
+      if verifyFailureOrder { try assertNewestFailureRevealed(in: app) }
     }
   }
 
@@ -131,10 +123,12 @@ extension QuickLogScreenshotTests {
       .firstMatch
     XCTAssertTrue(wet.wait(for: \.isHittable, toEqual: true, timeout: Self.busyTimeout))
 
-    let scroll = app.scrollViews.firstMatch
+    let scroll = app.journalScroll
     for _ in 0..<5 where wet.isHittable { drag(scroll, from: 0.85, to: 0.2) }
     XCTAssertFalse(wet.isHittable, "Test must start the second save below the failure banner")
-    XCTAssertLessThan(wet.frame.maxY, try TodayLayout.settled(in: app).viewport.minY)
+    if wet.exists {
+      XCTAssertLessThan(wet.frame.maxY, try TodayLayout.settled(in: app).viewport.minY)
+    }
 
     submitDiaper(in: app, kind: "Mixed")
     XCTAssertTrue(mixed.wait(for: \.isHittable, toEqual: true, timeout: Self.busyTimeout))
@@ -192,14 +186,16 @@ extension QuickLogScreenshotTests {
 
   @MainActor
   private func exerciseDeferredPumpAmount(_ app: XCUIApplication) {
-    let row = app.buttons["lastPump"]
-    let scroll = app.scrollViews.firstMatch
-    for _ in 0..<4 where !row.isHittable { scroll.swipeUp() }
-    XCTAssertTrue(row.isHittable)
+    app.showEntries()
+    let pumps = app.buttons.matching(identifier: "timelineRow")
+    let row = pumps.matching(NSPredicate(format: "label == 'Pump'")).firstMatch
+    revealRow(row, in: app)
     row.tap()
-    enterAmount("60", in: app, field: "pumpAmount")
-    app.buttons["addPumpAmount"].tap()
+    enterAmount("60", in: app, field: "entryAmount")
+    tapWhenEnabled(app.buttons["entrySave"])
     assertSaved("Pump amount saved", in: app)
-    XCTAssertTrue(element("lastPump", in: app).label.contains("60 milliliters"))
+    let saved = pumps.matching(NSPredicate(format: "label CONTAINS '60 milliliters'")).firstMatch
+    XCTAssertTrue(saved.waitForExistence(timeout: 10))
+    app.showTop()
   }
 }

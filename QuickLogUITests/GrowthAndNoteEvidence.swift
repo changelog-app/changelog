@@ -53,10 +53,10 @@ extension QuickLogScreenshotTests {
       XCTAssertTrue(measurement.waitForExistence(timeout: 10))
     }
 
-    tapWhenEnabled(tabs["Timeline"])
-    XCTAssertTrue(app.buttons["addEntry"].waitForExistence(timeout: 10))
+    app.showTop()
+    XCTAssertTrue(app.buttons["logAnything"].waitForExistence(timeout: 10))
     let note = row("timelineRow", labeled: "Note: \(Self.note)", in: app)
-    openNote(from: "addEntry", in: app)
+    openNote(from: "logAnything", in: app)
     let save = app.buttons["entrySave"]
     XCTAssertFalse(save.isEnabled)
     let text = app.descendants(matching: .any).matching(identifier: "noteText").firstMatch
@@ -65,21 +65,21 @@ extension QuickLogScreenshotTests {
     save.tap()
     XCTAssertTrue(save.waitForNonExistence(timeout: 10))
     waitForBannerToClear(app)
-    XCTAssertTrue(findRow(note, in: app))
-    tapWhenEnabled(tabs["Today"])
+    revealRow(note, in: app)
+    app.showTop()
   }
 
   @MainActor
   func exerciseTimelineNote(_ app: XCUIApplication) {
     let originalText = "Walk \(UInt32.random(in: 100_000_000...999_999_999))"
     let updated = "\(originalText) outside"
-    app.tabBars.buttons["Timeline"].tap()
-    openNote(from: "addEntry", in: app)
+    openNote(from: "logAnything", in: app)
     let text = app.descendants(matching: .any).matching(identifier: "noteText").firstMatch
     typeFocused(originalText, into: text)
     let save = app.buttons["entrySave"]
     save.tap()
     assertSaved("Note saved", in: app)
+    app.showEntries()
     let original = row("timelineRow", labeled: "Note: \(originalText)", in: app)
     XCTAssertTrue(original.waitForExistence(timeout: 10))
     original.tap()
@@ -108,59 +108,39 @@ extension QuickLogScreenshotTests {
   }
 
   @MainActor
-  private func visible(_ row: XCUIElement, in scroll: XCUIElement, app: XCUIApplication) -> Bool {
-    row.exists && row.isHittable && scroll.frame.intersection(app.frame).contains(row.frame)
-  }
-
-  @MainActor
-  private func findRow(_ row: XCUIElement, in app: XCUIApplication) -> Bool {
-    let scroll = app.timelineList
-    let rows = app.buttons.matching(identifier: "timelineRow")
-    for _ in 0..<24 {
-      if visible(row, in: scroll, app: app) { return true }
-      let anchor = rows.allElementsBoundByIndex.first(where: \.isHittable)
-      let previous = anchor?.frame
-      drag(scroll, from: 0.7, to: 0.35)
-      if let anchor, anchor.exists, previous == anchor.frame { break }
-    }
-    return visible(row, in: scroll, app: app)
-  }
-
-  @MainActor
   func captureDayLineNearHour() throws {
     let arguments = [
       "-qaJournal", UUID().uuidString, "-qaDayLineFixture", "YES", "-qaDayLineNearHour", "YES",
       "-qaNow", "2025-12-15T06:05", "-AppleLanguages", "(en)", "-AppleLocale", "en_US",
     ]
     let app = try launchOnFreshSimulator(arguments: arguments)
-    let timeline = app.tabBars.buttons["Timeline"]
-    XCTAssertTrue(timeline.waitForExistence(timeout: Self.busyTimeout))
-    timeline.tap()
+    XCTAssertTrue(app.buttons["logBottle"].waitForExistence(timeout: Self.busyTimeout))
+    app.showEntries()
     let line = element("timelineDayLine", in: app)
     XCTAssertTrue(line.waitForExistence(timeout: Self.busyTimeout))
     XCTAssertTrue(line.label.hasPrefix("Day line,"), "Capture must show the full-day axis")
     let scroll = app.timelineList
     var layout = try TodayLayout.settled(in: app)
     for _ in 0..<8 where !layout.viewport.contains(line.frame) {
-      drag(scroll, from: 0.65, to: 0.48)
+      let above = line.frame.minY < layout.viewport.minY
+      drag(scroll, from: above ? 0.48 : 0.65, to: above ? 0.6 : 0.48)
       layout = try TodayLayout.settled(in: app)
     }
-    XCTAssertTrue(layout.viewport.contains(line.frame), "Day line must be fully visible")
+    XCTAssertTrue(
+      layout.viewport.contains(line.frame),
+      "Day line must be fully visible: \(line.frame) in \(layout.viewport)")
     try shoot(app, scroll: scroll, named: "timeline-light-near-hour")
   }
 
   @MainActor
   func captureEntries(_ app: XCUIApplication) throws {
-    let tabs = app.tabBars.buttons
-    tabs["Timeline"].tap()
-    let running = app.buttons.matching(identifier: "timelineRow").firstMatch
-    XCTAssertTrue(running.waitForExistence(timeout: 10))
-    XCTAssertTrue(app.navigationBars["Timeline"].exists)
-    XCTAssertTrue(running.label.hasPrefix("Nursing"))
+    app.showTop()
+    XCTAssertTrue(app.buttons["runningFeed"].waitForExistence(timeout: 10))
     let scroll = app.timelineList
     let switchSide = app.buttons["switchSide"]
     for _ in 0..<4 where !switchSide.isHittable { drag(scroll, from: 0.7, to: 0.4) }
     XCTAssertTrue(switchSide.wait(for: \.isHittable, toEqual: true, timeout: 10))
+    app.showEntries()
     // The native tab accessory can expose a visible button without a valid XCUI hit point.
     let tree = try app.snapshot()
     let stop = try XCTUnwrap(
@@ -169,14 +149,8 @@ extension QuickLogScreenshotTests {
     XCTAssertTrue(tree.frame.contains(stop.frame))
     try shoot(app, scroll: scroll, named: "timeline-light-1")
     try captureBottleEditor(app)
-    var page = 1
     for label in ["Note: \(Self.note)", Self.measurement] {
-      let entry = row("timelineRow", labeled: label, in: app)
-      if !visible(entry, in: scroll, app: app) {
-        XCTAssertTrue(findRow(entry, in: app), label)
-        page += 1
-        try shoot(app, scroll: scroll, named: "timeline-light-\(page)")
-      }
+      revealRow(row("timelineRow", labeled: label, in: app), in: app)
     }
   }
 
@@ -184,7 +158,7 @@ extension QuickLogScreenshotTests {
   private func captureBottleEditor(_ app: XCUIApplication) throws {
     let bottle = app.buttons.matching(identifier: "timelineRow")
       .matching(NSPredicate(format: "label BEGINSWITH %@", "Bottle, 120 milliliters")).firstMatch
-    XCTAssertTrue(findRow(bottle, in: app), "Bottle row not reachable")
+    revealRow(bottle, in: app)
     bottle.tap()
     let editor = app.navigationBars["Edit entry"]
     XCTAssertTrue(editor.waitForExistence(timeout: 10))
@@ -197,14 +171,14 @@ extension QuickLogScreenshotTests {
   /// A saved pump with every field. Runs after the other Timeline pictures: its row would move them.
   @MainActor
   func capturePumpEditor(_ app: XCUIApplication) throws {
-    tapWhenEnabled(app.tabBars.buttons["Today"])
+    app.showTop()
     tapWhenEnabled(app.buttons["logPump"])
     enterAmount("90", in: app, field: "pumpAmount")
     tapWhenEnabled(app.buttons["increaseDuration"])
     tapWhenEnabled(app.buttons["savePump"])
     assertSaved("Pump saved", in: app)
     waitForBannerToClear(app)
-    tapWhenEnabled(app.tabBars.buttons["Timeline"])
+    app.showEntries()
     let pump = app.buttons.matching(identifier: "timelineRow")
       .matching(NSPredicate(format: "label BEGINSWITH %@", "Pump, 90 milliliters")).firstMatch
     revealRow(pump, in: app)

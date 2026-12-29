@@ -8,11 +8,9 @@
     "App/PracticeLaunch.swift"
   ],
   "light": [
-    "quick-log-light-practice",
-    "timeline-light-practice"
+    "quick-log-light-practice"
   ],
   "dark": [
-    "quick-log-dark-practice",
-    "timeline-dark-practice"
+    "quick-log-dark-practice"
   ]
 }

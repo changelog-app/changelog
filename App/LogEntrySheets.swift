@@ -83,12 +83,6 @@ struct BottleEntrySheet: View {
 }
 
 struct PumpEntrySheet: View {
-  enum Mode {
-    case log
-    case addAmount(targetID: UUID, entry: TimelineEntry)
-  }
-
-  var mode = Mode.log
   let store: QuickLogStore
   @AppStorage("bottleVolumeUnit") private var unit = VolumeUnit.milliliters
   @Environment(\.locale) private var locale
@@ -102,27 +96,20 @@ struct PumpEntrySheet: View {
 
   var body: some View {
     LogSheet(title: "Pump", store: store, canCancel: true) {
-      if case .addAmount(_, let entry) = mode, case .pump(let end, _, _) = entry.value {
-        Text("Ended \(end.formatted(date: .abbreviated, time: .shortened))")
-          .font(Pebble.TypeStyle.rowSubtitle).foregroundStyle(palette.textSecondary)
-      }
       AmountControl(
         amount: $amount, unit: $unit, validation: validation,
-        caption: logs ? "Total from both sides." : nil, fieldID: "pumpAmount",
+        caption: "Total from both sides.", fieldID: "pumpAmount",
         editing: $editingAmount)
-      if logs {
-        LogTimeStepper.LogDurationControl(minutes: $minutes)
-        LogTimeStepper(
-          store: store, field: .ended, selection: $endTime, duration: minutes, issue: timeIssue)
-      }
+      LogTimeStepper.LogDurationControl(minutes: $minutes)
+      LogTimeStepper(
+        store: store, field: .ended, selection: $endTime, duration: minutes, issue: timeIssue)
     } actions: {
       TimelineView(.everyMinute) { _ in
         let now = LogSheetClock.shown(store)
         SheetPrimaryButton(
-          title: logs ? "Log pump" : "Add amount", id: logs ? "savePump" : "addPumpAmount",
-          enabled: store.phase == .ready
-            && ((logs && validation == .empty) || validation.volume != nil)
-            && (!logs || timeIssue(endTime.date(at: now), now, nil) == nil)
+          title: "Log pump", id: "savePump",
+          enabled: store.phase == .ready && (validation == .empty || validation.volume != nil)
+            && timeIssue(endTime.date(at: now), now, nil) == nil
         ) { submit() }
       }
     }
@@ -134,7 +121,6 @@ struct PumpEntrySheet: View {
     }
   }
 
-  private var logs: Bool { if case .log = mode { true } else { false } }
   private var duration: TimeInterval? { minutes.map { TimeInterval($0 * 60) } }
 
   private func timeIssue(_ date: Date, _ now: Date, _ through: Date?) -> String? {
@@ -147,16 +133,10 @@ struct PumpEntrySheet: View {
   }
 
   private func submit() {
-    let volume = validation.volume
-    switch mode {
-    case .log:
-      let now = LogSheetClock.now
-      let date = endTime.date(at: now)
-      guard timeIssue(date, now, nil) == nil else { return }
-      save(.pump(amount: volume, duration: duration), at: date)
-    case .addAmount(let targetID, _):
-      if let volume { save(.pumpAmount(stopID: targetID, amount: volume)) }
-    }
+    let now = LogSheetClock.now
+    let date = endTime.date(at: now)
+    guard timeIssue(date, now, nil) == nil else { return }
+    save(.pump(amount: validation.volume, duration: duration), at: date)
   }
 
   private func save(_ kind: CareEvent.Kind, at date: Date = Date()) {

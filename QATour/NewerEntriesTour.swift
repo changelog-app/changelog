@@ -6,10 +6,17 @@ extension ShippedFlowsTests {
   @MainActor
   func requireNewerNotice(_ tour: QATour) throws {
     let notice = tour.element("newerEntriesNotice")
+    // It stands above the newest day and leaves the List's tree off screen.
+    for _ in 0..<4 where !notice.exists {
+      let start = tour.app.timelineList.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.3))
+      start.press(
+        forDuration: 0.05, thenDragTo: start.withOffset(CGVector(dx: 0, dy: 120)),
+        withVelocity: .slow, thenHoldForDuration: 0.3)
+    }
     try tour.require(notice)
     let expected = "\(newerHeadline) Update the app to see everything."
     try tour.check(notice.label == expected, notice.label)
-    try tour.check(!tour.app.staticTexts["No entries yet."].exists, "False empty prompt")
+    try tour.check(!tour.app.staticTexts[XCUIApplication.emptyLog].exists, "False empty prompt")
   }
 
   @MainActor
@@ -18,13 +25,12 @@ extension ShippedFlowsTests {
     let link = app.buttons["settingsCaregivers"]
     tour.step("newer-timeline", flow: "timeline") {
       tour.relaunch()
-      try tour.press(tour.tab("Timeline"))
+      tour.app.showEntries()
       try requireNewerNotice(tour)
       try tour.require(tour.row("Diaper, dirty"))
     }
     tour.step("newer-settings", flow: "settings") {
       try tour.press(tour.tab("Today"))
-      try tour.check(!tour.element("newerEntriesNotice").exists, "Notice on Today")
       try tour.press(app.buttons["settings"])
       try tour.require(link)
       let value = (link.value as? String ?? "").split(whereSeparator: \.isWhitespace)

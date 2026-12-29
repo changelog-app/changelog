@@ -53,10 +53,10 @@ extension QuickLogScreenshotTests {
     XCTAssertTrue(gear.waitForExistence(timeout: 10))
     if !accessibility {
       XCTAssertEqual(
-        app.tabBars.buttons.allElementsBoundByIndex.map(\.label), ["Today", "Timeline", "Trends"])
+        app.tabBars.buttons.allElementsBoundByIndex.map(\.label), ["Today", "Trends"])
       try shoot(
-        app, scroll: app.scrollViews.firstMatch, named: "account-light-tabs",
-        check: { _, mode in if mode == .dark { try assertDarkTab("Timeline", in: app) } })
+        app, scroll: app.journalScroll, named: "account-light-tabs",
+        check: { _, mode in if mode == .dark { try assertDarkTab("Trends", in: app) } })
     }
     gear.tap()
     let account = app.buttons["settingsAccount"]

@@ -146,7 +146,8 @@ private struct LogButtonsSettings: View {
         }
         SettingsFootnote {
           Text(
-            "Hidden buttons also leave the Quick log widget. Timeline and Siri can still log them.")
+            "Hidden buttons also leave the Quick log widget. + in Today and Siri can still log them."
+          )
         }
       }
     }

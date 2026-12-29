@@ -24,7 +24,7 @@ extension ShippedFlowsTests {
       try tour.press(app.buttons["settingsDone"])
       try tour.require(app.buttons["stopNursing"])
       try tour.check(!tour.element("nextFeedEstimate").exists, "Estimate during nursing")
-      try tour.press(tour.tab("Timeline"))
+      app.showTop()
       try removeFeed(start: "Started 2:29", tour: tour)
       // Six starts through 12:36. Median gap 165 min, daytime median 151 min.
       try checkDayLine(time: "3:11 PM", tour: tour)
@@ -38,7 +38,7 @@ extension ShippedFlowsTests {
     }
     tour.step("timeline-estimate-backdated", flow: "timeline") {
       try closeEstimateDetails(tour)
-      try tour.press(tour.tab("Timeline"))
+      tour.app.showEntries()
       try removeFeed(start: "10:05", tour: tour)
       try checkDayLine(time: "3:36 PM", tour: tour)
     }
@@ -254,7 +254,9 @@ extension ShippedFlowsTests {
   @MainActor
   private func removeFeed(start: String, tour: QATour) throws {
     let app = tour.app
-    let row = app.buttons.matching(identifier: "timelineRow")
+    // The running feed is the band at the top; every other one is a row of the log.
+    let row = app.buttons
+      .matching(NSPredicate(format: "identifier IN {'timelineRow', 'runningFeed'}"))
       .matching(NSPredicate(format: "value CONTAINS %@", start)).firstMatch
     try tour.reveal([row])
     try tour.press(row)
@@ -262,13 +264,14 @@ extension ShippedFlowsTests {
     for _ in 0..<3 where !delete.isHittable { app.swipeUp() }
     try tour.press(delete)
     try tour.press(app.buttons["Remove from timeline"])
-    try tour.require(app.navigationBars["Timeline"])
+    try tour.require(app.timelineList)
     try tour.check(row.waitForNonExistence(timeout: 10), "Feed still present at \(start)")
   }
 
   @MainActor
   private func checkDayLine(time: String, tour: QATour) throws {
     let line = tour.element("timelineDayLine")
+    tour.app.showEntries()
     try tour.reveal([line])
     let spoken = (line.value as? String ?? "").split(whereSeparator: \.isWhitespace)
       .joined(separator: " ")

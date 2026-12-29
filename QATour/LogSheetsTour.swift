@@ -112,7 +112,7 @@ extension QATourTests {
     try expect(
       element("whenStepper").waitForNonExistence(timeout: 10), "\(label) did not dismiss")
     launch(mode, arguments: arguments)
-    try tapLogControl(app.tabBars.buttons["Timeline"])
+    app.showEntries()
     let rows = app.buttons.matching(identifier: "timelineRow")
       .matching(NSPredicate(format: "label == %@", label))
     let row = rows.firstMatch
@@ -142,7 +142,7 @@ extension QATourTests {
       assertSaved("Feed saved")
 
       launch(mode, arguments: arguments)
-      try tapLogControl(app.tabBars.buttons["Timeline"])
+      app.showEntries()
       let rows = app.buttons.matching(identifier: "timelineRow")
         .matching(NSPredicate(format: "label == %@", "Nursing, 10 minutes"))
       try expect(rows.firstMatch.waitForExistence(timeout: 10), "Past feed did not persist")

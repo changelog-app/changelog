@@ -23,7 +23,7 @@ extension QATour {
           scroll.swipeUp()
         }
         try check(last.isHittable, "Last row cannot be reached")
-        try check(last.frame.minY >= app.navigationBars["Timeline"].frame.maxY, "Row top clipped")
+        try check(last.frame.minY >= app.navigationBars.firstMatch.frame.maxY, "Row top clipped")
         try check(last.frame.maxY <= banner.frame.minY, "Feedback covers the last row")
         try check(banner.isHittable && reason.isHittable, "Undo failure feedback is offscreen")
         try check(undo.isHittable, "Undo is no longer visible")
@@ -52,7 +52,7 @@ extension QATour {
   }
 
   private func deleteForUndoCapture() throws {
-    try press(tab("Timeline"))
+    app.showEntries()
     let row = app.buttons.matching(identifier: "timelineRow")
       .matching(NSPredicate(format: "label BEGINSWITH %@", "Diaper, wet")).firstMatch
     let scroll = app.timelineList

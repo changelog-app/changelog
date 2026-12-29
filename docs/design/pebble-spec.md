@@ -8,7 +8,9 @@ The tokens in `pebble-tokens.json` are the source of truth for values; this file
 
 Pumping, the bottle milk type and the two-by-two log buttons are in [`pump-addendum.md`](pump-addendum.md), which overrides this file where they differ.
 Account in Settings (Account page, sign-in states, Delete account and Erase journal sheets) is in [`account-addendum.md`](account-addendum.md). Owner decision 2026-12-17 (#382 A): direction 1 "Plain page"; Account shows before sharing works, with honest copy.
-Home Screen widgets (Care times, Quick log) and the Timeline day line are in [`widgets-addendum.md`](widgets-addendum.md). Owner decision 2026-12-19: Day line variant B2 "Last 12 hours"; in the app, Timeline only.
+Home Screen widgets (Care times, Quick log) and the Timeline day line are in [`widgets-addendum.md`](widgets-addendum.md). Owner decision 2026-12-19: Day line variant B2 "Last 12 hours"; in the app, above each day in Today.
+
+Today and Timeline are one screen, Today ([main screen addendum](main-screen-addendum.md), owner 2026-12-28). It wins over this file on layout, order and Stop. "Timeline" below means Today's entries.
 Lock Screen widgets: see [Lock Screen addendum](lock-screen-addendum.md) for rectangular layouts and locked visibility.
 Settings layout, rows and controls, the Sync with caregivers switch and the Customize pages are in [`settings-addendum.md`](settings-addendum.md), which overrides §10 "Settings" where they differ. Owner decision 2026-12-19: variant B "Grouped trays".
 Quick log shortcuts (the radial ring on Today's log buttons, the WHEN stepper in log sheets, hidden log buttons and the "+" picker) are in [`quick-log-addendum.md`](quick-log-addendum.md), which overrides this file and the pump addendum where they differ. Owner decision 2026-12-19: ring T2 "Slim band".
@@ -19,8 +21,8 @@ Target: iPhone only, iOS 27 or later, SwiftUI, Liquid Glass system bars. All siz
 
 1. **Group controls in bands.** Put records directly on the page. Lead with the time and glyph.
 2. **Flat in every mode.** Use tonal fills and spacing. Keep outlines for contrast and selection. Exception: Quick log widget keys (§11).
-3. **What is happening now comes first.** A running feed is the first thing on Today and on Timeline. The next-feed estimate comes after it, never before.
-4. **One Stop per screen, low in reach.** On Today it is the middle log button. On every other tab it is in the bottom accessory, above the tab bar.
+3. **What is happening now comes first.** A running feed is the first thing on Today. The next-feed estimate comes after it, never before.
+4. **One Stop per screen, low in reach.** On Today it is a log button while that button is fully visible, else it is in the bottom accessory, above the tab bar. Trends always uses the accessory.
 5. **No color-only signals.** Write out attribution and estimates. Use labeled icons for sync exceptions.
 6. **Saved only after the local write succeeds.** No success banner or haptic before that.
 7. **Estimates are never alarms.** Draw them dashed and label them "Next feed estimate" (Lock Screen: gallery and VoiceOver only, §11). Never count down, change color or notify.
@@ -164,9 +166,9 @@ Pebble's capsule and tray rules:
 | Sync failed / save failed | `exclamationmark.circle` |
 | Retry | `arrow.counterclockwise` |
 | Caregivers (Settings): invite a partner or scan their QR | `person.2` |
-| Add entry (Timeline nav) | `plus` |
+| Add entry (Today nav) | `plus` |
 | Disclosure | `chevron.right` |
-| Tabs | Today `clock`, Timeline `list.bullet`, Trends `chart.bar` |
+| Tabs | Today `clock`, Trends `chart.bar` |
 
 The custom glyphs are 24 × 24 outline paths with a 1.8 stroke and round caps and joins. Two ways to use them:
 - **Preferred:** turn them into custom SF Symbols with the SF Symbols app's template, so they follow Dynamic Type and weight.
@@ -202,7 +204,7 @@ side.
 Top to bottom inside a `ScrollView`, 16 pt side margins:
 
 1. **Nav bar.** Inline "Today" (or "Tonight" from 8 PM to 6 AM).
-   Settings (`gearshape`) leads; Add note (`square.and.pencil`) trails.
+   Settings (`gearshape`) leads; Add entry (`plus`) trails, at every depth.
    Show one offline button when the shared log is unreachable.
    Inline title: owner decision 2026-12-16 ([#346 choice A](https://github.com/changelog-app/changelog/issues/346)).
 2. **Running-feed card** (recessed, radius 34):
@@ -240,7 +242,7 @@ The content scrolls under the log buttons. There are no other bottom controls on
   - `estimateFootnote`: show the fallback while learning, then the recent-feed
     copy. Fixed intervals show "Every 2h 30min, from your setting."
 
-### Timeline, with a feed running
+### Entries on Today, with a feed running
 
 "Add entry" opens the six-kind picker ([quick log §6](quick-log-addendum.md#6--to-log-anything-d10)).
 Show no day-level sync summary. Mark unsent entries in their rows only.
@@ -262,16 +264,9 @@ for the last row above Undo, including at the largest text size.
 
 Inside a plain `List`, one row per entry, 16 pt margins, 10 pt gaps:
 
-1. **Nav bar.** Inline "Timeline". Add entry (`plus`) trails.
-   Show one [offline button](#offline-button) when the shared log is unreachable.
-2. **Running row** (recessed, radius 30, min height 68, padding 8, leading 12):
-   - A 34 pt chip.
-   - Three lines:
-     - "Nursing, left side" (`cardTitle`, `textPrimary`).
-     - "8m 42s elapsed" (`timelineElapsed`, `textPrimary`).
-     - "Started 2:32 PM" (`rowSubtitleTimeline`).
-   - Switch is in the nursing row; Stop is in the bottom accessory. See [pump addendum §5](pump-addendum.md#5-timeline).
-3. **Estimate box.** The same as Today, without the footnote line.
+1. **Nav bar.** Today's own.
+2. **Running feed.** Only in the summary at the top of Today, never again as a row.
+3. **Estimate.** Only in the summary.
 4. **Day summary** (`meta`, `textSecondary`): "Sunday, 14 December. 3 feeds, 3 diapers, 1 in progress."
    At night: "Since 8 PM: 3 feeds, 3 diapers, 1 in progress."
 5. **One record tray** (recessed, radius 34) holding:
@@ -299,7 +294,7 @@ The [Growth sheet](growth-entry-addendum.md) starts in the display units and tak
 No percentiles or judgments. Use the `plus` button to add
 a measurement; tap a row to edit or remove it.
 
-Today and Timeline can add a note. Timeline shows the text inline and wraps
+Today's + can add a note. Its entry shows the text inline and wraps
 it at larger text sizes. Notes allow up to 500 characters. Never repeat
 the text in a banner, save announcement or Lock Screen surface.
 
@@ -325,7 +320,7 @@ whether a backup was shared (yes/no), and the [account state word](account-adden
 No journal content, timestamps, counts, preferences, names, notes, device name or IDs. Keep the pasteboard
 local to the device and expire the copy after 10 minutes.
 The sync state follows the entries, not the live connection
-([rules](../sync-design.md#8-realtime-and-transport)). Hiding a kept conflict on Today and Timeline
+([rules](../sync-design.md#8-realtime-and-transport)). Hiding a kept conflict on Today
 does not change it.
 
 ### Huckleberry import
@@ -376,7 +371,6 @@ confirmation. Use the active Pebble palette throughout.
 
 ### Switch
 - On Today: a raised capsule, 44 tall, with `arrow.left.arrow.right` and "Switch to right" or "Switch to left" (`pillLabel`, `textPrimary`).
-- On Timeline: a raised capsule in the nursing row. See [pump addendum §5](pump-addendum.md#5-timeline).
 - If no side is set, the pill says "Set side" and offers Left and Right. Choosing a side records the change and brings back the Switch pill.
 - Switching records the side change at the tap time. The timer keeps running.
   Link each side change to the open start ID
@@ -389,11 +383,9 @@ confirmation. Use the active Pebble palette throughout.
 - Tap other states for [estimate details](feed-estimate-addendum.md). Never set an alarm or reminder.
 - Hide the box and dismiss details while nursing. When idle, show the off or no-feed copy below if needed.
 
-### Bottom accessory (every tab except Today, only while a feed runs)
+### Bottom accessory (Trends, and Today once Stop leaves the grid; only while a feed runs)
 - Attach `.tabViewBottomAccessory { ... }` to the `TabView`.
-- Content: two equal capsules, 46 tall, 8 apart, with 7 pt inner padding:
-  - "Switch to right" (outlined).
-  - "Stop nursing" (`stopFill`, `stopLabel`, `stop.fill` glyph).
+- Content: one full-width "Stop nursing" (`stopFill`, `stopLabel`, `stop.fill` glyph). Never two active copies.
 - Set `.tabBarMinimizeBehavior(.never)` while a feed is running, so the accessory stays above the tab bar instead of moving inline.
 - If your SDK shows an empty accessory when there is no content, use `.safeAreaInset(edge: .bottom)` on those tab roots instead.
 
@@ -411,21 +403,21 @@ confirmation. Use the active Pebble palette throughout.
 - Show the entry's time and details so two failed entries can be told apart.
 - Each failed entry has its own banner. Retry is primary; Discard drops the pending entry without confirmation or a write.
 - Both buttons have 44 pt targets and entry-specific VoiceOver labels. Stack them at accessibility text sizes.
-- At accessibility sizes, Today and Timeline put failures first, newest first. Reveal new failures at the top. Retry and Discard follow the title; entry details come next.
+- At accessibility sizes, Today puts failures first, newest first. Reveal new failures at the top. Retry and Discard follow the title; entry details come next.
 - Keep other log controls enabled while the journal is readable, including Stop and Switch. No success haptic for a failed save.
 
 ### Nav buttons
 - 44 pt glass circles in the toolbar (`ToolbarItem(placement: .topBarTrailing)`).
-- Label "Add note" on Today and "Add entry" on Timeline.
+- Label "Log" on Today's `plus`.
 
 ### Offline button
-- One 44 × 44 pt `icloud.slash` button at the top of Today and Timeline. Tap to open Caregivers.
+- One system toolbar button, `icloud.slash`, beside Settings on Today. Tap to open Caregivers.
 - Show when the last sync pass or membership check found the shared log offline or unavailable.
   A socket-only error after a good pass does not show it.
 - Clear it automatically after a successful sync. Never show it on a phone that does not share.
 
 ### Tab bar
-- Native `TabView` with the `Tab` API: Today, Timeline and Trends.
+- Native `TabView` with the `Tab` API: Today and Trends.
   The Today gear opens Settings ([#345](https://github.com/changelog-app/changelog/issues/345)).
 - Use `.tint(palette.tabSelected)`. Keep native glass and system styling for inactive tabs.
 
@@ -502,8 +494,7 @@ Voice: plain, short and calm. No exclamation marks. Never cute about the baby, a
 - "Turn it on in Settings."
 - "Next feed estimate: after the first feed"
 
-**Timeline**
-- "Timeline"
+**Entries**
 - Saved edit: "Changes saved". Saved deletion: "Entry removed from Timeline", with "Undo removal" for 8 seconds.
 - While Undo runs, show "Saving" and disable the button. On failure, keep the button and show why it failed. Retry the same correction.
 - Clear the previous Undo when a new deletion saves, the phone changes logs or accounts, or the phone erases its data.
@@ -518,11 +509,10 @@ Voice: plain, short and calm. No exclamation marks. Never cute about the baby, a
 
 **Empty states**
 - Today: "Nothing here yet. Your first entry starts the day."
-- Timeline: "No entries yet."
 - Trends: see [Trends addendum](trends-addendum.md#reading-the-chart).
 
 **Formatting rules**
-- Today and Timeline timers: "8m 42s". [Live Activities](live-activity-addendum.md#c-time-and-island):
+- Today's timer: "8m 42s". [Live Activities](live-activity-addendum.md#c-time-and-island):
   "14min" or "2h 30min".
 - Duration text uses whole minutes: "14min", "2h 5min" (owner chat, 2026-12-21).
 - Completed Nursing sessions, and pumps timed by older versions, below 60 seconds show "under 1 min" in entry titles; Nursing also in radial stop banners. At 60 seconds, show "1min".
@@ -567,9 +557,9 @@ All text uses text styles. At accessibility sizes (`dynamicTypeSize.isAccessibil
 - **Today glyphs:** scale card, tray and action glyphs with Dynamic Type. Cap them to leave room for their labels.
 - **Tray rows:** subtitles wrap, and the chip stays. Timeline trailing times move under the title.
 - **Bottom accessory:** pin Switch and Stop above the tab bar. Stack them when they do not fit side by side. Wrap the full Switch label onto two lines when needed; never truncate it. Keep controls tappable without scrolling.
-- **AX tray:** Today, Timeline and Trends use `surfaceRecessed`, radius 34, inset by `screenMargin`. Leave gaps and corners clear. No bar backing.
+- **AX tray:** Today and Trends use `surfaceRecessed`, radius 34, inset by `screenMargin`. Leave gaps and corners clear. No bar backing.
 - **Tab bar:** native, with Large Content Viewer.
-- **Timeline Undo:** Keep the banner, Undo button and reason in the footer. The last row must scroll fully above them at AX5.
+- **Undo removal:** Keep the banner, Undo button and reason in the footer. The last row must scroll fully above them at AX5.
 - Check the glyph caps and pinned controls at AX5 on the smallest supported iPhone, with nursing running.
 
 ### VoiceOver
@@ -578,12 +568,12 @@ All text uses text styles. At accessibility sizes (`dynamicTypeSize.isAccessibil
 - Running card: one combined element with the label shown in section 11. Switch and Stop are separate buttons.
 - Don't announce every second. The elapsed value is read on focus.
 - Estimate box: combine both lines into one element. Hide the decorative clock from VoiceOver.
-- Icon-only entry buttons are labelled "Add note" on Today and "Add entry" on Timeline.
+- Today's icon-only + is labelled "Log".
 - Section headers get `.accessibilityAddTraits(.isHeader)`.
 - Offline button label: "Offline, newer entries may be missing". Hint: "Opens Caregivers".
 - Add "Not synced yet" to the unsent Timeline row's spoken text. Do not make the row icon a separate focus stop.
 - Announce save results once with `AccessibilityNotification.Announcement`. Say nothing about healthy sync.
-- VoiceOver and Switch Control hold Undo if Timeline or Trends was visible when the offer appeared. A Today offer still expires after 8 seconds.
+- VoiceOver and Switch Control hold Undo of a removal on Today and Trends. A stop's Undo on Today still expires after 8 seconds.
 - Release the hold when the person logs an entry, leaves the tab, or removes another entry. Running and failed Undo keep their status and reason.
 
 ### Other settings

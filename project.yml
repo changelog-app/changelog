@@ -134,7 +134,9 @@ targets:
       - App/FeedTimers.swift
       - App/GrowthDraft.swift
       - App/JournalSyncFeedback.swift
+      - App/LastDiaperBand.swift
       - App/LogBottleIntent.swift
+      - App/MainScreenRouting.swift
       - App/OpenQuickLogIntents.swift
       - App/Pebble
       - App/MembershipClient.swift
@@ -164,6 +166,7 @@ targets:
       - App/SettingsSyncSetup.swift
       - App/SheetVolume.swift
       - App/SnapshotPublisher.swift
+      - App/StopPlacement.swift
       - App/SyntheticWidget.swift
       - App/SyncConfig.swift
       - App/SyncClient.swift

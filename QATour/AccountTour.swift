@@ -66,7 +66,7 @@ extension ShippedFlowsTests {
       try requireResult("Signed out. Your journal is still on this iPhone.", in: tour)
       tour.preserveEvidence()
       tour.relaunch()
-      try tour.press(tour.tab("Timeline"))
+      tour.app.showEntries()
       try tour.require(tour.row("Diaper, wet"))
     }
   }
@@ -166,7 +166,7 @@ extension ShippedFlowsTests {
       try requireResult("Account deleted. No journal entries were erased in this step.", in: tour)
       try requireAccountState("Not signed in", in: tour)
       tour.relaunch()
-      try tour.press(tour.tab("Timeline"))
+      tour.app.showEntries()
       try tour.require(tour.row("Diaper, wet"))
     }
   }
@@ -179,7 +179,7 @@ extension ShippedFlowsTests {
     let step = afterErase ? "account-recover-after-erase" : "account-recover-local-cleanup"
     tour.step(step, audit: true) {
       if afterErase { try logWetDiaper(tour) }
-      try tour.press(tour.tab("Timeline"))
+      tour.app.showEntries()
       try tour.require(tour.row("Diaper, wet"))
       try tour.press(tour.tab("Today"))
       try openAccount(tour)
@@ -190,7 +190,7 @@ extension ShippedFlowsTests {
 
       let session = afterErase ? "--fake-account-signed-in" : "--fake-account-signed-out"
       tour.launch("light", journal: journal, extra: [session])
-      try tour.press(tour.tab("Timeline"))
+      tour.app.showEntries()
       if afterErase {
         try requireEmptyTimeline(tour)
       } else {
@@ -213,7 +213,7 @@ extension ShippedFlowsTests {
         "Account data cleared. No journal entries were erased in this step.", in: tour)
 
       tour.relaunch()
-      try tour.press(tour.tab("Timeline"))
+      tour.app.showEntries()
       if afterErase {
         try requireEmptyTimeline(tour)
       } else {
@@ -249,7 +249,7 @@ extension ShippedFlowsTests {
         try tour.press(app.buttons["cancelAccountDelete"])
         try requireAccountState("Signed in with Apple", in: tour)
         tour.relaunch()
-        try tour.press(tour.tab("Timeline"))
+        tour.app.showEntries()
         try tour.require(tour.row("Diaper, wet"))
         try tour.press(tour.tab("Today"))
         try openAccount(tour)
@@ -266,7 +266,7 @@ extension ShippedFlowsTests {
       tour.preserveEvidence()
       // Reopen the same isolated journal so an in-memory reset cannot pass as erasure.
       tour.launch("light", journal: journal, extra: ["--fake-account-signed-out"])
-      try tour.press(tour.tab("Timeline"))
+      tour.app.showEntries()
       if erase {
         try requireEmptyTimeline(tour)
       } else {
@@ -277,7 +277,7 @@ extension ShippedFlowsTests {
 
   @MainActor
   private func requireEmptyTimeline(_ tour: QATour) throws {
-    try tour.require(tour.app.staticTexts["No entries yet."])
+    try tour.require(tour.app.staticTexts[XCUIApplication.emptyLog])
     try tour.check(tour.rows("").count == 0, "Entries survived local erase")
   }
 

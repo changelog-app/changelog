@@ -16,7 +16,7 @@ beyond selected backend dependencies.
 - [x] Care times widgets: feed and diaper times on small Home and opt-in Lock Screen widgets; feed details on medium, plus daily totals and recent entries on large.
 - [x] Editable timeline with delete and undo: swipe an entry, or confirm in the editor ([owner choice A on #770](https://github.com/changelog-app/changelog/issues/770)).
 - [x] Next-feed estimate using a parent-set interval.
-- [x] Raw growth measurements in metric or imperial units. Free-text notes in Timeline.
+- [x] Raw growth measurements in metric or imperial units. Free-text notes among Today's entries.
 - [ ] Trends: feeding, diapers, pumping and growth by week or month, recorded values only ([design](design/trends-addendum.md)).
 - [ ] Two-caregiver sync.
 - [ ] Live Activity: partner's running feed on both Lock Screens.

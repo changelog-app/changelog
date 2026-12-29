@@ -11,7 +11,7 @@ Entries stay local until someone creates or joins a log on that device
 |---|---|
 | S1 A | Same status atop Caregivers and in Settings. People and actions in grouped trays below. |
 | S2 A | Superseded by [#525](https://github.com/changelog-app/changelog/issues/525): no Practice journal. Switch reads “Sync with caregivers”. |
-| S3 A | [#690](https://github.com/changelog-app/changelog/issues/690) supersedes the no-shortcut rule. Today and Timeline show one offline button only when the shared log is unreachable. No healthy badge. |
+| S3 A | [#690](https://github.com/changelog-app/changelog/issues/690) supersedes the no-shortcut rule. Today shows one offline button only when the shared log is unreachable. No healthy badge. |
 | S4 B | Owner Off ends sharing for everyone without deleting the log. |
 
 <img src="mockups/sharing/08-owner-real-light.png" width="190" alt="Caregivers after launch"> <img src="mockups/sharing/12-off-owner-real-night.png" width="190" alt="Owner ends sharing without deleting the log">
@@ -35,7 +35,7 @@ Account reports sign-in only. Never copy caregiver names into diagnostics export
 | Pending writes | Shared with Robin · Waiting to sync | “Saved” means saved on this device. Count only finished entries that still need sending. |
 | Offline, roster loaded this launch | Last shared with Robin · Offline | Retry on reconnect. |
 | Other sync failure | Shared with Robin · Couldn't sync | Only if the last pass failed; a lost live connection alone says nothing. Keep switch on. Without a loaded roster, use “Shared log”. Keep Diagnostics available. |
-| Kept conflict, passes succeed | Shared with Robin · Sync conflict | Settings only, no Retry: another pass can't settle it. Nothing on Today and Timeline. |
+| Kept conflict, passes succeed | Shared with Robin · Sync conflict | Settings only, no Retry: another pass can't settle it. Nothing on Today. |
 | Known enrollment, unknown roster | Shared log · Checking caregivers… | Retry roster lookup. Never guess a name or show “Just you”. |
 | Confirmed exit | Sharing ended | Clear roster and invite. Keep saved entries. Offer “Join a partner’s log” first to scan a new invite. |
 
@@ -119,7 +119,7 @@ Read sync details only while there is pending work or a problem. Speak QR expiry
 Check long identical names, AX5, narrow iPhone and resized iPad. Check both devices after relaunch,
 interrupted history, offline removal, same-account join, and rejoin with and without new entries. Confirm each person can identify the shared journal,
 other caregiver and pending work without opening Diagnostics.
-For [#690](https://github.com/changelog-app/changelog/issues/690), capture Today, Timeline,
+For [#690](https://github.com/changelog-app/changelog/issues/690), capture Today,
 Settings and Caregivers online and offline, in light and dark, at default text size and AX5.
 Use synthetic data. Check both offline VoiceOver labels, healthy silence and automatic recovery.
 
