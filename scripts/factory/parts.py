@@ -83,6 +83,8 @@ def note(repo, idea, pull, comments):
 def tell(repo):
     """The newest merges that delivered a part: one comment per part on its open idea, the newest merge last (`Flow.step` reads that one)."""
     root, told = f"repos/{repo}", []
+    if api(f"{root}/issues?labels=factory%3Ahalt&state=open&per_page=1"):  # A privacy stop: repeat nobody's words.
+        return told
     for pull in sorted(api(f"{root}/pulls?state=closed&base=main&sort=updated&direction=desc&per_page=100"), key=lambda p: p["merged_at"] or ""):
         for number in sorted({int(m) for m in PART.findall(pull["body"] or "")}) if pull["merged_at"] and ours(pull["user"]) else ():
             try:

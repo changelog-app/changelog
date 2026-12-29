@@ -1192,13 +1192,16 @@ class MacBuilderTests(unittest.TestCase):
                 return {"author": user and {"id": user}, "commit": {"author": {"date": date}}}
             built = by(mac_builder.BOT, known)
 
+            part = {"event": "cross-referenced", "source": {"issue": {"number": 7, "body": "Part of #722", "user": {"id": owner, "login": "kivarsha"},
+                                                                      "repository": {"full_name": "o/r"}, "pull_request": {"merged_at": "2099-01-01T00:00:00Z"}}}}
+
             def brief(comments, inline=(), reviews=(), failed=(), timeline=(), pulls=(pull,), idea=(), mac=False, merge="", commits=(built,), runs=(), resume="", **change):
                 shutil.rmtree(root / "pilot", ignore_errors=True)
                 (root / "out").unlink(missing_ok=True)
                 live = pull | change
                 answers = {
                     "issues/722": {"number": 722, "user": {"id": owner}, "title": "Idea", "body": None, "state": "open", "labels": []} | dict(idea),
-                    "issues/722/comments": [[row("Factory plan (v1)\nplan", minutes=-400)]], "issues/722/timeline": [[]], "issues/8/comments": [comments],
+                    "issues/722/comments": [[row("Factory plan (v1)\nplan", minutes=-400)]], "issues/722/timeline": [[part]], "issues/8/comments": [comments],
                     "issues/8/timeline": [timeline], "pulls/8/comments": [inline], "pulls/8/reviews": [reviews], "pulls/8": live,
                     "actions/workflows/mac-builder.yml/runs": {"workflow_runs": runs},
                     "actions/runs/5": {"path": ".github/workflows/mac-builder.yml", "head_branch": "main"},
@@ -1216,6 +1219,7 @@ class MacBuilderTests(unittest.TestCase):
                         mock.patch("scripts.factory.diagnose.failures", return_value=failed), contextlib.redirect_stdout(io.StringIO()):
                     mac_builder.brief()
                 self.assertFalse((root / "pilot/history").exists())
+                self.assertNotIn("is merged already", (root / "pilot/brief.md").read_text())  # This one may have the whole rest.
                 return (root / "pilot/brief.md").read_text().split("# Pull request #8 has this idea already", 1)[1]
             notes = [{"path": "AppTests/B.swift", "start_line": 3, "title": "testRow()", "message": "is\n1, not 2"},
                      {"path": ".github", "start_line": 1, "title": None, "message": "Process completed with exit code 1."}]

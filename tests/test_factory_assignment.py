@@ -659,8 +659,9 @@ class AssignmentTests(unittest.TestCase):
             why, on = self.base(self.stack(files, [], files, built=[built], pulls=[own | more], files={13: files, 10: ["docs/a.md"]}, change=change), 3)
             self.assertEqual((bool(why), on), (starts is False, "mac-builder/1-950" if starts else None))
 
-        def chosen(*plans, runs=(), jobs=(), switch="on", first={}, **options):
+        def chosen(*plans, runs=(), jobs=(), switch="on", first={}, timeline=(), **options):
             read = self.stack(*plans, built=[built], **options)
+            read["issues/1/timeline?per_page=100"] = list(timeline)
             read[a.BUILDER_PAST.format("2026-01-01")] = [
                 {"id": n, "status": "completed", "conclusion": end, "run_attempt": 1, "created_at": long_ago, "head_branch": "main",
                  "display_title": "Mac builder pilot, idea 1, newest version"} for n, end in ((950, "success"), *runs)]
@@ -677,6 +678,9 @@ class AssignmentTests(unittest.TestCase):
         self.assertEqual(chosen(change=merged, first={"status": "in_progress", "conclusion": None, "run_attempt": 2})[0], None)  # He started it again.
         self.assertEqual(chosen(change=gone), (1, drop))  # Dropped: planned again.
         self.assertEqual(chosen(change=gone, switch=""), (None, drop))
+        part = [{"source": {"issue": {"number": 9, "user": OWNER, "body": "Part of #1", "repository": {"full_name": REPO}, "pull_request": {"merged_at": self.now}}}}]
+        self.assertEqual(chosen(change=merged, timeline=part), (1, none))  # Built already: its pull request opens.
+        self.assertEqual(chosen(change=gone, timeline=part)[0], 2)  # Dropped: a person starts the rest of #1 (ADR 0023).
         self.assertEqual(chosen(change=merged, past=shut_own["past"])[0], 2)  # It had its pull request: the next one by hand.
         skipped = {"name": "build", "conclusion": "skipped"}
         for tries, number in ((4, 1), (5, None)):  # Job `push` failed each time, an hour ago or more.

@@ -505,7 +505,7 @@ def select(repo, allowed):
                     own = stands.get(n)
                     if unrecorded(read, had_build, read, issue, own["run"] if own and not own["opened"] else 0) is not False:
                         why = "it had a Mac build, or nobody can tell. The next one starts by hand"
-                    elif not own and unrecorded(read, begun, read, n) is not False:
+                    elif (not own or own["dropped"]) and unrecorded(read, begun, read, n) is not False:
                         why = "a part of it is merged, or nobody can tell. The rest starts by hand"
                     elif red_idea(issue) and (key := repairs.get(n, "unknown")):
                         why = WAITS.get(key, "nobody can tell what fails on `main`")

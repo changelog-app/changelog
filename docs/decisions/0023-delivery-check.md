@@ -43,10 +43,10 @@ the closing line it generates. Assignment never reassigns an idea (ADR 0013), so
 
   | Where | What |
   |---|---|
-  | Comment on the idea, once per part (`parts.tell`, sweeps and `main` CI) | What the review of the merged version names after `partial` or `inconclusive`, else its must-fix list, plus the PR's own `Missing` line. Links, how to go on |
+  | Comment on the idea, once per part (`parts.tell`, sweeps and `main` CI) | What the review of the merged version names after `partial` or `inconclusive`, else its must-fix list, plus the PR's own `Missing` line. Links, how to go on. None under `factory:halt` |
   | "Right now" | "A part is missing, needs a start by hand". Review says `complete`: "Merged, close it by hand if nothing is missing" |
   | Automatic start | None once a part merged after the plan (`assignment.begun`). Merged before it: went into the plan, usual rules |
-  | Start by hand, same idea, same plan | New build from `main`. Brief names merged parts and what they left out |
+  | Start by hand, same idea, same plan | New build from `main`. Brief names merged parts and what they left out; a fix round's brief doesn't, its PR may have the rest |
   | PR of a later part | Always `Part of`: its review sees only that part's diff, so it can't confirm the whole idea (#780 on #775). Merges without a hold |
   | End | A person closes the idea once nothing is missing |
 

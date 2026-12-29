@@ -44,13 +44,13 @@ class PartsTests(unittest.TestCase):
             self.assertEqual(left(verdict("complete"), body=f"Part of #1\n\n{body}"), ("inconclusive", ["the widget - its test"]), body)
 
     def test_an_idea_hears_once_about_each_merged_part(self):
-        def told(*pulls, idea=None, comments=(said("Factory plan (v1)\nplan"),), broken=()):
+        def told(*pulls, halt=(), idea=None, comments=(said("Factory plan (v1)\nplan"),), broken=()):
             posts = []
             issue = {"number": 1, "state": "open", "assignees": []} | (idea or {})
 
             def api(path, paginate=False):
-                if "/pulls?" in path:
-                    return list(pulls)
+                if "/pulls?" in path or "factory%3Ahalt" in path:
+                    return list(pulls if "/pulls?" in path else halt)
                 if path.split("/")[-1] in broken:
                     raise RuntimeError("HTTP 404")
                 return issue if path.endswith("/issues/1") else list(comments) if "/issues/1/" in path else [verdict("partial - the widget")]
@@ -75,6 +75,7 @@ class PartsTests(unittest.TestCase):
                              ("planned after it", {"comments": [said("Factory plan (v1)\nnew", when="2026-12-03T00:00:00Z")]})):
             with self.subTest(why):
                 self.assertEqual(told(pull(), **options), [])
+        self.assertEqual(told(pull(), halt=[{"number": 5}]), [])
         self.assertEqual(told(pull(merged=None), pull("Fixes #1"), pull("Some part of #1 is here"), pull(user={"id": 9, "login": "someone"})), [])
 
     def test_an_old_follow_up_idea_opened_again_is_never_planned_as_a_new_one(self):

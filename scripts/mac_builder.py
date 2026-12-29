@@ -338,7 +338,8 @@ def brief():
     plan, decisions = plan_and_decisions(pages(f"issues/{issue}/comments"), until)
     fixes, conflict = [], ""  # The commit of `main` this run merges: into a pull request only if git can't do it alone.
     ROOT.mkdir(parents=True, exist_ok=True)
-    rest = the_rest(repo, issue) if idea["state"] == "open" and until == "9999" and not late else []
+    # Not for a fix round: that pull request may have the whole rest already.
+    rest = the_rest(repo, issue) if idea["state"] == "open" and until == "9999" and not (pull or late) else []
     if pull or late or on:
         # On top of a pull request: `main` as this run found it, and as its saved work has it with `resume`. The Mac merges the same.
         main = os.environ.get("MERGE") or on and (kept or os.environ["MAIN"]) or api("commits/main")["sha"]
