@@ -411,6 +411,11 @@ class Flow:
             return fix + "on a Mac now" if fix else "Being built on a Mac", ts(mac["started"])
         return fix + "waits for a free Mac" if fix else "Waits for a free Mac", begun
 
+    def turn(self, n):
+        """Who gets the next Mac before this idea's build may ask for one (`assignment.finishing`), else None."""
+        first, free = self.snap.get("first") or ("", ())
+        return f"Waits: the next Mac goes to {first}" if first and n not in free else None
+
     def after_build(self, n, since=None):
         """`step` once every Mac build, started after `since`, is over and none left a pull request; None if there is none or the next
         one may still start by itself (`assignment.had_build`, controller job `builder-restart`)."""
@@ -426,7 +431,7 @@ class Flow:
                     continue  # Refused on Linux: it built nothing.
                 if not any(j["runner"] for j in macs):
                     again = "newest version" in run["title"] and not any(e.get("no_mac") == run["id"] for e in own)
-                    return "Waits for a free Mac" if again else "Got no Mac, needs a restart by hand", when
+                    return self.turn(n) or "Waits for a free Mac" if again else "Got no Mac, needs a restart by hand", when
                 if not any(name.startswith("Agent") for j in macs for name, *_ in j.get("steps", [])):
                     return "Mac build failed early, being checked", when
             return "Stopped, needs a restart by hand", when
@@ -516,7 +521,7 @@ class Flow:
             drawn = len(waits) == 1 and self.items[min(waits)].get("design_for") == n
             return ("Waits for its design, " if drawn else "Waits for ") + refs(waits), max(
                 (t for t in (planned, *(latest("blocked_by_added", blocker=m) for m in waits)) if t), default=None)
-        return "Planned, the factory checks when it can start", planned
+        return self.turn(n) or "Planned, the factory checks when it can start", planned
 
     def in_review(self, pr, stage, latest, said):
         """`step` for the open PR that stands for an idea, with nothing stopping it."""

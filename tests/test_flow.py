@@ -484,6 +484,10 @@ class BuilderTests(unittest.TestCase):
             s = snap([item(1, labels=["plan:posted"])], {1: []}, [build], {} if jobs is None else {900: jobs})
             with self.subTest(want=want):
                 self.assertEqual(flow.Flow(s, NOW).step(1)[0], want)
+            turn = "Waits: the next Mac goes to #868's tests"  # Only instead of a line that says it may start by itself.
+            may = want in ("Waits for a free Mac", "Planned, the factory checks when it can start")
+            for free, line in (([], turn if may else want), ([1], want)):
+                self.assertEqual(flow.Flow(s | {"first": ["#868's tests", free]}, NOW).step(1)[0], line)
             if want == "Waits for a free Mac":
                 s["events"][1] = [said(t(6), "GitHub had no free Mac.\n\n<!-- factory-no-mac:v1:900 -->")]
                 self.assertEqual(flow.Flow(s, NOW).step(1)[0], "Got no Mac, needs a restart by hand")
@@ -1209,7 +1213,7 @@ class JobsTests(unittest.TestCase):
         runs = [run(1, "x"), run(2, "x", status="in_progress", attempt=2), run(3, "main", "push", status="in_progress"),
                 run(4, "main", "workflow_dispatch", flow.BUILDER, status="in_progress"),
                 run(5, "main", "workflow_dispatch", flow.AGENT_QA)]
-        with patch.multiple(flow_fetch, items=lambda _: {}, timelines=lambda *_: {}, annotations=lambda *_: {}, pushed=lambda *_: [],
+        with patch.multiple(flow_fetch, items=lambda _: {}, timelines=lambda *_: {}, annotations=lambda *_: {}, pushed=lambda *_: [], first=lambda _: ("", []),
                             attempts=lambda _, rows: {r["id"]: [] for r in rows}, runs=lambda _, a, b, name=None: {
                                 r["id"]: r for r in runs if name in (None, "ci.yml") and (name is None or r["path"] == flow.CI)}), \
                 patch.object(flow_fetch, "jobs", side_effect=lambda _, rows: {r["id"]: [] for r in rows}):

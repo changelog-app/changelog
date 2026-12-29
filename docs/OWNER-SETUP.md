@@ -220,6 +220,11 @@ or two and names the files. The same happens while another issue blocks the idea
 in line, so start it again later. GitHub runs at most five Mac jobs at a time, the iPhone tests
 included. The rest wait for a free Mac.
 
+Work that is nearly done goes first. While a pull request's tests, its fix round, the TestFlight upload
+or a repair of `main` waits for a Mac, the factory starts no new builds, for up to three hours. The
+board then says, for example, **Waits: the next Mac goes to #868's tests**. A build you start yourself
+runs anyway, and its page tells you what it competes with.
+
 There is one exception. If a single open pull request from the builder is in the way and its quick
 Linux checks have passed, the new build starts on top of it, together with everything on `main`,
 before any review. If that pull request conflicts with `main`, the idea waits until it has merged, and

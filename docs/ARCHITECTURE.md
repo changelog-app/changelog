@@ -654,6 +654,8 @@ message, tells `builder-restart` which are dropped. The verifier refuses all oth
 `assignment.failing` proves it: App's own unedited text, plan, job still red on an error in an app or test file. `brief` asks it again. Else
 `builder-restart` says why on the idea, once per reason, and it waits for a person. Same for a planned idea no builder takes
 (`assignment.left`): an idea of another allowlisted author.
+Finished work gets the next Mac (`assignment.finishing`, ADR 0026): while a PR's tests, its fix round, the TestFlight upload or a repair of `main` waits for
+one, up to 3 h, no first build starts, neither from `select` nor again from `builder-restart`. `brief` names it on the page of a start by hand, the board on the idea.
 No overlap (owner 2026-12-27, [ADR 0013](decisions/0013-factory-watchdog.md); `assignment.held`): plan names every file it
 changes, full path in backticks. First ready idea that shares at most two app source files (`assignment.SOURCE`) with each piece of current work starts;
 none clear → nothing starts, log names each blocker (code can't see a file the plan forgot). Current work = open PR (its files plus its ideas' plans; local
@@ -871,7 +873,7 @@ annotation text), `flow.py` derives; both consumers share them.
   factory's comment), hold, stuck, open PR (merge queue, Copilot, review asked and not answered, red, tests), build
   waiting for the PR underneath (`Stands on` line of its commit), design, merged part (`flow_fetch.FACTS` `part`: what its review said), build over without a PR, open `blocked by`, line. Inputs
   beyond the stage: `flow_fetch.FACTS`, markers of factory comments. Unsettled → "being checked" / "the factory checks". Display only. Known
-  gap: PR tests waiting for a Mac read "Being tested"; no event says when a CI job gets one.
+  gap: PR tests waiting for a Mac read "Being tested"; no event says when a CI job gets one, so "Waits: the next Mac goes to …" can stay until the next update.
 - Private org Project, pinned (`project_sync.NUMBER`; title or visibility wrong → stop): `factory-project.yml`, one
   concurrency group, never on push. Every run reads changes since the last successful run started, never its trigger:
   a replaced pending run loses nothing.

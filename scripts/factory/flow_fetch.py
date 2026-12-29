@@ -16,7 +16,7 @@ import time
 from urllib.parse import urlencode
 import zipfile
 
-from .assignment import STANDS
+from .assignment import STANDS, finishing
 from .decisions import CUSTOM, RECEIPT
 from .flow import BUILDER, cause
 from .retro import CLOSES
@@ -346,6 +346,13 @@ def pushed(get, repo):
     return out
 
 
+def first(source):
+    try:
+        return finishing(lambda path: source.get(f"repos/{source.repo}/{path}"), source.repo)
+    except (GitHubOperationError, KeyError, TypeError, ValueError):
+        return "", []  # Only a line's words: the rest of the board goes on.
+
+
 def job_facts(row, timed=False):
     out = {"id": row["id"], "name": row["name"], "attempt": row.get("run_attempt", 1), "labels": row["labels"],
            "created": row.get("created_at"), "started": row.get("started_at"), "completed": row.get("completed_at"),
@@ -488,4 +495,4 @@ def snapshot(source, start, now, deep=True):
     notes = annotations(source, failed) if deep else {}
     reruns = attempts(source, [r for r in ({**every, **ci}).values() if r["attempt"] > 1])
     return {"items": known, "events": events, "runs": {**every, **ci}, "jobs": job_rows,
-            "annotations": notes, "attempts": reruns, "pushed": pushed(source.get, source.repo)}
+            "annotations": notes, "attempts": reruns, "pushed": pushed(source.get, source.repo), "first": first(source)}
