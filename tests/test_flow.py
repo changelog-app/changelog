@@ -833,11 +833,11 @@ class FrontTests(unittest.TestCase):
         idea = lambda n, stage, now, ask=False: {"n": n, "title": f"<b>{n}", "url": "u", "stage": stage, "ask": ask, "now": now}
         ago = lambda minutes: NOW - timedelta(minutes=minutes)
         ideas = [idea(1, "Planned", ("Waits for #8", ago(600))), idea(2, "In CI", ("Being tested", ago(30))), idea(3, "In CI", ("In review", ago(300))),
-                 idea(4, "Shipped", None), idea(5, "Idea", ("Waits for your answer", None), True), idea(6, "In CI", ("Being tested", None))]
+                 idea(4, "Shipped", None), idea(7, "Planned", ("Stopped, needs a restart by hand", ago(4))), idea(5, "Idea", ("Waits for your answer", None), True), idea(6, "In CI", ("Being tested", None))]
         page = flow_front.right_now(self.answers([], ideas=ideas), NOW)
-        self.assertEqual(re.findall(r">#(\d+)</a>", page), ["5", "3", "2", "6", "1"])
+        self.assertEqual(re.findall(r">#(\d+)</a>", page), ["5", "7", "3", "2", "6", "1"])
         self.assertIn("&lt;b&gt;3</span><span>In review</span><b>5 h</b>", page)
-        self.assertEqual(re.findall(r"<b>(.*?)</b>", page), ["–", "5 h", "30 min", "–", "10 h"])
+        self.assertEqual(re.findall(r"<b>(.*?)</b>", page), ["–", "4 min", "5 h", "30 min", "–", "10 h"])
         self.assertIn("No open ideas", flow_front.right_now(self.answers([]), NOW))
 
     def test_waiting_in_line_opens_to_its_parts(self):

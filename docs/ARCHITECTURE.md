@@ -897,7 +897,7 @@ annotation text), `flow.py` derives; both consumers share them.
   factory comments end with a recognized `AUTOMATION` marker. Counted from 12-14 (old workflows dispatched as owner).
 - Local dashboard (`flow_dashboard.py` + `flow_front.py` + `flow_page.py`, Plotly pinned): renders locally, never
   committed. First screen (`flow_front.py`): pace vs week before, ideas shipped, hours per shipped idea in six groups,
-  every open idea with its "Right now" line (owner's turn first, then closest to shipped); Days (local) or Hours (rolling 24 h). Rescues never green with missing reads, stuck work or no
+  every open idea with its "Right now" line (owner's answer, then what a person must restart, then closest to shipped); Days (local) or Hours (rolling 24 h). Rescues never green with missing reads, stuck work or no
   shipments; missing reads said outright, then no green hours and no claim where time went. Nothing shipped → no hours.
   Step start without an event → "–". Newest open PR stands for its idea. Rest under "All charts". There: last 7
   complete UTC days for tiles and charts, today shaded partial, data-read time, no green zero with missing reads,
