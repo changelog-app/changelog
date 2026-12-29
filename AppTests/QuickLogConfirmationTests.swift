@@ -131,7 +131,7 @@ struct QuickLogConfirmationTests {
       let store = QuickLogStore(journal: env.journal, publisher: publisher)
       try await QuickLogIntent(action: .wet).save(env: env) { .real }
       let history = try await env.journal.loadWithNewerEntries()
-      store.project(history)
+      store.project(RestoredSnapshot(history))
       let state = SyncStateSnapshot(
         confirmed: Set(history.events.map(\.id)), failed: [], pendingIDs: [], catchUpFailed: false)
       await store.applyLive(history, state: state)

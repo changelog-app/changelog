@@ -17,7 +17,7 @@ extension QuickLogStore {
     guard syncEnabled, timeline.session(id).map({ $0.end != nil }) ?? true else {
       return (false, nil)
     }
-    let related = Timeline.observedIDs(for: id, in: events)
+    let related = observedIDs[id] ?? []
     let pending = pendingForDisplay.intersection(related)
     return (!pending.isEmpty, pending.compactMap { recentSyncSaves[$0] }.max())
   }

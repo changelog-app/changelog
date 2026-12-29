@@ -66,6 +66,8 @@ public actor Journal {
   let staged: StagedWrite
   private let backupEligible: Bool
   var pumpsFinished = false
+  var replayCache: ReplayCache?
+  var foldCache: FoldCache?
 
   public init(url: URL, now: @escaping @Sendable () -> Date = Date.init) {
     self.init(url: url, now: now, staged: StagedWrite())
@@ -113,7 +115,7 @@ public actor Journal {
       defer { try? writer.close() }
       try writer.synchronize()
     }
-    let history = try Self.replay(Data(contentsOf: url))
+    let history = try replayed(Data(contentsOf: url))
     if let event, history.events.contains(where: { $0.id == event.id && $0 != event }) {
       throw JournalError.verificationFailed
     }
@@ -125,7 +127,7 @@ public actor Journal {
   public func append(_ event: CareEvent, expecting value: Entry? = nil) throws -> AppendOutcome {
     try prepareFile()
     let bytes = try Data(contentsOf: url)
-    let history = try Self.replay(bytes)
+    let history = try replayed(bytes)
     guard !history.events.contains(where: { $0.id == event.id }) else {
       throw JournalError.duplicateEvent
     }
@@ -146,12 +148,12 @@ public actor Journal {
     guard start.date < stop.date else { throw JournalError.invalidCorrection(.endBeforeStart) }
     try prepareFile()
     let bytes = try Data(contentsOf: url)
-    let history = try Self.replay(bytes)
+    let history = try replayed(bytes)
     guard start.id != stop.id,
       !history.events.contains(where: { $0.id == start.id || $0.id == stop.id })
     else { throw JournalError.duplicateEvent }
     let currentTime = now()
-    let timeline = Timeline(events: history.events, now: currentTime)
+    let timeline = timeline(of: history.events, now: currentTime)
     let issue = CorrectionValidator.logSessionIssue(
       .nursing(start: start.date, end: stop.date, side: side),
       timeline: timeline, now: CareEvent.roundedDate(currentTime))
@@ -163,7 +165,7 @@ public actor Journal {
 
   public func skippedLineCount() throws -> Int {
     try prepareFile()
-    return try Self.replay(Data(contentsOf: url)).skipped
+    return try replayed(Data(contentsOf: url)).skipped
   }
 
   /// Stops only the feed observed by the caller. Nil if it no longer runs.
@@ -172,8 +174,8 @@ public actor Journal {
   ) throws -> CareEvent? {
     try prepareFile()
     let bytes = try Data(contentsOf: url)
-    let history = try Self.replay(bytes)
-    let open = Timeline(events: history.events, now: now()).openSessions
+    let history = try replayed(bytes)
+    let open = timeline(of: history.events, now: now()).openSessions
     guard open.contains(where: { $0.id == id && $0.kind == .nursing }) else { return nil }
     let stop = CareEvent(date: date, kind: .nursingStop(startID: id), by: author)
     let stamped = stamp([stop], history: history)

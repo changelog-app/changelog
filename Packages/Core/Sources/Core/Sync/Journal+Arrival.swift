@@ -16,7 +16,7 @@ extension Journal {
   ) throws -> Arrival {
     let lines = (state.held ?? []) + lines
     guard !lines.isEmpty else { return Arrival(ready: []) }
-    let local = try Self.replay(verifiedJournalBytes()).events
+    let local = try replayed(verifiedJournalBytes()).events
     let onDisk = Set(local.map(\.id))
     let arriving = lines.compactMap { try? Self.classify(Data($0.utf8)).events?.first }
     // Our own upload coming back.

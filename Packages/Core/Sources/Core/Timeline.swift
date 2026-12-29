@@ -104,17 +104,22 @@ public struct Timeline: Sendable {
       records[id] = record
       for stop in history.stops { stopOwners[stop.id] = id }
     }
-    entries = records.filter { !$0.value.hidden }.sorted { left, right in
-      let (lhs, rhs) = (left.value, right.value)
-      if lhs.value.sortGroup != rhs.value.sortGroup {
-        return lhs.value.sortGroup < rhs.value.sortGroup
-      }
-      if lhs.value.date != rhs.value.date { return lhs.value.date > rhs.value.date }
-      return Self.precedes(rhs.root, lhs.root)
-    }.map {
-      TimelineEntry(
-        id: $0.key, value: $0.value.value, nursingStretches: $0.value.nursingStretches)
+    entries = records.filter { !$0.value.hidden }.sorted { Self.isAbove($0.value, $1.value) }
+      .map { Self.entry(of: $0.value) }
+  }
+
+  private static func entry(of record: Record) -> TimelineEntry {
+    TimelineEntry(
+      id: record.root.id, value: record.value, nursingStretches: record.nursingStretches)
+  }
+
+  /// Running entries first, then newest first.
+  private static func isAbove(_ lhs: Record, _ rhs: Record) -> Bool {
+    if lhs.value.sortGroup != rhs.value.sortGroup {
+      return lhs.value.sortGroup < rhs.value.sortGroup
     }
+    if lhs.value.date != rhs.value.date { return lhs.value.date > rhs.value.date }
+    return precedes(rhs.root, lhs.root)
   }
 
   public func session(_ id: UUID) -> Session? {
@@ -138,8 +143,9 @@ public struct Timeline: Sendable {
 
   /// All open sessions, every kind, newest start first. Two of one kind can follow a race.
   public var openSessions: [Session] {
-    let open = records.values.filter { !$0.hidden }.compactMap { record in
-      session(record.root.id).flatMap { $0.end == nil ? ($0, record.root) : nil }
+    // Running entries sort first.
+    let open = entries.prefix { $0.value.isRunning }.compactMap { entry in
+      records[entry.id].flatMap { record in session(entry.id).map { ($0, record.root) } }
     }
     return open.sorted {
       $0.0.start != $1.0.start ? $0.0.start > $1.0.start : Self.precedes($1.1, $0.1)
@@ -171,6 +177,34 @@ public struct Timeline: Sendable {
       return related ? event.id : nil
     }
   }
+
+  /// `observedIDs(for:in:)` of every entry at once, so that no row has to scan the log.
+  public static func observedIDs(in events: [CareEvent]) -> [UUID: [UUID]] {
+    var stopTargets: [UUID: UUID] = [:]
+    for event in events {
+      switch event.kind {
+      case .nursingStop(let id), .pumpStop(let id): stopTargets[event.id] = id
+      default: break
+      }
+    }
+    return events.reduce(into: [:]) { related, event in
+      let entry: UUID
+      switch event.kind {
+      case .nursingSwitch(let id, _), .nursingStop(let id), .pumpStop(let id),
+        .correction(let id, _, _):
+        entry = id
+      case .pumpAmount(let target, _): entry = stopTargets[target] ?? target
+      case .stopUndone(let target):
+        guard let owner = stopTargets[target] else { return }
+        entry = owner
+      default: entry = event.id
+      }
+      related[entry, default: []].append(event.id)
+    }
+  }
+
+  /// Who logged the entry, also of one that is hidden now.
+  public func author(of id: UUID) -> UUID? { records[id]?.root.by }
 
   /// How many entries these events belong to. A finished session is several events, one entry.
   public static func entryCount(of ids: Set<UUID>, in events: [CareEvent]) -> Int {
@@ -218,6 +252,67 @@ public struct Timeline: Sendable {
 }
 
 extension Timeline {
+  /// The same as folding `events + added`, but folds only the entries `added` belongs to. Nil if
+  /// that takes a whole fold: something waits for its target or an ID is there twice.
+  /// `self` must be the fold of `events` without a clock.
+  func adding(_ added: [CareEvent], to events: [CareEvent]) -> Timeline? {
+    guard heldCount == 0 else { return nil }
+    var owners = stopOwners
+    var roots: Set<UUID> = []
+    for event in added {
+      switch event.kind {
+      case .nursingStop(let id), .pumpStop(let id): owners[event.id] = id
+      case let kind where Self.isRoot(kind): roots.insert(event.id)
+      default: break
+      }
+    }
+    let touched = Set(added.map { Self.owner(of: $0, stops: owners) })
+    let ids = Set(added.map(\.id))
+    guard ids.count == added.count, touched.allSatisfy({ roots.contains($0) || records[$0] != nil })
+    else { return nil }
+    var related: [CareEvent] = []
+    for event in events {
+      if ids.contains(event.id) { return nil }
+      if touched.contains(Self.owner(of: event, stops: owners)) { related.append(event) }
+    }
+    let (histories, held) = Self.index(related + added)
+    guard held == 0 else { return nil }
+
+    var timeline = self
+    timeline.entries.removeAll { touched.contains($0.id) }
+    for (id, history) in histories {
+      let record = Self.project(history, nowMs: nil)
+      timeline.records[id] = record
+      for stop in history.stops { timeline.stopOwners[stop.id] = id }
+      if !record.hidden { timeline.insert(record) }
+    }
+    return timeline
+  }
+
+  private mutating func insert(_ record: Record) {
+    var (low, high) = (0, entries.count)
+    while low < high {
+      let middle = (low + high) / 2
+      if let other = records[entries[middle].id], Self.isAbove(other, record) {
+        low = middle + 1
+      } else {
+        high = middle
+      }
+    }
+    entries.insert(Self.entry(of: record), at: low)
+  }
+
+  /// The entry an event belongs to; its own ID for a root.
+  private static func owner(of event: CareEvent, stops: [UUID: UUID]) -> UUID {
+    switch event.kind {
+    case .nursingStop(let id), .pumpStop(let id), .nursingSwitch(let id, _),
+      .correction(let id, _, _):
+      id
+    case .pumpAmount(let id, _), .stopUndone(let id): stops[id] ?? id
+    default: event.id
+    }
+  }
+
   /// §3.4: nursing transitions check the projection by session ID, not file order.
   /// A closed session writes nothing. Journal checks local write times separately.
   func transition(_ kind: CareEvent.Kind) throws -> AppendOutcome? {
