@@ -72,6 +72,26 @@ extension XCTestCase {
     tapWhenEnabled(item)
   }
 
+  @MainActor
+  func logDiaper(_ kind: String, in app: XCUIApplication) {
+    openDrawer(from: app.buttons["logDiaper"], until: app.buttons["saveDiaper"])
+    app.saveDiaper(kind)
+  }
+
+  @MainActor
+  func startNursing(_ side: String?, in app: XCUIApplication) {
+    openDrawer(from: app.buttons["logNursing"], until: app.buttons["startNursing"])
+    app.startNursing(side)
+  }
+
+  @MainActor
+  private func openDrawer(from button: XCUIElement, until save: XCUIElement) {
+    for _ in 0..<3 where !save.exists {
+      tapWhenEnabled(button)
+      if save.waitForExistence(timeout: 10) { break }
+    }
+  }
+
   /// Today disables its controls while a write or reload runs; a tap on a disabled control is dropped.
   @MainActor
   func tapWhenEnabled(
@@ -159,8 +179,7 @@ extension XCTestCase {
     let bottle = app.buttons["logBottle"]
     XCTAssertTrue(bottle.waitForExistence(timeout: 10))
     // Each save shows its rows before it confirms; controls stay disabled until then
-    // (#499 run 50665782862: a plain logDiaper tap in that window was dropped, Wet never
-    // appeared). Every seed tap waits for enabled.
+    // (#499 run 50665782862: a plain logDiaper tap in that window was dropped). Every seed tap waits for enabled.
     tapWhenEnabled(bottle)
     let formula = app.buttons["Formula"]
     XCTAssertTrue(formula.waitForExistence(timeout: 10), "Bottle sheet did not finish loading")
@@ -174,7 +193,7 @@ extension XCTestCase {
     let stop = app.buttons["stopNursing"]
     let start = app.buttons["logNursing"]
     XCTAssertTrue(start.waitForExistence(timeout: 10))
-    choose(app.buttons["Left"], from: start)
+    startNursing("Left", in: app)
     XCTAssertTrue(stop.waitForExistence(timeout: Self.busyTimeout))
     let feed = element("runningFeed", in: app)
     waitForLabel(feed, "Nursing, left side", in: app)
@@ -182,7 +201,7 @@ extension XCTestCase {
     waitForLabel(feed, "Nursing, right side", in: app)
     assertSavedRow("lastBottle", prefix: "Bottle, 120 milliliters, formula", in: app)
 
-    choose(app.buttons["Wet"], from: app.buttons["logDiaper"])
+    logDiaper("Wet", in: app)
     assertSavedRow("lastDiaper", prefix: "Diaper, wet", in: app)
   }
 

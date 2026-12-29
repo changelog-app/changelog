@@ -27,6 +27,9 @@ public enum Side: String, Codable, CaseIterable, Sendable {
 
 public enum DiaperKind: String, Codable, CaseIterable, Sendable {
   case wet, dirty, mixed
+
+  /// Selected when the drawer opens.
+  public static let preselected = Self.mixed
 }
 
 public enum NoteText {

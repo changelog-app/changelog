@@ -20,7 +20,7 @@ extension ShippedFlowsTests {
         amount.value as? String == "2 fluid ounces", "Unexpected pump amount: \(amount)")
       tour.preserveEvidence()
       try tour.press(app.buttons["savePump"])
-      try tour.require(tour.banner("Pump saved"))
+      try tour.require(tour.banner("Pump saved, 2 fl oz"))
       try tour.press(tour.tab("Timeline"))
       try tour.require(tour.row("Pump, 2 fluid ounces"))
     }

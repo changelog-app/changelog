@@ -1,0 +1,47 @@
+import XCTest
+
+extension XCUIApplication {
+  /// Saves from the open Diaper drawer. It opens on Mixed.
+  @MainActor
+  func saveDiaper(_ kind: String) {
+    let tile = buttons[kind]
+    reachInDrawer(tile)
+    if !tile.isSelected { tile.tap() }
+    leaveDrawer(with: buttons["saveDiaper"])
+  }
+
+  /// Starts from the open Nursing drawer. It opens on the next side, or none before the first feed.
+  @MainActor
+  func startNursing(_ side: String?) {
+    XCTAssertTrue(buttons["startNursing"].waitForExistence(timeout: 30), "Nursing did not open")
+    for option in ["Left", "Right", "Both"] {
+      let tile = buttons[option]
+      // A tap on the selected side clears it.
+      guard tile.isSelected != (option == side) else { continue }
+      if side != nil, option != side { continue }
+      reachInDrawer(tile)
+      tile.tap()
+    }
+    leaveDrawer(with: buttons["startNursing"])
+  }
+
+  @MainActor
+  private func leaveDrawer(with save: XCUIElement) {
+    XCTAssertTrue(save.wait(for: \.isEnabled, toEqual: true, timeout: 30), "\(save) is disabled")
+    save.tap()
+    XCTAssertTrue(save.waitForNonExistence(timeout: 30), "The drawer stayed open")
+  }
+
+  @MainActor
+  private func reachInDrawer(_ control: XCUIElement) {
+    XCTAssertTrue(control.waitForExistence(timeout: 30), "\(control) is missing")
+    let drawer = scrollViews.containing(.any, identifier: "whenStepper").firstMatch
+    if control.wait(for: \.isHittable, toEqual: true, timeout: 3) { return }
+    for _ in 0..<5 where !control.isHittable {
+      let start = drawer.coordinate(withNormalizedOffset: CGVector(dx: 0.1, dy: 0.7))
+      let end = drawer.coordinate(withNormalizedOffset: CGVector(dx: 0.1, dy: 0.3))
+      start.press(forDuration: 0.05, thenDragTo: end)
+    }
+    XCTAssertTrue(control.isHittable, "\(control) is offscreen")
+  }
+}

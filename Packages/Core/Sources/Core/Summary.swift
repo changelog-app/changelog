@@ -29,6 +29,15 @@ public struct Summary: Equatable, Sendable {
     return milk
   }
 
+  /// The side opposite the last one used. Nil after a feed on both sides or without a side.
+  public var nextNursingSide: Side? {
+    switch lastNursingSplit?.stretches.last?.side ?? lastNursingSide {
+    case .left: .right
+    case .right: .left
+    case .both, nil: nil
+    }
+  }
+
   public func nextFeedEstimate(intervalMinutes: Int) -> NextFeedEstimate {
     guard openNursing == nil else { return .running }
     guard intervalMinutes > 0 else { return .off }

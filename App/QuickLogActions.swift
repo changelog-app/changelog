@@ -27,7 +27,7 @@ extension QuickLogStore {
     _ requested: LogSheetRequest.Sheet, _ account: AccountHolder, over sheet: QuickLogSheet?
   ) -> Bool {
     guard phase == .ready, account.service?.isErasing != true,
-      !timelinePumpPresented, journal === CareJournal.shared
+      timelineSheet == nil, journal === CareJournal.shared
     else { return false }
     switch sheet {
     case nil, .estimateDetails: return true
@@ -86,21 +86,19 @@ struct QuickLogActions: View {
   private var bottle: some View {
     RadialSlotControl(
       slot: .bottle, store: store, face: SlotFace(title: "Bottle", glyph: "glyph-bottle"),
-      label: "Log bottle", id: "logBottle", primary: .action { showEntry(.bottle) })
+      label: "Log bottle", id: "logBottle", primary: { showEntry(.bottle) },
+      hint: "Opens the bottle drawer")
   }
 
   private var diaper: some View {
-    let face = SlotFace(title: "Diaper", glyph: "glyph-diaper")
-    return RadialSlotControl(
-      slot: .diaper, store: store, face: face, label: "Log diaper", id: "logDiaper",
-      primary: .menu(
-        QuickLogMenu.diaper(
-          earlier: { showEntry(.diaper) },
-          log: { kind in Task { _ = await store.save(.diaper(kind)) } })))
+    RadialSlotControl(
+      slot: .diaper, store: store, face: SlotFace(title: "Diaper", glyph: "glyph-diaper"),
+      label: "Log diaper", id: "logDiaper", primary: { showEntry(.diaper) },
+      hint: "Opens the diaper drawer")
   }
 
   private var nursing: some View {
-    NursingSlot(store: store, showEarlier: { showEntry(.nursing) })
+    NursingSlot(store: store) { showEntry(.nursing) }
   }
 
   private var pump: some View {
@@ -166,14 +164,14 @@ struct PumpSlot: View {
     RadialSlotControl(
       slot: .pump, store: store,
       face: SlotFace(title: "Pump", glyph: "glyph-pump", accessory: accessory),
-      label: "Log pump", id: "logPump", primary: .action(open))
+      label: "Log pump", id: "logPump", primary: open, hint: "Opens the pump drawer")
   }
 }
 
 struct NursingSlot: View {
   let store: QuickLogStore
   var accessory = false
-  var showEarlier: (() -> Void)?
+  let open: () -> Void
 
   @Environment(\.accessibilityReduceMotion) private var reduceMotion
   @Environment(\.accessibilityVoiceOverEnabled) private var voiceOver
@@ -189,19 +187,17 @@ struct NursingSlot: View {
           title: "Stop nursing", glyph: "glyph-nurse", stop: true, accessory: accessory)
         RadialSlotControl(
           slot: .stopNursing(running.id), store: store, face: face, label: "Stop nursing",
-          id: "stopNursing", primary: .action { save(.nursingStop(startID: running.id)) },
+          id: "stopNursing", primary: { stop(running.id) },
           hint: "Ends and saves the feed",
           focusStop: focusStop(for: running.id) ? running.id : nil
         )
         .transition(.opacity)
       } else {
-        let menu = QuickLogMenu.nursing(earlier: showEarlier) { side in
-          save(.nursingStart(side: side))
-        }
         RadialSlotControl(
           slot: .nursing, store: store,
           face: SlotFace(title: "Nursing", glyph: "glyph-nurse", accessory: accessory),
-          label: "Start nursing", id: "logNursing", primary: .menu(menu)
+          label: "Start nursing", id: "logNursing", primary: open,
+          hint: "Opens the nursing drawer"
         )
         .transition(.opacity)
       }
@@ -214,8 +210,8 @@ struct NursingSlot: View {
     return confirmed.id == id && store.radialMinutes(for: id) == nil
   }
 
-  private func save(_ kind: CareEvent.Kind) {
+  private func stop(_ id: UUID) {
     let tapTime = RadialSlot.now
-    Task { _ = await store.save(kind, at: tapTime) }
+    Task { _ = await store.save(.nursingStop(startID: id), at: tapTime) }
   }
 }

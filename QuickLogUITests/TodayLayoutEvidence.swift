@@ -208,13 +208,10 @@ extension QuickLogScreenshotTests {
   ) throws {
     waitForBannerToClear(app)
     let before = estimate.frame
-    app.buttons["logDiaper"].tap()
-    let wet = app.buttons["Wet"]
-    XCTAssertTrue(wet.wait(for: \.isHittable, toEqual: true, timeout: 10))
-    wet.tap()
+    logDiaper("Wet", in: app)
     let banner = app.staticTexts["savedBanner"]
     XCTAssertTrue(banner.waitForExistence(timeout: 5))
-    // One snapshot: the banner dismisses itself after 4 s; a second query missed it on a slow
+    // One snapshot: the banner dismisses itself; a second query missed it on a slow
     // simulator (run 49825215776: "Failed to get matching snapshot" for savedBanner).
     let bannerTop = try banner.snapshot().frame.minY
     XCTAssertTrue(estimate.isHittable)

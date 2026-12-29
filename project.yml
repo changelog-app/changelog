@@ -160,6 +160,7 @@ targets:
       - App/QuickLogStore+TimerActions.swift
       - App/QuickLogStore+Undo.swift
       - App/RadialSlot.swift
+      - App/SavedReceipt.swift
       - App/SettingsPreferences.swift
       - App/SettingsSyncSetup.swift
       - App/SheetVolume.swift
@@ -228,6 +229,7 @@ targets:
       - QATour
       - QuickLogUITests/HomeWidgetEvidence.swift
       - QuickLogUITests/JournalScroll.swift
+      - QuickLogUITests/LogDrawers.swift
       - QuickLogUITests/QuickLogBoardEvidence.swift
       - QuickLogUITests/RadialDrag.swift
       - QuickLogUITests/SwitchLabelEvidence.swift

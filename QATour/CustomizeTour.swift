@@ -45,7 +45,7 @@ extension ShippedFlowsTests {
         try exitLogButtons(in: tour)
         let nursing = app.buttons["logNursing"]
         try tour.press(nursing)
-        try tour.press(app.buttons["Left"])
+        app.startNursing("Left")
         let stop = app.buttons["stopNursing"]
         try tour.require(stop)
         try tour.check(!app.buttons["logBottle"].exists, "Bottle still shows")

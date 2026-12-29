@@ -195,15 +195,10 @@ struct QuickLogView: View {
 
   private var feedback: some View {
     ZStack {
-      if case .saved(let event) = store.banner, let minutes = store.radialMinutes(for: event.id) {
-        RadialSavedBanner(receipt: RadialReceipt(event: event, minutes: minutes), store: store) {
-          sheet = .edit($0)
-        }
+      if let receipt = store.receipt {
+        RadialSavedBanner(receipt: receipt, store: store) { sheet = .edit($0) }
       } else if let banner = store.banner {
-        QuickLogBanner(
-          banner: banner, phase: store.phase,
-          undoStop: undoNursingStop
-        ) {
+        QuickLogBanner(banner: banner, phase: store.phase) {
           Task { await store.refresh() }
         }
         .transition(reduceMotion ? .identity : .opacity)
@@ -212,11 +207,6 @@ struct QuickLogView: View {
     .animation(
       reduceMotion ? nil : .spring(response: 0.4, dampingFraction: 0.9),
       value: store.banner != nil)
-  }
-
-  private var undoNursingStop: (() -> Void)? {
-    guard case .saved(let event) = store.banner, case .nursingStop = event.kind else { return nil }
-    return { save(.stopUndone(stopID: event.id)) }
   }
 
   private func showEntry(_ kind: LogPicker.Kind) {

@@ -77,7 +77,8 @@ state from one replay. `QuickLogStore` refreshes both even when catch-up
 adds only unsupported lines. The notice stays separate from delivery status.
 Today radial logs use `QuickLogStore.save` and the same verified commit as taps.
 Core computes ring geometry and checks timer start and stop times on the journal actor.
-Undo on an open radial start appends a removal correction.
+Today's saved banner is a `SavedReceipt`, picked by entry kind and fixed when the save confirms.
+Its Undo appends a removal correction for that entry ID, also for an open start; a stop gets `stopUndone`.
 Core verifies both bytes and decoded events before confirming a save. Stopping both
 timers atomically replaces the file with its complete prefix and two v2 stop lines.
 Logging a past feed uses the same atomic write for its start and stop.
