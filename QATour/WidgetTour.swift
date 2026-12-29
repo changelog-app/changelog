@@ -49,7 +49,7 @@ extension ShippedFlowsTests {
   @MainActor
   private func checkHiddenQuickLog(_ tour: QATour, mode: String, privacy: [String]) throws {
     let idle = try hiddenKeys(tour)
-    let keys = ["Log bottle", "Log mixed diaper", "Nursing", "Pump"]
+    let keys = ["Log bottle", "Log mixed diaper", "Nursing", "Log pump"]
     try tour.check(idle.map { $0.map(\.label) } == [keys, keys], "\(idle)")
     tour.launch(mode, extra: quickLogFaceArguments(.running, mode: mode) + privacy)
     let running = try hiddenKeys(tour)

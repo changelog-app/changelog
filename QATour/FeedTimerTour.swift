@@ -127,6 +127,15 @@ struct TimerReading {
     return minutes(in: card) != nil && Self.side(in: card) == side && text.contains("Stop")
       && text.contains("Switch side") && !text.contains("Switched")
   }
+
+  /// The Lock Screen, known by its date ("Sun Dec 27"), with nothing of the card left. Neither a dark screen nor a card
+  /// whose Stop Vision missed passes.
+  static func stopped(_ screen: [Self]) -> Bool {
+    screen.contains { $0.text.contains(/\b(Sun|Mon|Tue|Wed|Thu|Fri|Sat)[a-z]*,? [A-Z][a-z]+ [0-9]{1,2}\b/) }
+      && !screen.contains { line in
+        ["Nursing", "side", "Switch", "Stop"].contains { line.text.contains($0) } || minutes(in: [line]) != nil
+      }
+  }
 }
 
 #if !LOCK_PROOF
@@ -302,6 +311,13 @@ struct TimerReading {
       }
       XCTAssertFalse(TimerReading.valid(lines(["Nursing", "5m", "Stop"])[...]))
       XCTAssertTrue(TimerReading.card(in: lines(["9:41", "5m", "Stop"])).isEmpty)
+      let locked = ["Sun Dec 27", "9:41"]
+      XCTAssertTrue(TimerReading.stopped(lines(locked + ["Swipe up to open"])))
+      XCTAssertFalse(TimerReading.stopped([]))
+      XCTAssertFalse(TimerReading.stopped(lines(["9:41", "Calendar", "Photos"])))
+      for left in ["Nursing, right side", "right side", "5m", "under 1min", "Switch side", "Stop"] {
+        XCTAssertFalse(TimerReading.stopped(lines(locked + [left])), left)
+      }
       for text in [
         ["Nursing, left side", "5m"], ["Nursing,", "5m", "left side"], ["Nursing, left side 5m"],
         ["Nursing left side", "5m"],

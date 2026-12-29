@@ -19,8 +19,8 @@ enum LockProof {
       print("allow", Int(allow.x * CGFloat(image.width) / 3), Int(allow.y * CGFloat(image.height) / 3))
       return
     }
-    // Nothing to stop: the card left. A dark screen reads no lines at all.
-    if !lines.isEmpty, !lines.contains(where: { $0.text.contains("Stop") }) {
+    // Any other frame without a whole card is a miss: the capture script takes the next one.
+    if TimerReading.stopped(lines) {
       print("stopped")
       return
     }
