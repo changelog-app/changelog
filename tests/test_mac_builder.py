@@ -22,6 +22,10 @@ from tests.test_assignment_isolation import WORKFLOWS, load_workflow
 TITLE, TEXT = "feat(widget): one diaper button", "## Change\n\nOne button (Mixed) & no menu, `AppStorage` keeps it."
 
 
+def setUpModule():  # Nothing else waits for a Mac, but where a test says so.
+    unittest.enterModuleContext(mock.patch("scripts.factory.assignment.finishing", return_value=("", [])))
+
+
 def comment(user, body, created, updated=None):
     return {"user": {"id": user}, "body": body, "created_at": created, "updated_at": updated or created}
 
@@ -1097,6 +1101,13 @@ class MacBuilderTests(unittest.TestCase):
         self.assertEqual(brief(BASE="", RESUME="")[1][0], "base=" + "b" * 40)  # The newest `main` when it was started.
         own = {"number": 8, "head": {"sha": "c" * 40, "ref": "mac-builder/722-1", "repo": {"full_name": "o/r"}}}
         self.assertEqual(brief(BASE="", RESUME="", UNTIL="2026-12-05T00:00:00Z", pulls=[own])[1][0], "base=" + "b" * 40)  # A replay.
+        # A start by hand isn't held back by finished work that waits for a Mac. Its page says so, once: on Linux.
+        with tempfile.NamedTemporaryFile("r") as page, mock.patch("scripts.factory.assignment.finishing", return_value=("#868's tests", [])) as waits:
+            brief(GITHUB_STEP_SUMMARY=page.name, MERGE="", UNDER="", NUMBER="")
+            self.assertEqual(page.read(), "")
+            brief(GITHUB_STEP_SUMMARY=page.name)
+            self.assertIn("This build competes with #868's tests for the next free Mac.", page.read())
+            waits.assert_called_once_with(mac_builder.api, "o/r", 722)
         brief(labels=["factory:parked"])
         brief(state="closed")  # A replay.
         for label in ("factory:halt", "factory:rejected"):  # Its pull request would never open: said before it takes a Mac.

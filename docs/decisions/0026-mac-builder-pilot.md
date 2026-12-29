@@ -75,7 +75,26 @@ made mergeable by one agent on a free Mac. Planning, review and release stay.
   of two in each other's way the one that started later stops and says why. A run waiting for a Mac counts (GitHub lists it as `queued`).
 - Natural limit: 5 Mac jobs at once on GitHub's Free plan ([limits](https://docs.github.com/en/actions/reference/limits)). Jobs over it wait: 2026-12-19 to 12-21, 101 of 478 waited
   15 to 81 min with mostly 5 running, then ran. Builds and iPhone rounds share the five, first come first served: several long builds can hold up
-  rounds, TestFlight and `main`'s full suite. No own limit for that yet.
+  rounds, TestFlight and `main`'s full suite. No limit on running builds. New ones: next point.
+- Finished work gets the next free Mac (decided by factory 2026-12-29; owner wants more throughput, little Mac time). GitHub drops a request without a
+  Mac after 15 min. 2026-12-29, 7:40 to 11:40 PT: 12 of 15 builder requests got none, #868's unit tests (18 min, last step before merge) asked six times
+  in 90 min, meanwhile two new builds got the two Macs that came free. One rule, `assignment.finishing`:
+
+  | Waits for a Mac | Effect |
+  |---|---|
+  | Test round or fix round of an open PR, TestFlight upload, repair of a red `main` | Factory starts no first build, new (`select`) or again after a drop (`builder-restart`). Fix rounds, repairs and a run that only opens a PR start as before |
+  | Same, dropped by GitHub under 30 min ago | Still waits: asked again within a pass. Longer = something else holds it |
+  | Got its Mac, failed, cancelled, PR has a stop label, `needs:decision` or `factory:stalled`, fork, older version, Linux part not done | Doesn't count |
+  | Over 3 h without a Mac, tries together | Doesn't count: builds start again |
+  | GitHub's lists unreadable | Nothing held back, as before |
+
+  Running builds and requests already made stay. Start by hand: never refused, run page names what it competes with. Board: "Waits: the next Mac goes to
+  #868's tests". Main's full suite and nightly aren't finishing work.
+  Replay with that day's real runs, 10:12 to 11:46 PT: all 11 requests of #803, #839 and #859 held back; #868's own fix round, asked four times from 7:42, never. First
+  one held by 16 s: #868's tests asked 10:12:43, choice read 10:12:59. #868 alone in line when the Mac came free at 10:48. Not proven: that GitHub
+  gives it to the only one waiting.
+  Weak spot: a job that gets its Mac wakes nobody. Builds start with the controller's next pass (time to it, 2026-12-27 to 12-29: median 4 min, 75% within
+  12, 90% within 34), at the latest when that job ends.
 - Before building it runs that check and stops, naming the PR or idea and the files. Until its run ends, its open idea
   counts as current work for assignment, with or without app files. After the
   run its PR counts, once open. The idea's own open PR stops it too, parked or idle as well: merge or close that first. Exception: the
