@@ -186,7 +186,7 @@ class ReviewTests(unittest.TestCase):
         self.assertIn("```diff\ndiff --git a/App/Quick.swift b/App/Quick.swift\n+ let x = 1\n```", text)
         self.assertNotIn("+ generated", text)
 
-    def test_collect_gives_critic_the_owners_own_decision_after_the_plan(self):
+    def test_collect_gives_critic_the_owners_own_decisions_on_the_idea(self):
         # #631 (coordinator 2026-12-24): the critic rejected #626's owner decision three times; it never saw it.
         pr = {"number": 631, "state": "open", "head": {"sha": HEAD, "repo": {"full_name": "o/r"}},
               "base": {"ref": "main"}, "changed_files": 0, "body": "Redact Quick log.\n\nFixes #626"}
@@ -195,7 +195,10 @@ class ReviewTests(unittest.TestCase):
             return {"user": user, "created_at": at, "updated_at": edited or at, "body": body,
                     "html_url": f"https://github.com/o/r/issues/626#issuecomment-{n}"}
         decision = "Owner decision for #631: keep the chosen idle buttons in their usual order."
-        rows = [row(None, "2026-12-23T08:52:34Z", "Factory plan (v1)\nRedact."),
+        rows = [row("kivarsha", "2026-12-23T08:00:00Z", "Keep the title.", n=4),  # The plan follows it, also against the issue.
+                row("someone", "2026-12-23T08:01:00Z", "Drop the title."),
+                row("kivarsha", "2026-12-23T08:02:00Z", "/replan"),
+                row(None, "2026-12-23T08:52:34Z", "Factory plan (v1)\nRedact."),
                 row("kivarsha", "2026-12-23T20:38:16Z", decision, n=8007997333),
                 row("someone", "2026-12-23T20:40:00Z", "Owner decision: show the timers."),
                 row("kivarsha", "2026-12-23T20:41:00Z", "Show the timers.", edited="2026-12-23T21:00:00Z"),
@@ -218,6 +221,8 @@ class ReviewTests(unittest.TestCase):
         owner = text.split("Owner decision on the plan (overrides its options):\n\n", 1)[1]
         owner = owner.split("\n\nPull request", 1)[0]
         link = "(https://github.com/o/r/issues/626#issuecomment-%d):\n\n> %s"
+        before, owner = owner.split("\n\n> Keep the title.\n\n")
+        self.assertEqual(before, "Owner comment before the plan (https://github.com/o/r/issues/626#issuecomment-4):")
         self.assertEqual(owner.split("\n\nFactory decision after the plan "), [
             "Owner comment after the plan " + link % (8007997333, decision),
             link % (2, "Decided by factory: keep the order (coordinator)."), link % (3, "Decided by factory: one size step.")])

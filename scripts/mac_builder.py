@@ -9,7 +9,7 @@ the whole run: a restart before each command cost about 4 minutes.
 
 import base64
 import contextlib
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 import fcntl
 import hashlib
 import importlib
@@ -46,6 +46,7 @@ LINK = re.compile(r"(?i)#\d|GH-\d|github\.com|/(?:issues|pull|discussions)/")
 # Letters, digits, common signs. Not one that can't be seen: it could split a word for the scans.
 SEEN = re.compile(r"[\n -~¡-¬®-ÿ–—‘’“”…•←↑→↓≠≤≥≈]")
 TEXT, WIDE = 7000, 80  # The review reads 8,000 characters of a description (scripts/factory/review.py), `push` adds a few.
+PLANNING = timedelta(minutes=30)  # From the planner's look at the comments to its plan: 12 min, with its queue and scan up to this.
 ROOT = Path(os.environ.get("RUNNER_TEMP", "/nonexistent")) / "pilot"
 APP, SAVE, OUT, STATE = ROOT / "app", ROOT / "save", ROOT / "out", ROOT / "state.json"
 DERIVED = ROOT.parent / "derived"
@@ -80,13 +81,14 @@ def update(**values):
 
 def plan_and_decisions(comments, until):
     """The newest published plan and the owner's own comments after it, all before `until`. An edit after `until` counts
-    as unknown. Older comments went into that plan."""
+    as unknown. Older comments went into that plan (`upcoming.own`), except those he wrote while it was being made: PLANNING."""
     seen = [c for c in comments if max(c["created_at"], c["updated_at"]) < until]
     plan = [c for c in seen if c["user"]["id"] == BOT and c["body"].startswith("Factory plan (v1)")]
     if not plan:
         raise SystemExit("No published plan before that time.")
-    return plan[-1]["body"], [c["body"] for c in seen if c["user"]["id"] == OWNER and not c["body"].startswith("/")
-                              and c["created_at"] > plan[-1]["created_at"]]
+    since = (datetime.fromisoformat(plan[-1]["created_at"]) - PLANNING).isoformat()[:19]
+    decides = factory("factory.review").decides
+    return plan[-1]["body"], [c["body"] for c in seen if c["user"]["id"] == OWNER and c["created_at"] > since and decides(c["body"])]
 
 
 def branch(issue):
@@ -315,7 +317,7 @@ def brief():
     (ROOT / "plan.md").write_text(plan)
     (ROOT / "brief.md").write_text("\n\n".join([
         f"# Idea #{issue}: {idea['title']}", idea["body"] or "", "# Approved plan", plan,
-        "# Decisions after the plan (they win over it)", *(decisions or ["None."]), *fails, *fixes]) + "\n")
+        "# Decisions after the plan or while it was made (they win over it)", *(decisions or ["None."]), *fails, *fixes]) + "\n")
     print(f"Brief: issue #{issue}, its plan, {len(decisions)} decisions, from {base}.")
     with open(os.environ["GITHUB_OUTPUT"], "a") as out:
         print(f"base={base}\nnumber={pull['number'] if pull else ''}\nbranch={(pull or late)['head']['ref'] if pull or late else ''}\n"

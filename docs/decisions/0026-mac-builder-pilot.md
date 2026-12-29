@@ -140,7 +140,9 @@ made mergeable by one agent on a free Mac. Planning, review and release stay.
   synthetic data only; saved files are searched for the key first.
 - `push` (Linux): only main's code runs, patch is data. Privacy scan, gitleaks, then branch
   `mac-builder/<issue>-<run>`. Workflow and factory files refused (`refused`); `builder lint` and `builder done` refuse
-  them on the Mac already (#838: 110 min, all proofs passed, then refused for one line in `.github/`). Build on top of a PR: no PR yet, see the table.
+  them on the Mac already (#838: 110 min, all proofs passed, then refused for one line in `.github/`). A plan with one of them in
+  backticks → `builder_files`, planned again (`planner.check_files`, same `refused`; #798's named two). Needed all the same → its line
+  `By a person, in a separate pull request: …`. Repair of a red `main` may name one: `files` below, a person does it all. Build on top of a PR: no PR yet, see the table.
 - `.github/workflows` changed on `main` during a build → `push` first lets git merge the result with the newest `main`: one commit on top of
   it, in a conflict fix the merge of both. GitHub refuses it otherwise: without `workflows` permission a push may bring a workflow file only as
   some branch has it now. Conflict, or git itself changes a refused path → no push, the run names the files, result stays in the artifact.
@@ -185,7 +187,8 @@ made mergeable by one agent on a free Mac. Planning, review and release stay.
   Weak spots: `moved` compares files, so a fix merged elsewhere that no newer run has tested yet still looks red. So the brief says: can't see why it
   fails → run the named test first; passes and no cause → `builder stuck`. Errors only Xcode 26.6 reports (nightly `build`) can't be
   reproduced on the builder's Mac. Compiler crash without an error line (#736's first run) → `unclear`. Brief has the error lines, because the Mac
-  can't open GitHub; they come from `main`'s own run. Planner doesn't see them yet.
+  can't open GitHub; they come from `main`'s own run. Planner gets the same lines and the owner's comments from before the plan (2026-12-29:
+  #857's plan named no cause, though line and cause were known; `upcoming.own`).
   Screen proof = exactly the test that failed on `main`, last, also `testQuickLogEditor`, which the builder otherwise never runs.
 - Text: agent writes title and description (`pull-request.md`); code puts `Fixes #N` on top, `Part of #N` if a line starts with
   `Missing`. Text goes into one code block: GitHub resolves nothing there, so what checks and scans read is what people see. Fence is

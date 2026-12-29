@@ -7,7 +7,7 @@ import re
 import sys
 
 from scripts.factory.planner import (
-    ACTION_BOT_ID, InvalidPlan, PlanReason, admitted_issue, check_plan, form_requires_decision, parse_comment,
+    ACTION_BOT_ID, ADVICE, InvalidPlan, PlanReason, admitted_issue, check_files, check_plan, form_requires_decision, parse_comment,
     repository, retry_context, revision, sensitive_areas, verify_comment,
 )
 from scripts.factory.planner_recovery import DESIGN_FIRST, defer_to_design, deferred, retry, verify_design
@@ -58,7 +58,8 @@ def check_retry():
             or not admitted_issue(actor, issue, frozenset(allowed))):
         raise ValueError("Invalid retry admission.")
     verify_revision(issue, (inputs["title_hash"], inputs["input_hash"]))
-    output(reason="" if inputs["reason"] == "missing_plan" else PlanReason(inputs["reason"]).value)
+    reason = "" if inputs["reason"] == "missing_plan" else PlanReason(inputs["reason"]).value
+    output(reason=ADVICE.get(reason, reason))
 
 
 def main():
@@ -84,6 +85,7 @@ def main():
             raise InvalidPlan(PlanReason.BAD_COMMENT)
         plan = parse_comment(comment.get("body"))
         check_plan(plan, sensitive)
+        check_files(issue, comment["body"])
         verify_design(repository(), issue, plan)
     except InvalidPlan as error:
         record_failure(error.reason)
