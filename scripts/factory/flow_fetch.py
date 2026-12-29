@@ -347,7 +347,10 @@ def pushed(get, repo):
 
 
 def first(source):
-    return finishing(lambda path: source.get(f"repos/{source.repo}/{path}"), source.repo)
+    try:
+        return finishing(lambda path: source.get(f"repos/{source.repo}/{path}"), source.repo)
+    except (GitHubOperationError, KeyError, TypeError, ValueError):
+        return "", []  # Only a line's words: the rest of the board goes on.
 
 
 def job_facts(row, timed=False):

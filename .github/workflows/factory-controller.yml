@@ -1351,10 +1351,11 @@ jobs:
                   if not streak:
                       continue
                   first = datetime.fromisoformat(streak[-1]["created_at"].replace("Z", "+00:00"))
-                  if len(streak) > AGAIN or datetime.now(timezone.utc) - first > SPAN:
+                  held = ahead and idea not in free  # Its age says nothing then: the factory itself makes it wait.
+                  if len(streak) > AGAIN or not held and datetime.now(timezone.utc) - first > SPAN:
                       give_up(idea, streak, first)
                       continue
-                  if ahead and idea not in free:
+                  if held:
                       print(f"#{idea} waits: the next Mac goes to {ahead}.")
                       continue
                   # A new start, not a re-run: that would keep the old commit, and another idea may have merged since.

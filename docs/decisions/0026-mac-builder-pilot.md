@@ -88,7 +88,7 @@ made mergeable by one agent on a free Mac. Planning, review and release stay.
   | Over 3 h without a Mac, all tries in a row together, also as separate runs | Doesn't count: builds start again |
   | GitHub's lists unreadable | Nothing held back, as before |
 
-  Running builds and requests already made stay. Start by hand: never refused, run page names what it competes with. Board: "Waits: the next Mac goes to
+  Running builds and requests already made stay. Dropped build held back: five tries still end it, its 24 h don't as long as it is held. Start by hand: never refused, run page names what it competes with. Board: "Waits: the next Mac goes to
   #868's tests". Main's full suite and nightly aren't finishing work.
   Replay with that day's real runs, 10:12 to 11:46 PT: all 11 requests of #803, #839 and #859 held back; #868's own fix round, asked four times from 7:42, never. First
   one held by 16 s: #868's tests asked 10:12:43, choice read 10:12:59. #868 alone in line when the Mac came free at 10:48. Not proven: that GitHub

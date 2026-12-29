@@ -548,6 +548,8 @@ class RepairTests(unittest.TestCase):
         first = '["#868\'s tests", [71]]'
         self.assertEqual((started(run(), first=first), started(run(71), run(70, hours=2), first=first)), ([], [71]))
         self.assertEqual(started(run(), first='["", [71]]'), [70])
+        # Held back, it isn't given up for its age. Five more tries without a Mac stay five.
+        self.assertEqual((started(run(hours=24.1), first=first), started(*[run(hours=n) for n in range(1, 7)], first=first)), ([], ["told"]))
         self.assertEqual((jobs["builder-restart"]["steps"][0]["env"]["FIRST"], jobs["assignment-plan"]["outputs"]["first"]),
                          ("${{ needs.assignment-plan.outputs.first }}", "${{ steps.select.outputs.first }}"))
         # He started it once more while it waited for its Mac: that one only stopped, the first is still lost. Cancelled: he wants none.
