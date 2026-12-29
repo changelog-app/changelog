@@ -377,7 +377,8 @@ def start_on(read, issue, plan, issues, pulls, busy, stands, given=""):
     """Where a Mac build of this idea starts. Decided here alone: `select` asks before it starts one, the build itself on Linux and again
     on its Mac (ADR 0026). (why it waits, None), (why, the pull request it could stand on if that didn't conflict with `main`) or (None, base). Base: None = newest `main`; the open pull request that is the only
     thing in its way; its own build in `standing`, whose pull request underneath has merged. `given`: the branch this run stands on
-    already. It stays, whatever happened to that pull request, as long as it is open and nothing else came in the way. A repair of a red
+    already. It stays, whatever happened to that pull request, as long as it is open and nothing else came in the way. An idea it is
+    `blocked by` has to be one that pull request closes: after a mere `Part of` the blocker stays open (ADR 0023). A repair of a red
     `main` starts from `main` or waits: its proof is about `main`, not about work that hasn't merged."""
     n, own = issue["number"], stands.get(issue["number"])
     if own and not (own["dropped"] or own["opened"]):
@@ -388,7 +389,8 @@ def start_on(read, issue, plan, issues, pulls, busy, stands, given=""):
         idea = next((i for i in issues if built(pull) and pull["base"]["ref"] == "main" and pull["head"]["ref"].startswith(f"mac-builder/{i['number']}-")), None)
         rest = idea and {k: files for k, files in busy.items() if k not in (pull["number"], idea["number"])}
         if (idea and idea["number"] != n and blockers <= {idea["html_url"]} and not held(read, issue, plan, rest)
-                and (pull["head"]["ref"] == given or ready(read, pull, idea, stands.get(idea["number"])))):
+                and (pull["head"]["ref"] == given or (not blockers or str(idea["number"]) in FIXES.findall(pull["body"] or ""))
+                     and ready(read, pull, idea, stands.get(idea["number"])))):
             # GitHub's answer, if it has one yet. The build merges both itself before it asks for a Mac.
             clash = pull["head"]["ref"] != given and read(f"pulls/{pull['number']}").get("mergeable") is False
             return f"it would be built on top of #{pull['number']}, which conflicts with `main`" if clash else None, pull
