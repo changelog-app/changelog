@@ -1,5 +1,6 @@
 """Mac builder pilot (owner 2026-12-26, ADR 0026): one Copilot agent builds a planned idea on a free GitHub Mac, or fixes the
-open pull request of that idea. A build on top of another one's open pull request gets its own in a later run, after that merge.
+open pull request of that idea. A build on top of another one's open pull request starts from the merge of that one with `main`
+and gets its own in a later run, once that one has merged.
 
 .github/workflows/mac-builder.yml runs brief on Linux, then brief, watch, prepare, agent, finish on the Mac, then push and open
 on Linux, all from main's copy.
@@ -181,12 +182,24 @@ def merge(git, base, main):
     return tree, files, [line for line in said.splitlines() if line.startswith("CONFLICT")], [path for path in ours if refused(path)]
 
 
+def joined(git, tree, base, main):
+    """`tree` as the merge commit of both. Dated like `main`: the same commit when a job runs again."""
+    when = git("show", "-s", "--format=%cI", main).stdout.strip()
+    return git("commit-tree", tree, "-p", base, "-p", main, "-m", "Merge main",
+               env=os.environ | {"GIT_AUTHOR_DATE": when, "GIT_COMMITTER_DATE": when}).stdout.strip()
+
+
+def workflows(git, one, other):
+    """Whether these two commits have different workflow files."""
+    return bool(git("diff", "--name-only", one, other, "--", ".github/workflows").stdout)
+
+
 def merged(repo, folder, base, main):
-    """`base` checked out. With `main` the `merge` of both: one commit without a past, which they replace in `push`."""
+    """`base` checked out. With `main` the `merge` of both: `push` replaces that commit, or puts a build on top of it."""
     git, tree, files = history(repo, folder, *filter(None, (base, main))), "", []
     if main:
         tree, files, *_ = merge(git, base, main)
-        base = git("commit-tree", tree, "-m", "merged").stdout.strip()
+        base = joined(git, tree, base, main)
     git("checkout", "-q", base)
     return git, tree, files
 
@@ -245,11 +258,26 @@ def wording(pull):
     return hashlib.sha256(f"{pull['title']}\n\n{pull['body'] or ''}".encode()).hexdigest()
 
 
+def carried(repo, run):
+    """The commit of `main` that a lost build on top was merged with, "" for any other. From what its Mac saved: that run may have been
+    a `resume` itself. A Mac's word, so it has to be on `main`."""
+    found = api(f"actions/runs/{int(run)}/artifacts?per_page=100")["artifacts"]
+    with tempfile.TemporaryDirectory() as folder:
+        for name in sorted((a["name"] for a in found if not a["expired"]), reverse=True)[:5]:  # The first minutes have saved nothing yet.
+            sh("gh", "run", "download", run, "--repo", repo, "--name", name, "--dir", Path(folder, name), check=False)
+            if state := load(Path(folder, name, "state.json")):
+                main = "" if state.get("pull") else state.get("merge", "")
+                if main and not (SHA.fullmatch(main) and api(f"compare/main...{main}")["status"] in ("behind", "identical")):
+                    stop("the saved work of that run names a commit that isn't on main.")
+                return main
+    stop("that run saved nothing. Start without `resume`.")
+
+
 def brief():
     """Twice: on Linux, where a wrong start costs no Mac and an empty `base` gets its answer, and on the Mac with that answer."""
     repo, issue, base = os.environ["GH_REPO"], int(os.environ["ISSUE"]), os.environ["BASE"]
     until, resume, on = os.environ.get("UNTIL") or "9999", os.environ.get("RESUME", ""), os.environ.get("UNDER", "")
-    pull = late = None
+    pull, late, kept = None, None, ""
     began = datetime.now(timezone.utc)  # Before it reads any comment: what comes later is new to the next run.
     if number := os.environ.get("NUMBER"):
         pull = api(f"pulls/{int(number)}")
@@ -266,6 +294,10 @@ def brief():
         run = api(f"actions/runs/{int(resume)}")
         if (run["path"], run["head_branch"]) != (".github/workflows/mac-builder.yml", "main"):
             raise SystemExit("`resume` is not a run of this workflow on main.")
+        if base and not (pull or on) and (kept := carried(repo, resume)):
+            # That run stood on a pull request, which may have moved or merged since. This one stands on the same.
+            refs = sorted((p["number"], p["head"]["ref"]) for p in api(f"commits/{base}/pulls") if p["head"]["ref"].startswith("mac-builder/"))
+            on = refs[0][1] if refs else ""
     rules = factory("factory.assignment")
     if issue in rules.ideas(rules.ahead(api(rules.BUILDER_RUNS)["workflow_runs"])):
         stop(f"another run works on #{issue} already. Wait until it is done.")
@@ -308,16 +340,25 @@ def brief():
     ROOT.mkdir(parents=True, exist_ok=True)
     rest = the_rest(repo, issue) if idea["state"] == "open" and until == "9999" and not late else []
     if pull or late or on:
-        main = os.environ.get("MERGE") or api("commits/main")["sha"]
+        # On top of a pull request: `main` as this run found it, and as its saved work has it with `resume`. The Mac merges the same.
+        main = os.environ.get("MERGE") or on and (kept or os.environ["MAIN"]) or api("commits/main")["sha"]
         git = history(repo, ROOT / "history", base, main)
         _, files, said, wrong = merge(git, base, main)  # `push` repeats it.
         (ROOT / ("under.diff" if on else "pull.diff")).write_text(git("diff", f"{main}...{base}").stdout)
+        if late:  # Without a conflict no Mac is needed. With one the pull request opens in conflict, and the rules for those apply.
+            conflict, there = "" if said or wrong else main, late["on"]["merge_commit_sha"]
+            # On top of the merge it waited for, so that it shows only its own change. Not if that conflicts too, or GitHub wouldn't
+            # take the workflows of that time (see `push`): then as it was built.
+            if not (conflict or workflows(git, there, base) and workflows(git, there, main) or any(merge(git, base, there)[1:])):
+                conflict = there
         shutil.rmtree(ROOT / "history")
-    if late:  # Without a conflict no Mac is needed. With one the pull request opens as the build was, and the rules for conflicts there apply.
-        conflict = "" if said or wrong else main
-    elif on:
+    if on:
         below = api(f"pulls?state=all&base=main&head={repo.split('/')[0]}:{on}")[0]
-        fixes = [f"# Underneath: pull request #{below['number']}, {below['title']}", f"Your checkout already has everything in it, `{ROOT}/under.diff` "
+        if said or wrong:  # Only on Linux: the Mac merges the same two commits.
+            stop(f"#{issue} waits: it would stand on #{below['number']}, which conflicts with `main` in {', '.join(files or wrong)}. "
+                 "Start it again when that one has merged.")
+        conflict = main
+        fixes = [f"# Underneath: pull request #{below['number']}, {below['title']}", f"Your checkout is `main` with everything in it, `{ROOT}/under.diff` "
                  "shows what. It isn't on `main` yet, and its own review may still change it. That isn't your job: don't change, fix, test or "
                  "describe what it does, beyond what this idea's plan asks for."]
     elif pull:
@@ -807,13 +848,14 @@ def written(folder, issue, pull):
 
 def done():
     state, paths, marks = load(), changed(), {proof: tree(proof) for proof in ("lint", "unit", "ui", "build")}
+    solving = state["merge"] and state["pull"]  # Not a build on top: its merge had no conflict.
     allowed(paths)
     screens = ("QuickLogUITests/", "QATour/", "scripts/screenshot-sets/")  # A picture alone needs no unit test.
-    needed = ["lint", *["unit"] * bool(state["merge"] or any(not path.startswith(screens) for path in paths)), *sorted(suites(paths)),
+    needed = ["lint", *["unit"] * bool(solving or any(not path.startswith(screens) for path in paths)), *sorted(suites(paths)),
               *["ui"] * any(path.startswith(("App/", "Shared/", "Widgets/", screens[0])) for path in paths),
               *["build"] * any(path.startswith("QATour/") for path in paths)]  # Too long to run: it has to compile.
     retaken = state.get("pull") and state["passed"].get("ui") == marks["ui"]  # The review missed a picture: its test alone is the fix.
-    missing = [name for name in needed if state["passed"].get(name) != marks.get(name, marks["unit"])] + ["a change"] * (not (paths or state["merge"] or retaken))
+    missing = [name for name in needed if state["passed"].get(name) != marks.get(name, marks["unit"])] + ["a change"] * (not (paths or solving or retaken))
     if missing:
         raise SystemExit(f"Not done. Missing for the current code: {', '.join(missing)}.")
     if state["merge"] and (left := unsolved(APP, state["conflicts"])):
@@ -929,11 +971,11 @@ def push():
         message = f"{(result / 'pull-request.md').read_text().strip()}\n\nRefs #{issue}\nStands on {on}"
     begin, head = read(*git, "rev-parse", f"{base}^" if ready else "HEAD").strip(), base
     if not ready:
-        sh(*git, "apply", "--index", *["--allow-empty"] * bool(main or number), result / "change.patch")
-        check_paths(*git, main=main or number)
+        sh(*git, "apply", "--index", *["--allow-empty"] * bool(number), result / "change.patch")
+        check_paths(*git, main=number)
         if main and (left := unsolved(work, files)):
             raise SystemExit(f"Conflict markers are left in {', '.join(left)}.")
-        sh(*git, "commit", "-q", "--cleanup=verbatim", *["--allow-empty"] * bool(main or number), "-m", message, env=dated)
+        sh(*git, "commit", "-q", "--cleanup=verbatim", *["--allow-empty"] * bool(number), "-m", message, env=dated)
         head = read(*git, "rev-parse", "HEAD").strip()
     output = work.parent / f"{work.name}.scan"
     # Main's scanner on the other repository: `git` reads GIT_DIR.
@@ -948,18 +990,18 @@ def push():
     leaks = ("--no-banner", "--redact=100", "--log-level", "error", "--ignore-gitleaks-allow")
     sh("gitleaks", "git", *leaks, f"--log-opts={begin}..{head}", work)
     sh("gitleaks", "stdin", *leaks, input=words.encode())
-    if main:  # The scanned files, now as the merge of both, or on top of `main`. What `main` brings was scanned when it got there.
+    if main and not on:  # The scanned files, now as the merge of both, or on top of `main`. What `main` brings was scanned when it got there.
         head = read(*git, "commit-tree", "HEAD^{tree}", *["-p", base] * bool(number), "-p", main, "-m", message, env=dated).strip()
     if main or not (number or ready):  # GitHub takes a workflow file from this token only as a branch has it, and `main` may have a newer one by now.
-        # So may the one underneath. After its merge it is gone.
-        if not on or past("fetch", "-q", "--no-tags", "origin", f"refs/heads/{on}", check=False).returncode:
-            past("fetch", "-q", "--no-tags", "origin", "main")
+        past("fetch", "-q", "--no-tags", "origin", "main")
         now = past("rev-parse", "FETCH_HEAD").stdout.strip()
-        if past("diff", "--name-only", main or base, now, "--", ".github/workflows").stdout:
+        if workflows(past, main or base, now) and not (ready and not workflows(past, main, base)):  # Those its branch has already are fine.
             tree, files, said, wrong = merge(past, head, now)
             if files or said or wrong:
                 raise SystemExit("::error::Not pushed: workflows on `main` have changed since this run started, and the result doesn't merge "
                                  f"with it: {'; '.join(said + wrong)}. It stays in this run's artifact `mac-builder`.")
+            if on:  # Its own change stays one commit, on top of the merge of both. Not of the older merge, with workflows of that time.
+                now = joined(past, merge(past, begin, now)[0], base, now)
             head = read(*git, "commit-tree", tree, *["-p", base] * bool(number), "-p", now, "-m", message, env=dated).strip()
     if os.environ["BRANCH"] and (why := held(api(f"issues/{issue}"), number and api(f"pulls/{int(number)}"))):
         raise SystemExit(f"::error::Not pushed: {why}.")
