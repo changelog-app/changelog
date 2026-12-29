@@ -20,7 +20,6 @@ from scripts.factory.planner import (
 )
 from scripts.factory.decisions import card_body
 from scripts.factory.planner_followup import published_plan
-from scripts.factory.watchdog import GitHubOperationError
 from tests.factory_fixtures import REPO
 from tests.test_assignment_isolation import load_workflow
 
@@ -650,13 +649,6 @@ class UpcomingTests(unittest.TestCase):
                 with self.subTest(answer=answer):
                     self.assertEqual(upcoming.own(REPO, idea), (said, fails))
                     self.assertEqual(failing.called, idea is red)
-            # This job may not read logs, and a failed `testflight` can't be judged without its own.
-            failing.side_effect = GitHubOperationError("HTTP 403")
-            two = red | {"body": f"<!-- factory-main-red:v1:{'b' * 40}:7:ci-core,testflight:none -->"}
-            self.assertEqual(upcoming.own(REPO, two)[1], "- ci-core: its error is only in its log.\n- testflight: its error is only in its log.")
-            failing.side_effect = GitHubOperationError("HTTP 502")  # Red: recovery plans it again.
-            with self.assertRaises(RuntimeError):
-                upcoming.own(REPO, two)
 
     def test_without_a_plan_only_the_owners_and_the_factory_apps_text_reaches_the_planner(self):
         users = ((self.OWNER, True), ({"login": "app", "id": upcoming.APP_ID}, True), (self.BOT, False), ({"login": "x", "id": 5}, False))

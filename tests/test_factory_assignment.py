@@ -446,11 +446,6 @@ class AssignmentTests(unittest.TestCase):
             return a.failing(read, item, ALLOWED, fix=fix)
         self.assertEqual(why(), ("", "- build, App/Today.swift:24: 'x' is inaccessible"))
         self.assertEqual(why(log="", notes=["QuickLogUITests/A.swift"]), ("", "- build, QuickLogUITests/A.swift:4: T.testA failed"))
-        read, item = self.broken_main(log=self.error)  # The planner's job may not read logs. An annotation it can.
-        self.assertEqual(a.failing(read, item, ALLOWED, fix=True, logs=False), ("", "- build: its error is only in its log."))
-        autonomy.read.assert_not_called()
-        read, item = self.broken_main(notes=["QuickLogUITests/A.swift"])
-        self.assertEqual(a.failing(read, item, ALLOWED, fix=True, logs=False), ("", "- build, QuickLogUITests/A.swift:4: T.testA failed"))
         self.assertEqual(why(moved=["docs/PRODUCT.md", "App/Other.swift"])[0], "")
         self.assertEqual(why(runs=[ci_run(6, "c" * 40), ci_run(7, "b" * 40)])[0], "")  # Didn't run in the newest one.
         self.assertEqual(why(status="behind")[0], "")  # Red again on a newer `main` while the build waited for its Mac.
