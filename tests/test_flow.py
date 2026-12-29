@@ -14,6 +14,7 @@ import unittest
 import zipfile
 from collections import Counter
 from datetime import datetime, timedelta, timezone
+from types import SimpleNamespace
 from unittest.mock import patch
 from urllib.parse import parse_qs
 from zoneinfo import ZoneInfo
@@ -367,6 +368,20 @@ class BuilderTests(unittest.TestCase):
         for status, says in (("queued", "Waiting for a Mac"), ("in_progress", "Being built on a Mac")):
             s["runs"][900] |= {"status": status, "conclusion": None}
             self.assertEqual((f.stage(1), f.step(1)), ("Building", (says, flow.ts(t(5, 15)))))
+        # Pushed without a pull request: it stands on another one (ADR 0026), until the factory says that it is dropped.
+        s["runs"][900] |= {"status": "completed", "conclusion": "success", "updated": t(6)}
+        for pushed, when in ((["mac-builder/11-900"], None), (["mac-builder/1-900"], flow.ts(t(6)))):
+            s["pushed"] = pushed
+            self.assertEqual(flow.Flow(s, NOW).stage(1), "Built, waiting" if when else "Planned")
+        self.assertEqual(flow.Flow(s, NOW).step(1), "hold")  # It opens once nobody parks the idea.
+        s["items"][1]["labels"].remove("factory:parked")
+        self.assertEqual(flow.Flow(s, NOW).step(1), ("Built, its pull request opens later", when))
+        said = {"event": "commented", "created_at": t(7), "user": {"login": "github-actions[bot]", "type": "Bot"}, "body": "x\n\n<!-- factory-dropped:v1:900 -->"}
+        s["events"][1].append(event_facts(said))
+        self.assertEqual(flow.Flow(s, NOW).stage(1), "Planned")
+        s = built_on_a_mac(state="open") | {"pushed": ["mac-builder/1-900"]}
+        s["items"][2]["merged"] = None  # Closed: its branch is still there.
+        self.assertEqual(flow.Flow(s, NOW).stage(1), "Planned")
         s = built_on_a_mac(state="open")
         s["items"][2] |= {"state": "open", "merged": None, "closed": None}
         self.assertEqual(flow.Flow(s, NOW).step(1), ("Tests passed, waiting to merge", flow.ts(t(8, 30))))
@@ -1068,11 +1083,11 @@ class JobsTests(unittest.TestCase):
     def test_tests_and_builds_still_going_are_read_with_the_rest(self):
         runs = [run(1, "x"), run(2, "x", status="in_progress", attempt=2), run(3, "main", "push", status="in_progress"),
                 run(4, "main", "workflow_dispatch", flow.BUILDER, status="in_progress")]
-        with patch.multiple(flow_fetch, items=lambda _: {}, timelines=lambda *_: {}, annotations=lambda *_: {},
+        with patch.multiple(flow_fetch, items=lambda _: {}, timelines=lambda *_: {}, annotations=lambda *_: {}, pushed=lambda *_: [],
                             attempts=lambda _, rows: {r["id"]: [] for r in rows}, runs=lambda _, a, b, name=None: {
                                 r["id"]: r for r in runs if name in (None, "ci.yml") and (name is None or r["path"] == flow.CI)}), \
                 patch.object(flow_fetch, "jobs", side_effect=lambda _, rows: {r["id"]: [] for r in rows}):
-            read = flow_fetch.snapshot(None, NOW, NOW)
+            read = flow_fetch.snapshot(SimpleNamespace(get=None, repo="o/r"), NOW, NOW)
         self.assertEqual((sorted(read["jobs"]), sorted(read["attempts"])), ([1, 2, 4], [2]))  # Its first try counts too.
 
     def test_jobs_kept_from_a_run_that_is_over_now_are_left_out(self):

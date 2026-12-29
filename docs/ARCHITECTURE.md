@@ -640,11 +640,13 @@ without its four boards). Logged, never blocks: fixtures can be incomplete.
 Queue: FIFO; `factory:unblocker` jumps the line, no extra slot.
 Ideas the owner filed go to the Mac builder, never to Copilot (owner 2026-12-28, [ADR 0026](decisions/0026-mac-builder-pilot.md)): same queue and evidence, no
 Copilot slot, only with variable `MAC_BUILDER_STARTS` = `on`, no open `factory:halt` and no earlier build (`assignment.had_build`). `assign` hands the number and
-`updated_at` to `builder-restart`, which starts it. The verifier refuses his idea for Copilot and anyone else's for the builder.
+`updated_at` to `builder-restart`, which starts it, or opens the PR of a build whose PR underneath has merged. `assignment.start_on` picks its base: newest `main`,
+or the one open builder PR in its way (`ready`: `ci-core` green, nothing stops it, one level). `standing` finds builds without a PR by their commit
+message, tells `builder-restart` which are dropped. The verifier refuses his idea for Copilot and anyone else's for the builder.
 No overlap (owner 2026-12-27, [ADR 0013](decisions/0013-factory-watchdog.md); `assignment.held`): plan names every file it
 changes, full path in backticks. First ready plain idea whose app paths (ci_paths `TRIGGERS`) miss all current work starts;
 none clear → nothing starts, log names each blocker (code can't see a file the plan forgot). Current work = open PR (its files plus its ideas' plans; local
-sessions' PRs too, they take no slot), assigned idea without a PR, idea in a Mac build, waiting for its Mac or running. Plan without an app source
+sessions' PRs too, they take no slot), assigned idea without a PR, idea in a Mac build, waiting for its Mac or running, or built and waiting for its PR (its changed files). Plan without an app source
 file (`ci_paths.APP`; tests alone don't count), or unreadable work → overlap while other app work runs. Not counted: `STOP` label, PR untouched for 24 h, forks, work known
 to change no app file. These let other ideas pass; an idea with an own open PR (not a fork's) never starts twice. Unblocker, major keep their place. Mac builder asks the same code first, may share two app source files (`assignment.SOURCE`). These reads stay out of the hashed grant evidence.
 One idea per build (owner decision 2026-12-23; bundling from 2026-12-16 ran
@@ -847,7 +849,7 @@ annotation text), `flow.py` derives; both consumers share them.
 - Facts. PR → idea links = GitHub closing references + `Part of #N` lines, same repo. Stage, first match: Shelved (closed not planned),
   Shipped (closed completed + merged linked PR; open idea never Shipped, reopen wins), Done, no PR (closed completed,
   no merge), Merge queue, In CI (run in progress), Fixing (last round red, `factory:stalled`, or Copilot back on a red
-  PR), Building, Planned, Design, Idea. Merged + lead time only with a merged link. Round = PR CI attempt whose run
+  PR), Building, Built, waiting (Mac build pushed, no PR, not dropped), Planned, Design, Idea. Merged + lead time only with a merged link. Round = PR CI attempt whose run
   conclusion (per attempt; earlier attempts from the attempts API) is success or failure. Mac minutes = occupied:
   `xcode-*`/`macos-*` jobs with a runner, PR + merge-group runs; unacquired jobs counted apart. TestFlight = merge's
   main push run (same SHA, else first push ≤10 min after); skipped = no app change; cancelled = next upload; build =
@@ -860,7 +862,7 @@ annotation text), `flow.py` derives; both consumers share them.
 - Mac builds (`Flow.builds`, runs of `mac-builder.yml` by title): building. Once an idea had one, `factory:parked` holds
   only up to the plan; no stall while a build runs or its PR is open (`Flow.in_hand`). Branch `mac-builder/<idea>-<run>`
   (not a fork's) links its PR, Project too. After the idea closed = replay: not that idea's, whatever its PR says; still
-  in Mac usage. Dashboard's Mac minutes include builds; Project reads build runs for the stage, not their jobs.
+  in Mac usage. Dashboard's Mac minutes include builds; Project reads build runs and the builder's branches for the stage, not their jobs.
 - Private org Project, pinned (`project_sync.NUMBER`; title or visibility wrong → stop): `factory-project.yml`, one
   concurrency group, never on push. Every run reads changes since the last successful run started, never its trigger:
   a replaced pending run loses nothing.
@@ -1103,7 +1105,8 @@ per PR at most. Job `builder-restart` starts a build again that GitHub never gav
 `MAC_BUILDER_STARTS` = `on` it also starts his planned ideas, once each. At most one start per controller pass. The PR round proves unit tests,
 the builder's own run its screens.
 Any number at once, one per idea (`assignment.ahead`: of two in each other's way the later one stops). Overlap check before it starts: at most
-two app source files shared with each piece of current work; until it ends, its idea counts as current work for assignment. Review: narrower
+two app source files shared with each piece of current work; until it ends, its idea counts as current work for assignment. One open builder PR in
+the way → builds on top of it, pushes only its branch; a later run without a Mac puts it on `main` and opens the PR (ADR 0026, table). Review: narrower
 must-fix on those branches.
 
 Agent QA ([ADR 0018](decisions/0018-agent-qa.md)): `agent-qa.yml` (dispatch,

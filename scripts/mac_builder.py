@@ -1,5 +1,5 @@
 """Mac builder pilot (owner 2026-12-26, ADR 0026): one Copilot agent builds a planned idea on a free GitHub Mac, or fixes the
-open pull request of that idea.
+open pull request of that idea. A build on top of another one's open pull request gets its own in a later run, after that merge.
 
 .github/workflows/mac-builder.yml runs brief on Linux, then brief, watch, prepare, agent, finish on the Mac, then push and open
 on Linux, all from main's copy.
@@ -225,7 +225,8 @@ def wording(pull):
 def brief():
     """Twice: on Linux, where a wrong start costs no Mac and an empty `base` gets its answer, and on the Mac with that answer."""
     repo, issue, base = os.environ["GH_REPO"], int(os.environ["ISSUE"]), os.environ["BASE"]
-    until, resume, pull = os.environ.get("UNTIL") or "9999", os.environ.get("RESUME", ""), None
+    until, resume, on = os.environ.get("UNTIL") or "9999", os.environ.get("RESUME", ""), os.environ.get("UNDER", "")
+    pull = late = None
     began = datetime.now(timezone.utc)  # Before it reads any comment: what comes later is new to the next run.
     if number := os.environ.get("NUMBER"):
         pull = api(f"pulls/{int(number)}")
@@ -235,17 +236,9 @@ def brief():
         pull = own_pull(repo, issue) if until == "9999" else None
         if resume and not pull:
             stop("`resume` also needs the base commit of that run.")
-        base = pull["head"]["sha"] if pull else os.environ["MAIN"]
-    if not SHA.fullmatch(base) or not re.fullmatch(r"9999|\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ", until):
+        base = pull["head"]["sha"] if pull else ""
+    if base and not SHA.fullmatch(base) or not re.fullmatch(r"9999|\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ", until):
         raise SystemExit("Need a full base SHA, and `until` like 2026-12-26T18:49:54Z.")
-    if not pull:  # One build per branch and pull request: a second one could not be pushed over the first, or would pass for it.
-        if made := api(f"pulls?state=all&head={repo.split('/')[0]}:{branch(issue)}"):
-            stop(f"this run already made pull request #{made[0]['number']}. For another build start a new run.")
-        if api(f"git/matching-refs/heads/{branch(issue)}"):
-            stop(f"this run's build is on the branch {branch(issue)}, without a pull request. Open one from it by hand, or start a new run "
-                 "for another build.")
-    if not pull and api(f"compare/main...{base}")["status"] not in ("behind", "identical"):
-        raise SystemExit("The base commit is not on main.")
     if resume:
         run = api(f"actions/runs/{int(resume)}")
         if (run["path"], run["head_branch"]) != (".github/workflows/mac-builder.yml", "main"):
@@ -256,18 +249,43 @@ def brief():
     idea = api(f"issues/{issue}")
     if idea["user"]["id"] not in (OWNER, BOT):
         raise SystemExit("The issue's author is not trusted.")
-    if pull and (why := held(idea, pull)):
+    if not pull:  # An open one already counts as current work, so nothing it fixes is new work on the same files.
+        why, under = rules.builder_base(repo, issue, frozenset(json.loads(os.environ["ALLOWED_AUTHORS"])), on)
+        if why:
+            stop(f"#{issue} waits: {why}. Start it again when that work is merged or closed.")
+        if under:
+            ref, tip = under["head"]["ref"], under["head"]["sha"]
+            if until != "9999" or base and base != tip and ref != on:
+                stop(f"#{issue} would start on the branch {ref} now. For that type only its number.")
+            late, on, base = (under, "", tip) if "run" in under else (None, ref, base or tip)
+        base = base or os.environ["MAIN"]
+    if (pull or late or idea["state"] == "open") and (why := held(idea, pull)):  # A closed one without either is a replay.
         stop(f"{why}.")
-    # An open pull request already counts as current work, so nothing it fixes is new work on the same files.
-    if not pull and (why := rules.builder_held(repo, issue, frozenset(json.loads(os.environ["ALLOWED_AUTHORS"])))):
-        stop(f"#{issue} waits: {why}. Start it again when that work is merged or closed.")
+    if not (pull or late):  # One build per branch and pull request: a second one could not be pushed over the first, or would pass for it.
+        if made := api(f"pulls?state=all&head={repo.split('/')[0]}:{branch(issue)}"):
+            stop(f"this run already made pull request #{made[0]['number']}. For another build start a new run.")
+        if api(f"git/matching-refs/heads/{branch(issue)}"):
+            stop(f"this run's build is on the branch {branch(issue)}, without a pull request. Open one from it by hand, or start a new run "
+                 "for another build.")
+        if not under and api(f"compare/main...{base}")["status"] not in ("behind", "identical"):
+            raise SystemExit("The base commit is not on main.")
     plan, decisions = plan_and_decisions(pages(f"issues/{issue}/comments"), until)
-    fixes, conflict = [], ""  # The commit of `main` this run merges, only if git can't do it alone.
+    fixes, conflict = [], ""  # The commit of `main` this run merges: into a pull request only if git can't do it alone.
     ROOT.mkdir(parents=True, exist_ok=True)
-    if pull:
+    if pull or late or on:
         main = os.environ.get("MERGE") or api("commits/main")["sha"]
         git = history(repo, ROOT / "history", base, main)
         _, files, said, wrong = merge(git, base, main)  # `push` repeats it.
+        (ROOT / ("under.diff" if on else "pull.diff")).write_text(git("diff", f"{main}...{base}").stdout)
+        shutil.rmtree(ROOT / "history")
+    if late:  # Without a conflict no Mac is needed. With one the pull request opens as the build was, and the rules for conflicts there apply.
+        conflict = "" if said or wrong else main
+    elif on:
+        below = api(f"pulls?state=all&base=main&head={repo.split('/')[0]}:{on}")[0]
+        fixes = [f"# Underneath: pull request #{below['number']}, {below['title']}", f"Your checkout already has everything in it, `{ROOT}/under.diff` "
+                 "shows what. It isn't on `main` yet, and its own review may still change it. That isn't your job: don't change, fix, test or "
+                 "describe what it does, beyond what this idea's plan asks for."]
+    elif pull:
         if said and number and not os.environ["MERGE"]:  # Linux and Mac must merge the same commit.
             stop(f"#{number} conflicts with main since this run started. Start again.")
         if said and wrong:
@@ -279,19 +297,17 @@ def brief():
             fixes += ["## Conflicts with `main`", f"`main` is merged into your checkout. Solve these first. `<<<<<<< {base}` is the pull "
                       f"request's side, `>>>>>>> {main}` is main's, the part between them starts from what both had.",
                       "\n".join(f"- {line}" for line in said)]
-        (ROOT / "pull.diff").write_text(git("diff", f"{main}...{base}").stdout)
         text = pull["body"] or ""  # As `push` left it: the agent's own part. With anything else in it: all of it.
         own = re.fullmatch(r"(?s)(?:Fixes|Part of) #\d+\n\n(`{3,})\n(.*)\n\1\n\nBuilt by the Mac builder [^\n]*", text)
         (ROOT / "pull-request.md").write_text(f"{pull['title']}\n\n{own[2] if own else text}\n")
-        shutil.rmtree(ROOT / "history")
     (ROOT / "plan.md").write_text(plan)
     (ROOT / "brief.md").write_text("\n\n".join([
         f"# Idea #{issue}: {idea['title']}", idea["body"] or "", "# Approved plan", plan,
         "# Decisions after the plan (they win over it)", *(decisions or ["None."]), *fixes]) + "\n")
     print(f"Brief: issue #{issue}, its plan, {len(decisions)} decisions, from {base}.")
     with open(os.environ["GITHUB_OUTPUT"], "a") as out:
-        print(f"base={base}\nnumber={pull['number'] if pull else ''}\nbranch={pull['head']['ref'] if pull else ''}\n"
-              f"merge={conflict}\nwording={wording(pull) if pull else ''}\n"
+        print(f"base={base}\nnumber={pull['number'] if pull else ''}\nbranch={(pull or late)['head']['ref'] if pull or late else ''}\n"
+              f"merge={conflict}\nunder={on}\nready={'true' if late else ''}\nwording={wording(pull) if pull else ''}\n"
               f"read={began:%Y-%m-%dT%H:%M:%SZ}", file=out)
 
 
@@ -839,22 +855,31 @@ def check_paths(*git, main=""):
 
 def push():
     base, issue, number, run = os.environ["BASE"], int(os.environ["ISSUE"]), os.environ["NUMBER"], os.environ["GITHUB_RUN_ID"]
-    main = os.environ["MERGE"]
-    result = Path(os.environ["RESULT"])
+    main, on, ready = os.environ["MERGE"], os.environ["UNDER"], os.environ["READY"]
+    result, work = Path(os.environ["RESULT"]), Path(tempfile.mkdtemp())
+    remote = f"https://github.com/{os.environ['GH_REPO']}"
+    git = ["git", *IDENTITY, "-C", str(work)]
+    past, _, files = merged(os.environ["GH_REPO"], work, base, main)
+    if ready:  # This run built nothing: an earlier one pushed this commit, with the text and the dates.
+        said, *dates = past("log", "-1", "--format=%B%x00%aI%x00%cI", base).stdout.strip().split("\0")
+        result.mkdir(exist_ok=True)
+        (result / "pull-request.md").write_text(factory("factory.assignment").STANDS.fullmatch(said.strip())[1])
+    else:
+        dates = os.environ["READ"], f"@{int(load(result / 'state.json')['ended'])} +0000"
     title, text = written(result, issue, number)
     # The same commit when this job runs again: it may have been stopped between the push and its output for `open`.
-    dated = os.environ | {"GIT_AUTHOR_DATE": os.environ["READ"], "GIT_COMMITTER_DATE": f"@{int(load(result / 'state.json')['ended'])} +0000"}
-    work = Path(tempfile.mkdtemp())
-    remote = f"https://github.com/{os.environ['GH_REPO']}"
-    git, message = ["git", *IDENTITY, "-C", str(work)], f"{title}\n\nRefs #{issue}"
-    past, _, files = merged(os.environ["GH_REPO"], work, base, main)
-    begin = read(*git, "rev-parse", "HEAD").strip()
-    sh(*git, "apply", "--index", *["--allow-empty"] * bool(main or number), result / "change.patch")
-    paths = check_paths(*git, main=main or number)
-    if main and (left := unsolved(work, files)):
-        raise SystemExit(f"Conflict markers are left in {', '.join(left)}.")
-    sh(*git, "commit", "-q", *["--allow-empty"] * bool(main or number), "-m", message, env=dated)
-    head = read(*git, "rev-parse", "HEAD").strip()
+    dated = os.environ | dict(zip(("GIT_AUTHOR_DATE", "GIT_COMMITTER_DATE"), dates))
+    message = f"{title}\n\nRefs #{issue}"
+    if on:  # What it stands on and the text for its pull request wait in the commit, for `assignment.STANDS`. `ready` replaces it.
+        message = f"{(result / 'pull-request.md').read_text().strip()}\n\nRefs #{issue}\nStands on {on}"
+    begin, head = read(*git, "rev-parse", f"{base}^" if ready else "HEAD").strip(), base
+    if not ready:
+        sh(*git, "apply", "--index", *["--allow-empty"] * bool(main or number), result / "change.patch")
+        check_paths(*git, main=main or number)
+        if main and (left := unsolved(work, files)):
+            raise SystemExit(f"Conflict markers are left in {', '.join(left)}.")
+        sh(*git, "commit", "-q", "--cleanup=verbatim", *["--allow-empty"] * bool(main or number), "-m", message, env=dated)
+        head = read(*git, "rev-parse", "HEAD").strip()
     output = work.parent / f"{work.name}.scan"
     # Main's scanner on the other repository: `git` reads GIT_DIR.
     sh("python3", "-m", "scripts.factory.privacy_scan", "scan",
@@ -868,24 +893,26 @@ def push():
     leaks = ("--no-banner", "--redact=100", "--log-level", "error", "--ignore-gitleaks-allow")
     sh("gitleaks", "git", *leaks, f"--log-opts={begin}..{head}", work)
     sh("gitleaks", "stdin", *leaks, input=words.encode())
-    if main:  # The scanned files, now as the merge of both. What `main` brings was scanned when it got there.
-        head = read(*git, "commit-tree", f"{head}^{{tree}}", "-p", base, "-p", main, "-m", message, env=dated).strip()
-    if main or not number:  # GitHub takes a workflow file from this token only as a branch has it, and `main` may have a newer one by now.
-        past("fetch", "-q", "--no-tags", "origin", "main")
+    if main:  # The scanned files, now as the merge of both, or on top of `main`. What `main` brings was scanned when it got there.
+        head = read(*git, "commit-tree", "HEAD^{tree}", *["-p", base] * bool(number), "-p", main, "-m", message, env=dated).strip()
+    if main or not (number or ready):  # GitHub takes a workflow file from this token only as a branch has it, and `main` may have a newer one by now.
+        # So may the one underneath. After its merge it is gone.
+        if not on or past("fetch", "-q", "--no-tags", "origin", f"refs/heads/{on}", check=False).returncode:
+            past("fetch", "-q", "--no-tags", "origin", "main")
         now = past("rev-parse", "FETCH_HEAD").stdout.strip()
         if past("diff", "--name-only", main or base, now, "--", ".github/workflows").stdout:
             tree, files, said, wrong = merge(past, head, now)
             if files or said or wrong:
                 raise SystemExit("::error::Not pushed: workflows on `main` have changed since this run started, and the result doesn't merge "
                                  f"with it: {'; '.join(said + wrong)}. It stays in this run's artifact `mac-builder`.")
-            head = read(*git, "commit-tree", tree, *["-p", base] * bool(main), "-p", now, "-m", message, env=dated).strip()
-    if number and (why := held(api(f"issues/{issue}"), api(f"pulls/{int(number)}"))):
+            head = read(*git, "commit-tree", tree, *["-p", base] * bool(number), "-p", now, "-m", message, env=dated).strip()
+    if os.environ["BRANCH"] and (why := held(api(f"issues/{issue}"), number and api(f"pulls/{int(number)}"))):
         raise SystemExit(f"::error::Not pushed: {why}.")
     # Of a pull request to fix: named by `brief` on Linux, never by the Mac. Refused when it moved or was merged and deleted.
     name = os.environ["BRANCH"] or branch(issue)
     sh(*git, "-c", "credential.helper=", "-c", "credential.helper=!gh auth git-credential",
-       "push", "-q", *[f"--force-with-lease=refs/heads/{name}:{base}"] * bool(number), remote, f"{head}:refs/heads/{name}")
-    print(f"Pushed {name}: {len(paths)} files.")
+       "push", "-q", *[f"--force-with-lease=refs/heads/{name}:{base}"] * bool(os.environ["BRANCH"]), remote, f"{head}:refs/heads/{name}")
+    print(f"Pushed {name}.{f' Its pull request opens once the one from {on} has merged.' if on else ''}")
     pull = {"head": name, "base": "main", "sha": head}
     if text:
         runs = " and ".join(f"[{n}]({remote}/actions/runs/{n})" for n in dict.fromkeys([name.split("-")[-1], run]))

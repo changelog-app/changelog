@@ -131,6 +131,7 @@ jobs:
       pull-requests: read
     outputs:
       grant: ${{ steps.select.outputs.grant }}
+      dropped: ${{ steps.select.outputs.dropped }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -284,7 +285,7 @@ jobs:
                       raise ValueError("misbound candidate")
                   if builder != (data["user"]["login"].lower() == os.environ["OWNER"].lower()):
                       raise ValueError("his ideas go to the Mac builder, all others to Copilot")
-                  updated = data["updated_at"]
+                  updated, blocked = data["updated_at"], (data.get("issue_dependencies_summary") or {}).get("blocked_by") or 0
               if path == f"pulls/{n}" and (data["number"] != n or data["head"]["sha"] != grant["head"]):
                   raise ValueError("misbound major head")
               if path == comments:
@@ -313,7 +314,7 @@ jobs:
               if not required <= checks.keys():
                   raise ValueError("incomplete capacity evidence")
               with open(os.environ["GITHUB_OUTPUT"], "a") as out:
-                  print(f"build={n} {updated}" if builder else "current=true", file=out)
+                  print(f"build={n} {updated} {blocked}" if builder else "current=true", file=out)
       - name: Assign one issue or request one major review
         if: steps.verify.outputs.current == 'true'
         shell: python3 -I {0}
@@ -1268,7 +1269,7 @@ jobs:
     # Owner 2026-12-28 (from chat, ADR 0026): a build he started and GitHub never gave a Mac starts again, with his token,
     # because only his account may start one. Same day: with nothing to start again, the planned idea of his that `assign` checked.
     # Checkout-free, like assign. Not a fix round. After repair: one start per pass, because GitHub lists a new run a little late.
-    needs: [wake, repair, assign]
+    needs: [wake, repair, assignment-plan, assign]
     if: >-
       !cancelled() && needs.wake.result == 'success' && needs.wake.outputs.proceed == 'true' && github.ref == 'refs/heads/main' && github.run_attempt == 1 &&
       github.event_name != 'pull_request' && vars.FACTORY_ASSIGN_ENABLED == 'true' && needs.repair.outputs.started != 'true' &&
@@ -1285,6 +1286,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           START_TOKEN: ${{ secrets.GH_AW_AGENT_TOKEN }}
           BUILD: ${{ needs.assign.outputs.build }}
+          DROPPED: ${{ needs.assignment-plan.outputs.dropped }}
         run: |
           from datetime import datetime, timedelta, timezone
           from itertools import takewhile
@@ -1328,11 +1330,15 @@ jobs:
               return f"<!-- factory-no-mac:v1:{int(run['id'])} -->"
 
 
+          def said(idea):
+              pages = api(f"issues/{idea}/comments?per_page=100", "--paginate", "--slurp")
+              return "".join(c["body"] for page in pages for c in page if (c["user"] or {}).get("id") == BOT)
+
+
           def since_told(idea, streak):
               """The comment that gave up ends a row: whatever started after it is a new start of his. It names the row's newest run,
               because the first one drops out of the two-day list, and the comment would come again."""
-              pages = api(f"issues/{idea}/comments?per_page=100", "--paginate", "--slurp")
-              told = "".join(c["body"] for page in pages for c in page if (c["user"] or {}).get("id") == BOT)
+              told = said(idea)
               return list(takewhile(lambda run: mark(run) not in told, streak))
 
 
@@ -1361,11 +1367,19 @@ jobs:
               raise SystemExit("::error::GitHub doesn't list the new start yet.")
 
 
-          def unchanged(idea, updated, runs):
+          def drop(idea, run, under):
+              """The pull request its build stood on was closed for good (`assignment.standing`). Said once."""
+              if (mark := f"<!-- factory-dropped:v1:{int(run)} -->") not in said(idea):
+                  api(f"issues/{int(idea)}/comments", body={"body": f"This idea was built on top of #{int(under)}, and that pull request was "
+                      f"closed without a merge. So this build is dropped, and the idea waits to be built again.\n\n{mark}"})
+                  print(f"Build of #{idea} dropped. Said so on the idea.")
+
+
+          def unchanged(idea, updated, blocked, runs):
               """Nobody edited, labeled, closed or commented on it since `assign` checked it. A new blocker moves no `updated_at`. Nor
               started it: `assignment.had_build` chooses no idea whose last start is less than an hour old."""
               issue, since = api(f"issues/{idea}"), f"{datetime.now(timezone.utc) - timedelta(hours=1):%Y-%m-%dT%H:%M:%SZ}"
-              return (issue["updated_at"] == updated and not (issue.get("issue_dependencies_summary") or {}).get("blocked_by")
+              return (issue["updated_at"] == updated and ((issue.get("issue_dependencies_summary") or {}).get("blocked_by") or 0) == int(blocked)
                       and not any(run["run_started_at"] > since and (one := TITLE.fullmatch(run["display_title"])) and one[1] == idea for run in runs))
 
 
@@ -1373,6 +1387,8 @@ jobs:
               runs, ideas = listed(), {}
               if api("issues?labels=factory%3Ahalt&state=open&per_page=1"):
                   return  # Any open halt, as for everything else that starts work on its own (autonomy.py).
+              for build in json.loads(os.environ["DROPPED"] or "[]"):
+                  drop(*build)
               for run in runs:
                   if run["actor"]["id"] == OWNER and (idea := TITLE.fullmatch(run["display_title"])):
                       ideas.setdefault(int(idea[1]), []).append(run)

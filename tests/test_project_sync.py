@@ -74,6 +74,21 @@ class GitHubTests(unittest.TestCase):
 
 
 class FullTests(unittest.TestCase):
+    def test_a_new_stage_gets_its_column_where_it_belongs_and_the_others_keep_theirs(self):
+        def field(name, kind, options):
+            return {"id": f"F_{name}", "databaseId": 1, "name": name, "options": [{"id": f"O_{o}", "name": o} for o in options or ()],
+                    "configuration": {"iterations": [{"id": "W", "startDate": "2099-01-04"}], "completedIterations": []}}
+        stages = [stage for stage in reversed(ps.flow.STAGES) if stage != "Built, waiting"]  # His own order.
+        have = [field(name, kind, stages if name == "Stage" else options) for name, kind, options in ps.FIELDS]
+        sent = []
+        with patch.object(ps, "graphql", side_effect=lambda query, **v: sent.append(v.get("i")) or {"node": {"fields": {"nodes": have}}}):
+            ps.ensure_fields("P")
+        (change,) = filter(None, sent)
+        names = [o["name"] for o in change["singleSelectOptions"]]
+        self.assertEqual([name for name in names if name != "Built, waiting"], stages)
+        self.assertEqual(names[names.index("Building") + 1], "Built, waiting")
+        self.assertEqual([o["name"] for o in change["singleSelectOptions"] if "id" not in o], ["Built, waiting"])
+
     def test_a_mac_build_counts_before_the_idea_has_a_pr(self):
         run = {"id": 9, "path": ".github/workflows/mac-builder.yml", "event": "workflow_dispatch", "run_attempt": 1,
                "run_number": 1, "head_sha": "a", "html_url": "https://example.test/run", "status": "in_progress",
@@ -84,7 +99,7 @@ class FullTests(unittest.TestCase):
                             ensure_views=lambda *_: None, project_items=lambda *_: {}, report=lambda lines: None,
                             add_items=lambda pid, nodes: {1: "I1"}), \
                 patch.multiple(ps.flow_fetch, items=lambda source: {1: idea}, timelines=lambda source, rows: {1: []}), \
-                patch.object(ps.flow_fetch.Source, "get", return_value={"workflow_runs": [run]}), \
+                patch.object(ps.flow_fetch.Source, "get", lambda _, path: [] if "/matching-refs/" in path else {"workflow_runs": [run]}), \
                 patch.object(ps, "write") as write:
             ps.sync("example/project", NOW, 10, 100)
         self.assertIn('"O_Building"', write.call_args[0][1][-1])

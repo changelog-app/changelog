@@ -218,16 +218,26 @@ type the number of a planned idea and leave the other fields empty.
 
 You can start several ideas at once. Each needs its own run and may share at most two app files
 with any other idea or pull request in progress. If it shares more, the run stops within a minute
-or two and names the files. It doesn't wait in line, so start it again later. GitHub runs at most
-five Mac jobs at a time, the iPhone tests included. The rest wait for a free Mac.
+or two and names the files. The same happens while another issue blocks the idea. It doesn't wait
+in line, so start it again later. GitHub runs at most five Mac jobs at a time, the iPhone tests
+included. The rest wait for a free Mac.
+
+There is one exception. If a single open pull request from the builder is in the way and its quick
+Linux checks have passed, the new build starts on top of it, before any review. You won't see a pull
+request for the new one yet. The board shows the idea as **Built, waiting**, and its pull request opens
+by itself after the first one has merged, usually within minutes and without a Mac. If the first one is
+closed without a merge, the build on top is thrown away. The factory says so on the idea and builds it
+again. While `MAC_BUILDER_STARTS` is off, you start both steps yourself with the idea's number.
 
 Your own ideas can start by themselves while the Actions variable `MAC_BUILDER_STARTS` is `on`. You
 find it under **Settings > Secrets and variables > Actions > Variables**. Any other value turns this
 off. An idea starts once it has a plan, no open question, no design round and no blocker, and shares
-at most two app files with current work. The oldest goes first. Each build can take up to
-5 hours of a Mac and 3,000 credits before anyone looks at it.
+at most two app files with current work, or can start on top of the one pull request in its way. The
+oldest goes first. Each build can take up to 5 hours of a Mac and 3,000 credits before anyone looks
+at it.
 
-- To hold an idea back, mark it as blocked by another issue or add `factory:parked`.
+- To hold an idea back, add `factory:parked`. Marking it as blocked by another issue works only until
+  the builder has an open pull request for that issue: then the idea can start on top of it.
 - To stop a build, cancel its run. The factory won't start that idea again.
 - After a build that failed, got stuck or was cancelled, the next one is yours to start.
 - If a build stopped because its plan counted on something that turned out differently, the idea needs

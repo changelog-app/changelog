@@ -8,7 +8,7 @@ import re
 import textwrap
 
 COPILOT = "Copilot"
-STAGES = ("Idea", "Design", "Planned", "Building", "In CI", "Fixing", "Merge queue", "Shipped", "Done, no PR",
+STAGES = ("Idea", "Design", "Planned", "Building", "Built, waiting", "In CI", "Fixing", "Merge queue", "Shipped", "Done, no PR",
           "Shelved")
 KINDS = ("Idea", "App PR", "Design PR", "Off-factory PR", "Dependabot", "Ask")
 MAC = re.compile(r"\A(?:xcode|macos)", re.I)
@@ -200,6 +200,12 @@ class Flow:
         return bool(self.builds.get(n)) and (any(r["status"] != "completed" for r in self.builds[n])
                                              or any(self.items[p]["state"] == "open" for p in self.prs_of[n]))
 
+    def waits(self, n):
+        """The branch of a Mac build that has no pull request yet: it opens once the one the build stands on has merged (ADR 0026)."""
+        gone = {f"mac-builder/{n}-{e['dropped']}" for e in self.events.get(n, []) if e.get("dropped")}
+        gone |= {self.items[p].get("head") for p in self.prs_of[n]}
+        return next((branch for branch in self.snap.get("pushed", []) if built_idea(branch) == n and branch not in gone), None)
+
     def agent(self, n, name):
         """[(start, end)] of the factory's own agent runs that ended in a comment here, by workflow (`event_facts`)."""
         return [(ts(self.runs[e["agent"][1]]["created"]), ts(e["t"])) for e in self.events.get(n, [])
@@ -324,6 +330,8 @@ class Flow:
             return "Design"
         if COPILOT in item["assignees"] or any(r["status"] != "completed" for r in self.builds.get(n, [])):
             return "Building"
+        if self.waits(n):
+            return "Built, waiting"
         return "Planned" if "plan:posted" in item["labels"] else "Idea"
 
     def record(self, n):
@@ -421,6 +429,8 @@ class Flow:
             assigned = latest("assigned", to=COPILOT)
             earlier = [ts(self.items[p]["closed"]) for p in self.prs_of[n]]
             return ("Being built", assigned) if not earlier or assigned and max(earlier) < assigned else "line"
+        if stage == "Built, waiting":
+            return "Built, its pull request opens later", ts(build["updated"]) if build else None
         if stage == "Design":
             # One label hands over to the other: the design began with the first one, as in `segments`.
             return "Being designed", labeled(DESIGNING) and min(
