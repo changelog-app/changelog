@@ -112,7 +112,8 @@ To pick a design yourself, add the `design:owner` label to its idea. The
 factory then picks nothing: every round comes to you with `needs:decision`, the
 variants next to each other and the designer's recommendation, and waits until
 you reply. The label also works after the factory has picked, until the design
-merges.
+merges. If you take it off, a round you were already asked about still waits
+for you; the factory picks again from the next one.
 
 Your reply always wins, as long as the design hasn't merged. Reply `approved
 3` to keep a different variant, or reply in your own words, for example

@@ -781,7 +781,8 @@ def reconcile(repo, allowed, model):
                 write_json(f"repos/{repo}/issues/{pr['number']}/labels", "POST", {"labels": [TASK]})
             entries = comments(repo, n)
             done = approval(entries, n)
-            if void(idea, done) and APPROVED in labels(idea) and not owner_approved_label(repo, n, ""):  # Labeled late.
+            picked = next((c["created_at"] for c in entries if done and c["id"] == receipts(entries, n)[-1][0]), "")
+            if void(idea, done) and APPROVED in labels(idea) and not owner_approved_label(repo, n, picked):  # Labeled late.
                 set_labels(repo, n, labels(idea), add=[ITERATING, ASK], drop=[APPROVED])
                 idea = api(f"repos/{repo}/issues/{n}")
             if not done or APPROVED not in labels(idea):

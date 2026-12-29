@@ -544,6 +544,23 @@ class DesignTests(unittest.TestCase):
                     self.hub.comment(12, f"<!-- factory-design-final:v1:10:1:{picked}:c{exact['id']} -->", user=OWNER)
                     self.assertIsNone(d.gate(read, self.hub.pulls[12]))
 
+    def test_owner_label_set_late_ignores_his_approval_of_an_earlier_round(self):
+        self.posted()
+        self.hub.timelines[10] = [{"id": 77, "event": "labeled", "actor": OWNER, "created_at": self.hub.now(),
+                                   "label": {"name": d.APPROVED}}]
+        change = self.hub.comment(10, "Make the timer bigger")
+        self.reconcile()
+        self.hub.comment(12, f"@copilot ...\n\n<!-- factory-design-feedback:v1:10:{change['id']} -->", user=OWNER)
+        self.hub.add_round(12, 2, manifest(k=2), sha="d" * 40)
+        self.hub.pulls[12]["head"]["sha"] = "d" * 40
+        self.reconcile()
+        self.pick(sha="d" * 40)
+        self.assertEqual(self.reconcile()[0]["round"], 2)
+        self.hub.issues[10]["labels"].append({"name": d.OWNER})
+        self.assertEqual(self.reconcile(), [])
+        self.assertEqual(len(self.asks(2)), 1)
+        self.assertEqual(self.hub.labels(10), {d.ITERATING, d.OWNER, d.ASK})
+
     def test_owner_label_set_late_keeps_his_own_approval(self):
         for how in ("comment", "label"):
             with self.subTest(how=how):
