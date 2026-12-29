@@ -24,14 +24,9 @@ public struct QuickLogWidgetLayout: Sendable {
     preferences: LogButtonPreferences, slots: [Slot] = [], small: Bool, nursing: Bool
   ) {
     let capacity = small ? 4 : 5
-    let settings = preferences.shown.map { kind -> Tile in
-      switch kind {
-      case .bottle: .bottle
-      case .diaper: .mixed
-      case .nursing: .nursing
-      case .pump: .pump
-      }
-    }
+    let shown = preferences.shown.compactMap(Self.tile)
+    // Only Growth shown: the widget is never blank.
+    let settings = shown.isEmpty ? LogButtonPreferences().shown.compactMap(Self.tile) : shown
     let configured = (slots + Array(repeating: .empty, count: capacity)).prefix(capacity)
     let explicit = configured.compactMap { slot -> Tile? in
       if case .action(let tile) = slot { return tile }
@@ -54,5 +49,15 @@ public struct QuickLogWidgetLayout: Sendable {
     }
     let firstRow = tiles.count == 5 ? 3 : 2
     rows = [Array(tiles.prefix(firstRow)), Array(tiles.dropFirst(firstRow))].filter { !$0.isEmpty }
+  }
+
+  private static func tile(_ kind: LogButtonKind) -> Tile? {
+    switch kind {
+    case .bottle: .bottle
+    case .diaper: .mixed
+    case .nursing: .nursing
+    case .pump: .pump
+    case .growth: nil
+    }
   }
 }

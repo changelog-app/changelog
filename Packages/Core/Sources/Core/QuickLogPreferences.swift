@@ -1,17 +1,19 @@
 import Foundation
 
 public enum LogButtonKind: String, CaseIterable, Codable, Sendable {
-  case bottle, diaper, nursing, pump
+  case bottle, diaper, nursing, pump, growth
 }
 
 public struct LogButtonPreferences: Equatable, Sendable {
   public private(set) var order: [LogButtonKind]
   public private(set) var hidden: Set<LogButtonKind>
 
-  public init(order: [LogButtonKind] = LogButtonKind.allCases, hidden: Set<LogButtonKind> = []) {
+  /// Growth is opt-in: an order that doesn't name it, like a record from before it existed, gets it last and hidden.
+  public init(order: [LogButtonKind] = [], hidden: Set<LogButtonKind> = []) {
     var seen: Set<LogButtonKind> = []
     self.order = (order + LogButtonKind.allCases).filter { seen.insert($0).inserted }
-    self.hidden = hidden.count == LogButtonKind.allCases.count ? [] : hidden
+    let hidden = order.contains(.growth) ? hidden : hidden.union([.growth])
+    self.hidden = hidden.count == LogButtonKind.allCases.count ? [.growth] : hidden
   }
 
   private struct Record: Codable {
@@ -21,7 +23,7 @@ public struct LogButtonPreferences: Equatable, Sendable {
 
   public init(stored: Data) {
     let record = try? JSONDecoder().decode(Record.self, from: stored)
-    self.init(order: record?.order ?? LogButtonKind.allCases, hidden: Set(record?.hidden ?? []))
+    self.init(order: record?.order ?? [], hidden: Set(record?.hidden ?? []))
   }
 
   public func encoded() throws -> Data {
@@ -48,9 +50,11 @@ public struct LogButtonPreferences: Equatable, Sendable {
   public func rows(running: Set<LogButtonKind> = []) -> [[LogButtonKind]] {
     let visible = order.filter { !hidden.contains($0) || running.contains($0) }
     if visible.count <= 2 { return [visible] }
-    return [order.prefix(2), order.suffix(2)].map { pair in
-      pair.filter { visible.contains($0) }
-    }
+    // A hidden button keeps its slot, so the others stay in their rows. Hidden Growth never had one.
+    let slots = order.filter { $0 != .growth || visible.contains($0) }
+    return stride(from: 0, to: slots.count, by: 2)
+      .map { slots[$0..<min($0 + 2, slots.count)].filter { visible.contains($0) } }
+      .filter { !$0.isEmpty }
   }
 }
 

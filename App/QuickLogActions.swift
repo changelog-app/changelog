@@ -77,6 +77,7 @@ struct QuickLogActions: View {
     case .diaper: diaper
     case .nursing: nursing
     case .pump: pump
+    case .growth: GrowthSlot { showEntry(.growth) }
     }
   }
 
@@ -107,6 +108,29 @@ struct QuickLogActions: View {
       slot: .pump, store: store, face: SlotFace(title: "Pump", glyph: "glyph-pump"),
       label: "Log pump", id: "logPump", primary: { showEntry(.pump) },
       hint: "Opens the pump drawer")
+  }
+}
+
+/// A measurement needs numbers, so there is no ring: a hold is a tap.
+private struct GrowthSlot: View {
+  let open: () -> Void
+  @Environment(\.pebblePalette) private var palette
+  @Environment(\.colorSchemeContrast) private var contrast
+
+  var body: some View {
+    Button(action: open) {
+      SlotFace(title: "Growth", glyph: "ruler", systemGlyph: true)
+        .overlay {
+          if contrast == .increased {
+            Capsule().strokeBorder(palette.estimateOutline(for: contrast), lineWidth: 1.5)
+          }
+        }
+    }
+    .buttonStyle(PebbleButtonStyle(drawsSurface: false))
+    .hiddenBehindRing()
+    .accessibilityLabel("Log growth")
+    .accessibilityHint("Opens the growth form")
+    .accessibilityIdentifier("logGrowth")
   }
 }
 
