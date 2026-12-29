@@ -293,11 +293,7 @@ extension PebbleRoot {
       if SyntheticSaveScenario.current?.keepSavedBanner == true { return }
     #endif
     do {
-      let delay: Duration =
-        if case .nursingStop = event.kind { Pebble.undoAutoDismiss } else {
-          receipt == nil ? .seconds(4) : Pebble.undoAutoDismiss
-        }
-      try await Task.sleep(for: delay)
+      try await Task.sleep(for: store.savedBannerDuration(for: event, receipt: receipt))
       store.dismissSaved(event.id)
     } catch {}
   }

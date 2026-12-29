@@ -3,6 +3,7 @@ import SwiftUI
 struct SlotFace: View {
   let title: String
   let glyph: String
+  var systemGlyph = false
   var stop = false
   var accessory = false
   struct HeldLanes {
@@ -28,7 +29,8 @@ struct SlotFace: View {
 
   private func glyphView(maxSize: CGFloat = .infinity) -> some View {
     let size = min(glyphSize, maxSize)
-    return Image(glyph).resizable().scaledToFit()
+    let image = systemGlyph ? Image(systemName: glyph) : Image(glyph)
+    return image.resizable().scaledToFit()
       .frame(width: size, height: size)
       .foregroundStyle(stop ? palette.stopLabel : palette.logButtonGlyph)
       .accessibilityHidden(true)

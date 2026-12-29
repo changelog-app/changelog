@@ -1,0 +1,23 @@
+{
+  "area": "Today",
+  "minutes": 3,
+  "tests": [
+    "QuickLogScreenshotTests/testGrowthButton"
+  ],
+  "light": [
+    "growth-button-settings-off-light",
+    "growth-button-settings-light",
+    "growth-button-today-light",
+    "growth-button-today-ax5-light",
+    "growth-button-settings-ax5-light-1",
+    "growth-button-settings-ax5-light-2"
+  ],
+  "dark": [
+    "growth-button-settings-off-dark",
+    "growth-button-settings-dark",
+    "growth-button-today-dark",
+    "growth-button-today-ax5-dark",
+    "growth-button-settings-ax5-dark-1",
+    "growth-button-settings-ax5-dark-2"
+  ]
+}

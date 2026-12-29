@@ -5,11 +5,56 @@ import Testing
 
 struct QuickLogPreferencesTests {
   @Test func unreadableButtonRecordUsesDefaults() {
-    #expect(LogButtonPreferences(stored: Data("not a record".utf8)) == LogButtonPreferences())
+    let preferences = LogButtonPreferences(stored: Data("not a record".utf8))
+    #expect(preferences == LogButtonPreferences())
+    #expect(preferences.order == [.bottle, .diaper, .nursing, .pump, .growth])
+    #expect(preferences.hidden == [.growth])
+  }
+
+  @Test func recordFromBeforeGrowthKeepsItsOrderAndHiddenButtons() throws {
+    let old = #"{"order":["pump","nursing","bottle","diaper"],"hidden":["nursing"]}"#
+    var preferences = LogButtonPreferences(stored: Data(old.utf8))
+    #expect(preferences.order == [.pump, .nursing, .bottle, .diaper, .growth])
+    #expect(preferences.hidden == [.nursing, .growth])
+    #expect(preferences.rows() == [[.pump], [.bottle, .diaper]])
+    preferences.toggle(.growth)
+    #expect(LogButtonPreferences(stored: try preferences.encoded()) == preferences)
+    #expect(preferences.shown == [.pump, .bottle, .diaper, .growth])
+  }
+
+  @Test func fiveButtonsMakeRowsOfTwoAndOneFullWidth() {
+    var preferences = LogButtonPreferences()
+    preferences.toggle(.growth)
+    #expect(preferences.rows() == [[.bottle, .diaper], [.nursing, .pump], [.growth]])
+    preferences.move(.growth, to: 1)
+    #expect(preferences.rows() == [[.bottle, .growth], [.diaper, .nursing], [.pump]])
+    preferences.toggle(.pump)
+    #expect(preferences.rows() == [[.bottle, .growth], [.diaper, .nursing]])
+    #expect(
+      preferences.rows(running: [.pump]) == [[.bottle, .growth], [.diaper, .nursing], [.pump]])
+  }
+
+  @Test func hiddenGrowthTakesNoSlot() {
+    var preferences = LogButtonPreferences()
+    preferences.move(.growth, to: 1)
+    #expect(preferences.rows() == [[.bottle, .diaper], [.nursing, .pump]])
+    preferences.toggle(.diaper)
+    #expect(preferences.rows() == [[.bottle], [.nursing, .pump]])
+  }
+
+  @Test func widgetNeverShowsGrowth() {
+    let all = LogButtonPreferences(order: [.growth, .pump, .bottle, .diaper, .nursing])
+    #expect(widgetRows(preferences: all) == [[.pump, .bottle], [.mixed, .nursing]])
+    #expect(widgetRows(small: false, preferences: all) == widgetRows(preferences: all))
+    let only = LogButtonPreferences(
+      order: [.growth, .pump], hidden: [.bottle, .diaper, .nursing, .pump])
+    #expect(only.shown == [.growth])
+    #expect(widgetRows(preferences: only) == [[.bottle, .mixed], [.nursing, .pump]])
+    #expect(widgetRows([.action(.wet), .off, .off, .off], preferences: only) == [[.wet]])
   }
 
   @Test func everyHiddenSet() throws {
-    let kinds = LogButtonKind.allCases
+    let kinds: [LogButtonKind] = [.bottle, .diaper, .nursing, .pump]
     for mask in 0..<16 {
       let hidden = Set(kinds.enumerated().filter { mask & (1 << $0.offset) != 0 }.map(\.element))
       let preferences = LogButtonPreferences(hidden: hidden)
