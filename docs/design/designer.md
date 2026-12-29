@@ -20,7 +20,7 @@ Every mockup sits in the real app, never a hand-drawn imitation.
   `python3 scripts/design/baseline.py`.
 - Link `../../chrome.css` after `pebble.css`. Name the screenshot on
   `.phone`, path relative to `chrome.css` (same from any folder):
-  `<div class="phone" style="--real: url(baseline/main-top-light.png)">`.
+  `<div class="phone" style="--real: url(baseline/timeline-light-1.png)">`.
   [`chrome-example.html`](mockups/chrome-example.html) shows a sheet.
 - Change on an existing screen, sheet or overlay: `.real-full` backdrop of
   the closest real screen; draw only the new part. Sheet: `.dim`, `.sheet`
