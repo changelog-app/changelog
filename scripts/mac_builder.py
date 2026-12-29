@@ -151,13 +151,13 @@ def history(repo, folder, *commits):
 def merge(git, base, main):
     """`main` merged into `base` without anyone's help: (tree with conflict markers, files in conflict, what git says about them,
     what it changes that the builder never does). Same answer wherever it runs: the agent works on it, its patch applies to it."""
-    since, start = git("merge-base", base, main).stdout.strip(), []
+    since = git("merge-base", base, main).stdout.strip()
     if workflows(git, since, base):  # Taken from `main` by `push`, not edited here? Then no newer edit there is a conflict.
         later = git("log", "--first-parent", "--format=%H", f"{since}..{main}", "--", ".github/workflows").stdout.split()
         if any(not workflows(git, base, commit) for commit in later):
-            start = ["--merge-base=" + commit_tree(git, with_workflows(git, since, base), since, since)]
+            base = commit_tree(git, with_workflows(git, base, main), base, base)
     done = git("-c", "merge.conflictStyle=zdiff3", "-c", "core.abbrev=40", "-c", "core.quotePath=false",
-               "merge-tree", "--write-tree", "--name-only", *start, base, main, check=False)
+               "merge-tree", "--write-tree", "--name-only", base, main, check=False)
     if done.returncode not in (0, 1):
         done.check_returncode()
     first, _, said = done.stdout.partition("\n\n")
@@ -364,8 +364,8 @@ def brief():
         fixes = [left_to_fix(repo, pull, files)]
         if said:
             conflict = main
-            fixes += ["## Conflicts with `main`", f"`main` is merged into your checkout. Solve these first. `<<<<<<< {base}` is the pull "
-                      f"request's side, `>>>>>>> {main}` is main's, the part between them starts from what both had.",
+            fixes += ["## Conflicts with `main`", f"`main` is merged into your checkout. Solve these first. `<<<<<<<` is the pull "
+                      "request's side, `>>>>>>>` is main's, the part between them starts from what both had.",
                       "\n".join(f"- {line}" for line in said)]
         text = pull["body"] or ""  # As `push` left it: the agent's own part. With anything else in it: all of it.
         own = re.fullmatch(r"(?s)(?:Fixes|Part of) #\d+\n\n(`{3,})\n(.*)\n\1\n\nBuilt by the Mac builder [^\n]*", text)

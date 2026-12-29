@@ -643,7 +643,7 @@ class MacBuilderTests(unittest.TestCase):
                 git("fetch", "-q", remote, env["BRANCH"])
                 git("checkout", "-q", "--detach", branch)
                 edited = commit("edited", flow="weaker checks")
-                there = lambda *args, **options: subprocess.run(["git", "-C", work, *args], stdout=subprocess.PIPE, text=True, **{"check": True} | options)
+                there = lambda *args, **options: subprocess.run(["git", *mac_builder.IDENTITY, "-C", work, *args], stdout=subprocess.PIPE, text=True, **{"check": True} | options)
                 tree, files, _, wrong = mac_builder.merge(there, branch, newest)
                 self.assertEqual((files, wrong, git("show", f"{tree}:.github/workflows/ci.yml")), (["App/A.swift"], [], "even newer checks"))
                 self.assertEqual(mac_builder.merge(there, edited, newest)[3], [".github/workflows/ci.yml"])
@@ -959,6 +959,13 @@ class MacBuilderTests(unittest.TestCase):
                 self.assertEqual(git("log", "-1", "--format=%P", f"{own}^", at=hub), f"{under} {git('rev-parse', 'main^', at=hub)}")
                 self.assertEqual(show("A", own) + "\n", built["A"])
                 self.assertEqual(git("diff", "--name-only", "main", own, at=hub).split(), ["App/A.swift", "App/B.swift", "App/D.swift"])
+                if "l7" in line:  # #8 merges, its pull request opens, `main` changes that workflow again: only the app's conflict is left to solve.
+                    merged(flow="newest checks")
+                    start, _ = run("brief", 10)
+                    self.assertEqual((start["READY"], start["BASE"], run("push", 10, **{name: start[name] for name in ("BASE", "BRANCH", "MERGE", "READY")})[1]), ("true", own, None))
+                    git("fetch", "-q", hub, "mac-builder/722-9")
+                    there = lambda *args, **options: subprocess.run(["git", *mac_builder.IDENTITY, "-C", work, *args], stdout=subprocess.PIPE, text=True, **{"check": True} | options)
+                    self.assertEqual(mac_builder.merge(there, "FETCH_HEAD", "main")[1::2], (["App/A.swift"], []))
             built["A"] = swift(l1="the idea underneath\n", l7="the idea on top\n")
 
             # Closed without a merge. For an hour it may come back from the same branch, then 722 starts anew without a line of either.
