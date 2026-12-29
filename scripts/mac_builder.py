@@ -151,6 +151,11 @@ def history(repo, folder, *commits):
 def merge(git, base, main):
     """`main` merged into `base` without anyone's help: (tree with conflict markers, files in conflict, what git says about them,
     what it changes that the builder never does). Same answer wherever it runs: the agent works on it, its patch applies to it."""
+    since = git("merge-base", base, main).stdout.strip()
+    if workflows(git, since, base):  # Taken from `main` by `push`, not edited here? Then no newer edit there is a conflict.
+        later = git("log", "--first-parent", "--format=%H", f"{since}..{main}", "--", ".github/workflows").stdout.split()
+        if any(not workflows(git, base, commit) for commit in later):
+            base = commit_tree(git, with_workflows(git, base, main), base, base)
     done = git("-c", "merge.conflictStyle=zdiff3", "-c", "core.abbrev=40", "-c", "core.quotePath=false",
                "merge-tree", "--write-tree", "--name-only", base, main, check=False)
     if done.returncode not in (0, 1):
@@ -162,10 +167,10 @@ def merge(git, base, main):
     return tree, files, [line for line in said.splitlines() if line.startswith("CONFLICT")], [path for path in ours if refused(path)]
 
 
-def joined(git, tree, base, main):
-    """`tree` as the merge commit of both. Dated like `main`: the same commit when a job runs again."""
-    when = git("show", "-s", "--format=%cI", main).stdout.strip()
-    return git("commit-tree", tree, "-p", base, "-p", main, "-m", "Merge main",
+def commit_tree(git, tree, dated, *parents):
+    """`tree` as a commit on these. Dated like `dated`: the same commit when a job runs again."""
+    when = git("show", "-s", "--format=%cI", dated).stdout.strip()
+    return git("commit-tree", tree, *(part for parent in parents for part in ("-p", parent)), "-m", "Merge main",
                env=os.environ | {"GIT_AUTHOR_DATE": when, "GIT_COMMITTER_DATE": when}).stdout.strip()
 
 
@@ -174,12 +179,22 @@ def workflows(git, one, other):
     return bool(git("diff", "--name-only", one, other, "--", ".github/workflows").stdout)
 
 
+def with_workflows(git, commit, other):
+    """The files of `commit`, but the workflow files of `other`."""
+    with tempfile.TemporaryDirectory() as folder:
+        own = {"env": os.environ | {"GIT_INDEX_FILE": f"{folder}/index"}}
+        git("read-tree", commit, **own)
+        git("rm", "-rqf", "--cached", "--ignore-unmatch", ".github/workflows", **own)
+        git("read-tree", "--prefix=.github/workflows/", f"{other}:.github/workflows", **own)
+        return git("write-tree", **own).stdout.strip()
+
+
 def merged(repo, folder, base, main):
     """`base` checked out. With `main` the `merge` of both: `push` replaces that commit, or puts a build on top of it."""
     git, tree, files = history(repo, folder, *filter(None, (base, main))), "", []
     if main:
         tree, files, *_ = merge(git, base, main)
-        base = joined(git, tree, base, main)
+        base = commit_tree(git, tree, main, base, main)
     git("checkout", "-q", base)
     return git, tree, files
 
@@ -326,15 +341,15 @@ def brief():
         (ROOT / ("under.diff" if on else "pull.diff")).write_text(git("diff", f"{main}...{base}").stdout)
         if late:  # Without a conflict no Mac is needed. With one the pull request opens in conflict, and the rules for those apply.
             conflict, there = "" if said or wrong else main, late["on"]["merge_commit_sha"]
-            # On top of the merge it waited for, so that it shows only its own change. Not if that conflicts too, or GitHub wouldn't
-            # take the workflows of that time (see `push`): then as it was built.
-            if not (conflict or workflows(git, there, base) and workflows(git, there, main) or any(merge(git, base, there)[1:])):
+            # On top of the merge it waited for, so that it shows only its own change. If that conflicts too: as it was built.
+            if not (conflict or any(merge(git, base, there)[1:])):
                 conflict = there
         shutil.rmtree(ROOT / "history")
     if on:
         below = api(f"pulls?state=all&base=main&head={repo.split('/')[0]}:{on}")[0]
         if said or wrong:  # Only on Linux: the Mac merges the same two commits.
-            stop(f"#{issue} waits: it would stand on #{below['number']}, which conflicts with `main` in {', '.join(files or wrong)}. "
+            stop(f"#{issue} waits: it would stand on #{below['number']}, " + (f"which conflicts with `main` in {', '.join(files)}. " if said else
+                 f"and its merge with `main` changes {', '.join(wrong)}, which the builder never does. ") +
                  "Start it again when that one has merged.")
         conflict = main
         fixes = [f"# Underneath: pull request #{below['number']}, {below['title']}", f"Your checkout is `main` with everything in it, `{ROOT}/under.diff` "
@@ -349,8 +364,8 @@ def brief():
         fixes = [left_to_fix(repo, pull, files)]
         if said:
             conflict = main
-            fixes += ["## Conflicts with `main`", f"`main` is merged into your checkout. Solve these first. `<<<<<<< {base}` is the pull "
-                      f"request's side, `>>>>>>> {main}` is main's, the part between them starts from what both had.",
+            fixes += ["## Conflicts with `main`", f"`main` is merged into your checkout. Solve these first. `<<<<<<<` is the pull "
+                      "request's side, `>>>>>>>` is main's, the part between them starts from what both had.",
                       "\n".join(f"- {line}" for line in said)]
         text = pull["body"] or ""  # As `push` left it: the agent's own part. With anything else in it: all of it.
         own = re.fullmatch(r"(?s)(?:Fixes|Part of) #\d+\n\n(`{3,})\n(.*)\n\1\n\nBuilt by the Mac builder [^\n]*", text)
@@ -972,13 +987,16 @@ def push():
         past("fetch", "-q", "--no-tags", "origin", "main")
         now = past("rev-parse", "FETCH_HEAD").stdout.strip()
         if workflows(past, main or base, now) and not (ready and not workflows(past, main, base)):  # Those its branch has already are fine.
-            tree, files, said, wrong = merge(past, head, now)
-            if files or said or wrong:
-                raise SystemExit("::error::Not pushed: workflows on `main` have changed since this run started, and the result doesn't merge "
-                                 f"with it: {'; '.join(said + wrong)}. It stays in this run's artifact `mac-builder`.")
-            if on:  # Its own change stays one commit, on top of the merge of both. Not of the older merge, with workflows of that time.
-                now = joined(past, merge(past, begin, now)[0], base, now)
-            head = read(*git, "commit-tree", tree, *["-p", base] * bool(number), "-p", now, "-m", message, env=dated).strip()
+            (tree, _, said, wrong), (below, *under) = merge(past, head, now), merge(past, begin, now) if on else ("",)
+            if wrong and not said:  # GitHub would merge that by itself.
+                raise SystemExit(f"::error::Not pushed: its merge with the newest `main` changes {', '.join(wrong)}, which the builder never does. "
+                                 "It stays in this run's artifact `mac-builder`.")
+            if said or any(under):  # As it was built, but with `main`'s workflow files. Its pull request opens in conflict: see `repair.for_mac`.
+                tree, parents = with_workflows(past, head, now), past("show", "-s", "--format=%P", head).stdout.split()
+                print("The result doesn't merge with the newest `main`. Pushed as it was built, only with the workflow files of `main`.")
+            else:  # On top of a pull request its own change stays one commit, on the merge of both. Not of the older merge, with workflows of that time.
+                parents = [*[base] * bool(number), commit_tree(past, below, now, base, now) if on else now]
+            head = read(*git, "commit-tree", tree, *(part for parent in parents for part in ("-p", parent)), "-m", message, env=dated).strip()
     if os.environ["BRANCH"] and (why := held(api(f"issues/{issue}"), number and api(f"pulls/{int(number)}"))):
         raise SystemExit(f"::error::Not pushed: {why}.")
     # Of a pull request to fix: named by `brief` on Linux, never by the Mac. Refused when it moved or was merged and deleted.

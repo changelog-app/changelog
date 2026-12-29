@@ -518,7 +518,8 @@ class MacBuilderTests(unittest.TestCase):
         for more in ({"later": {"App/A.swift": "other"}}, {"later": flow, "fix": "fix(widget): keep it"}):  # That branch has its own.
             self.assertTrue(pushed("App/A.swift", **more))
             self.assertEqual((seen["log"][0], seen["files"]), (seen["base"], ["App/A.swift"]))
-        self.assertIsNone(pushed("App/A.swift", later=flow | {"App/A.swift": "other"}))
+        self.assertTrue(pushed("App/A.swift", later=flow | {"App/A.swift": "other"}, runs=2))  # In conflict: as it was built, plus those files.
+        self.assertEqual((seen["log"], seen["files"]), ([seen["base"], "2026-12-28T01:02:03Z"], [".github/workflows/ci.yml", "App/A.swift"]))
         # Each scan can stop each part, wherever the word stands: as a diff, a line with `++` in front passed for a file's name.
         for scan in ("privacy", "gitleaks"):
             self.assertFalse(pushed("App/A.swift", content="secret", **{scan: "secret"}), scan)
@@ -624,13 +625,28 @@ class MacBuilderTests(unittest.TestCase):
                     git("checkout", "-q", "-B", "main", main)
                     git("push", "-qf", remote, commit("main", **files) + ":refs/heads/main", f"{base}:refs/heads/{env['BRANCH']}")
                     return git("rev-parse", "main")
-                for files, why in (({"A": "1\nother\n3\n"}, "Not pushed: .*CONFLICT .*App/A.swift"), ({"C": None, "moved": "newer"}, r"with it: scripts/factory/c\.py\.")):
-                    (app / "App/C.swift").write_text("newer" if "A" in files else "newer still")
-                    later(flow="newest checks", **files)
-                    with self.assertRaisesRegex(SystemExit, why):
-                        pushed()
-                    self.assertEqual(git("rev-parse", env["BRANCH"], at=remote), base)
+                (app / "App/C.swift").write_text("newer still")
+                later(flow="newest checks", C=None, moved="newer")
+                with self.assertRaisesRegex(SystemExit, r"Not pushed: .* changes scripts/factory/c\.py,"):
+                    pushed()
+                self.assertEqual(git("rev-parse", env["BRANCH"], at=remote), base)
                 (app / "App/C.swift").write_text("newer")
+                newest = later(flow="newest checks", A="1\nother\n3\n")  # In conflict once more: the solved files, with the workflows GitHub takes.
+                pushed()
+                self.assertEqual(git("log", "-1", "--format=%P", env["BRANCH"], at=remote), f"{base} {main}")
+                self.assertEqual(git("show", f"{env['BRANCH']}:App/A.swift", at=remote), "1\nidea\nmain\n3")
+                self.assertEqual(git("diff", "--name-only", newest, env["BRANCH"], at=remote), "App/A.swift\nApp/B.swift")
+                # The next round merges a `main` with that workflow changed again: no conflict in it. A person's own edit of it still is one.
+                branch = git("rev-parse", env["BRANCH"], at=remote)
+                git("commit", "-q", "--allow-empty", "-m", "between")
+                newest = commit("main", A="1\nother\n3\n", flow="even newer checks")
+                git("fetch", "-q", remote, env["BRANCH"])
+                git("checkout", "-q", "--detach", branch)
+                edited = commit("edited", flow="weaker checks")
+                there = lambda *args, **options: subprocess.run(["git", *mac_builder.IDENTITY, "-C", work, *args], stdout=subprocess.PIPE, text=True, **{"check": True} | options)
+                tree, files, _, wrong = mac_builder.merge(there, branch, newest)
+                self.assertEqual((files, wrong, git("show", f"{tree}:.github/workflows/ci.yml")), (["App/A.swift"], [], "even newer checks"))
+                self.assertEqual(mac_builder.merge(there, edited, newest)[3], [".github/workflows/ci.yml"])
                 for flow in ({}, {"flow": "newest checks"}):  # Only for a workflow.
                     newest = later(D="newest", **flow)
                     pushed()
@@ -868,11 +884,14 @@ class MacBuilderTests(unittest.TestCase):
             self.assertIsNone(run("push", 10, **{name: start[name] for name in ("BASE", "BRANCH", "MERGE", "READY")})[1])
             self.assertEqual(git("merge-base", "--all", "main", "mac-builder/722-9", at=hub), pulls[0]["merge_commit_sha"])
             self.assertEqual(git("diff", "--name-only", "main...mac-builder/722-9", at=hub).split(), ["App/A.swift", "App/D.swift"])
-            # Another workflow had changed before that merge too: GitHub would take neither, so it opens as it was built.
+            # Another workflow had changed before that merge too: the same, with the workflow files of `main`. GitHub takes no older ones.
             _, own = fresh()
             commit("main", "main", flow="new checks")
             merged(A=swift(l1="the idea underneath\n", l7="changed later\n"), flow="newest checks")
-            self.assertEqual((run("brief", 10)[0]["MERGE"], run("brief", 10)[0]["BASE"]), ("", own))
+            start, _ = run("brief", 10)
+            self.assertIsNone(run("push", 10, **{name: start[name] for name in ("BASE", "BRANCH", "MERGE", "READY")})[1])
+            self.assertEqual(git("log", "-1", "--format=%P", "mac-builder/722-9", at=hub), pulls[0]["merge_commit_sha"])
+            self.assertEqual(git("diff", "--name-only", "main", "mac-builder/722-9", at=hub).split(), ["App/A.swift", "App/D.swift"])
 
             # #8 conflicts with `main`: no Mac, nothing built. Nor once the Mac is there, because it merges the same two commits.
             opened(before=lambda: commit("main", "main", A=swift(l1="changed there too\n")))
@@ -905,7 +924,7 @@ class MacBuilderTests(unittest.TestCase):
             # Git takes an edit of #8 along into a folder no builder may change, without a conflict: refused as well.
             opened()
             with mock.patch.object(mac_builder, "merge", return_value=("t", [], [], ["scripts/factory/a.py"])):
-                self.assertIn("conflicts with `main` in scripts/factory/a.py", run("brief", 9)[1])
+                self.assertIn("its merge with `main` changes scripts/factory/a.py", run("brief", 9)[1])
 
             # Its review changed the same line: the pull request opens as the build was, in conflict, for the usual rules.
             _, own = fresh()
@@ -933,6 +952,21 @@ class MacBuilderTests(unittest.TestCase):
             self.assertEqual(git("diff", "--name-only", f"{own}^", own, at=hub).split(), ["App/A.swift", "App/D.swift"])
             merged()
             self.assertEqual(run("brief", 10)[0]["MERGE"], git("rev-parse", "main", at=hub))
+            # `main` conflicts with it then, or only with #8: pushed as it was built, no marker in it, `main`'s workflows (#798: a person had to).
+            for line in ({"l7": "changed later\n"}, {"l1": "the same in both\n"}):
+                built["A"] = swift(l1=line.get("l1", "the idea underneath\n"), l7="the idea on top\n")
+                under, own = fresh(built=lambda: commit("main", "main", A=swift(**line), flow="new checks"))
+                self.assertEqual(git("log", "-1", "--format=%P", f"{own}^", at=hub), f"{under} {git('rev-parse', 'main^', at=hub)}")
+                self.assertEqual(show("A", own) + "\n", built["A"])
+                self.assertEqual(git("diff", "--name-only", "main", own, at=hub).split(), ["App/A.swift", "App/B.swift", "App/D.swift"])
+                if "l7" in line:  # #8 merges, its pull request opens, `main` changes that workflow again: only the app's conflict is left to solve.
+                    merged(flow="newest checks")
+                    start, _ = run("brief", 10)
+                    self.assertEqual((start["READY"], start["BASE"], run("push", 10, **{name: start[name] for name in ("BASE", "BRANCH", "MERGE", "READY")})[1]), ("true", own, None))
+                    git("fetch", "-q", hub, "mac-builder/722-9")
+                    there = lambda *args, **options: subprocess.run(["git", *mac_builder.IDENTITY, "-C", work, *args], stdout=subprocess.PIPE, text=True, **{"check": True} | options)
+                    self.assertEqual(mac_builder.merge(there, "FETCH_HEAD", "main")[1::2], (["App/A.swift"], []))
+            built["A"] = swift(l1="the idea underneath\n", l7="the idea on top\n")
 
             # Closed without a merge. For an hour it may come back from the same branch, then 722 starts anew without a line of either.
             fresh()

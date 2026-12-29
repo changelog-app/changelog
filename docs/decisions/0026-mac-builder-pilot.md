@@ -47,13 +47,13 @@ made mergeable by one agent on a free Mac. Planning, review and release stay.
   |---|---|
   | Nothing in B's way | From newest `main` |
   | Only A in its way (shared files, `blocked_by` or both). A = builder's PR into `main`, `ci-core` green on newest version, no draft, stop label or stall note, idea not halted or rejected | B starts from A's newest commit merged with `main` of its own start (2026-12-29), picked in `start`. Brief names A, has its diff, says: not your job |
-  | Same, but A conflicts with `main` | B waits, no Mac. Usual rules solve A's conflict; B starts once A has merged, or earlier if A's newest version merges cleanly again. One comment on B per version of A, board: "Waits for #N to merge, which conflicts with main". GitHub's `mergeable` keeps it from starting; no answer yet → git in `start` decides, that refusal counts for an hour |
+  | Same, but A conflicts with `main` | B waits, no Mac. Usual rules solve A's conflict; B starts once A has merged, or earlier if A's newest version merges cleanly again. One comment on B per version of A, board: "Waits for #N to merge, which conflicts with main". GitHub's `mergeable` keeps it from starting; no answer yet → git in `start` decides, that refusal counts for an hour. Merge without a conflict, but git moves A's edit into a file the builder never changes: refused too, tried again each hour, no comment |
   | Two in the way. Or A red, still running, held, parked, halted, or itself on top of an unmerged PR. Or a blocker without such a PR | B waits. Started by hand: refused, blocker named. Before, a start by hand didn't look at `blocked_by` |
   | A changes, merges or gets a label while B waits for its Mac or builds | B keeps both start commits, unless something else came in its way |
   | A closed unmerged while B waits for its Mac | Mac refuses before it builds. B may start anew an hour later |
   | B built, A open | Branch only, no PR: nobody can review or merge both mixed. One commit on top of the merge of both. Its message holds PR text and `Stands on <branch of A>`. Board: "Built, waiting". B's changed files count as current work. Nothing starts on B |
   | A merged, no conflict | One more run of B, Linux only: B's change as one commit on top of `main`, same scans, PR opens. Its round tests the result |
-  | A merged, conflict | Same run, PR opens in conflict, on top of A's merge commit, so it shows only B's change. Not possible if B conflicts with that too, or workflows changed both before and after it: opens as B was built, GitHub may list A's or `main`'s files as well until the conflict is solved. From there the usual conflict rules |
+  | A merged, conflict | Same run, PR opens in conflict, on top of A's merge commit, so it shows only B's change. B conflicts with that too: opens as B was built, GitHub may list A's or `main`'s files as well until the conflict is solved. From there the usual conflict rules |
   | That run fails before it opens the PR | Again after an hour, five runs at most, then by hand. Failed in job `open` after a clean merge: start that job again, as for any build |
   | B's idea stopped (`factory:parked` and the like), or A merged a day ago and B's PR still isn't open | B's files hold nobody back any more |
   | B's PR was closed | Usual rules: had its build, next one by hand, from scratch |
@@ -150,9 +150,20 @@ made mergeable by one agent on a free Mac. Planning, review and release stay.
   `By a person, in a separate pull request: …`. Repair of a red `main` may name one: `files` below, a person does it all. Build on top of a PR: no PR yet, see the table.
 - `.github/workflows` changed on `main` during a build → `push` first lets git merge the result with the newest `main`: one commit on top of
   it, in a conflict fix the merge of both. GitHub refuses it otherwise: without `workflows` permission a push may bring a workflow file only as
-  some branch has it now. Conflict, or git itself changes a refused path → no push, the run names the files, result stays in the artifact.
-  No new permission. PR round tests the merged files. A fix without a merge changes no workflow on its branch → pushed as is. Build on top: same,
-  its one commit then sits on the merge of the PR underneath with the newest `main`.
+  some branch has it now. No new permission. PR round tests the merged files. A fix without a merge changes no workflow on its branch → pushed as is.
+  Build on top: same, its one commit then sits on the merge of the PR underneath with the newest `main`.
+- Conflict there → pushed as built, same parents, only `.github/workflows` as `main` has it (decided by factory 2026-12-29). PR opens in conflict,
+  usual rules from there: `repair.for_mac`, app source → fix round on a Mac, counts as one of two. Fix round in conflict again → same, next round.
+  Run is green, so the review finds its pictures. Before: no push, result only in the artifact, nothing went on by itself (#798, 4.5 h, PR opened
+  by hand). Until that round merges `main`, GitHub lists `main`'s workflow files in the PR too, and it may get the note for sensitive code; the
+  round's version decides. Scans as before, on the builder's own change: the added files are `main`'s.
+  - `merge` takes workflow files that equal a state of `main` since the branch's start as taken from there: changed on `main` again → no conflict.
+    Else 52 of 190 replayed starts had one two hours later, and Copilot would have got the merge. A person's edit there still stops the builder.
+  - Still no push: git would carry an edit into a file the builder never changes, without a conflict. GitHub would merge that by itself.
+  - Tested with a run's own token on throwaway branches: an old commit of `main`, or one commit on top of it → refused
+    ([run](https://github.com/changelog-app/changelog/actions/runs/52558074959)); #798's real result pushed this way → accepted
+    ([run](https://github.com/changelog-app/changelog/actions/runs/52559864714)).
+  - Weak spot: a workflow merges in the seconds between that look at `main` and the push → refused, start job `push` again.
 - Goal (owner 2026-12-27, from chat): "everything can be done on the cloud, without this laptop". Starting the first build: by hand, or by itself, next point.
 - Planned ideas that start by themselves (owner 2026-12-28, from chat): an open idea he filed starts on the Mac builder with his token once it
   is planned, has no open question and nothing stops it; oldest first. Repairs of a red `main` too, next point. Price he
