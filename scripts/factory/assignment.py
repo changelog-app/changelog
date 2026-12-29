@@ -13,7 +13,7 @@ import os
 import re
 import subprocess
 
-from scripts.ci_paths import APP, hit, names, touches
+from scripts.ci_paths import APP, built, hit, names, touches
 from scripts.factory import decisions as d, shots
 from scripts.factory.owner_identity import author, is_owner
 from scripts.factory.watchdog import FIXES, LINKS
@@ -41,6 +41,10 @@ BUILDER_PAST = "actions/workflows/mac-builder.yml/runs?branch=main&created=%3E%3
 BUILDER_RUN = re.compile(r"Mac builder pilot, idea\W*0*([1-9]\d*)\b.*")  # Its `run-name`, however he typed the number.
 # Owner 2026-12-28 (ADR 0026): only a Mac build may start next to current work that changes the same files, up to SHARED of these.
 SOURCE, SHARED = ("App/", "Packages/*/Sources/*", "Packages/*[/]", "Shared/", "Widgets/"), 2  # `[/]`: a package's folder itself.
+# Owner 2026-12-28 (ADR 0026): a build may stand on another build's open pull request. Its commit says on which one, and has the
+# text for its own (`mac_builder.push`). A closed one has REPLACED to come back from the same branch: #835 did as #843, 4 s later.
+BUILDS, REPLACED, TRIES = "git/matching-refs/heads/mac-builder/", timedelta(hours=1), 5
+STANDS = re.compile(r"(?s)(.+)\n\nRefs #\d+\nStands on (mac-builder/[1-9]\d*-\d+)")
 FRESH_MAX = 10
 QUERY = """query($org:String!,$repo:String!,$n:Int!){repository(owner:$org,name:$repo){issue(number:$n){
 lastEditedAt timelineItems(last:100,itemTypes:[ASSIGNED_EVENT]){
@@ -281,7 +285,7 @@ def unrecorded(read, fn, *args):
     saved, read.checks = read.checks, {}
     try:
         return fn(*args)
-    except (ValueError, KeyError, TypeError, OSError, subprocess.SubprocessError):
+    except (ValueError, KeyError, TypeError, AttributeError, OSError, subprocess.SubprocessError):
         return None
     finally:
         read.checks = saved
@@ -321,27 +325,55 @@ def ideas(runs):
     return {int(m[1]) for r in runs if (m := BUILDER_RUN.fullmatch(r["display_title"]))}
 
 
-def had_build(read, issue):
+def had_build(read, issue, after=0):
     """A Mac builder run names this idea, however it ended: failed, stuck (a `success` without a pull request), cancelled, no Mac.
-    `select` never starts the next one (owner 2026-12-28, ADR 0026). A run that job `start` refused on Linux built nothing: it counts
-    for an hour only, so a refusal nobody foresaw can't start one run right after the other."""
-    return any(run["conclusion"] != "failure" or run["run_attempt"] != 1
-               or datetime.now(timezone.utc) - d.timestamp(run["created_at"]) < timedelta(hours=1)
-               or any(j["name"] == "build" and j["conclusion"] != "skipped" for j in read(f"actions/runs/{run['id']}/jobs")["jobs"])
-               for run in read(BUILDER_PAST.format(issue["created_at"])) if issue["number"] in ideas([run]))
+    `select` never starts the next one (owner 2026-12-28, ADR 0026). A run that job `start` refused on Linux, or the same check on its
+    Mac, built nothing: it counts for an hour only, so a refusal nobody foresaw can't start one run right after the other. `after`: the
+    run whose build waits for its pull request or was dropped. One more may follow once it has ended, or TRIES that built nothing."""
+    runs = [run for run in read(BUILDER_PAST.format(issue["created_at"])) if issue["number"] in ideas([run])
+            and (run["id"] > after or run["status"] != "completed")]
+    return bool(after) and len(runs) >= TRIES or any(
+        run["conclusion"] != "failure" or run["run_attempt"] != 1 or datetime.now(timezone.utc) - d.timestamp(run["created_at"]) < timedelta(hours=1)
+        or any(j["name"] == "build" and j["conclusion"] != "skipped" and not any(
+            step["name"].startswith("Check again") and step["conclusion"] == "failure" for step in j.get("steps") or ())
+               for j in read(f"actions/runs/{run['id']}/jobs")["jobs"]) for run in runs)
 
 
-def in_flight(read, issues, pulls, seats, allowed):
+def standing(read, issues):
+    """{open idea: its newest pushed build, if that one stands on another pull request}. `on`: that pull request. `dropped`: closed
+    without a merge, for longer than REPLACED. `opened`: it has or had its own, so the usual rules apply to it."""
+    known, newest, found = {i["number"] for i in issues}, {}, {}
+    for ref in read(BUILDS):
+        if (m := re.fullmatch(r"refs/heads/(mac-builder/([1-9]\d*)-(\d+))", ref["ref"])) and (idea := int(m[2])) in known:
+            newest[idea] = max(newest.get(idea, (0,)), (int(m[3]), m[1], ref["object"]["sha"]))
+    of = f"pulls?state=all&base=main&head={read.repo.split('/')[0]}:{{}}&per_page=100"
+    for idea, (run, branch, sha) in newest.items():
+        commit = read(f"commits/{sha}")
+        said = STANDS.fullmatch(commit["commit"]["message"].strip())
+        if said and (under := read(of.format(said[2]))):
+            on, opened = max(under, key=lambda p: (bool(p["merged_at"]), p["state"] == "open", p["closed_at"] or "")), bool(read(of.format(branch)))
+            found[idea] = {"run": run, "head": {"ref": branch, "sha": sha}, "on": on, "opened": opened, "files": names(commit["files"]),
+                           "dropped": not (opened or on["merged_at"] or on["state"] == "open")
+                           and datetime.now(timezone.utc) - d.timestamp(on["closed_at"]) > REPLACED}
+    return found
+
+
+def in_flight(read, issues, pulls, seats, allowed, stands):
     """{open PR or idea in progress: its app files}: a PR's changed files plus the plans of the open ideas it names, an
-    idea's plan before its PR. Empty = not known yet, nothing pushed and a `vague` plan. None = in progress, holds nobody
-    else back: no app file, or its PR's entry has them. A parked or idle PR lets others pass, never its own idea."""
+    idea's plan before its PR, with the files of a build that waits for its PR (`standing`). Empty = not known yet, nothing pushed and
+    a `vague` plan. None = in progress, holds nobody else back: no app file, or its PR's entry has them. A parked or idle PR lets
+    others pass, never its own idea; so does such a build, if its idea is stopped or it could have had its PR for IDLE."""
     known, opened = {i["number"] for i in issues}, {p["number"]: p for p in pulls}
     own = {p["number"]: known & {int(m) for m in LINKS.findall(p["body"] or "")} for p in pulls}
     found = {i: None for p in pulls if (p["user"]["id"] == COPILOT or author(p).get("login") in allowed)
              and (p["head"]["repo"] or {}).get("full_name") == read.repo for i in own[p["number"]]}
     building = known & ideas(ahead(read(BUILDER_RUNS)["workflow_runs"]))  # A closed idea there is a replay, never merged.
-    for n in {*seats, *(p["number"] for p in pulls if local(read.repo, p, allowed)), *building}:
-        changed, plans = set(), {n}
+    stopped = {i["number"] for i in issues if labels(i) & STOP}
+    waits = {n: set(own["files"]) for n, own in stands.items() if not (
+        own["dropped"] or own["opened"] or n in stopped
+        or own["on"]["merged_at"] and datetime.now(timezone.utc) - d.timestamp(own["on"]["merged_at"]) > IDLE)}
+    for n in {*seats, *(p["number"] for p in pulls if local(read.repo, p, allowed)), *building, *waits}:
+        changed, plans = waits.get(n, set()), {n}
         if pull := opened.get(n):
             if datetime.now(timezone.utc) - d.timestamp(pull["updated_at"]) > IDLE:
                 continue
@@ -386,12 +418,43 @@ def survey(read):
     return issues, pulls, majors, seats
 
 
-def builder_held(repo, number, allowed):
-    """`held` for the Mac builder, before it starts on this idea. A closed idea is a replay: nothing to hold."""
+def ready(read, pull, idea, own):
+    """The next build may stand on this pull request of a build (owner 2026-12-28): nothing stops it, it stands on no unmerged one itself,
+    `ci-core` passed on its newest version. No review needed. `own`: its idea in `standing`."""
+    if (pull.get("draft") or labels(pull) & (STOP | {"needs:decision", "factory:stalled"}) or labels(idea) & {"factory:halt", "factory:rejected"}
+            or own and own["head"]["ref"] == pull["head"]["ref"] and not own["on"]["merged_at"]):
+        return False
+    runs = [r for r in read(f"commits/{pull['head']['sha']}/check-runs?check_name=ci-core")["check_runs"] if r["app"]["id"] == 15368]
+    return bool(runs) and max(runs, key=lambda r: r["id"])["conclusion"] == "success"
+
+
+def start_on(read, issue, plan, issues, pulls, busy, stands, given=""):
+    """Where a Mac build of this idea starts. Decided here alone: `select` asks before it starts one, the build itself on Linux and again
+    on its Mac (ADR 0026). (why it waits, None) or (None, base). Base: None = newest `main`; the open pull request that is the only
+    thing in its way; its own build in `standing`, whose pull request underneath has merged. `given`: the branch this run stands on
+    already. It stays, whatever happened to that pull request, as long as it is open and nothing else came in the way."""
+    n, own = issue["number"], stands.get(issue["number"])
+    if own and not (own["dropped"] or own["opened"]):
+        return (None, own) if own["on"]["merged_at"] else (f"it is built and waits for #{own['on']['number']}", None)
+    blockers = {b["html_url"] for b in read(f"issues/{n}/dependencies/blocked_by?per_page=100") if b["state"] == "open"} if waiting(issue) else set()
+    why = held(read, issue, plan, busy, True) or blockers and f"{', '.join(sorted(blockers))} blocks it" or None
+    for pull in [p for p in pulls if p["head"]["ref"] == given] or (pulls if why and busy is not None else ()):
+        idea = next((i for i in issues if built(pull) and pull["base"]["ref"] == "main" and pull["head"]["ref"].startswith(f"mac-builder/{i['number']}-")), None)
+        rest = idea and {k: files for k, files in busy.items() if k not in (pull["number"], idea["number"])}
+        if (idea and idea["number"] != n and blockers <= {idea["html_url"]} and not held(read, issue, plan, rest, True)
+                and (pull["head"]["ref"] == given or ready(read, pull, idea, stands.get(idea["number"])))):
+            return None, pull
+    return why, None
+
+
+def builder_base(repo, number, allowed, given=""):
+    """`start_on` for the Mac builder. A closed idea is a replay: from `main`, whatever else goes on."""
     read = Reads(repo)
     issues, pulls, _, seats = survey(read)
-    issue = next((i for i in issues if i["number"] == number), None)
-    return issue and held(read, issue, None, unrecorded(read, in_flight, read, issues, pulls, seats, allowed), True)
+    if not (issue := next((i for i in issues if i["number"] == number), None)):
+        return None, None
+    stands = standing(read, issues)
+    return start_on(read, issue, None, issues, pulls, unrecorded(read, in_flight, read, issues, pulls, seats, allowed, stands), stands, given)
 
 
 def select(repo, allowed, limit):
@@ -400,7 +463,10 @@ def select(repo, allowed, limit):
     read = Reads(repo)
     issues, pulls, majors, seats = survey(read)
     shared = read.checks.copy()
-    busy = cache(lambda: unrecorded(read, in_flight, read, issues, pulls, seats, allowed))
+    stands = unrecorded(read, standing, read, issues)  # None: unknown, so nothing with app files starts.
+    busy = cache(lambda: unrecorded(read, in_flight, read, issues, pulls, seats, allowed, stands))
+    with open(os.environ.get("GITHUB_OUTPUT", os.devnull), "a") as out:  # `builder-restart` says it on the idea.
+        print("dropped=" + json.dumps([[n, own["run"], own["on"]["number"]] for n, own in (stands or {}).items() if own["dropped"]]), file=out)
     starts = os.environ.get("BUILDER_STARTS") == "on" and not any("factory:halt" in labels(i) for i in issues)
     # FIFO; an unblocker jumps the line but never gets an extra seat.
     for issue in sorted(issues, key=lambda i: (UNBLOCKER not in labels(i), i["created_at"], i["number"])):
@@ -408,7 +474,7 @@ def select(repo, allowed, limit):
         sha = majors.get(n)
         # Owner 2026-12-28 (ADR 0026): his own ideas go to the Mac builder, never to Copilot, whatever `starts` says. No seat.
         builder = "pull_request" not in issue and is_owner(issue["user"])
-        if sha == "expired" or builder and not starts or waiting(issue) or batched(read, issue, issues):
+        if sha == "expired" or (not starts if builder else waiting(issue)) or batched(read, issue, issues):
             continue
         if n in seats:
             if not sha or sha == "occupied":
@@ -423,9 +489,14 @@ def select(repo, allowed, limit):
         if grant:
             if not (type(n) is int and n > 0):
                 raise ValueError("invalid issue number")
-            why = "head" not in grant and held(read, issue, grant.get("plan"), busy(), builder)
-            if not why and builder and unrecorded(read, had_build, read, issue) is not False:
-                why = "it had a Mac build, or nobody can tell. The next one starts by hand"
+            if builder:
+                why, _ = unrecorded(read, start_on, read, issue, grant["plan"], issues, pulls, busy(), stands) or ("nobody can tell what is in its way", None)
+                if not why:
+                    own = stands.get(n)
+                    if unrecorded(read, had_build, read, issue, own["run"] if own and not own["opened"] else 0) is not False:
+                        why = "it had a Mac build, or nobody can tell. The next one starts by hand"
+            else:
+                why = "head" not in grant and held(read, issue, grant.get("plan"), busy())
             if why:
                 print(f"#{n} waits: {why}.")
                 continue

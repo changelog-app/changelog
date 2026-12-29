@@ -30,7 +30,7 @@ FIELDS = [("Stage", "SINGLE_SELECT", flow.STAGES), ("Kind", "SINGLE_SELECT", flo
           ("On TestFlight", "DATE", None), ("Until", "DATE", None), ("CI rounds", "NUMBER", None),
           ("Red rounds", "NUMBER", None), ("Mac minutes", "NUMBER", None), ("Lead time (h)", "NUMBER", None),
           ("TestFlight build", "TEXT", None), ("Shipped week", "ITERATION", None)]
-COLORS = {"Idea": "GRAY", "Design": "PINK", "Planned": "BLUE", "Building": "PURPLE", "In CI": "YELLOW",
+COLORS = {"Idea": "GRAY", "Design": "PINK", "Planned": "BLUE", "Building": "PURPLE", "Built, waiting": "PURPLE", "In CI": "YELLOW",
           "Fixing": "RED", "Merge queue": "ORANGE", "Shipped": "GREEN", "Shelved": "GRAY"}
 TERMINAL = {"Shipped", "Done, no PR", "Shelved"}
 # Option renames keep the option ID, so existing values follow.
@@ -116,9 +116,12 @@ def ensure_fields(pid):
             names = {RENAMED.get(o["name"], o["name"]) for o in have[name]["options"]}
             keep = [{"id": o["id"], "name": RENAMED.get(o["name"], o["name"]),
                      "color": COLORS.get(o["name"], "GRAY"), "description": ""} for o in have[name]["options"]]
-            add = [{"name": o, "color": COLORS.get(o, "GRAY"), "description": ""} for o in options if o not in names]
+            for i, o in enumerate(options):  # After the one before it: the board's columns follow this order.
+                if o not in names:
+                    at = next((k + 1 for k, old in enumerate(keep) if i and old["name"] == options[i - 1]), len(keep))
+                    keep.insert(at, {"name": o, "color": COLORS.get(o, "GRAY"), "description": ""})
             graphql("mutation($i:UpdateProjectV2FieldInput!){updateProjectV2Field(input:$i){clientMutationId}}",
-                    i={"fieldId": have[name]["id"], "singleSelectOptions": keep + add})
+                    i={"fieldId": have[name]["id"], "singleSelectOptions": keep})
             changed = True
     if changed:
         have = {f["name"]: f for f in graphql(FIELD_QUERY, p=pid)["node"]["fields"]["nodes"] if f}
@@ -139,7 +142,7 @@ def views(fields):
         {"name": "Needs my decision", "layout": "table", "filter": 'is:open label:"needs:decision"',
          "visible_fields": pick("Title", "Kind", "Stage", "Labels", "Filed"), "sort_by": [[fid["Filed"], "asc"]]},
         {"name": "In flight", "layout": "table",
-         "filter": 'kind:Idea is:open stage:Building,"In CI",Fixing,"Merge queue"',
+         "filter": 'kind:Idea is:open stage:Building,"Built, waiting","In CI",Fixing,"Merge queue"',
          "group_by": pick("Stage"), "visible_fields": pick("Title", "Build started", "PR opened", "CI rounds",
                                                            "Red rounds", "Mac minutes"),
          "sort_by": [[fid["Build started"], "asc"]]},
@@ -389,7 +392,7 @@ def sync(repo, now, cap, budget):
               for n in todo}
     prs = [n for n in set().union(*linked.values()) if known[n]["pr"]]
     # Not only with PRs: an idea has none while a Mac builds it.
-    snap = {"items": known, "events": {}, "runs": flow_fetch.builds(source.get, repo), "jobs": {}, "attempts": {}}
+    snap = {"items": known, "events": {}, "runs": flow_fetch.builds(source.get, repo), "jobs": {}, "attempts": {}, "pushed": flow_fetch.pushed(source.get, repo)}
     since = max(min((flow.ts(known[n]["created"]) for n in prs), default=now) - timedelta(hours=1),
                 now - timedelta(days=60))
     if prs:

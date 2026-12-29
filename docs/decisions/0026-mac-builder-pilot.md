@@ -16,6 +16,32 @@ made mergeable by one agent on a free Mac. Planning, review and release stay.
   no shared file, tests included ([owner 2026-12-27, from chat](https://github.com/changelog-app/changelog/pull/790#issuecomment-8135160214)). Tests, docs, picture lists, tour files
   don't count. A folder both plans name, a plan without an app source file, work that names no file yet → wait. On a conflict builder or Copilot
   solves it; he accepts an extra fix round now and then. Copilot's ideas keep the strict rule ([ADR 0013](0013-factory-watchdog.md)), next to a build too.
+- On top of an open PR (owner 2026-12-28, from chat): #835 opened 15:18, next idea shared more than two app files, waited 8 h for the merge. In the
+  seven builder PRs until then 71 of about 3,980 app lines changed after opening. So a build may start on another build's PR once `ci-core` passed there,
+  without a review, one level deep. Price he accepted: PR underneath thrown out → build on top wasted. `assignment.start_on` alone decides the base,
+  for the automatic choice, `start` and the Mac's second look. Rest decided by factory, "A" = PR underneath, "B" = build on top:
+
+  | Case | What happens |
+  |---|---|
+  | Nothing in B's way | From newest `main` |
+  | Only A in its way (shared files, `blocked_by` or both). A = builder's PR into `main`, `ci-core` green on newest version, no draft, stop label or stall note, idea not halted or rejected | B starts from A's newest commit, picked in `start`. Brief names A, has its diff, says: not your job |
+  | Two in the way. Or A red, still running, held, parked, halted, or itself on top of an unmerged PR. Or a blocker without such a PR | B waits. Started by hand: refused, blocker named. Before, a start by hand didn't look at `blocked_by` |
+  | A changes, merges or gets a label while B waits for its Mac or builds | B keeps its start commit, unless something else came in its way |
+  | A closed unmerged while B waits for its Mac | Mac refuses before it builds. B may start anew an hour later |
+  | B built, A open | Branch only, no PR: nobody can review or merge both mixed. Commit message holds PR text and `Stands on <branch of A>`. Board: "Built, waiting". B's changed files count as current work. Nothing starts on B |
+  | A merged, no conflict | One more run of B, Linux only: B's change as one commit on top of `main`, same scans, PR opens. Its round tests the result |
+  | A merged, conflict | Same run, PR opens as B was built. From there the usual conflict rules: Copilot merges `main`, or a fix run on the Mac |
+  | That run fails before it opens the PR | Again after an hour, five runs at most, then by hand. Failed in job `open` after a clean merge: start that job again, as for any build |
+  | B's idea stopped (`factory:parked` and the like), or A merged a day ago and B's PR still isn't open | B's files hold nobody back any more |
+  | B's PR was closed | Usual rules: had its build, next one by hand, from scratch |
+  | A closed unmerged, new PR from the same branch within an hour (#835 → #843: 4 s) | Nothing changes |
+  | A closed unmerged for over an hour | B dropped: one comment on its idea, planned again, may start anew. Old branch stays, unused |
+  | `factory:halt` on any issue or PR | No start, no opening by itself. `factory:halt` or `factory:rejected` on the idea itself: a start by hand stops too, now before the Mac |
+  | GitHub gives B no Mac | Started again as before, base picked anew |
+
+  The run that opens B's PR is a normal start: needs `MAC_BUILDER_STARTS` = `on` and an idea still ready (unedited, not parked), else by hand with the number.
+  Clean merge = one commit on `main` instead of a merge commit: PR shows only B's change, long commit message never reaches `main`. In a conflict it does.
+  Scans and refused paths read B's change only; A was scanned when it was pushed. No waiting job, no new secret, no new permission.
 - No concurrency group: there a newer waiting run pushes out an older one without a word. `start` and the Mac read GitHub's run list instead:
   of two in each other's way the one that started later stops and says why. A run waiting for a Mac counts (GitHub lists it as `queued`).
 - Natural limit: 5 Mac jobs at once on GitHub's Free plan ([limits](https://docs.github.com/en/actions/reference/limits)). Jobs over it wait: 2026-12-19 to 12-21, 101 of 478 waited
@@ -89,11 +115,12 @@ made mergeable by one agent on a free Mac. Planning, review and release stay.
 - Everything sent is public before the privacy scan. Mac holds public code, public issue text and
   synthetic data only; saved files are searched for the key first.
 - `push` (Linux): only main's code runs, patch is data. Privacy scan, gitleaks, then branch
-  `mac-builder/<issue>-<run>`. Workflow and factory files refused.
+  `mac-builder/<issue>-<run>`. Workflow and factory files refused. Build on top of a PR: no PR yet, see the table.
 - `.github/workflows` changed on `main` during a build → `push` first lets git merge the result with the newest `main`: one commit on top of
   it, in a conflict fix the merge of both. GitHub refuses it otherwise: without `workflows` permission a push may bring a workflow file only as
   some branch has it now. Conflict, or git itself changes a refused path → no push, the run names the files, result stays in the artifact.
-  No new permission. PR round tests the merged files. A fix without a merge changes no workflow on its branch → pushed as is.
+  No new permission. PR round tests the merged files. A fix without a merge changes no workflow on its branch → pushed as is. Build on top: same,
+  with the newest version of the branch underneath; once that is merged and gone, `main`.
 - Goal (owner 2026-12-27, from chat): "everything can be done on the cloud, without this laptop". Starting the first build: by hand, or by itself, next point.
 - Planned ideas that start by themselves (owner 2026-12-28, from chat): an open idea he filed starts on the Mac builder with his token once it
   is planned, has no open question and nothing stops it; oldest first. What the factory files for itself stays with Copilot. Price he
@@ -101,16 +128,17 @@ made mergeable by one agent on a free Mac. Planning, review and release stay.
   - His ideas never go to Copilot, switch on or off, build failed or not. So `factory:parked` means "waits on a concrete condition" again; before,
     his ideas carried it to keep Copilot away. It stops the first start by itself, not a build that began or its PR: there the PR's own labels count.
   - Same choice (`assignment.select`), same evidence, read again in `assign`, as for Copilot: unedited idea and plan, one receipt for a decision, no
-    `factory:parked`, `factory:rejected`, `needs:decision` or open design round, no open native `blocked_by`, never assigned to Copilot before. Also no
+    `factory:parked`, `factory:rejected`, `needs:decision` or open design round, no open native `blocked_by` but the idea it can start on top of, never assigned to Copilot before. Also no
     `factory:halt` on any open issue or PR. Overlap by the builder's rule above. Takes no Copilot seat. A plan without an app source file waits
     only while other app work runs, as before.
   - One build by itself per idea. Known from GitHub's run list, every page since the idea was filed: any run on `main` that names it ends that,
     however it ended. Failed = `failure`; `builder stuck`, out of time or credits = `success` without a PR; cancelled by him = `cancelled`; PR closed
     = has a run too. Next start by hand. List unreadable or over GitHub's 1,000 → no start.
-    Exception, decided by factory: a run its Linux job `start` refused (`failure`, job `build` skipped, first attempt) built nothing. It counts for an
-    hour only: other work got in between, and without the hour a refusal nobody foresaw would start run after run.
+    Exceptions, decided by factory: a run its Linux job `start` refused (`failure`, job `build` skipped, first attempt), or the same check on the Mac,
+    built nothing. It counts for an hour only: other work got in between, and without the hour a refusal nobody foresaw would start run after run.
+    A build on top of a PR gets one more run: to open its own, or anew once dropped. Up to five if they built nothing.
   - `builder-restart` starts it: the one job that starts ideas. Lost builds go first, nothing starts after a fix round in the same pass.
-    Right before: no halt, idea unchanged since `assign` read it (`updated_at`, and `blocked_by`, which doesn't move that), no start of it in the
+    Right before: no halt, idea unchanged since `assign` read it (`updated_at`, and how many issues block it, which doesn't move that), no start of it in the
     last hour, run list unchanged. From then on it is like a build he started: lost Mac → started again; a halt, a closed or edited idea
     doesn't end it, cancelling the run does.
 - Text: agent writes title and description (`pull-request.md`); code puts `Fixes #N` on top, `Part of #N` if a line starts with
@@ -130,7 +158,7 @@ made mergeable by one agent on a free Mac. Planning, review and release stay.
   has newer commits, or if it would now merge a newer `main`. The whole run started again after its branch or PR exists stops before it builds and names them;
   its PR still open → fix run, like a new start.
 - `start` (Linux, read-only, about a minute): all checks before a Mac is asked for, again on the Mac. Only an issue number is needed.
-  No `base` → newest `main`. Idea has an open PR from `mac-builder/<issue>-*` → this run fixes that one. Decided by factory
+  No `base` → newest `main`, or the PR it can stand on. Idea has an open PR from `mac-builder/<issue>-*` → this run fixes that one. Decided by factory
   (2026-12-28): no overlap check then, the PR counted as current work all along, whatever started next to it was checked against it (unless untouched for 24 h), and two open PRs could block each other's fix.
 - Fix run: base = PR's exact version. Agent gets plan and decisions as before, plus must-fix list, failed checks with error lines, owner's
   comments on the PR, the PR's diff, title and text. Review counts only from the bot's account, for exactly this version, with the

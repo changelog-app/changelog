@@ -2,6 +2,7 @@ from datetime import datetime, timedelta, timezone
 import json
 import os
 import re
+import tempfile
 import unittest
 from unittest.mock import patch
 
@@ -43,7 +44,7 @@ class Reads(dict):
         # Batch markers are read for every candidate; an issue without listed comments has none.
         if path == a.BUILDER_RUNS:
             return self.get(path, {"workflow_runs": []})
-        return self.get(path, []) if path.endswith("/comments?per_page=100") or "/runs?" in path else self[path]
+        return self.get(path, []) if path == a.BUILDS or path.endswith("/comments?per_page=100") or "/runs?" in path else self[path]
 
 
 def fixture(decision=False):
@@ -178,7 +179,7 @@ class AssignmentTests(unittest.TestCase):
     def test_major_launch_needs_fresh_bot_marker_and_never_repeats(self):
         pull = issue(8, "factory:major-pending") | {"user": {"id": 49699333, "login": "dependabot[bot]"},
                 "draft": False, "base": {"ref": "main", "repo": {"full_name": REPO}},
-                "head": {"sha": SHA, "repo": {"full_name": REPO}}}
+                "head": {"sha": SHA, "ref": "dependabot/pkg", "repo": {"full_name": REPO}}}
         rows = [comment(10, 1, f"<!-- factory-dependabot-major:v1:{SHA} -->", source=8)]
         read = Reads({"issues/8/comments?per_page=100": rows, "issues/8/timeline?per_page=100": []})
         self.assertEqual(a.major(read, pull), SHA)
@@ -284,7 +285,7 @@ class AssignmentTests(unittest.TestCase):
         mine = issue(20) | {"body": "", "updated_at": self.now}
         idle = (datetime.now(timezone.utc) - timedelta(hours=25)).isoformat()
         fork = {"head": {"ref": "fix/today", "repo": {"full_name": "outsider/changelog"}}}
-        built = {"user": {"login": "changelog-factory[bot]", "id": 368122559}, "base": {"repo": {"full_name": REPO}},
+        built = {"user": {"login": "changelog-factory[bot]", "id": 368122559}, "base": {"ref": "main", "repo": {"full_name": REPO}},
                  "head": {"ref": "mac-builder/1-900", "repo": {"full_name": REPO}}}  # The App opens the Mac builder's (ADR 0026).
         revert = built | {"head": {"ref": "fix/privacy-revert-1", "repo": {"full_name": REPO}}}
         self.enterContext(patch("scripts.factory.owner_identity.DEFAULT_LOGIN", OWNER["login"]))
@@ -306,7 +307,7 @@ class AssignmentTests(unittest.TestCase):
                 self.assertEqual(self.number(read), 2 if why else 1)
                 read.checks = {}
                 with patch.object(a, "Reads", return_value=read):
-                    self.assertEqual([a.builder_held(REPO, n, ALLOWED) for n in (1, 2)], [why, None])
+                    self.assertEqual([a.builder_base(REPO, n, ALLOWED)[0] for n in (1, 2)], [why, None])
 
     def test_a_fresh_pr_and_a_mac_build_count_with_the_files_their_plan_names(self):
         view, other = self.view, self.other
@@ -343,11 +344,11 @@ class AssignmentTests(unittest.TestCase):
         reserved["graph:1"] = {"timelineItems": {"nodes": []}, "closedByPullRequestsReferences": {"totalCount": 0, "nodes": []}}
         reserved.checks = {}
         with patch.object(a, "Reads", return_value=reserved):
-            self.assertEqual(a.builder_held(REPO, 1, allowed), "it is in progress already")
+            self.assertEqual(a.builder_base(REPO, 1, allowed)[0], "it is in progress already")
         read.checks = {}
         with patch.object(a, "Reads", return_value=read):
-            self.assertIsNone(a.builder_held(REPO, 3, allowed))
-            self.assertIsNone(a.builder_held(REPO, 999, allowed))
+            self.assertIsNone(a.builder_base(REPO, 3, allowed)[0])
+            self.assertIsNone(a.builder_base(REPO, 999, allowed)[0])
 
     def test_the_mac_builder_may_share_two_app_source_files_with_each_piece_of_current_work(self):
         # Owner 2026-12-28 (ADR 0026): two ideas at once. Copilot's ideas keep the strict rule.
@@ -359,7 +360,7 @@ class AssignmentTests(unittest.TestCase):
         def why(read, number=1, run=""):
             read.checks = {}
             with patch.object(a, "Reads", return_value=read), patch.dict(os.environ, GITHUB_RUN_ID=run):
-                return a.builder_held(REPO, number, allowed)
+                return a.builder_base(REPO, number, allowed)[0]
         for plan, files, waits in (
                 (two + rest, two + rest, None), (three, three, f"#10 changes {', '.join(sorted(three))} too"),
                 ([self.view, "Widgets/A.swift", "Widgets/B.swift"], ["Widgets/A.swift", self.view, "Widgets/B.swift"], "#10 changes"),
@@ -441,6 +442,151 @@ class AssignmentTests(unittest.TestCase):
         asked.assert_called_once_with("--paginate", "--slurp", f"repos/{REPO}/actions/workflows/mac-builder.yml/runs?branch=main&created="
                                       "%3E%3D2026-01-01T00:00:00Z&per_page=100")
 
+    def stack(self, *plans, checks=({},), built=(), change=None, blockers=(), **flight):
+        """Idea 1 next to the open pull request #10 of idea 2's build. `built`: (idea, run, message, files) of each pushed build. The pull
+        requests by branch are the open ones and `flight["past"]`."""
+        files = [self.view, self.other, "Shared/Side.swift"]
+        under = {"number": 10, "state": "open", "user": {"login": "changelog-factory[bot]", "id": 368122559}, "body": "Fixes #2", "labels": [], "assignees": [],
+                 "base": {"ref": "main", "repo": {"full_name": REPO}}, "head": {"ref": "mac-builder/2-900", "sha": SHA, "repo": {"full_name": REPO}},
+                 "updated_at": self.now, "merged_at": None, "closed_at": None, "draft": False} | (change or {})
+        past = flight.pop("past", ())
+        pulls = [under, *flight.pop("pulls", ())] if under["state"] == "open" else flight.pop("pulls", [])
+        read = self.queue(*(plans or (files, files)), pulls=pulls, files={10: files} | flight.pop("files", {}), **flight)
+        issues = read["issues?state=open&per_page=100"]
+        for item in issues:
+            item["user"] = OWNER
+        if blockers:
+            issues[0]["issue_dependencies_summary"] = {"blocked_by": len(blockers)}
+            read["issues/1/dependencies/blocked_by?per_page=100"] = [
+                {"html_url": f"https://github.com/{REPO}/issues/{n}", "state": "open"} for n in blockers] + [{"html_url": "x", "state": "closed"}]
+        for item in issues:
+            item["html_url"] = f"https://github.com/{REPO}/issues/{item['number']}"
+        read[f"commits/{SHA}/check-runs?check_name=ci-core"] = {"check_runs": [
+            {"id": n, "app": {"id": 15368}, "conclusion": "success"} | c for n, c in enumerate(checks, 1)]}
+        read[a.BUILDS] = [{"ref": f"refs/heads/mac-builder/{idea}-{run}", "object": {"sha": f"{run}"}} for idea, run, *_ in built]
+        for idea, run, message, changed in built:
+            read[f"commits/{run}"] = {"commit": {"message": message}, "files": [{"filename": f} for f in changed]}
+        for idea, run, *_ in built:
+            read[f"pulls?state=all&base=main&head=example:mac-builder/{idea}-{run}&per_page=100"] = []
+        for p in [under, *past, *(p for p in pulls if p is not under and "head" in p)]:
+            read.setdefault(f"pulls?state=all&base=main&head=example:{p['head']['ref']}&per_page=100", []).append(p)
+        read["pulls?state=all&base=main&head=example:mac-builder/2-901&per_page=100"] = []  # A branch that never had one.
+        read.checks = {}
+        return read
+
+    def base(self, read, number=1, given=""):
+        """(why it waits, the branch it starts on)"""
+        with patch.object(a, "Reads", return_value=read), patch("scripts.factory.owner_identity.DEFAULT_LOGIN", OWNER["login"]):
+            why, on = a.builder_base(REPO, number, ALLOWED, given)
+        return why, on and on["head"]["ref"]
+
+    on = "Title\n\nText.\n\nRefs #{}\nStands on mac-builder/{}"  # As `mac_builder.push` writes it.
+
+    def test_a_build_starts_on_the_open_pull_request_that_alone_is_in_its_way(self):
+        # Owner 2026-12-28 (ADR 0026): it may stand on a build's open pull request once `ci-core` has passed there, one level deep.
+        files, under, wait = [self.view, self.other, "Shared/Side.swift"], (None, "mac-builder/2-900"), "#10 changes"
+        self.assertEqual(self.base(self.stack()), under)
+        self.assertEqual(self.base(self.stack(files[:2], files)), (None, None))  # In nobody's way: from `main`.
+        self.assertEqual(self.base(self.stack([], files)), under)  # A plan without files waits for all app work: here for one.
+        fixing = {"id": 5, "status": "in_progress", "head_branch": "main", "display_title": "Mac builder pilot, idea 2, newest version",
+                  "run_started_at": "2026-12-28T02:00:00Z"}
+        self.assertEqual(self.base(self.stack(runs=[fixing])), under)
+        self.assertEqual(self.base(self.stack(files[:1], files, blockers=[2])), under)  # Only the link is in the way.
+        self.assertEqual(self.base(self.stack(blockers=[2])), under)
+        red = {"conclusion": "failure"}
+        self.assertEqual(self.base(self.stack(checks=[red, {}])), under)  # Run again and passed.
+        for why, options in (
+                ("ci-core failed", {"checks": [red]}), ("failed again", {"checks": [{}, red]}), ("still running", {"checks": [{"conclusion": None}]}),
+                ("no ci-core yet", {"checks": []}), ("another app's check of that name", {"checks": [{"app": {"id": 7}}]}),
+                ("a draft", {"change": {"draft": True}}), ("stalled", {"change": {"labels": [{"name": "factory:stalled"}]}}),
+                ("not a builder's", {"change": {"user": MEMBER, "head": {"ref": "fix/x", "sha": SHA, "repo": {"full_name": REPO}}}}),
+                ("two in the way", {"pulls": [self.flight | {"number": 11}], "files": {11: files}}),
+                ("the other one is another build", {"plans": [files] * 3, "runs": [fixing | {"display_title": "Mac builder pilot, idea 3"}]})):
+            with self.subTest(why):
+                got, on = self.base(self.stack(*options.pop("plans", ()), **options))
+                self.assertIsNone(on)
+                self.assertIn("changes", got)
+        for label in ("factory:halt", "factory:parked", "factory:rejected"):  # Such a pull request holds nobody back, but the link does.
+            self.assertIn("issues/2 blocks it", self.base(self.stack(blockers=[2], change={"labels": [{"name": label}]}))[0], label)
+        for blockers in ([2, 3], [3]):
+            self.assertIn(wait, self.base(self.stack(blockers=blockers))[0])
+        self.assertIn("issues/3 blocks it", self.base(self.stack(files[:1], files, blockers=[3]))[0])
+        # On the Mac, later: the same one, whatever its checks say by then, and when it holds nobody back any more.
+        old = (datetime.now(timezone.utc) - timedelta(hours=25)).isoformat()
+        for options in ({"checks": [red]}, {"change": {"labels": [{"name": "factory:halt"}]}}, {"change": {"labels": [{"name": "factory:parked"}]}},
+                        {"change": {"updated_at": old}}, {"files": {10: files[:2]}, "plans": (files[:2], files[:2])}):
+            self.assertEqual(self.base(self.stack(*options.pop("plans", ()), **options), given="mac-builder/2-900"), under, options)
+        self.assertIsNone(self.base(self.stack(pulls=[self.flight | {"number": 11}], files={11: files}), given="mac-builder/2-900")[1])
+        self.assertEqual(self.base(self.stack(change={"state": "closed", "merged_at": self.now})), (None, None))
+
+    def test_a_build_on_top_waits_for_the_merge_and_counts_as_current_work(self):
+        files, long_ago = [self.view, self.other, "Shared/Side.swift"], (datetime.now(timezone.utc) - timedelta(minutes=61)).isoformat()
+        built = (1, 950, self.on.format(1, "2-900"), files)
+        self.assertEqual(self.base(self.stack(built=[built])), ("it is built and waits for #10", None))
+        # Nothing stands on it: a third idea waits, for the files it really changed and not those its plan named.
+        third = {"built": [built], "change": {"labels": [{"name": "factory:parked"}]}}
+        self.assertEqual(self.base(self.stack(["App/Nothing.swift"], [], files, **third), 3), (f"#1 changes {', '.join(sorted(files))} too", None))
+        merged, shut = {"state": "closed", "merged_at": self.now, "closed_at": self.now}, {"state": "closed", "closed_at": self.now}
+        self.assertEqual(self.base(self.stack(built=[built], change=merged)), (None, "mac-builder/1-950"))
+        # Closed without a merge: #835 came back as #843 from the same branch. Later than an hour the build is dropped.
+        self.assertIn("waits for #10", self.base(self.stack(built=[built], change=shut))[0])
+        again = {"past": [{"number": 12, "state": "open", "merged_at": None, "closed_at": None, "head": {"ref": "mac-builder/2-900"}}]}
+        gone = shut | {"closed_at": long_ago}
+        self.assertIn("waits for #12", self.base(self.stack(built=[built], change=gone, **again))[0])
+        self.assertEqual(self.base(self.stack(built=[built], change=gone)), (None, None))
+        self.assertEqual(self.base(self.stack(["App/Nothing.swift"], [], files, built=[built], change=gone), 3), (None, None))
+        # It holds nobody back once its idea is stopped, or a day after the merge that it waited for. A start by hand still opens it.
+        third = {"built": [built], "change": merged}
+        self.assertIn("#1 changes", self.base(self.stack(files, [], files, **third), 3)[0])
+        read = self.stack(files, [], files, **third)
+        read["issues?state=open&per_page=100"][0]["labels"].append({"name": "factory:parked"})
+        self.assertEqual(self.base(read, 3), (None, None))
+        day = {"built": [built], "change": merged | {"merged_at": (datetime.now(timezone.utc) - timedelta(hours=25)).isoformat()}}
+        self.assertEqual([self.base(self.stack(files, [], files, **day), n) for n in (3, 1)], [(None, None), (None, "mac-builder/1-950")])
+        # Its own pull request is open, a commit came on top, or nobody ever opened the one it names: the usual rules.
+        own = {"number": 13, "user": {"login": OWNER["login"], "id": 49215128}, "body": "Fixes #1", "labels": [], "assignees": [], "head": {"ref": "mac-builder/1-950", "sha": "f" * 40, "repo": {"full_name": REPO}},
+               "base": {"ref": "main", "repo": {"full_name": REPO}}, "state": "open", "merged_at": None, "closed_at": None}
+        self.assertEqual(self.base(self.stack(built=[built], pulls=[own], files={13: files})), ("it is in progress already", None))
+        # Or was: opened in conflict, closed before a commit came on top. Then nothing waits, and it holds nobody back.
+        shut_own = {"built": [built], "change": merged, "past": [own | {"state": "closed", "closed_at": self.now}]}
+        self.assertEqual([self.base(self.stack(files, [], files, **shut_own), n) for n in (1, 3)], [(None, None)] * 2)
+        for message in ("fix: by hand\n\nRefs #1", self.on.format(1, "2-901")):
+            self.assertEqual(self.base(self.stack(built=[built[:2] + (message, files)])), (None, "mac-builder/2-900"))
+        # Opened by hand before that merge: #13 stands on #10, so nothing stands on #13. Untouched for a day, it holds nobody back.
+        own |= {"head": own["head"] | {"sha": SHA}}
+        for change, more, starts in (({}, {}, False), (merged, {}, True), ({}, {"updated_at": (datetime.now(timezone.utc) - timedelta(hours=25)).isoformat()}, None)):
+            why, on = self.base(self.stack(files, [], files, built=[built], pulls=[own | more], files={13: files, 10: ["docs/a.md"]}, change=change), 3)
+            self.assertEqual((bool(why), on), (starts is False, "mac-builder/1-950" if starts else None))
+
+        def chosen(*plans, runs=(), jobs=(), switch="on", first={}, **options):
+            read = self.stack(*plans, built=[built], **options)
+            read[a.BUILDER_PAST.format("2026-01-01")] = [
+                {"id": n, "status": "completed", "conclusion": end, "run_attempt": 1, "created_at": long_ago, "head_branch": "main",
+                 "display_title": "Mac builder pilot, idea 1, newest version"} for n, end in ((950, "success"), *runs)]
+            read[a.BUILDER_PAST.format("2026-01-01")][0] |= first
+            read.update({f"actions/runs/{n}/jobs": {"jobs": list(jobs)} for n, _ in runs})
+            with tempfile.TemporaryDirectory() as folder, patch.dict(os.environ, BUILDER_STARTS=switch, GITHUB_OUTPUT=f"{folder}/out"), \
+                    patch("scripts.factory.owner_identity.DEFAULT_LOGIN", OWNER["login"]):
+                got = self.number(read)
+                with open(f"{folder}/out") as out:
+                    return got, out.read()
+        none, drop = "dropped=[]\n", "dropped=[[1, 950, 10]]\n"
+        self.assertEqual(chosen(), (None, none))
+        self.assertEqual(chosen(change=merged), (1, none))  # One more run for it: that one opens its pull request.
+        self.assertEqual(chosen(change=merged, first={"status": "in_progress", "conclusion": None, "run_attempt": 2})[0], None)  # He started it again.
+        self.assertEqual(chosen(change=gone), (1, drop))  # Dropped: planned again.
+        self.assertEqual(chosen(change=gone, switch=""), (None, drop))
+        self.assertEqual(chosen(change=merged, past=shut_own["past"])[0], 2)  # It had its pull request: the next one by hand.
+        skipped = {"name": "build", "conclusion": "skipped"}
+        for tries, number in ((4, 1), (5, None)):  # Job `push` failed each time, an hour ago or more.
+            failed = [(n, "failure") for n in range(960, 960 + tries)]
+            self.assertEqual(chosen(runs=failed, jobs=[skipped, {"name": "push", "conclusion": "failure"}], change=merged)[0], number)
+        for end, jobs, number in (("success", (), 2), ("failure", [{"name": "build", "conclusion": "failure"}], 2),
+                                  ("failure", [skipped, {"name": "push", "conclusion": "skipped"}], 1),
+                                  ("failure", [{"name": "build", "conclusion": "failure", "steps": [
+                                      {"name": "Check again, read the plan", "conclusion": "failure"}]}], 1)):  # Refused on the Mac: nothing built.
+            self.assertEqual(chosen(runs=[(960, end)], jobs=jobs, change=merged)[0] or 2, number, (end, jobs))
+
     def test_one_idea_per_build_and_an_old_bundle_still_holds_its_idea(self):
         # Owner decision 2026-12-23: bundling ends (#346 closed by hand, #602 rewritten for #569). Ideas sharing a file
         # each get their own build, one after the other; #569, marked into live host #572, is not built twice.
@@ -476,7 +622,7 @@ class AssignmentTests(unittest.TestCase):
                  "labels": item["labels"] + [{"name": "factory:qa"}]}
         entries[1] = comment(12, 2, "<!-- factory-input:v2:%s:%s -->" % revision(item))
         read.update({"issues/1": item, "issues?state=open&per_page=100": [item], "pulls?state=open&per_page=100": [],
-                     a.BUILDER_RUNS: {"workflow_runs": []}, **{f"actions/runs/{n}": run for n, run in qa.RUNS.items()}})
+                     a.BUILDER_RUNS: {"workflow_runs": []}, a.BUILDS: [], **{f"actions/runs/{n}": run for n, run in qa.RUNS.items()}})
 
         def gh(args, **kw):
             if args[0] == "ruby":
@@ -508,7 +654,7 @@ class AssignmentTests(unittest.TestCase):
                     if s.get("id") == "verify")
         read, item, _ = fixture()
         read.update({"issues/1": item, "issues?state=open&per_page=100": [item], "pulls?state=open&per_page=100": [],
-                     a.BUILDER_RUNS: {"workflow_runs": []}})
+                     a.BUILDER_RUNS: {"workflow_runs": []}, a.BUILDS: []})
 
         def gh(args, **kw):
             if args[0] == "ruby":
@@ -538,7 +684,7 @@ class AssignmentTests(unittest.TestCase):
             item["user"], read[a.BUILDER_PAST.format("2026-01-01")] = OWNER, {"total_count": 0, "workflow_runs": []}
             with patch.dict(os.environ, BUILDER_STARTS="on"):
                 his = a.select(REPO, ALLOWED, 1)
-            self.assertEqual(verify(his), "build=1 2026-01-01\n")
+            self.assertEqual(verify(his), "build=1 2026-01-01 0\n")  # The last: how many issues block it.
             with self.assertRaises(ValueError):
                 verify({k: v for k, v in his.items() if k != "builder"})
             with patch.dict(os.environ, BUILDER_STARTS="on"):
@@ -565,7 +711,7 @@ class AssignmentTests(unittest.TestCase):
             read, item, entries = fixture(True)
             entries.append(comment(16, 6, RECEIPT))
             read.update({"issues/1": item, "issues?state=open&per_page=100": [item], "pulls?state=open&per_page=100": [],
-                         a.BUILDER_RUNS: {"workflow_runs": []}})
+                         a.BUILDER_RUNS: {"workflow_runs": []}, a.BUILDS: []})
             sensitive = a.select(REPO, ALLOWED, 1)
             self.assertTrue(verify(sensitive))
             for bad in ({"card": 12}, {"choice": "B"}, {"receipt": 12}, {"choice": "custom"}):

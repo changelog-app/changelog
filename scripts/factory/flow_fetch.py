@@ -236,6 +236,8 @@ def event_facts(row):
         if answer and not out["human"]:
             kind = ANSWER_KIND.search(body)
             out.update(answer=kind[1] if kind else "custom", answered=answer[2] if answer.re is RECEIPT else answer[1])
+        if not out["human"] and (dropped := re.search(r"<!-- factory-dropped:v1:(\d+) -->", body)):  # Controller job `builder-restart`.
+            out["dropped"] = int(dropped[1])
         agent = None if out["human"] else AGENT.search(body)
         if agent:
             out["agent"] = [agent[1], int(agent[2])]
@@ -324,6 +326,11 @@ def builds(get, repo):
     """The Mac builder's newest hundred runs, without reading every workflow."""
     rows = get(f"repos/{repo}/actions/workflows/{Path(BUILDER).name}/runs?per_page=100")["workflow_runs"]
     return {row["id"]: run_facts(row) for row in rows}
+
+
+def pushed(get, repo):
+    """The Mac builder's branches. A merge deletes its own."""
+    return [row["ref"].removeprefix("refs/heads/") for row in get(f"repos/{repo}/git/matching-refs/heads/mac-builder/")]
 
 
 def job_facts(row, timed=False):
@@ -469,4 +476,4 @@ def snapshot(source, start, now, deep=True):
     notes = annotations(source, failed) if deep else {}
     reruns = attempts(source, [r for r in ({**every, **ci}).values() if r["attempt"] > 1])
     return {"items": known, "events": events, "runs": {**every, **ci, **qa}, "jobs": job_rows,
-            "annotations": notes, "attempts": reruns}
+            "annotations": notes, "attempts": reruns, "pushed": pushed(source.get, source.repo)}

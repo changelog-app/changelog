@@ -18,12 +18,12 @@ on:
 
 permissions: {}
 # No concurrency group: a newer waiting run would push out an older one without a word. Any number may run (owner 2026-12-28);
-# `brief` stops a second run for one idea, and an idea that shares too many files with current work.
+# `brief` stops a second run for one idea, and an idea that shares too many files with current work, unless it can stand on it.
 
 jobs:
   start:
-    # A wrong start ends here, before it waits for a Mac. Finds the idea's own open pull request; the later jobs take its
-    # number, branch and commit from here, never from the Mac.
+    # A wrong start ends here, before it waits for a Mac. Finds the idea's own open pull request, or the one it can stand on; the
+    # later jobs take number, branch and commit from here, never from the Mac.
     if: github.ref == 'refs/heads/main' && github.actor_id == '49215128' && github.triggering_actor == 'kivarsha'
     runs-on: ubuntu-24.04
     timeout-minutes: 10
@@ -34,6 +34,10 @@ jobs:
       branch: ${{ steps.brief.outputs.branch }}
       wording: ${{ steps.brief.outputs.wording }}
       merge: ${{ steps.brief.outputs.merge }}
+      # The branch of the open pull request this build stands on: its own opens in a later run, once that one has merged.
+      under: ${{ steps.brief.outputs.under }}
+      # That later run: nothing for a Mac to do.
+      ready: ${{ steps.brief.outputs.ready }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -57,7 +61,7 @@ jobs:
     needs: start
     # The key and an agent with a shell on one Mac. The CLI strips the key from the agent's commands; no write token, no
     # other secret. Patch and notes go out every 10 minutes with the readings, logs and pictures at the end.
-    if: github.ref == 'refs/heads/main' && github.actor_id == '49215128' && github.triggering_actor == 'kivarsha'
+    if: needs.start.outputs.ready != 'true' && github.ref == 'refs/heads/main' && github.actor_id == '49215128' && github.triggering_actor == 'kivarsha'
     runs-on: xcode-27
     env:
       DEVELOPER_DIR: /Applications/Xcode_27.2.app/Contents/Developer
@@ -103,6 +107,7 @@ jobs:
           BASE: ${{ needs.start.outputs.base }}
           NUMBER: ${{ needs.start.outputs.number }}
           MERGE: ${{ needs.start.outputs.merge }}
+          UNDER: ${{ needs.start.outputs.under }}
           UNTIL: ${{ inputs.until }}
           RESUME: ${{ inputs.resume }}
           FACTORY_OWNER_LOGIN: ${{ vars.FACTORY_OWNER_LOGIN || 'kivarsha' }}
@@ -137,7 +142,7 @@ jobs:
 
   push:
     needs: [start, build]
-    if: needs.build.outputs.done == 'true' && github.ref == 'refs/heads/main' && github.actor_id == '49215128' && github.triggering_actor == 'kivarsha'
+    if: "!cancelled() && (needs.build.outputs.done == 'true' || needs.start.outputs.ready == 'true') && github.ref == 'refs/heads/main' && github.actor_id == '49215128' && github.triggering_actor == 'kivarsha'"
     runs-on: ubuntu-24.04
     environment: factory
     timeout-minutes: 15
@@ -154,6 +159,7 @@ jobs:
           ref: ${{ github.workflow_sha }}
           persist-credentials: false
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        if: needs.start.outputs.ready != 'true'
         with:
           name: mac-builder
           path: ${{ runner.temp }}/result
@@ -172,6 +178,8 @@ jobs:
           NUMBER: ${{ needs.start.outputs.number }}
           BRANCH: ${{ needs.start.outputs.branch }}
           MERGE: ${{ needs.start.outputs.merge }}
+          UNDER: ${{ needs.start.outputs.under }}
+          READY: ${{ needs.start.outputs.ready }}
           READ: ${{ needs.build.outputs.read }}
           RESULT: ${{ runner.temp }}/result
         run: python3 -I scripts/mac_builder.py push
@@ -180,7 +188,7 @@ jobs:
     needs: [start, push]
     # Owner 2026-12-28 (from chat): the builder opens its own pull requests with the factory App's key, here only and for
     # pull requests only. This token can't push code or merge; no job on a Mac and no agent gets it.
-    if: github.ref == 'refs/heads/main' && github.actor_id == '49215128' && github.triggering_actor == 'kivarsha'
+    if: "!cancelled() && needs.push.result == 'success' && needs.start.outputs.under == '' && github.ref == 'refs/heads/main' && github.actor_id == '49215128' && github.triggering_actor == 'kivarsha'"
     runs-on: ubuntu-24.04
     environment: factory-write
     timeout-minutes: 5

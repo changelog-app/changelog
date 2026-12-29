@@ -149,6 +149,12 @@ proof of enforcement.
   how many ideas a day. Worst case: someone who can file issues as him, or an idea he no longer wants, gets a build: up to 5 h of a Mac and 3,000 credits
   each, before anyone looks. Its PR still passes the same scans, review and checks. A deleted run counts as never built: the idea could start once more.
   To stop one: cancel its run, or close the idea before it starts. To stop all: `factory:halt`, or another value in the variable.
+  Same day, from chat: a build may start on another build's open PR before any review. New on the Mac: that PR's unreviewed code and title, public, from the
+  builder itself, scanned at its push, `ci-core` green. No secret or permission added. Base, branch and what it stands on come from Linux jobs
+  or main's code, never from the Mac. The build's own PR opens only after that merge. Its branch waits in between; text for the PR sits in the commit
+  message, scanned before the push, checked and scanned again before it opens. Someone with write access could push another commit there: without the
+  line `Stands on` no PR opens by itself, with it only their change since the parent commit is scanned again; review and checks see all of it.
+  Worst case: PR underneath thrown out, one build wasted. `builder-restart` comments once more per dropped build: fixed text plus numbers.
 - The deterministic QA tour uses DEBUG simulator hooks and a separate
   synthetic journal. It does not publish widget snapshots. The QA job checks
   that the Release executable contains no QA launch keys or probe.

@@ -61,7 +61,10 @@ the run each plan and review comment names; a design request names none, there
 the planner run that started with the idea counts. Project reads build runs,
 not their jobs (owner 2026-12-28, from chat: card stayed in Planned): idea
 Building from dispatch until the run is over, however it ends, then back until
-its PR is open. Mac minutes = PR and merge-queue runs.
+its PR is open. Exception (2026-12-28, ADR 0026): build pushed on top of another
+PR = own stage "Built, waiting" until its PR opens or the factory's comment says
+dropped. Known from branches `mac-builder/*` without a PR. Mac minutes = PR and
+merge-queue runs.
 
 Manual recovery is counted as incidents from evidence, not raw actions under
 a shared login (`flow.Incidents`).
