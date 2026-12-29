@@ -136,6 +136,7 @@ jobs:
     outputs:
       grant: ${{ steps.select.outputs.grant }}
       dropped: ${{ steps.select.outputs.dropped }}
+      waits: ${{ steps.select.outputs.waits }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with: {ref: main, persist-credentials: false, sparse-checkout: "/*\n!/docs/design/mockups/", sparse-checkout-cone-mode: false}
@@ -145,7 +146,7 @@ jobs:
           FACTORY_OWNER_LOGIN: ${{ vars.FACTORY_OWNER_LOGIN || 'kivarsha' }}
           ALLOWED_AUTHORS: ${{ vars.FACTORY_ALLOWED_AUTHORS || format('[{0}]', toJSON(vars.FACTORY_OWNER_LOGIN || 'kivarsha')) }}
           ASSIGN_LIMIT: ${{ vars.FACTORY_MAX_IN_FLIGHT || '3' }}
-          # Owner 2026-12-28 (from chat): only `on` lets his planned ideas start on the Mac builder by themselves.
+          # Owner 2026-12-28 (from chat): only `on` lets his planned ideas, and repairs of a red `main`, start on the Mac builder by themselves.
           BUILDER_STARTS: ${{ vars.MAC_BUILDER_STARTS }}
         run: python3 -m scripts.factory.assignment
 
@@ -285,8 +286,10 @@ jobs:
               if path == prefix:
                   if data["number"] != n or data["state"] != "open" or ("pull_request" in data) != (role == "major"):
                       raise ValueError("misbound candidate")
-                  if builder != (data["user"]["login"].lower() == os.environ["OWNER"].lower()):
-                      raise ValueError("his ideas go to the Mac builder, all others to Copilot")
+                  # The factory App's repair of a red `main` too (owner 2026-12-29). What makes it real: `assignment.failing`.
+                  repair = data["user"]["id"] == 368122559 and "<!-- factory-main-red:" in (data["body"] or "")
+                  if builder != (repair or data["user"]["login"].lower() == os.environ["OWNER"].lower()):
+                      raise ValueError("his ideas and repairs of `main` go to the Mac builder, all others to Copilot")
                   updated, blocked = data["updated_at"], (data.get("issue_dependencies_summary") or {}).get("blocked_by") or 0
               if path == f"pulls/{n}" and (data["number"] != n or data["head"]["sha"] != grant["head"]):
                   raise ValueError("misbound major head")
@@ -1289,6 +1292,7 @@ jobs:
           START_TOKEN: ${{ secrets.GH_AW_AGENT_TOKEN }}
           BUILD: ${{ needs.assign.outputs.build }}
           DROPPED: ${{ needs.assignment-plan.outputs.dropped }}
+          WAITS: ${{ needs.assignment-plan.outputs.waits }}
         run: |
           from datetime import datetime, timedelta, timezone
           from itertools import takewhile
@@ -1377,6 +1381,13 @@ jobs:
                   print(f"Build of #{idea} dropped. Said so on the idea.")
 
 
+          def tell(idea, key, why):
+              """A repair of a red `main` no Mac may start on (`assignment.failing`): once per reason, for a person."""
+              if (mark := f"<!-- factory-repair-waits:v1:{key} -->") not in said(idea):
+                  api(f"issues/{int(idea)}/comments", body={"body": f"No Mac starts on this by itself: {why}.\n\n{mark}"})
+                  print(f"#{idea} waits for a person. Said so on the idea.")
+
+
           def unchanged(idea, updated, blocked, runs):
               """Nobody edited, labeled, closed or commented on it since `assign` checked it. A new blocker moves no `updated_at`. Nor
               started it: `assignment.had_build` chooses no idea whose last start is less than an hour old."""
@@ -1391,6 +1402,8 @@ jobs:
                   return  # Any open halt, as for everything else that starts work on its own (autonomy.py).
               for build in json.loads(os.environ["DROPPED"] or "[]"):
                   drop(*build)
+              for idea in json.loads(os.environ["WAITS"] or "[]"):
+                  tell(*idea)
               for run in runs:
                   if run["actor"]["id"] == OWNER and (idea := TITLE.fullmatch(run["display_title"])):
                       ideas.setdefault(int(idea[1]), []).append(run)

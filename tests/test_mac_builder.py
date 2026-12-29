@@ -1004,6 +1004,17 @@ class MacBuilderTests(unittest.TestCase):
         mine = run(9, 722, 2)
         for others in ([], [run(8, 7), run(7, 6), run(6, 5)], [run(10, 722, 3)], [run(5, 722, 3)], [run(8, 722, status="completed")]):
             brief(runs=[mine, *others])  # 5: an old run started again.
+        # The App's repair of a red `main` (ADR 0026): never by its author alone. The proof itself: test_factory_assignment.
+        with self.assertRaisesRegex(SystemExit, "not trusted"):
+            brief(author=mac_builder.FACTORY_APP)
+        for answer in (("gone", ""), ("", "- build, App/A.swift:4: broken")):
+            with mock.patch("scripts.factory.assignment.failing", return_value=answer) as asked:
+                if answer[0]:
+                    with self.assertRaisesRegex(SystemExit, "#722 waits: the job that failed has passed"):
+                        brief(author=mac_builder.FACTORY_APP, labels=["factory:unblocker"])
+                else:
+                    self.assertIn("# What fails on `main`\n\n- build, App/A.swift:4: broken", brief(author=mac_builder.FACTORY_APP, labels=["factory:unblocker"])[0])
+                self.assertEqual(asked.call_args.args[2:], (frozenset(["me"]), "a" * 40, False))
         for others in ([run(8, 722)], [run(8, 722, 2)], [run(8, 722, status="queued"), run(7, 6)]):
             with self.assertRaisesRegex(SystemExit, "another run works on #722"):
                 brief(runs=[mine, *others])
@@ -1068,7 +1079,7 @@ class MacBuilderTests(unittest.TestCase):
                     "issues/8/timeline": [timeline], "pulls/8/comments": [inline], "pulls/8/reviews": [reviews], "pulls/8": live,
                     "actions/workflows/mac-builder.yml/runs": {"workflow_runs": runs},
                     "pulls/8/commits": [commits], "commits/main": {"sha": git("rev-parse", "main")}, "pulls": [[p | change for p in pulls]]}
-                env = {"GH_REPO": "o/r", "ISSUE": "722", "BASE": head if mac else "", "NUMBER": "8" if mac else "", "MAIN": "b" * 40, "MERGE": merge,
+                env = {"GH_REPO": "o/r", "ISSUE": "722", "BASE": head if mac else "", "NUMBER": "8" if mac else "", "MAIN": "b" * 40, "MERGE": merge, "ALLOWED_AUTHORS": '["me"]',
                        "UNTIL": "", "RESUME": "", "GITHUB_OUTPUT": str(root / "out"), "GIT_CONFIG_COUNT": "1",
                        "GIT_CONFIG_KEY_0": f"url.{root}/hub/.insteadOf", "GIT_CONFIG_VALUE_0": "https://github.com/"}
                 clock = [now]
@@ -1096,6 +1107,10 @@ class MacBuilderTests(unittest.TestCase):
             for part in ("older version", "a nit", "do this instead", "fake", "stranger", "/replan", "@copilot", "factory-review-fix", "exit code"):
                 self.assertNotIn(part, text)
             self.assertLess(text.index("Smaller button."), text.index("Bigger button."))
+            with mock.patch("scripts.factory.assignment.failing", return_value=("", "")) as asked:  # A fix round of a repair of `main`.
+                brief([start, *must], idea={"user": {"id": mac_builder.FACTORY_APP}, "body": "<!-- factory-main-red:v1:x -->"})
+            self.assertIs(asked.call_args.args[-1], True)
+            brief([start, *must])
             self.assertEqual((root / "out").read_text().splitlines(), [
                 f"base={head}", "number=8", "branch=mac-builder/722-1", "merge=", "under=", "ready=", f"wording={mac_builder.wording(pull)}",
                 f"read={now:%Y-%m-%dT%H:%M:%SZ}"])  # Before the first comment was read, not after the last.

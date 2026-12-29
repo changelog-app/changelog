@@ -99,6 +99,14 @@ def main_red(issue):
     return match[1], int(match[2])
 
 
+def red_idea(issue):
+    """The App filed this for a red `main`, whatever was edited since. The Mac builder's or nobody's, never Copilot's (ADR 0026);
+    `assignment.failing` decides if a Mac may start."""
+    return ("pull_request" not in issue and (issue.get("user") or {}).get("id") == APP_ID
+            and ("<!-- factory-main-red:" in (issue.get("body") or "")
+                 or UNBLOCKER in {label["name"] for label in issue["labels"]} and not verified(issue)))
+
+
 # Coordinator 2026-12-23: a Copilot PR merged with only `Part of #N` on a Copilot-assigned idea leaves the rest of the
 # plan with no builder (ADR 0013: never reassigned). One App follow-up idea carries it.
 FOLLOWUP_LABEL = "factory:followup"

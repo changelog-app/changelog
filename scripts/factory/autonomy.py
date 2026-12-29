@@ -188,6 +188,25 @@ def red_main(repo):
     return (*red, None) if red else None
 
 
+def newest(repo, jobs):
+    """{job: (its newest `main` CI run with a result, its row there, red)}. `red` is None when it failed for something `verdicts`
+    doesn't blame on the code, like signing: then an older compile error is over. Pushes and dispatches are listed apart: the
+    nightly build and the full suite run once or twice a day, behind dozens of pushes."""
+    root, found = f"repos/{repo}", {}
+    runs = [run for event in ("push", "workflow_dispatch") for run in api(
+        f"{root}/actions/workflows/ci.yml/runs?branch=main&event={event}&status=completed&per_page=30")["workflow_runs"]]
+    for run in sorted(runs, key=lambda run: run["id"], reverse=True):
+        if set(jobs) <= found.keys():
+            break
+        if (run["path"], run["head_branch"]) != (CI, "main") or not re.fullmatch(SHA, run["head_sha"]):
+            raise ValueError("Unexpected CI run")
+        rows = {job["name"]: job for job in api(f"{root}/actions/runs/{run['id']}/attempts/{run['run_attempt']}/jobs?per_page=100")["jobs"]
+                if job["name"] in jobs and job["name"] not in found and job["conclusion"] != "skipped"}
+        results = verdicts(root, run) if rows else {}
+        found |= {name: (run, job, results.get(name)) for name, job in rows.items() if name in results or job["conclusion"] == "failure"}
+    return found
+
+
 def open_red_main(repo):
     """Owner test-time plan A (coordinator 2026-12-19): a red `main` run opens one App-opened `factory:unblocker` fix
     idea (assignment takes it first) and one bot-log line. One open at a time; never twice for a SHA."""

@@ -645,11 +645,13 @@ only, verifier-checked shape, not evidence; read errors → no line). Same way,
 `python3 -m scripts.factory.shots NAME…` (#585: first green iPhone round
 without its four boards). Logged, never blocks: fixtures can be incomplete.
 Queue: FIFO; `factory:unblocker` jumps the line, no extra slot.
-Ideas the owner filed go to the Mac builder, never to Copilot (owner 2026-12-28, [ADR 0026](decisions/0026-mac-builder-pilot.md)): same queue and evidence, no
+Ideas the owner filed, and the App's repairs of a red `main` (owner 2026-12-29), go to the Mac builder, never to Copilot (owner 2026-12-28, [ADR 0026](decisions/0026-mac-builder-pilot.md)): same queue and evidence, no
 Copilot slot, only with variable `MAC_BUILDER_STARTS` = `on`, no open `factory:halt` and no earlier build (`assignment.had_build`). `assign` hands the number and
 `updated_at` to `builder-restart`, which starts it, or opens the PR of a build whose PR underneath has merged. `assignment.start_on` picks its base: newest `main`,
 or the one open builder PR in its way (`ready`: `ci-core` green, nothing stops it, one level). `standing` finds builds without a PR by their commit
-message, tells `builder-restart` which are dropped. The verifier refuses his idea for Copilot and anyone else's for the builder.
+message, tells `builder-restart` which are dropped. The verifier refuses these ideas for Copilot and all others for the builder. A repair starts only once
+`assignment.failing` proves it: App's own unedited text, plan, job still red on an error in an app or test file. `brief` asks it again. Else
+`builder-restart` says why on the idea, once per reason, and it waits for a person.
 No overlap (owner 2026-12-27, [ADR 0013](decisions/0013-factory-watchdog.md); `assignment.held`): plan names every file it
 changes, full path in backticks. First ready plain idea whose app paths (ci_paths `TRIGGERS`) miss all current work starts;
 none clear → nothing starts, log names each blocker (code can't see a file the plan forgot). Current work = open PR (its files plus its ideas' plans; local
@@ -1071,7 +1073,7 @@ upload or a lost Mac don't count),
 unseen; red only on a compile step, since findings open their own ideas; idea titled "CodeQL build (Xcode 26.6)", Xcode
 26.6 compat only); superseded never-started jobs and CI infra (`guardrail_report.infra`) don't count. Controller `autonomy` (main CI wake or sweep) opens one App `factory:unblocker` fix idea naming the commits
 since the newest run where those jobs passed (owner 2026-12-20; exact shape verified; one open at a
-time, never twice per SHA) + one bot-log line; assignment takes it first.
+time, never twice per SHA) + one bot-log line; assignment takes it first, for the Mac builder ([ADR 0026](decisions/0026-mac-builder-pilot.md)).
 Self-fix pilot (owner 2026-12-23, ADR 0024; paused until 2027-01-10, `selffix.PAUSE`): each sweep, `selffix.sweep` files one App `factory:self-fix` idea per
 signature: a code-bug traceback in a report-only script on 3+ failed `main` controller runs in 6 h, or one xcfail
 `path:line` red at the heads of 2+ PRs that never touched its file, diagnosis exhausted on one. One open at a time, no
