@@ -395,18 +395,21 @@ def compose(approved, shot, target):
 
 
 def builder_pictures(repo, ref):
-    """Artifact URLs of the Mac builder's runs that pushed to its branch `mac-builder/<idea>-<first run>`, newest first
-    (space-joined), or None. A run whose agent gave up is green too, with pictures of code nobody pushed."""
+    """{artifact URL: picture names} of the Mac builder's runs that pushed to its branch `mac-builder/<idea>-<first run>`,
+    newest first. A run whose agent gave up is green too, with pictures of code nobody pushed. No limit: some pictures
+    only the first build took (#843), and the largest artifact so far, 12 MB, downloads in 3 s (2026-12-28)."""
     idea, first = map(int, re.fullmatch(r"mac-builder/(\d+)-(\d+)", ref).groups())
-    urls = []
+    found = {}
     for row in api(f"repos/{repo}/actions/workflows/mac-builder.yml/runs?branch=main&per_page=100")["workflow_runs"]:
         run_id = int(row["id"])
         if (run_id >= first and re.search(rf"\bidea\W*0*{idea}\b", row["display_title"])
                 and any(job["name"] == "push" and job["conclusion"] == "success"
                         for job in api(f"repos/{repo}/actions/runs/{run_id}/jobs")["jobs"])):
-            urls += [f"https://github.com/{repo}/actions/runs/{run_id}/artifacts/{int(own['id'])}" for own in
-                     api(f"repos/{repo}/actions/runs/{run_id}/artifacts?name=mac-builder")["artifacts"] if not own["expired"]]
-    return " ".join(urls[:3]) or None
+            for own in api(f"repos/{repo}/actions/runs/{run_id}/artifacts?name=mac-builder")["artifacts"]:
+                if not own["expired"]:
+                    url = f"https://github.com/{repo}/actions/runs/{run_id}/artifacts/{int(own['id'])}"
+                    found[url] = set(filter(re.compile("[A-Za-z0-9-]+").fullmatch, artifact_pngs(url)))
+    return found
 
 
 def artifact_pngs(urls, wanted=None):
@@ -614,13 +617,13 @@ def collect():
     diffs, unreviewed = diff_sections(files, **(LAST_VIEW if last else {}))
     if last and any(map(sensitive, unreviewed)):  # Admission checked this; the file list was read again.
         raise ValueError("The last review can't see every sensitive file")
-    builder, names = ci_paths.built(pr), []
+    builder, pictures = ci_paths.built(pr), {}
     try:
         # One look, no 10-min poll (factory review 2026-12-18: 10 of 14 reviews spent >=10 min in collect). Design-
         # bound PRs are requested only after green CI, so their screenshots are here (fidelity below).
-        evidence = builder_pictures(repo, pr["head"]["ref"]) if builder else screenshot_status(repo, n, head)
-        names = [", ".join(sorted(filter(re.compile("[A-Za-z0-9-]+").fullmatch, artifact_pngs(url)))) or "none"
-                 for url in (evidence or "").split()] if builder else []
+        if builder:
+            pictures = builder_pictures(repo, pr["head"]["ref"])
+        evidence = " ".join(filter(pictures.get, pictures)) if builder else screenshot_status(repo, n, head)
     except GitHubOperationError:
         if builder:  # The review fails and is asked again: "none" has to mean that there is none.
             raise
@@ -632,7 +635,10 @@ def collect():
              "present; the factory links it under your verdict. A round captures light and dark only for the areas "
              "this diff touches and the pictures its plan maps; do not require others")
     if builder:  # Its round runs no screen test (ADR 0025).
-        shots = "taken by its Mac builder: " + ("; before a later fix: ".join(names) or "none")
+        newest, *older = pictures.values() or [set()]
+        shots = "taken by its Mac builder: " + (", ".join(sorted(newest)) or "none")
+        if older := set().union(*older) - newest:
+            shots += "; before a later fix: " + ", ".join(sorted(older))
     adds, dels = sum(f["additions"] for f in files), sum(f["deletions"] for f in files)
     # Coordinator 2026-12-21 (#541 built #528's sparse and long-gap states off the approved mockups).
     try:
@@ -748,7 +754,7 @@ def verify():
         url = os.environ.get("SCREENSHOTS_URL", "")
         if url:
             one = rf"https://github\.com/{re.escape(repo)}/actions/runs/[1-9]\d*/artifacts/[1-9]\d*"
-            if not re.fullmatch(rf"{one}(?: {one}){{0,2}}", url):
+            if not re.fullmatch(rf"{one}(?: {one})*", url):
                 raise ValueError("Invalid Quick Log screenshot artifact URL")
             pull(repo, n, head)
             run("api", "--method", "POST", f"repos/{repo}/issues/{n}/comments", "--input", "-",

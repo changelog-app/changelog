@@ -941,7 +941,7 @@ from GitHub → every area.
 GitHub's difference of the two versions, only files the PR touches, plus those of them `main` changed too, merged in or not. App code among them →
 the plan's areas too. `paths` hands the other pictures of that round to the review as artifact `quick-log-screenshots-earlier`; an owed picture it
 lacks → its area runs. Doubt → all touched areas.
-`ci_paths.built`: a PR the Mac builder made runs unit tests only; review gets the pictures of its builder's run (`review.builder_pictures`, ADR 0025).
+`ci_paths.built`: a PR the Mac builder made runs unit tests only; review gets the pictures of all its builder's runs, newest of each (`review.builder_pictures`, ADR 0025).
 `ci_paths.shares`: setup 16.2 min (+5 with the layout suites) + `minutes` ≤ 75 → all on `ci-ios-test`, else (main's full suite always) the longest
 areas go in turn to the job with less; the widget editor runs after the widget boards, in the same job, Lock Screen faces too.
 `ci-ios-test` adds unit tests and, but for a Mac builder's PR, `EveryRound`. Two of the suites draw every widget and Live Activity state (5 min):
