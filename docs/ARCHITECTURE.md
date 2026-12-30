@@ -191,7 +191,9 @@ provider JWT through `apns_token_cache` (`supabase/migrations/`).
 
 Today and Trends are the only tabs ([main screen](design/main-screen-addendum.md)). Today's gear opens Settings, its + the six-kind picker.
 Today is one lazy `List` (`TimelineScreen`): banner, diaper band, estimate and log strip are its
-first rows with fixed IDs, then day lines and entries.
+first row, then day lines and entries. `FirstScreenSpace` gives that row the list's visible height as minimum,
+so the buttons end above the tab bar; it follows the height only at the top of the list. Accessibility sizes keep separate
+rows without a minimum: one shared row squeezes the buttons.
 List gets only loaded days (`TimelineWindow`): today and 13 days before, then 14 more ending at
 the newest unloaded entry each time the oldest loaded day appears. Loaded days stay until relaunch
 or erase; nothing stored. Totals, estimate, Trends, widgets, sync and export read the whole log.

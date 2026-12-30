@@ -14,7 +14,10 @@ Top and halfway use the same synthetic log. The nursing example uses a separate 
 
 ## A. What moves
 
-The first day line shows where to scroll. The list never changes height during a drag.
+The first screen holds the summary, estimate and log buttons (owner 2026-12-29). Free space after the diaper pushes the
+estimate and the buttons to the bottom, right above the tab bar. Below them an 8 pt `surfaceRecessed` strip, the top edge of
+the first day, shows where to scroll. The free space scrolls away with the rest. The list never changes height during a drag.
+Mockups below the first screen still hold; the top frames predate the free space.
 Keep [Bands](flat-addendum.md) over [Pebble §§2–11](pebble-spec.md): same palettes, type, glyphs, insets and row heights.
 
 Keep Today/Tonight in the inline title. Leave the large Last feed banner unchanged.
@@ -81,9 +84,15 @@ Use one feedback area above the accessory or tabs ([Pebble §§11, 14–16](pebb
 Use native scrolling at all accessibility sizes ([Pebble §15](pebble-spec.md#15-accessibility), [#422 choice A](https://github.com/changelog-app/changelog/issues/422)).
 
 - Check the smallest supported iPhone in portrait at default text, including a 375 × 667 pt layout.
-  Fit the idle banner, diaper, estimate and four actions between the bars. Spend spare space before the first day.
+  Fit the idle banner, diaper, estimate and four actions between the bars. Spend spare space between diaper and estimate.
+  Taller content has no free space and scrolls: nothing is squeezed.
   On short screens keep the mini banner and joined strip. Use compact localized units if needed to fit elapsed time on one line.
   Never shrink type or targets. Let history start below the fold. Running bands may scroll.
+- Free space follows a message, notice, timer or another number of buttons with the banner's spring; none with Reduce Motion.
+  While scrolled it keeps its height, so the rows being read stay put. Accessibility sizes have no free space and no strip.
+  The newer-entries notice sits under the buttons, in the same row, so the first screen makes room for it.
+- At the top the first day title stays hidden, else it shows cut off beside the floating tab bar. VoiceOver keeps it.
+- At the top Stop waits half a second before it moves to the accessory: the free space clears it first.
 - At accessibility sizes, put failures first, then full-width log actions in slot order **above** the bands.
   While nursing, pin Stop nursing and Switch above tabs from the start. Stack when needed.
   Wrap all details, move times under titles and keep the AM/PM day lines. At AX5 while nursing,
