@@ -45,11 +45,14 @@ struct NextFeedAccessoryFace: View {
       history(running: running, feed: feed)
       ?? Row(glyph: .feed, value: .words("Not logged"), speech: "No feed logged")
     if running == nil, feed != nil, let estimate = content.snapshot?.nextFeedAround {
+      let passed = EstimateStage.hasPassed(estimate, now: now)
       return [
         history,
         Row(
-          glyph: .estimate, value: clock(estimate),
-          speech: "Estimated feed at \(estimate.formatted(clockFormat))"),
+          glyph: .estimate, value: passed ? .words("around now") : clock(estimate),
+          speech: passed
+            ? "Estimated feed around now"
+            : "Estimated feed at \(estimate.formatted(clockFormat))"),
       ]
     }
     return [history, status("No estimate")]

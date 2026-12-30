@@ -228,7 +228,7 @@ private struct CareHomeFace: View {
     let line = CareDayLine(
       now: now, family: family, palette: palette, marks: marks, running: start,
       side: timesOnly ? nil : snapshot?.runningFeedSide,
-      estimate: timesOnly ? nil : snapshot?.visibleEstimate(now: now),
+      estimate: timesOnly ? nil : snapshot?.estimateMarker(now: now),
       timesOnly: timesOnly, axisOnly: isEmpty, summary: lineSpeech(marks)
     )
     .widgetLayoutMark(.region, "day line")
@@ -260,7 +260,7 @@ private struct CareHomeFace: View {
           palette.estimateDash(for: contrast),
           style: StrokeStyle(lineWidth: 1.5, dash: Pebble.WidgetDayLine.estimateDash)
         ).frame(width: 14, height: 14).widgetLayoutMark(.obstacle, "estimate glyph")
-        let time = Text("around \(estimate, format: clockFormat)")
+        let time = Text(CareEstimateText.around(estimate, now: now, format: clockFormat))
           .fontWeight(.semibold).foregroundStyle(palette.textPrimary)
         Text("Next feed estimate: \(time)")
           .widgetLayoutMark(.text, "estimate time")
@@ -358,7 +358,7 @@ extension CareHomeFace {
   }
 
   private func estimateSpeech(_ date: Date) -> String {
-    "Next feed estimate: around \(clock(date))."
+    "Next feed estimate: \(CareEstimateText.around(date, now: now, format: clockFormat))."
   }
 
   private func totalsSpeech(_ totals: WidgetSnapshot.Totals) -> String {

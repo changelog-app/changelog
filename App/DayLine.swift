@@ -18,7 +18,7 @@ struct DayLine: View {
 
   var body: some View {
     let model = DayLineModel(window: day.window, entries: day.marks, runningIDs: runningIDs)
-    let estimateDate = model.estimate(estimate, isCurrent: day.isCurrent)
+    let marker = model.estimateMarker(estimate, isCurrent: day.isCurrent, now: now)
     let split =
       day.isTonight
       ? calendar.startOfDay(for: day.window.upperBound)
@@ -29,24 +29,24 @@ struct DayLine: View {
         VStack(spacing: 0) {
           plot(
             day.window.lowerBound..<split, label: day.isTonight ? "PM" : "AM",
-            estimateDate: estimateDate)
+            marker: marker)
           plot(
             split..<day.window.upperBound, label: day.isTonight ? "AM" : "PM",
-            estimateDate: estimateDate)
+            marker: marker)
         }
       } else {
-        plot(day.window, estimateDate: estimateDate)
+        plot(day.window, marker: marker)
       }
     }
     .privacySensitive()
     .accessibilityElement(children: .ignore)
     .accessibilityLabel(day.isTonight ? Text("Tonight") : Text("Day line, \(title)"))
-    .accessibilityValue(spokenSummary(lastFeed: model.lastFeed, estimate: estimateDate))
+    .accessibilityValue(spokenSummary(lastFeed: model.lastFeed, estimate: marker))
     .accessibilityIdentifier("timelineDayLine")
   }
 
   private func plot(
-    _ window: Range<Date>, label: LocalizedStringKey? = nil, estimateDate: Date?
+    _ window: Range<Date>, label: LocalizedStringKey? = nil, marker: EstimateMarker?
   ) -> some View {
     let model = DayLineModel(window: window, entries: day.marks, runningIDs: runningIDs)
     return HStack(spacing: 6) {
@@ -58,19 +58,23 @@ struct DayLine: View {
           .frame(width: Pebble.DayLine.rowLabelWidth, alignment: .leading)
       }
       DayLinePlot(
-        model: model, now: day.isCurrent ? now : nil, estimate: estimateDate,
+        model: model, now: day.isCurrent ? now : nil, marker: marker,
         runningStart: day.isCurrent ? runningStart : nil, selectedID: selectedID,
         folded: label != nil, onMark: onMark)
     }
   }
 
-  private func spokenSummary(lastFeed: Date?, estimate: Date?) -> String {
+  private func spokenSummary(lastFeed: Date?, estimate: EstimateMarker?) -> String {
     var value = summary
     if let lastFeed {
       value += " " + String(localized: "Last feed \(time(lastFeed)).")
     }
-    if let estimate {
-      value += " " + String(localized: "Next feed estimate: around \(time(estimate)).")
+    switch estimate {
+    case .time(let date):
+      value += " " + String(localized: "Next feed estimate: around \(time(date)).")
+    case .now:
+      value += " " + String(localized: "Next feed estimate: around now.")
+    case nil: break
     }
     return value
   }
@@ -83,7 +87,7 @@ struct DayLine: View {
 private struct DayLinePlot: View {
   let model: DayLineModel
   let now: Date?
-  let estimate: Date?
+  let marker: EstimateMarker?
   let runningStart: Date?
   let selectedID: UUID?
   let folded: Bool
@@ -268,14 +272,14 @@ private struct DayLinePlot: View {
         ellipseIn: CGRect(
           x: center.x - radius, y: center.y - radius, width: 2 * radius, height: 2 * radius))
     }
-    if let estimate, model.window.contains(estimate) {
+    let color = contrast == .increased ? palette.textSecondary : palette.dayLineEstimate
+    let dash: [CGFloat] = [2.6, 2]
+    if case .time(let estimate) = marker, model.window.contains(estimate) {
       let center = CGPoint(x: x(estimate, width: width), y: chipY(.feed))
-      let color = contrast == .increased ? palette.textSecondary : palette.dayLineEstimate
-      let dash: [CGFloat] = [2.6, 2]
       stroke(CGPoint(x: center.x, y: axis), center, color, 1.4, in: context, dash: dash)
-      let marker = circle(center, radius: (feedChip - 1.5) / 2)
-      context.fill(marker, with: .color(palette.background))
-      context.stroke(marker, with: .color(color), style: StrokeStyle(lineWidth: 1.5, dash: dash))
+      let chip = circle(center, radius: (feedChip - 1.5) / 2)
+      context.fill(chip, with: .color(palette.background))
+      context.stroke(chip, with: .color(color), style: StrokeStyle(lineWidth: 1.5, dash: dash))
     }
     if let now, model.window.contains(now) {
       let center = CGPoint(x: x(now, width: width), y: axis)
@@ -286,6 +290,11 @@ private struct DayLinePlot: View {
       context.fill(
         circle(center, radius: radius),
         with: .color(runningStart == nil ? palette.textPrimary : palette.runBar))
+      if marker == .now {
+        context.stroke(
+          circle(center, radius: (Pebble.DayLine.aroundNowRing - 1.5) / 2), with: .color(color),
+          style: StrokeStyle(lineWidth: 1.5, dash: dash))
+      }
     }
   }
 }

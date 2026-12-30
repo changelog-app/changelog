@@ -97,18 +97,19 @@ struct DayLineWindowTests {
     #expect(later == Array(clusters.dropFirst()))
   }
 
-  @Test func estimateRemainsVisibleAfterItsTimeButNotWhileNursing() throws {
+  @Test func estimateBecomesTheNowRingAtItsTimeButNotWhileNursing() throws {
     let bottle = CareEvent(date: now, kind: .bottle(amount: nil))
     let snapshot = WidgetSnapshot(
       summary: Summary(events: [bottle]), generatedAt: now, intervalMinutes: 180)
     let estimate = try #require(snapshot.nextFeedAround)
-    #expect(snapshot.visibleEstimate(now: now) == nil)
-    #expect(snapshot.visibleEstimate(now: estimate - 7200) == estimate)
-    #expect(snapshot.visibleEstimate(now: estimate + 43_200) == estimate)
-    #expect(snapshot.visibleEstimate(now: estimate + 43_201) == nil)
+    #expect(snapshot.estimateMarker(now: now) == nil)
+    #expect(snapshot.estimateMarker(now: estimate - 7200) == .time(estimate))
+    #expect(snapshot.estimateMarker(now: estimate - 1) == .time(estimate))
+    #expect(snapshot.estimateMarker(now: estimate) == .now)
+    #expect(snapshot.estimateMarker(now: estimate + 43_201) == .now)
     let data = Data(#"{"generatedAt":0,"nextFeedAround":30,"runningFeedStart":-60}"#.utf8)
     let running = try JSONDecoder().decode(WidgetSnapshot.self, from: data)
-    #expect(running.visibleEstimate(now: now) == nil)
+    #expect(running.estimateMarker(now: now) == nil)
   }
 
   @Test func heroUsesWholeMinutesAndDoesNotWrapAtMidnight() {

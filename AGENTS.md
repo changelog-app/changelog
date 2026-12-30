@@ -45,10 +45,11 @@ takes an idea's pictures. They go in a short test of the idea's own: own launch,
 own list, ≤4 min. List: new `area` with the idea's new files as `paths`; no new
 file → the screen's `area`, no `paths`.
 UI test → its area's `scripts/screenshot-sets/<area>.json` (`tests`, `minutes`,
-picture names; one picture-taking test per set). Screen file → `paths` of its
-own area, not of all that picture it (shared Today files: two). PR rounds run touched areas,
+picture names; one picture-taking test per set). Find controls by accessibility
+identifier; shared steps per screen: `QuickLogUITests/Screens.swift`. Screen file → `paths` of its
+own area, not of all that picture it. PR rounds run touched areas,
 after a passed round only those changed since (`ci_paths.since`), light + dark,
-one Mac (`ci_paths.shares`); Mac builder PRs unit tests only
+one Mac (`ci_paths.shares`), main's full suite too; Mac builder PRs unit tests only
 (`ci_paths.built`), its Mac only the idea's own UI test and the widget boards: old
 UI tests it adapts run first on `main` (ADR 0025); merge queue runs no iPhone job. Main full suite runs every area every 2 h, 12 h in drain mode
 (#79 comment 7925401172).

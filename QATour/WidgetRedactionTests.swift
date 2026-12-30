@@ -12,5 +12,10 @@ extension ShippedFlowsTests {
     redactedWidgetFaces(tour)
     try tour.finish()
     XCTAssertEqual(tour.failures, [])
+    // What was logged last must not show or speak either.
+    tour.launch("light", extra: boardArguments(.confirmations, mode: "light"))
+    let board = tour.element("quick-log-board-confirmations")
+    XCTAssertTrue(board.waitForExistence(timeout: 30))
+    try verifyQuickLogBoard(.confirmations, in: board)
   }
 }

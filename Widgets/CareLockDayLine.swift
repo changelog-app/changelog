@@ -5,7 +5,7 @@ struct CareLockDayLine: View {
   let now: Date
   let marks: [WidgetSnapshot.Mark]
   let running: Date?
-  let estimate: Date?
+  let estimate: EstimateMarker?
   let axisOnly: Bool
   let ticks: Bool
 
@@ -21,13 +21,14 @@ struct CareLockDayLine: View {
       ZStack {
         axis(width: width, y: middle, current: current)
         if !axisOnly {
+          if estimate == .now { aroundNow.position(x: current, y: middle) }
           let lanes = DayLineWindow.lanes(marks)
           lane(lanes.feeds, above: true, width: width, axis: middle)
           lane(lanes.diapers, above: false, width: width, axis: middle)
           if let running, running <= now {
             session(running, width: width, axis: middle, current: current)
           }
-          if let estimate, window.showsEstimate(estimate, running: running) {
+          if case .time(let estimate) = estimate {
             estimateMarker(at: width * window.fraction(for: estimate), axis: middle)
           }
         }
@@ -128,6 +129,14 @@ struct CareLockDayLine: View {
         .frame(width: radius * 2, height: radius * 2).widgetLayoutMark(.mark, "estimate")
         .position(x: position, y: center)
     }
+  }
+
+  private var aroundNow: some View {
+    Circle().strokeBorder(
+      .secondary, style: StrokeStyle(lineWidth: style.estimateWidth, dash: style.estimateDash)
+    )
+    .frame(width: style.aroundNowRing, height: style.aroundNowRing)
+    .widgetLayoutMark(.mark, "around now")
   }
 
   private func segment(from start: CGFloat, to end: CGFloat, at middle: CGFloat) -> Path {

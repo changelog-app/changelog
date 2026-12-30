@@ -101,7 +101,7 @@ Draw on the face with no tray, lane tint or shaded hours.
 6. **Estimate marker:**
    - A hollow circle (chip − 1.5) at `nextFeedAround` on the feed side, `surface` fill, 1.5 pt dashed [2.6, 2] `dayLineEstimate`, with a dashed stem.
    - Shown only if the estimate falls inside the window. Hidden while nursing.
-   - It never fills, never moves unless the estimate changes, and never changes colour (§1 principle 7). After its time passes it stays hollow; the text keeps "around".
+   - It never fills, never moves unless the estimate changes, and never changes colour (§1 principle 7). From its minute the marker and stem go; a dashed ring stands around the now dot, below the chips, and the text says "around now" ([around-now addendum](around-now-addendum.md)).
 7. **Now dot:**
    - Radius `max(3, chip × 0.18)`, 1.5 pt surface ring.
    - `textPrimary` when idle, `runBar` when a feed runs.
@@ -171,7 +171,7 @@ Draw on the face with no tray, lane tint or shaded hours.
    - **Diaper group:** starts at the midpoint. Same structure: "45m" and optional "ago", detail "Wet" when known.
 2. **Day line,** medium size.
 3. **Foot line,** 16 tall (`widgetDetail`, `textSecondary`):
-   - Idle: the dashed marker icon (14) + "Next feed estimate: **around 3:36 PM**" (time in Semibold `textPrimary`).
+   - Idle: the dashed marker icon (14) + "Next feed estimate: **around 3:36 PM**" (time in Semibold `textPrimary`). From that minute: "**around now**".
    - Running: `clock` 14 + "Started 2:29 PM".
    - Estimate off: empty.
 
@@ -396,7 +396,7 @@ Targets as §15: 7:1 for primary text and timers, 4.5:1 for other text, 3:1 for 
 - **Care times sections**, in order:
   - Feed: "Last feed, bottle, 120 milliliters, 2 hours 5 minutes ago." or "Nursing, left side, 12 minutes elapsed, started 2:29 PM."
   - Diaper: "Last diaper, wet, 45 minutes ago." (kind from `lastDiaperKind`, Q1)
-  - Estimate: "Next feed estimate: around 3:36 PM."
+  - Estimate: "Next feed estimate: around 3:36 PM.", from that minute "around now." Small says it on the day line.
   - Large: "Last 12 hours: 6 feeds, 300 milliliters by bottle, 5 wet, 3 dirty."
 - **Never read the hero string.** Spell durations. Don't announce every minute.
 - **Quick log:** read each button in slot order, not the last feed. "Start nursing"; "Stop nursing, 12 minutes"; "Log bottle", hint "Repeats the last amount and milk type. If there’s no previous bottle, opens Changelog."; "Log wet diaper"; "Log dirty diaper"; "Log pump", hint "Opens Changelog.". Hidden details use idle timer names with no time.

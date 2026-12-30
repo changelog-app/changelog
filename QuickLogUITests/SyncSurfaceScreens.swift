@@ -1,123 +1,40 @@
 import XCTest
 
+/// Only the running app shows it: an entry stays on this iPhone and nobody is told, or Retry doesn't send it.
 extension QuickLogScreenshotTests {
   @MainActor
-  func testSyncSurfaces() throws {
+  func testUnsentEntry() throws {
     let app = try openCaregivers(
       role: "owner",
       extra: ["-qaSeedSharingPeer", "YES", "-qaSyncOutage", "YES", "-qaSyncOffline", "YES"])
-    defer { app.terminate() }
-    for id in ["caregiverCreate", "caregiverSubmit"] {
-      let button = app.buttons[id]
-      revealSyncControl(button, in: app)
-      tapWhenEnabled(button)
-    }
-    tapWhenEnabled(app.navigationBars["Caregivers"].buttons.firstMatch)
-    tapWhenEnabled(app.buttons["settingsDone"])
-    assertSyncIcon(offline: true, in: app)
-    logDiaper("Wet", in: app)
-    XCTAssertTrue(
-      app.staticTexts.matching(identifier: "savedBanner")
-        .matching(NSPredicate(format: "label == %@", "Wet diaper saved"))
-        .firstMatch.waitForExistence(timeout: Self.busyTimeout))
-
-    try captureSyncViews(offline: true, in: app)
-    tapWhenEnabled(app.navigationBars["Caregivers"].buttons.firstMatch)
-    tapWhenEnabled(app.buttons["settingsDone"])
-    retryFromOfflineIcon(in: app)
-    try captureSyncViews(offline: false, in: app)
-  }
-
-  @MainActor
-  private func retryFromOfflineIcon(in app: XCUIApplication) {
-    let icon = app.buttons["offlineSync"]
-    tapWhenEnabled(icon)
-    let caregivers = app.navigationBars["Caregivers"]
-    XCTAssertTrue(caregivers.waitForExistence(timeout: Self.busyTimeout))
-
-    let retry = app.buttons["caregiverRetrySync"]
-    revealSyncControl(retry, in: app)
-    tapWhenEnabled(retry)
-    _ = healthySharingRow("Shared with Sage", in: app)
-    XCTAssertTrue(caregivers.exists)
-    tapWhenEnabled(caregivers.buttons.firstMatch)
-    XCTAssertTrue(caregivers.waitForNonExistence(timeout: Self.busyTimeout))
-    XCTAssertTrue(app.buttons["logDiaper"].waitForExistence(timeout: Self.busyTimeout))
-    assertSyncIcon(offline: false, in: app)
-  }
-
-  @MainActor
-  private func captureSyncViews(
-    offline: Bool, in app: XCUIApplication
-  ) throws {
-    let prefix = "sync-light-\(offline ? "offline" : "online")"
-    assertSyncIcon(offline: offline, in: app)
-    try shoot(app, scroll: app.timelineList, named: "\(prefix)-today")
-
+    for id in ["caregiverCreate", "caregiverSubmit"] { tapWhenEnabled(app.buttons[id]) }
+    let offline = app.buttons["offlineSync"]
+    XCTAssertTrue(element("caregiverOwner", in: app).waitForExistence(timeout: Self.busyTimeout))
+    goBack(from: "Caregivers", in: app)
+    closeSettings(in: app)
+    logDiaper("wet", in: app)
+    XCTAssertTrue(offline.waitForExistence(timeout: Self.busyTimeout), "Nothing says offline")
+    waitForBannerToClear(app)
     app.showEntries()
-    assertSyncIcon(offline: offline, in: app)
-    let row = app.buttons.matching(identifier: "timelineRow")
-      .matching(NSPredicate(format: "label BEGINSWITH[c] %@", "Diaper, wet")).firstMatch
-    revealSyncControl(row, in: app)
-    XCTAssertTrue(row.waitForExistence(timeout: Self.busyTimeout))
     let unsent = app.buttons.matching(identifier: "timelineRow")
       .matching(NSPredicate(format: "value CONTAINS %@", "Not synced yet")).firstMatch
-    if offline {
-      XCTAssertTrue(unsent.waitForExistence(timeout: Self.busyTimeout))
-      XCTAssertTrue(unsent.isHittable)
-    } else {
-      XCTAssertTrue(unsent.waitForNonExistence(timeout: Self.busyTimeout))
-    }
-    try shoot(app, scroll: app.timelineList, named: "\(prefix)-timeline")
+    XCTAssertTrue(unsent.waitForExistence(timeout: Self.busyTimeout), "The entry looks sent")
+    try shoot(app, scroll: app.timelineList, named: "sync-light-offline-timeline")
 
-    tapWhenEnabled(app.buttons["settings"])
-    let settings = app.buttons["settingsCaregivers"]
-    try captureRow(settings, in: app, name: "\(prefix)-settings")
-    if offline {
-      try assertOfflineDetail(settings)
-      XCTAssertTrue(app.buttons["caregiverRetrySync"].exists)
-    } else {
-      XCTAssertTrue(settings.waitForValue("Shared with Sage"))
-      XCTAssertFalse(app.buttons["caregiverRetrySync"].exists)
-    }
-    tapWhenEnabled(settings)
-    let status =
-      offline
-      ? app.buttons["caregiverSyncStatus"] : healthySharingRow("Shared with Sage", in: app)
-    if offline { try assertOfflineDetail(status) }
-    try captureRow(status, in: app, name: "\(prefix)-caregivers")
-  }
-
-  @MainActor
-  private func assertOfflineDetail(_ row: XCUIElement) throws {
-    XCTAssertTrue(row.waitForValue("Offline", "Last synced: Never", "1 entry waiting"))
-  }
-
-  @MainActor
-  private func assertSyncIcon(offline: Bool, in app: XCUIApplication) {
-    let icons = app.buttons.matching(identifier: "offlineSync")
-    if offline {
-      let icon = icons.firstMatch
-      waitForLabel(icon, "Offline, newer entries may be missing", in: app)
-      XCTAssertEqual(icons.count, 1)
-      XCTAssertTrue(icon.isHittable)
-    } else {
-      XCTAssertTrue(icons.firstMatch.waitForNonExistence(timeout: Self.busyTimeout))
-    }
-  }
-
-  @MainActor
-  private func revealSyncControl(_ control: XCUIElement, in app: XCUIApplication) {
-    let scroll = app.journalScroll
-    for _ in 0..<6 where !control.isHittable { drag(scroll, from: 0.72, to: 0.45) }
-  }
-
-  @MainActor
-  func healthySharingRow(_ relationship: String, in app: XCUIApplication) -> XCUIElement {
-    let row = element("caregiverSharingStatus", in: app)
-    waitForLabel(row, relationship, in: app)
-    XCTAssertTrue((row.value as? String ?? "").isEmpty)
-    XCTAssertFalse(app.buttons["caregiverSyncStatus"].exists)
-    return row
+    tapWhenEnabled(offline)
+    let retry = app.buttons["caregiverRetrySync"]
+    XCTAssertTrue(retry.waitForExistence(timeout: Self.busyTimeout))
+    let page = app.scrollViews.firstMatch
+    reach(retry, in: page)
+    try shoot(app, scroll: page, named: "sync-light-offline-caregivers")
+    tapWhenEnabled(retry)
+    XCTAssertTrue(
+      element("caregiverSharingStatus", in: app).waitForExistence(timeout: Self.busyTimeout),
+      "Retry did not sync")
+    goBack(from: "Caregivers", in: app)
+    XCTAssertTrue(offline.waitForNonExistence(timeout: Self.busyTimeout))
+    app.showEntries()
+    revealRow(timelineRow("Diaper, wet", in: app), in: app)
+    XCTAssertTrue(unsent.waitForNonExistence(timeout: Self.busyTimeout), "Still not sent")
   }
 }

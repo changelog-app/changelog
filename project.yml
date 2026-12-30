@@ -237,9 +237,7 @@ targets:
       - QuickLogUITests/HomeWidgetEvidence.swift
       - QuickLogUITests/JournalScroll.swift
       - QuickLogUITests/LogDrawers.swift
-      - QuickLogUITests/QuickLogBoardEvidence.swift
       - QuickLogUITests/RadialDrag.swift
-      - QuickLogUITests/SwitchLabelEvidence.swift
     dependencies:
       - target: Changelog
     settings:

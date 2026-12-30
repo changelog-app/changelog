@@ -31,16 +31,11 @@ struct EstimateBacktestTests {
   private func checkPrevious(
     _ starts: [Int], against point: Point, scenario: Scenario, index: Int
   ) {
-    let prior = LongGapReplayTests.previous(starts)
-    // Verified all 3,999 anchors against a04ba70. Pin #458's output at the
-    // only three anchors where #478 changed production from fallback to learned.
-    if scenario == .rotatingOmissions && [676, 679, 681].contains(index) {
-      #expect(prior.fallback)
-      #expect(prior.minutes == 180)
-    } else {
-      #expect(prior.fallback == point.fallback)
-      #expect(abs(prior.minutes - point.prediction) < 0.001)
-    }
+    // The frozen copy with today's period and minimum: all 3,999 anchors agree.
+    let prior = LongGapReplayTests.previous(
+      starts, windowHours: FeedEstimate.windowHours, feedsPerDay: 3)
+    #expect(prior.fallback == point.fallback, "\(scenario) \(index)")
+    #expect(abs(prior.minutes - point.prediction) < 0.001, "\(scenario) \(index)")
   }
 
   // Freeze: a131d73. Score at logged group starts against the next true group,

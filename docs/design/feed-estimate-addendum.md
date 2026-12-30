@@ -54,8 +54,9 @@ learned and long-gap sheets. The table specifies all other states in text.
 |---|---|
 | Learned, at least 3 matching gaps | Keep “Based on recent feeds.” First paragraph: “The typical gap was 2h 20min overall and 2h 5min for daytime starts.” Second: “The last feed started in the daytime, so we count the daytime median twice and the overall median once.” |
 | Learned, fewer than 3 matching gaps | First paragraph: “Only 2 gaps started in the evening.” Second: “We used the typical gap of 2h 20min across all 7 feeds.” Use actual counts and gaps. Omit the band comparison and strip marks. |
-| Learning, fewer than 6 groups | Show counted starts in order, with day labels across midnight. “Automatic needs at least 6 feeds in 48 hours to estimate a gap from recent feeds.” No median. |
+| Learning, too few groups | Show counted starts in order, with day labels across midnight. “Automatic needs at least 6 feeds in 72 hours to estimate a gap from recent feeds.” Name the number that applies (C). No median. |
 | Learning, long gaps | Show count, typical gap and the threshold for extra checks. Explain the first failed check from C. No learned interval. |
+| Time passed | Card: “around **now**”; half a gap later the second line is “No feed logged since 3:20 AM”. Sheet keeps the original time and adds “That time has passed.” Rules: [around-now addendum](around-now-addendum.md). |
 | Fixed | “Your setting adds 2h 30min to the last feed start.” Show start, interval and result only. |
 | No feed | Keep “Next feed estimate: after the first feed”. Sheet: “There’s no feed start to count from yet.” Show Automatic or the fixed interval. No example time or empty chart. |
 | Off | “Next feed estimate is off. Turn it on in Settings.” Tap opens Settings directly, focus on the toggle. |
@@ -66,7 +67,8 @@ learned and long-gap sheets. The table specifies all other states in text.
 Use one shared result (§16). Refresh card and sheet together on
 edits, sync, settings or clock changes. Use local times and actual durations.
 Keep full precision for calculation. Round only for display. Use “around”
-even when the time has passed. Card and hero: time only.
+even when the time has passed: “around now” on the card, original time in the hero.
+Card and hero: no date.
 Counted starts and start lines: show a date only outside today, without a year.
 Use “Dec 14 at 11:30 PM” on the start line. Speak “December 14 at 11:30 PM.”
 Use compact durations on the card and sheet: `30min`, `2h`, `2h 30min`.
@@ -74,9 +76,12 @@ Keep number and unit together. Speak hours and minutes in full.
 
 - Automatic counts bottle and finished nursing starts through now. Group
   starts less than 30 minutes from the group’s first. Count groups within
-  48 hours of the newest group’s first start, inclusive. Add any merge
+  72 hours of the newest group’s first start, inclusive. Add any merge
   explanation to paragraph one: “Two starts less than 30 minutes apart
   counted as one feed.”
+- Automatic needs three groups a day, at least 6: `max(6, ceil(3 × days))`, `days` from the
+  first counted group to the newest. Three full days need 9. Owner, 2026-12-29: a longer look-back
+  must not learn from a log with many missing feeds.
 - Learning adds the fallback to the latest **raw** start. Use the actual
   Automatic interval. Use the reason in paragraph one and the source in
   paragraph two. Say “your last fixed interval” only after an explicit pick.
@@ -92,7 +97,8 @@ Keep number and unit together. Speak hours and minutes in full.
   local band to each gap’s **start**: day 06:00–17:00, evening 17:00–21:00,
   overnight 21:00–06:00. End excluded. Name the band, even across midnight.
 - If overall median exceeds 1.5 times fallback, learning continues unless
-  all three checks pass. Show the first failure with actual counts or times:
+  all three checks pass. The first needs `max(10, ceil(5 × days))` groups.
+  Show the first failure with actual counts or times:
   “We counted 8 feeds. Long gaps need 10 for an estimate from recent feeds.”
   Or “Only 2 gaps started outside overnight hours. We need 3.”
   Or “Even outside overnight hours, the typical gap was above 4h 30min.”
@@ -116,7 +122,7 @@ daytime starts. The last feed started in the daytime, so we count the
 daytime median twice and the overall median once.”
 Offer individual durations in order after the learned summary.
 For learning, read the two explanation paragraphs:
-“Automatic needs at least 6 feeds in 48 hours to estimate a gap from recent feeds.
+“Automatic needs at least 6 feeds in 72 hours to estimate a gap from recent feeds.
 For now, it adds your last fixed interval of 2 hours 30 minutes to the latest feed start.”
 Keep Close and Estimate settings separate. Restore focus on dismissal.
 

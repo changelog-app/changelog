@@ -7,9 +7,9 @@ Use Core’s explanation unchanged ([Pebble](pebble-spec.md) §§10–11, 16).
 
 ## A. What counted?
 
-With fewer than 6 feeds, show one dot per counted start, oldest first.
+With fewer feeds than [Automatic needs](feed-estimate-addendum.md#c-which-numbers), show one dot per counted start, oldest first.
 Title: “Why 2h 30min?” Use the actual interval. In the recessed tray, show
-“4 feeds in 48 hours” with the actual count (“1 feed” for one).
+“4 feeds in 72 hours” with the actual count (“1 feed” for one).
 Space dots evenly: position shows order, not gap length. No median or progress target.
 
 <img src="mockups/estimate-fallbacks/sparse-light.png" width="190" alt="Four starts today, last fixed interval of 2h 30min"> <img src="mockups/estimate-fallbacks/sparse-night.png" width="190" alt="Same four starts at night">
@@ -23,8 +23,9 @@ Keep the merge explanation whenever Core groups starts. With no feeds, keep the 
 
 Under the tray ([Pebble](pebble-spec.md) §14):
 
-> Automatic needs at least 6 feeds in 48 hours to estimate a gap from recent feeds.
+> Automatic needs at least 6 feeds in 72 hours to estimate a gap from recent feeds.
 
+Name the number that applies: 6, up to 9 when the feeds span three days.
 Follow with exactly one line from the reported source. Substitute the actual duration.
 
 | Source | Second line |
@@ -41,16 +42,16 @@ For last fixed or unknown, use the interval alone: “Why 2h 30min?” or
 
 <img src="mockups/estimate-fallbacks/long-light.png" width="190" alt="Eight feeds, typical gap 5h, extra checks above 4h 30min"> <img src="mockups/estimate-fallbacks/long-night.png" width="190" alt="Long gaps with the default 3h at night">
 
-Keep “Feeds in 48 hours”, “Typical gap” and “Extra checks above” in that
-order. Use the actual count, median and cutoff. For the example:
+Keep “Feeds in 72 hours”, “Typical gap” and “Extra checks above” in that
+order. Use the actual count, median, cutoff and needed number (10 to 15). For the example:
 
 > The typical gap of 5h exceeds 4h 30min. We counted 8 feeds. Long gaps need 10 for an estimate from recent feeds.
 >
 > With fewer than 10 feeds, Automatic adds the default 3h to the latest feed start.
 
 Show only the [first failed check](feed-estimate-addendum.md#c-which-numbers).
-For either failure with 10 or more feeds, replace the count explanation
-with its approved reason. Use A’s “For now” sentence instead of “With fewer than 10 feeds”.
+For either failure with enough feeds, replace the count explanation
+with its approved reason. Use A’s “For now” sentence instead of “With fewer than …”.
 
 ## C. How does the strip read at larger sizes?
 

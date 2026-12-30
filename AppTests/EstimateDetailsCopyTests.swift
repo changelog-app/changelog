@@ -31,7 +31,7 @@ struct EstimateDetailsCopyTests {
     #expect(details.fallbackHeading(spoken: true).hasSuffix("30 minutes?"))
     #expect(
       details.learningReason(spoken: false)
-        == "Automatic needs at least 6 feeds in 48 hours to estimate a gap from recent feeds.")
+        == "Automatic needs at least 6 feeds in 72 hours to estimate a gap from recent feeds.")
     #expect(
       details.fallback(spoken: false)
         == "For now, it adds your last fixed interval of 2h\u{00a0}30min to the latest feed start.")
@@ -39,7 +39,7 @@ struct EstimateDetailsCopyTests {
     #expect(
       details.automaticParagraphs(spoken: false) == [
         """
-        Automatic needs at least 6 feeds in 48 hours to estimate a gap from recent feeds. \
+        Automatic needs at least 6 feeds in 72 hours to estimate a gap from recent feeds. \
         Two starts less than 30 minutes apart counted as one feed.
         """,
         "For now, it adds your last fixed interval of 2h\u{00a0}30min to the latest feed start.",
@@ -130,6 +130,15 @@ struct EstimateDetailsCopyTests {
         #expect(paragraphs.last?.contains("the fallback interval of 3") == true)
       }
     }
+  }
+
+  @Test func reasonsNameTheNumberThatApplies() {
+    let now = 72 * 60
+    let few = copy((0..<8).map { $0 * now / 7 }, now: now, minutes: 480)
+    #expect(few.learningReason(spoken: false).contains("at least 9 feeds in 72 hours"))
+    let long = copy((0..<14).map { $0 * now / 13 }, now: now)
+    #expect(long.learningReason(spoken: false).contains("Long gaps need 15"))
+    #expect(long.fallback(spoken: false).hasPrefix("With fewer than 15 feeds"))
   }
 
   @Test func startsOnlyUseDatePrefixesOutsideToday() throws {

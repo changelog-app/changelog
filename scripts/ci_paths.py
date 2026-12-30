@@ -6,7 +6,7 @@ areas: a PR round runs only the UI tests of the areas its paths touch (scripts/s
        touched. An edit in the UI tests runs the area whose tests use it; a helper of several areas gets one try, in the
        shortest, and main's full suite runs the rest (owner 2026-12-25: changed files only). What nobody claims runs
        Today, so a new screen never gets zero pictures. `built`: a Mac builder's pull request runs unit tests only.
-       `shares`: one Mac, two when one could run into the job's limit. Main full suite: every area.
+       `shares`: one Mac, two when one could run into the job's limit. Main full suite: every area, same rule.
 since: once a round of the pull request passed, the next ones test what changed since the last passed one, always with
        build, unit tests and EveryRound (owner 2026-12-27, ADR 0025). The screens its plan names count as changed when app
        code did. The passed round's other pictures come along for the review. Every doubt tests everything the pull request
@@ -350,7 +350,7 @@ def draws(paths):
 
 
 # Minutes: build, first launch and unit tests took 15.5 (median of 8 jobs, 2026-12-26), EveryRound 0.7, the LAYOUT suites
-# 5. One Mac up to LIMIT: slow ones took 1.5 times the plan, and ci.yml stops the job at 120. Every area is more (main: two).
+# 5. One Mac up to LIMIT: slow ones took 1.5 times the plan, and ci.yml stops the job at 120.
 EVERY, SETUP, SUITES, LIMIT = "EveryRound", 16.2, 5, 75
 
 
@@ -360,7 +360,7 @@ def shares(selected, sets=None, setup=SETUP):
     for own in (registry() if sets is None else sets).values():
         if own["area"] in selected and own["area"] != EVERY:
             minutes[own["area"]] = minutes.get(own["area"], 0) + own["minutes"]
-    groups = {}  # The editor follows the widget boards. The Lock Screen's stay with them: widgets alone take one Mac.
+    groups = {}  # The editor follows the widget faces: widgets alone take one Mac.
     for area in minutes:
         groups.setdefault("Widgets" if "Widget" in area else area, []).append(area)
 
@@ -388,6 +388,9 @@ def skip(paths):
 def main(mode):
     if mode != "skip":  # debounce, proof, latest: scripts/ci_flow.py, outside TRIGGERS.
         raise SystemExit(f"unknown mode {mode}")
+    if not os.environ.get("PR_NUMBER"):  # Main's full suite.
+        test, screens = shares(areas(None), setup=SETUP + SUITES)
+        return print(f"skip=false\ntest_areas={test}\nscreens_areas={screens}\nplanned=\nlayout=true")
     try:
         files = files_changed()
     except (KeyError, OSError, TypeError, ValueError, subprocess.SubprocessError) as error:

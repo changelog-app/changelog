@@ -25,7 +25,6 @@
       Group {
         switch composition {
         case "gallery": frame("gallery") { gallery }
-        case "placed": frame("placed") { placed }
         case "rows": frame("rows") { approvedRows }
         default: frame("probe") { rows.padding(.top, 40) }
         }
@@ -66,22 +65,6 @@
       Color(
         .sRGB, red: Double(hex >> 16) / 255, green: Double(hex >> 8 & 255) / 255,
         blue: Double(hex & 255) / 255)
-    }
-
-    private var placed: some View {
-      let clock = now.formatted(.dateTime.hour().minute()).split(whereSeparator: \.isWhitespace)
-      return VStack(spacing: 0) {
-        Text(now, format: .dateTime.weekday(.wide).month(.wide).day())
-          .font(.system(size: 21, weight: .semibold))
-        Text(clock.first ?? "")
-          .font(.system(size: 126, weight: .bold))
-          .padding(.bottom, 16)
-        HStack(spacing: 24) {
-          careTimes
-          estimate(id: "placed-estimate", content: idle)
-        }
-      }
-      .padding(.top, 86)
     }
 
     private var gallery: some View {

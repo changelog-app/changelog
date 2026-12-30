@@ -56,9 +56,12 @@ struct EstimateDetailsSheet: View {
         .font(.system(.title, design: .rounded).bold())
         .accessibilityAddTraits(.isHeader)
         .accessibilityFocused($headingFocused)
+      if copy.stage != .upcoming {
+        Text("That time has passed.")
+      }
       if let anchor = evidence.anchor, let spoken = copy.anchorSentence {
         let label = anchor == evidence.latestStart ? Text("Start") : Text("Group start")
-        if let interval = evidence.interval ?? intervalFromPreference {
+        if let interval = evidence.gap {
           let visual = Text("\(label): \(copy.clock(anchor)) + \(EstimateDuration.text(interval))")
           sentence(visual, spoken: Text(spoken))
             .foregroundStyle(palette.textSecondary)
@@ -68,10 +71,6 @@ struct EstimateDetailsSheet: View {
     .monospacedDigit()
     .multilineTextAlignment(.center)
     .frame(maxWidth: .infinity)
-  }
-
-  private var intervalFromPreference: TimeInterval? {
-    (evidence.fixedMinutes ?? evidence.fallbackMinutes).map { Double($0) * 60 }
   }
 
   private var learnedDetails: some View {

@@ -118,6 +118,7 @@ struct TrendsTabs<Item: Hashable>: View {
         }
         .buttonStyle(.plain)
         .accessibilityAddTraits(active ? .isSelected : [])
+        .accessibilityIdentifier("trendsTab.\(item)")
         if spread, !stacked, item != items.last { Spacer(minLength: 4) }
       }
     }

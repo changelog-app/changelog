@@ -63,7 +63,7 @@ struct SummaryEstimateTests {
   @Test func lateCorrectionMatchesCleanReplayAcrossDeliveries() {
     let clean = bottles([0, 150, 300, 450, 600, 750, 765])
     var events = clean
-    events[2] = CareEvent(date: minute(-3000), kind: .bottle(amount: nil))
+    events[2] = CareEvent(date: minute(-4000), kind: .bottle(amount: nil))
     checkAutomatic(events, now: minute(800), expected: .around(minute(945)), basis: .learning)
     let edit = CareEvent(
       date: minute(790),
@@ -83,13 +83,14 @@ struct SummaryEstimateTests {
   }
 
   @Test func groupsBeforeCuttingInclusiveWindowAtNewestGroupNotNow() {
-    let recent = bottles([2280, 2430, 2580, 2730, 2880, 2890])
+    // Eight groups over more than 2.6 days: only the ninth, at the edge, makes three a day.
+    let recent = bottles([470, 3420, 3570, 3720, 3870, 4020, 4170, 4320, 4330])
     checkAutomatic(
-      bottles([0]) + recent, now: minute(3000), expected: .around(minute(3030)), basis: .learned)
+      bottles([0]) + recent, now: minute(4440), expected: .around(minute(4470)), basis: .learned)
     let outside = CareEvent(date: minute(0).addingTimeInterval(-1), kind: .bottle(amount: nil))
     for first in [[outside], [outside] + bottles([0])] {
       checkAutomatic(
-        first + recent, now: minute(3000), expected: .around(minute(3070)), basis: .learning)
+        first + recent, now: minute(4440), expected: .around(minute(4510)), basis: .learning)
     }
   }
 

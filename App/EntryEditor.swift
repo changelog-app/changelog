@@ -193,6 +193,7 @@ extension EntryEditor {
           .contentShape(Rectangle())
         }
         .accessibilityAddTraits(draft.diaper == kind ? .isSelected : [])
+        .accessibilityIdentifier("entryDiaperKind.\(kind.rawValue)")
       }
     }
   }

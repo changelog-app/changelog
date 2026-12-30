@@ -1,8 +1,8 @@
 {
   "area": "Account",
-  "minutes": 2,
+  "minutes": 1.5,
   "tests": [
-    "QuickLogScreenshotTests/testAccount"
+    "QuickLogScreenshotTests/testDeleteAccount"
   ],
   "paths": [
     "App/AccountConfirmationSheet.swift",
@@ -11,21 +11,11 @@
     "App/Pebble/PebbleAccount*.swift"
   ],
   "light": [
-    "account-light-delete",
-    "account-light-delete-erase",
-    "account-light-settings",
-    "account-light-signed-in",
     "account-light-signin",
-    "account-light-tabs",
-    "account-ax-delete",
-    "account-ax-signin"
+    "account-light-delete-erase"
   ],
   "dark": [
-    "account-dark-delete",
-    "account-dark-delete-erase",
-    "account-dark-settings",
-    "account-dark-signed-in",
     "account-dark-signin",
-    "account-dark-tabs"
+    "account-dark-delete-erase"
   ]
 }

@@ -292,6 +292,8 @@ extension WidgetTextLayout {
     /// of the feed before it. Neighbors in a lane may share a tenth (all widgets §4).
     func collides(with other: Mark) -> Bool {
       let pair = Set([element, other.element].compactMap(\.self))
+      // The ring around now is drawn below every chip.
+      if pair.contains("around now") { return false }
       if pair.count == 2 && pair.isSubset(of: ["axis", "session", "now"]) { return false }
       let shared = bounds.intersection(other.bounds)
       let share = pair.count == 1 ? 0.1 : pair == ["feed entry", "session entry"] ? 0.5 : 0

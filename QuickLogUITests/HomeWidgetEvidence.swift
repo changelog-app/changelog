@@ -35,7 +35,6 @@ extension XCTestCase {
 
   func lockLabels(_ composition: String) -> [(String, String)] {
     let idle = LockEstimateFixture.ahead.spokenLabel
-    if composition == "placed" { return [("placed-estimate", idle)] }
     if composition == "probe" { return LockEstimateFixture.rowsLabels }
     let prefix = "Next feed estimate. "
     if composition == "rows" {
@@ -61,7 +60,7 @@ extension XCTestCase {
       ("gallery-estimate", idle),
       ("gallery-detail", idle),
       ("ahead", prefix + "Last feed 1 hour 48 minutes ago. Estimated feed at 12:58 PM."),
-      ("past", prefix + "Last feed 3 hours 15 minutes ago. Estimated feed at 5:10 PM."),
+      ("past", prefix + "Last feed 3 hours 15 minutes ago. Estimated feed around now."),
       ("running", LockEstimateFixture.running.spokenLabel),
       ("none", LockEstimateFixture.none.spokenLabel),
       ("first-use", LockEstimateFixture.firstUse.spokenLabel),

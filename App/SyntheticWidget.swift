@@ -3,9 +3,11 @@
   import Foundation
 
   enum SyntheticWidget: String {
-    case idle, running, right, dense, long, heroLong, lateEstimate, careLong
+    case idle, running, right, dense, long, lateEstimate, careLong
 
-    func snapshot(now: Date, practice: Bool = false) -> WidgetSnapshot {
+    func snapshot(
+      now: Date, practice: Bool = false, intervalMinutes: Int = 180
+    ) -> WidgetSnapshot {
       func ago(_ minutes: Int) -> Date { now - TimeInterval(minutes * 60) }
       func bottle(_ minutes: Int, _ amount: Double) -> CareEvent {
         CareEvent(
@@ -18,7 +20,7 @@
 
       // Five feeds and five diapers in 12 hours, one of each before. Mixed counts as wet and dirty.
       var events = [
-        bottle(790, 90), bottle(390, 90), bottle(self == .heroLong ? 141 : 125, 120),
+        bottle(790, 90), bottle(390, 90), bottle(125, 120),
         CareEvent(date: ago(810), kind: .diaper(.dirty)),
         CareEvent(date: ago(690), kind: .diaper(.wet)),
         CareEvent(date: ago(505), kind: .diaper(.mixed)),
@@ -28,7 +30,7 @@
       ]
       events += nursing(645, .left) + nursing(530, .right) + nursing(260, .left)
       switch self {
-      case .idle, .heroLong: break
+      case .idle: break
       case .lateEstimate: events.append(bottle(10, 120))
       case .long:
         events = [bottle(1565, 90), CareEvent(date: ago(1565), kind: .diaper(.wet))]
@@ -46,7 +48,7 @@
         }
       }
       return WidgetSnapshot(
-        summary: Summary(events: events), generatedAt: now, intervalMinutes: 180,
+        summary: Summary(events: events), generatedAt: now, intervalMinutes: intervalMinutes,
         practice: practice)
     }
   }

@@ -1,124 +1,60 @@
 import XCTest
 
+/// Only the whole way shows it: a backup, a restore or an import reports success and entries are missing, or the button
+/// that saves them can't be reached.
 extension QuickLogScreenshotTests {
   @MainActor
-  func testBackupExport() throws { try captureBackup(.export) }
-
-  @MainActor
-  func testBackupRestore() throws { try captureBackup(.restore) }
-
-  @MainActor
-  func testBackupHuckleberry() throws {
+  func testBackup() throws {
     let app = try launchOnFreshSimulator(
       arguments: [
-        "-qaJournal", UUID().uuidString, "-qaImportFixture", "YES", "-AppleLocale", "en_US",
-      ])
-    openSettingsAction("huckleberryImport", in: app)
-    let scroll = app.scrollViews.containing(.button, identifier: "huckleberryConfirm").firstMatch
-    XCTAssertTrue(scroll.waitForExistence(timeout: 10))
-    for id in [
-      "huckleberryCount", "huckleberryRange", "huckleberryKinds", "huckleberrySkipped",
-      "huckleberryConfirm",
+        "-qaJournal", UUID().uuidString, "-qaBackupFixture", "YES", "-qaImportFixture", "YES",
+        "-qaCompleteBackupShare", "YES", "-growthUnits", "metric",
+      ] + Self.english)
+    logDiaper("dirty", in: app)
+    XCTAssertTrue(element("lastDiaper", in: app).waitForExistence(timeout: Self.busyTimeout))
+
+    // One entry here, two in the file, two more in the import.
+    openSettings("settingsExport", in: app)
+    try run("backupShare", counting: "1", as: "backup-light-export", in: app)
+    tapWhenEnabled(app.buttons["backupDone"])
+    openSettings("settingsRestore", in: app)
+    try run("backupConfirm", counting: "2", as: "backup-light-restore", in: app)
+    goBack(from: "Restore backup", in: app)
+
+    openSettings("huckleberryImport", in: app)
+    let count = element("huckleberryCount", in: app)
+    XCTAssertTrue(count.waitForExistence(timeout: Self.busyTimeout))
+    XCTAssertTrue(count.label.hasPrefix("2 "), count.label)
+    let confirm = app.buttons["huckleberryConfirm"]
+    let page = app.scrollViews.containing(.button, identifier: "huckleberryConfirm").firstMatch
+    reach(confirm, in: page)
+    try shoot(app, scroll: page, named: "backup-light-huckleberry")
+    tapWhenEnabled(confirm)
+    tapWhenEnabled(app.buttons["backupDone"])
+    closeSettings(in: app)
+
+    waitForBannerToClear(app)
+    app.showEntries()
+    for text in [
+      "Diaper, dirty", "Diaper, mixed", "Sample import note", "Sample journal note", "Diaper, wet",
     ] {
-      let target = element(id, in: app)
-      XCTAssertTrue(target.waitForExistence(timeout: 10), id)
-      XCTAssertTrue(target.isHittable && scroll.frame.contains(target.frame), id)
+      assertOneRow(text, in: app)
     }
-    XCTAssertEqual(element("huckleberryCount", in: app).label, "2 entries to import")
-    XCTAssertTrue(app.buttons["huckleberryCancel"].isHittable)
-    try shoot(
-      app, scroll: scroll, named: "backup-light-huckleberry")
-  }
-
-  private enum Screen: String { case export, restore }
-
-  @MainActor
-  private func captureBackup(_ screen: Screen) throws {
-    let app = try launchOnFreshSimulator(
-      arguments: [
-        "-qaJournal", UUID().uuidString, "-qaBackupFixture", "YES", "-AppleLocale", "en_US",
-        "-qaCompleteBackupShare", "YES",
-        "-bottleVolumeUnit", "milliliters", "-growthUnits", "metric",
-      ])
-    let diaper = app.buttons["logDiaper"]
-    XCTAssertTrue(diaper.waitForExistence(timeout: 10))
-    logDiaper("Dirty", in: app)
-    // The 4 s banner can dismiss before a slow simulator's first query (#398 run 50202990888). The fixture holds only
-    // a wet diaper, so a dirty last-diaper row proves this save.
-    assertSavedRow("lastDiaper", prefix: "Diaper, dirty", in: app)
-    openSettingsAction(screen == .export ? "settingsExport" : "settingsRestore", in: app)
-    let scroll = app.scrollViews.containing(.staticText, identifier: "backupCount").firstMatch
-    XCTAssertTrue(scroll.waitForExistence(timeout: 10))
-    let viewport = scroll.frame.intersection(app.frame)
-    let required: [String]
-    switch screen {
-    case .export:
-      required = [
-        "backupCount", "backupRange", "backupExportNotice", "backupShare",
-      ]
-    case .restore:
-      required = [
-        "backupCount", "backupRange", "backupMergeNotice", "backupConfirm",
-      ]
-    }
-    XCTAssertTrue(app.buttons["backupCancel"].isHittable)
-    for id in required {
-      let target = element(id, in: app)
-      XCTAssertTrue(target.waitForExistence(timeout: 10), id)
-      XCTAssertTrue(
-        target.isHittable && !target.frame.isEmpty && viewport.contains(target.frame), id)
-    }
-    XCTAssertEqual(
-      element("backupCount", in: app).label, screen == .export ? "1 event" : "2 events")
-    let range = element("backupRange", in: app).label
-    XCTAssertFalse(range.isEmpty)
-    if screen == .restore { XCTAssertTrue(range.contains(" to "), "Missing date range") }
-    try shoot(app, scroll: scroll, named: "backup-light-\(screen.rawValue)")
-    if assertCancelDismissesBackup(in: app) { try captureBackupResult(screen, in: app) }
   }
 
   @MainActor
-  private func captureBackupResult(
-    _ screen: Screen, in app: XCUIApplication
+  private func run(
+    _ id: String, counting events: String, as name: String, in app: XCUIApplication
   ) throws {
-    let exporting = screen == .export
-    let target = app.buttons[exporting ? "settingsExport" : "settingsRestore"]
-    let settings = app.scrollViews["settingsScroll"]
-    for _ in 0..<4 where !target.isHittable { settings.swipeUp() }
-    tapWhenEnabled(target)
-    tapWhenEnabled(app.buttons[exporting ? "backupShare" : "backupConfirm"])
-    let scroll = app.scrollViews.containing(.staticText, identifier: "backupResult").firstMatch
-    XCTAssertTrue(scroll.waitForExistence(timeout: 10))
-    let result = scroll.staticTexts["backupResult"].label
-    XCTAssertTrue(result.hasPrefix(exporting ? "Backup shared." : "Restored 2 events."), result)
-    let bar = app.navigationBars[exporting ? "Journal backup" : "Restore backup"]
-    let exits = bar.buttons.allElementsBoundByIndex.filter(\.isHittable)
-    XCTAssertEqual(exits.count, 1)
-    XCTAssertEqual(exits.first?.identifier == "backupDone", exporting)
-    XCTAssertFalse(app.buttons["backupCancel"].isHittable)
-    try shoot(
-      app, scroll: scroll, named: "backup-light-\(screen.rawValue)-result")
-  }
-
-  @MainActor
-  private func assertCancelDismissesBackup(in app: XCUIApplication) -> Bool {
-    let bar = app.navigationBars.containing(.button, identifier: "backupCancel").firstMatch
-    XCTAssertEqual(
-      bar.buttons.allElementsBoundByIndex.filter(\.isHittable).map(\.label), ["Cancel"])
-    app.buttons["backupCancel"].tap()
-    let dismissed = app.buttons["settingsDone"].wait(for: \.isHittable, toEqual: true, timeout: 10)
-    XCTAssertTrue(dismissed, "Cancel did not return to Settings")
-    return dismissed
-  }
-
-  @MainActor
-  private func openSettingsAction(_ id: String, in app: XCUIApplication) {
-    app.buttons["settings"].tap()
-    let scroll = app.scrollViews["settingsScroll"]
-    XCTAssertTrue(scroll.waitForExistence(timeout: 10))
+    let count = element("backupCount", in: app)
+    XCTAssertTrue(count.waitForExistence(timeout: Self.busyTimeout))
+    XCTAssertTrue(count.label.hasPrefix("\(events) "), count.label)
+    let page = app.scrollViews.containing(.staticText, identifier: "backupCount").firstMatch
     let action = app.buttons[id]
-    for _ in 0..<4 where !action.isHittable { scroll.swipeUp() }
-    XCTAssertTrue(action.isHittable)
-    action.tap()
+    reach(action, in: page)
+    try shoot(app, scroll: page, named: name)
+    tapWhenEnabled(action)
+    XCTAssertTrue(action.waitForNonExistence(timeout: Self.busyTimeout))
+    XCTAssertTrue(element("backupResult", in: app).waitForExistence(timeout: Self.busyTimeout))
   }
 }

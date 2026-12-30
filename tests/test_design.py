@@ -918,15 +918,15 @@ class RenderTests(unittest.TestCase):
                 found.append(name)
         self.assertEqual(found, [], "Font binaries must not be committed (ADR 0020).")
 
-    def test_baseline_takes_the_newest_green_main_run_with_every_screenshot_artifact(self):
+    def test_baseline_takes_the_newest_green_main_run_with_all_its_screenshots(self):
         from scripts.design import baseline
 
         def artifact(n, run, branch="main", expired=False):
             return {"id": n, "expired": expired, "workflow_run": {"id": run, "head_branch": branch}}
         lists = {"quick-log-screenshots": [artifact(1, 905, "feat/x"), artifact(2, 904), artifact(3, 903), artifact(4, 902)],
-                 "quick-log-screenshots-screens": [artifact(5, 904), artifact(6, 903, expired=True), artifact(7, 902),
+                 "quick-log-screenshots-screens": [artifact(5, 904), artifact(7, 902),
                                                    artifact(8, 905, "feat/x")]}
-        runs = {904: "failure", 902: "success"}
+        runs = {904: "failure", 903: "success", 902: "success"}  # 903: one Mac, one artifact (ADR 0025).
 
         def gh(path, raw=False):
             if m := re.fullmatch(r"repos/x/y/actions/artifacts\?name=([a-z-]+)&per_page=50", path):
@@ -937,7 +937,12 @@ class RenderTests(unittest.TestCase):
 
         with patch.object(baseline, "gh", side_effect=gh):
             run, ids = baseline.newest("x/y")
-        self.assertEqual((run["id"], ids), (902, {"quick-log-screenshots": 4, "quick-log-screenshots-screens": 7}))
+            self.assertEqual((run["id"], ids), (903, {"quick-log-screenshots": 3}))
+            runs[903] = "failure"
+            run, ids = baseline.newest("x/y")
+            self.assertEqual((run["id"], ids), (902, {"quick-log-screenshots": 4, "quick-log-screenshots-screens": 7}))
+            lists["quick-log-screenshots"][-1]["expired"] = True
+            self.assertEqual(baseline.newest("x/y"), (None, None))
         self.assertIn("/docs/design/mockups/baseline/", subprocess.run(
             ["git", "check-ignore", "-v", "docs/design/mockups/baseline/SOURCE.json"], cwd=ROOT,
             capture_output=True, text=True).stdout)
