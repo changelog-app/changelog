@@ -4,8 +4,8 @@ Rows: issues and PRs whose stage inputs changed since the last successful sync r
 plus their linked ideas, PRs and batch partners (same-repository closing references and `Part of` lines, both ways), plus
 every open idea and PR: what one waits for changes with the others. Current state only: no Project scan, no CI history or
 cost reads; Mac builds of the last weeks, jobs only of open ideas' builds that aren't over or failed and of open PRs' tests
-that go on, CI runs only for open PRs. Writes Stage, Kind, dates and "Right now"; the daily full run keeps CI rounds, Mac
-minutes and TestFlight. Rows over LIMIT wait for the daily full run."""
+that go on or failed for `github-actions[bot]`, CI runs only for open PRs. Writes Stage, Kind, dates and "Right now"; the
+daily full run keeps CI rounds, Mac minutes and TestFlight. Rows over LIMIT wait for the daily full run."""
 
 from datetime import timedelta
 import json
@@ -170,7 +170,9 @@ def update(repo, now, budget):
             snap["runs"].update(ci_runs(source, known[n]))
     f = flow.Flow(snap, now)
     snap["jobs"].update(flow_fetch.jobs(source, [r for n in ideas for r in f.builds.get(n, []) if r["conclusion"] in (None, "failure")]
-                                        + [r for n in need for r in f.ci_runs.get(n, []) if r["status"] != "completed"]))
+                                        + [r for n in need for r in f.ci_runs.get(n, []) if r["status"] != "completed"
+                                           # Red without a job? Only a run GitHub started for a bot's push can be.
+                                           or (r["conclusion"], r["trigger"]) == ("failure", "github-actions[bot]")]))
     current = board_rows(project["id"], known, rows)
     rows = [n for n in rows if current.get(n, {}) is not None]
     new = ps.add_items(project["id"], {n: known[n]["node"] for n in rows if n not in current})

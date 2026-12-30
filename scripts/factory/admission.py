@@ -1103,6 +1103,15 @@ def settle(sleep=time.sleep, clock=time.monotonic):
         sleep(SETTLE_POLL)
 
 
+def gone(n):
+    """#902 merged 3 s before its check failed and turned the job red (run 52691297623): a pull request that merged or
+    closed meanwhile needs none. Unreadable → not gone, the error stands."""
+    try:
+        return api(f"pulls/{n}")["state"] == "closed"
+    except errors:
+        return False
+
+
 def main():
     global repo, owner, name, allowed, issue_token
     repo = os.environ["GH_REPO"]
@@ -1123,6 +1132,8 @@ def main():
         try:
             reason = reconcile(n)
         except errors:
+            if gone(n):
+                continue
             skipped.append(str(n))
             reason = "merge_error"
         if reason:

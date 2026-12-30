@@ -232,6 +232,16 @@ class UpdateTests(unittest.TestCase):
         self.assertEqual(line(runner_name="Mac", started_at="2026-12-23T14:20:00Z"), "Being tested on a Mac")
         self.assertEqual(line(labels=["ubuntu-24.04"], runner_name="Linux"), "Being tested")
 
+    def test_a_red_run_without_a_job_never_reads_as_failed_tests(self):
+        # #909: the run GitHub starts for the builder's own push ends red without a job.
+        bot = {"triggering_actor": {"login": "github-actions[bot]", "type": "Bot"}}
+        job = {"id": 1, "name": "ci-core", "labels": ["ubuntu-24.04"], "created_at": "2026-12-23T14:10:00Z", "conclusion": "failure"}
+        for jobs, stage, now in (([], "O_In CI", "Waits for its tests to start"), ([job], "O_Fixing", "Tests failed, the factory checks what's next")):
+            source = Source({10: issue(10), 20: issue(20, pr=True)}, {20: pull(20) | {"head": {"ref": "mac-builder/10-900"}}},
+                            [ci_run(1, "mac-builder/10-900") | bot], jobs=jobs)
+            out, _, _ = self.run_update(source, {10: "2026-12-23T14:30:00Z"}, {20: [10]}, {10: [20]})
+            self.assertEqual((dict(out["NEW20"])["Stage"], dict(out["NEW10"])["Right now"]), (stage, now))
+
     def test_ci_change_updates_the_pr_its_batch_ideas_and_their_other_prs(self):
         # Batch PR 20 (open, red) closes ideas 10 and 11; idea 11 also has merged PR 21 (partial delivery).
         issues = {10: issue(10, labels=["plan:posted"], assignees=["Copilot"]), 11: issue(11, assignees=["Copilot"]),

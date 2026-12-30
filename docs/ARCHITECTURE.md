@@ -745,8 +745,9 @@ Held red (coordinator retro 2026-12-19): failed shards stopped outside their tes
 runner, simulator host annotation) = infra; failed only in iOS tests at #414's costliest sites = flake. Coordinator
 2026-12-22: job cap hit after tests passed (no test's last attempt failed, ≥1 passed; #549, #553) = infra; shard
 fast-failed on its sibling follows the sibling (#552). Held →
-`stop` re-runs failed jobs once per head, repair starts no round, not a red round. Infra still red → open or append
-the `factory:ci-infra` issue; flake still red → normal round. Shared (coordinator 2026-12-23; #552, #553 stalled on
+`stop` re-runs failed jobs once per head, repair starts no round, not a red round. Run without any job (builder's
+push, #909) = no round here, on board or dashboard; head whose last started run passed never stalls. Infra still red →
+open or append the `factory:ci-infra` issue; flake still red → normal round. Shared (coordinator 2026-12-23; #552, #553 stalled on
 `main`'s failure): every titled failing test of the PR run also failed in the red `main` run an open verified fix
 idea (`factory:unblocker`) tracks → held, no re-run (same merge commit), one PR note; once that idea closes as
 completed, admission updates the branch once (`update-branch`, expected head) so CI tests the fixed `main`.

@@ -104,6 +104,12 @@ def eligible(pr, repo, allowed):
             (pr["user"]["id"] in {198982749, 49699333} or author(pr)["login"] in allowed))
 
 
+def jobless(request, run):
+    """GitHub starts no job for a push made with a workflow's own token: that run ends red and empty beside the real one
+    (#909 2026-12-30: run 52763452961, then 52763491871) and says nothing about the code."""
+    return request("GET", f"actions/runs/{run['id']}/attempts/{run['run_attempt']}/jobs?per_page=1")["total_count"] == 0
+
+
 def unacquired(request, run):
     """Each non-success job cancelled with no runner and no steps (#241): those jobs, else []."""
     page = request("GET", f"actions/runs/{run['id']}/attempts/{run['run_attempt']}/jobs?per_page=100")
@@ -332,16 +338,23 @@ def rerun_main(request, now=None):
     return done
 
 
+RED = {"failure", "timed_out", "action_required"}
+
+
+def started(run):
+    return run.get("run_started_at") or run["created_at"]
+
+
 def red_history(request, pr, repo, now=None, log=None):
     """Return (red rounds, starved run to re-run, held, red starts, still running). Runner-starved and infra
-    attempts never count as red; held = (kind, why, run) when the live head's newest attempt is infra or a first-attempt
-    flake."""
+    attempts and runs without a job never count as red; held = (kind, why, run) when the live head's newest attempt is
+    infra or a first-attempt flake. Nothing is red once the run that started last on the live head passed."""
     # One branch page, newest runs first. Look behind reruns only until two rounds are proven.
     head, branch = pr["head"]["sha"], pr["head"]["ref"]
     query = urlencode({"event": "pull_request", "branch": branch, "per_page": 100})
     runs = request("GET", "actions/runs?" + query)["workflow_runs"]
     red, reruns, hungry, held, starts = set(), [], set(), {}, {}
-    unique = newest = None
+    unique = newest = last = None
     cache = []
     def ideas():
         if not cache:
@@ -361,7 +374,7 @@ def red_history(request, pr, repo, now=None, log=None):
             else:
                 redden(run)
             return
-        if run["status"] != "completed" or run["conclusion"] not in {"failure", "timed_out", "action_required"}:
+        if run["status"] != "completed" or run["conclusion"] not in RED:
             return
         if run["conclusion"] == "failure" and starved(request, run):
             hungry.add((run["id"], run["run_attempt"]))
@@ -397,12 +410,18 @@ def red_history(request, pr, repo, now=None, log=None):
                           ] == [pr["number"]]
             if not unique:
                 continue
+        if run["status"] == "completed" and run["conclusion"] in RED and jobless(request, run):
+            continue
         observe(run)
         if run["head_sha"] == head and (newest is None or run["id"] > newest["id"]):
             newest = run
+        if run["head_sha"] == head and (last is None or started(run) > started(last)):
+            last = run
         if run["run_attempt"] > 1:
             reruns.append(run)
 
+    if last and last["conclusion"] == "success":
+        return set(), None, None, {}, False
     now = now or datetime.now(timezone.utc)
     key = newest and (newest["id"], newest["run_attempt"])
     if (log and newest and newest["run_attempt"] == 1 and (head, "1") in red
