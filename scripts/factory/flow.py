@@ -447,9 +447,12 @@ class Flow:
                     refused = refused or run["created"]
                     continue  # Refused on Linux: it built nothing.
                 if not any(j["runner"] for j in macs):
+                    if any(e.get("no_mac") == run["id"] for e in own):
+                        return NO_MAC, when
                     # As `builder-restart`: it doesn't look past a start refused since. One refused while this one still waited says nothing.
-                    again = "newest version" in run["title"] and refused < run["updated"] and not any(e.get("no_mac") == run["id"] for e in own)
-                    return self.turn(n) or "Waits for a free Mac" if again else NO_MAC, when
+                    if "newest version" in run["title"] and refused < run["updated"]:
+                        return self.turn(n) or "Waits for a free Mac", when
+                    continue  # It built nothing either.
                 if not any(name.startswith("Agent") for j in macs for name, *_ in j.get("steps", [])):
                     return "Mac build failed early, being checked", when
             return "Stopped, needs a restart by hand", when

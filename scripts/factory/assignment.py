@@ -305,16 +305,22 @@ def finishing(get, repo, but=0):
 
 
 def had_build(read, issue, after=0):
-    """A Mac builder run names this idea, however it ended: failed, stuck (a `success` without a pull request), cancelled, no Mac.
+    """A Mac builder run names this idea, however it ended: failed, stuck (a `success` without a pull request), cancelled.
     `select` never starts the next one (owner 2026-12-28, ADR 0026). A run that job `start` refused on Linux, or the same check on its
-    Mac, built nothing: it counts for an hour only, so a refusal nobody foresaw can't start one run right after the other. `after`: the
-    run whose build waits for its pull request or was dropped. One more may follow once it has ended, or TRIES that built nothing."""
+    Mac, or that GitHub never gave a Mac, built nothing: it counts for an hour only, so a refusal nobody foresaw can't start one run right
+    after the other. `builder-restart` starts one without a Mac again sooner; once it has given up and said so on the idea, that run
+    counts. `after`: the run whose build waits for its pull request or was dropped. One more may follow once it has ended, or TRIES that
+    built nothing."""
+    def counts(run, job):
+        if not job["runner_name"]:
+            return any(d.bot(c) and f"<!-- factory-no-mac:v1:{run['id']} -->" in c["body"] for c in read.comments(issue["number"]))
+        return not any(step["name"].startswith("Check again") and step["conclusion"] == "failure" for step in job.get("steps") or ())
+
     runs = [run for run in read(BUILDER_PAST.format(issue["created_at"])) if issue["number"] in ideas([run])
             and (run["id"] > after or run["status"] != "completed")]
     return bool(after) and len(runs) >= TRIES or any(
         run["conclusion"] != "failure" or run["run_attempt"] != 1 or datetime.now(timezone.utc) - d.timestamp(run["created_at"]) < timedelta(hours=1)
-        or any(j["name"] == "build" and j["conclusion"] != "skipped" and not any(
-            step["name"].startswith("Check again") and step["conclusion"] == "failure" for step in j.get("steps") or ())
+        or any(j["name"] == "build" and j["conclusion"] != "skipped" and counts(run, j)
                for j in read(f"actions/runs/{run['id']}/jobs")["jobs"]) for run in runs)
 
 

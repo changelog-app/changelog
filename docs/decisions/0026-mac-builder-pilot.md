@@ -219,6 +219,8 @@ made mergeable by one agent on a free Mac. Planning, review and release stay.
     = has a run too. Next start by hand. List unreadable or over GitHub's 1,000 → no start.
     Exceptions, decided by factory: a run its Linux job `start` refused (`failure`, job `build` skipped, first attempt), or the same check on the Mac,
     built nothing. It counts for an hour only: other work got in between, and without the hour a refusal nobody foresaw would start run after run.
+    Same for a run GitHub never gave a Mac (`failure`, first attempt, job `build` without a runner; 2026-12-30, #885: lost, its restart refused, then
+    never started again though nothing was built). Not once `builder-restart` has given up: its comment on the idea says by hand, and that holds.
     A build on top of a PR gets one more run: to open its own, or anew once dropped. Up to five if they built nothing.
   - `builder-restart` starts it: the one job that starts ideas. Lost builds go first, nothing starts after a fix round in the same pass.
     Right before: no halt, idea unchanged since `assign` read it (`updated_at`, and how many issues block it, which doesn't move that), no start of it in the
@@ -318,8 +320,8 @@ made mergeable by one agent on a free Mac. Planning, review and release stay.
   commit, a new one takes the newest `main` or the PR's version and checks overlap again. Only runs titled `newest version` (the number
   was all he typed): nobody can read `base`, `until` or `resume` back, such a run he re-runs himself. A lost fix round counts as his start
   too: same token, nobody can tell them apart. Next to other builder runs, never one of the same idea, nor while any open issue or PR has
-  `factory:halt`. `start` checks overlap again; refused there → not started again. A start he added while the first still waited for its Mac only
-  stopped (one run per idea) and doesn't end the count. Counted from GitHub's run list:
+  `factory:halt`. `start` checks overlap again; refused there → this job doesn't start it again, a planned idea may an hour later (above).
+  A start he added while the first still waited for its Mac only stopped (one run per idea) and doesn't end the count. Counted from GitHub's run list:
   read again right before a start, and the job ends only once the new run is in it. Five used up or a day over: one comment on the idea,
   never on its PR (owner 2026-12-28, from chat): how many tries since when, how to start by hand. Job gets `issues: write` for that, with
   GitHub's own token; his token only starts builds. Hidden marker in the comment names the newest lost run and ends the count: what he
