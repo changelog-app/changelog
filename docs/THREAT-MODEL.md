@@ -306,6 +306,19 @@ proof of enforcement.
   stops future access on every device for that member. It cannot undo a read.
   Migration activates existing requests. A `pending` status grants no access.
   Archive keeps pre-join history outside the shared journal.
+- Return by Apple sign-in ([owner choice A](https://github.com/changelog-app/changelog/issues/883)): an active
+  member's phone gets the log without a code. RLS already let that session read it; the
+  RPC only registers the phone. `account_logs`, `return_to_log` and
+  `members_on_several_devices` take the account only from `auth.uid()`, require a linked Apple
+  identity and active membership, keep practice and real logs apart. Removed, left, ended, foreign and
+  invented logs get one refusal, so nobody learns who was in a log. Return locks log and
+  membership: a removal at the same moment leaves no access. pgTAP and race tests cover this.
+  Accepted risk: whoever gets into a member's Apple Account can read all entries and notes and add new ones
+  from a new phone, with no other phone involved. Owner Remove ends every device of that member.
+  The other caregivers see “on more than one device”: a best guess from push tokens, not an alarm.
+  Offers and names stay in memory. The pending return on disk holds IDs, the choice, the
+  count and dates of missing entries and their IDs, no names or entries. Sign-out and account change
+  delete it.
 - Paused project: availability loss only; phones keep data.
 - Leaving or removal revokes access to the log and deletes that caregiver's
   recovery nonces, device registrations and activity tokens for the log. It cannot revoke

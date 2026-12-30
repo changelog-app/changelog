@@ -6,7 +6,9 @@ extension SettingsView {
     if let flow = account.caregiverFlow {
       switch destination {
       case .account:
-        AccountScreen(account: flow.account, busy: $accountBusy) { succeeded in
+        AccountScreen(
+          account: flow.account, busy: $accountBusy, flow: flow, openCaregivers: openCaregivers
+        ) { succeeded in
           await syncSetup.finishSignIn(succeeded, flow: flow)
         }
       case .caregivers:
@@ -14,6 +16,8 @@ extension SettingsView {
       }
     }
   }
+
+  private func openCaregivers() { syncSetup.destination = .caregivers }
 
   var accountStatus: String { account.service?.state.statusText ?? "Checking" }
 
@@ -46,7 +50,9 @@ extension SettingsView {
     return SettingsTray(title: "Account and sharing") {
       settingsLink("Account", subtitle: accountStatus, symbol: "person.crop.circle") {
         if let service = account.service {
-          AccountScreen(account: service, busy: $accountBusy)
+          AccountScreen(
+            account: service, busy: $accountBusy, flow: account.caregiverFlow,
+            openCaregivers: openCaregivers)
         }
       }
       .disabled(account.service == nil)

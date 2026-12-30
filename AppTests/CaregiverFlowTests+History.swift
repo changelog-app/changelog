@@ -239,7 +239,7 @@
 
   @MainActor
   final class HistoryClient: MembershipClient {
-    let base: any MembershipClient
+    var base: any MembershipClient
     var beforeFetch: @MainActor () async throws -> Void = {}
     var failRoster = false
     var calledLeave = false
@@ -285,6 +285,16 @@
       try beforeExit()
       try await base.leave(logID: logID, joinID: joinID)
       try await afterExit()
+    }
+
+    func accountLogs() async throws -> AccountLogs { try await base.accountLogs() }
+
+    func returnToLog(logID: UUID, caregiverID: UUID) async throws -> UUID {
+      try await base.returnToLog(logID: logID, caregiverID: caregiverID)
+    }
+
+    func membersOnSeveralDevices(logID: UUID) async throws -> Set<UUID> {
+      try await base.membersOnSeveralDevices(logID: logID)
     }
 
     func createLog(displayName: String, caregiverID: UUID) async throws -> UUID {

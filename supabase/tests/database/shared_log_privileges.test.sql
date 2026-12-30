@@ -32,10 +32,13 @@ from unnest(array['public.is_member(uuid)', 'public.create_log(text,uuid,boolean
                   'public.membership_status(uuid,boolean)', 'public.membership_for_caregiver(uuid,boolean)',
                   'public.approve_member(uuid,uuid)', 'public.put_summary(uuid,jsonb,bigint,integer)',
                   'public.register_widget_key(uuid,bytea)',
-                  'public.add_events(uuid,text[],uuid,jsonb,bigint,integer)']) rpc;
+                  'public.add_events(uuid,text[],uuid,jsonb,bigint,integer)',
+                  'public.account_logs(boolean)', 'public.return_to_log(uuid,uuid,boolean)',
+                  'public.members_on_several_devices(uuid,boolean)']) rpc;
 select ok(not has_function_privilege('authenticated', rpc, 'execute')
           and not has_function_privilege('anon', rpc, 'execute'), 'unscoped client RPC disabled: ' || rpc)
-from unnest(array['public.create_invite(uuid)', 'public.accept_invite(text,text,uuid)']) rpc;
+from unnest(array['public.create_invite(uuid)', 'public.accept_invite(text,text,uuid)',
+                  'membership_private.apple_caller()']) rpc;
 
 set local role anon;
 set local request.jwt.claims to '{"role":"anon"}';
@@ -51,6 +54,9 @@ from (values
     ('accept_invite', 'select accept_invite(''synthetic'', ''Guest'', gen_random_uuid(), true)'),
     ('invite_member_name', 'select invite_member_name(''synthetic'', true)'),
     ('membership_status', 'select membership_status(gen_random_uuid(), true)'),
+    ('account_logs', 'select account_logs(true)'),
+    ('return_to_log', 'select return_to_log(gen_random_uuid(), gen_random_uuid(), true)'),
+    ('members_on_several_devices', 'select members_on_several_devices(gen_random_uuid(), true)'),
     ('approve_member', 'select approve_member(gen_random_uuid(), gen_random_uuid())'),
     ('put_summary', 'select put_summary(gen_random_uuid(), ''{}'', 1, 0)'),
     ('add_events', 'select add_events(gen_random_uuid(), array[''{}''], null, ''{}'', 1, 0)'),

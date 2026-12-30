@@ -565,6 +565,11 @@ only join devices you want in the log.
    out and come back to the same log, you're asked again only when the device has
    something the log doesn't.
 
+If the second device uses the same Apple Account, it doesn't need a code. Sign in with
+Apple under Settings > Account or Caregivers and tap **Use this log**. You're asked about
+entries on that device only if the log doesn't have them. A log that was never shared
+isn't on the server and can't come back this way.
+
 The other device's widgets usually update within about a minute. iOS sometimes holds
 an update back, mostly in Low Power Mode, and catches up when you open the app. A
 running timer shows only on the device that started it.

@@ -46,6 +46,7 @@ struct CaregiversScreen: View {
     let status = flow.displayStatus(live: live)
     SettingsPage(title: "Caregivers", spacing: Size.sectionGap) {
       SharingStatusRow(flow: flow, status: status, store: store)
+      SharedLogReturnSection(flow: flow)
       VStack(alignment: .leading, spacing: Size.footnoteGap) {
         switch flow.account.state {
         case .notConfigured:
@@ -62,13 +63,14 @@ struct CaregiversScreen: View {
           }
         }
       }
-      if flow.busy { ProgressView("Please wait") }
+      if waiting { ProgressView("Please wait") }
       if let message = feedback {
         SettingsFootnote { Text(message).accessibilityIdentifier("caregiverError") }
       }
       exitTray.disabled(flow.busy)
     }
-    .navigationBarBackButtonHidden(flow.busy)
+    .modifier(LogReturnAnnouncement(flow: flow))
+    .navigationBarBackButtonHidden(waiting)
     .refreshable { await flow.refresh() }
     .task {
       if case .opening = flow.page, !flow.busy { await flow.refresh() }
@@ -107,6 +109,8 @@ struct CaregiversScreen: View {
     }
   }
 
+  private var waiting: Bool { flow.busy && flow.logReturn.phase == nil }
+
   private var feedback: String? {
     if case .unusableInvite = flow.page { return CaregiverFlow.unusableInviteMessage }
     return flow.membershipFailure == nil ? flow.message : nil
@@ -120,7 +124,8 @@ extension CaregiversScreen {
       if !flow.busy, flow.membershipFailure == nil {
         SettingsTray(title: "Shared log") { refreshButton }
       }
-    case .home: share(ended: false)
+    case .home:
+      if flow.logReturn.phase == nil { share(ended: false) }
     case .ended: share(ended: true)
     case .create: profile(joining: false)
     case .checkingInvite, .join: profile(joining: true)

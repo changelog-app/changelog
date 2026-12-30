@@ -128,4 +128,66 @@ extension CaregiverFlow {
     case .first, .compare: return (nil, nil)
     }
   }
+
+  func joinLines(
+    _ scope: Scope, _ record: CaregiverMembershipRecord, _ journal: Journal
+  ) async throws -> [String] {
+    let lines = try await scope.client.fetchLines(logID: record.logID)
+    try check(scope)
+    guard let id = try await journal.sharingCaregiverID() else { throw MembershipError.forbidden }
+    try check(scope)
+    let membership = try await scope.client.recoverLog(
+      caregiverID: recoveryKey(id, scope.user, project))
+    try check(scope)
+    guard membership?.joinID == record.joinID, membership?.logID == record.logID else {
+      throw MembershipError.forbidden
+    }
+    return lines
+  }
+
+  func showActive(_ scope: Scope, _ saved: CaregiverMembershipRecord) async throws {
+    var value = saved
+    let journal = try selectedJournal()
+    let syncScope = binding(scope, value).scope
+    let (receipt, missing) = try await openReceipt(scope, value, journal)
+    if let receipt {
+      value.choice = receipt.choice
+      value.summary = receipt.summary
+      value.completed = receipt.completed
+    } else if saved.completed {
+      value.choice = nil
+      value.summary = nil
+      value.completed = false
+    }
+    if !value.completed, value.choice != nil {
+      do {
+        try await journal.checkJoinHistory(
+          logID: value.logID, joinID: value.joinID, summary: value.summary, scope: syncScope)
+        try check(scope)
+      } catch let change as JoinHistoryChanged {
+        try requestChoice(scope, value, change.latest)
+        return
+      }
+    }
+    if saved != value { try scope.file.write(value) }
+    record = value
+    if value.completed {
+      enableSync(scope, value)
+      if isOwner {
+        page = .owner
+        return
+      }
+    } else {
+      eligibleMembership = nil
+    }
+    if value.completed {
+      page = .joined(conflicts: receipt?.conflictCount)
+    } else if let choice = value.choice {
+      page = .resuming(choice)
+    } else {
+      let summary = if let missing { missing } else { try await journal.joinSummary() }
+      try check(scope)
+      page = .choice(summary)
+    }
+  }
 }

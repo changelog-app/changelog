@@ -25,7 +25,7 @@
     }
 
     static var sharingFixture: SharingFixture? {
-      guard QAHooks.enabled, scenario != nil,
+      guard QAHooks.enabled, scenario != nil || QALogReturnFixture.state != nil,
         let name = defaults.string(forKey: "qaSharingStatus")
       else { return nil }
       return SharingFixture(rawValue: name)
@@ -53,6 +53,7 @@
     }
 
     static func client(directory: URL, journal: Journal) -> (any MembershipClient)? {
+      if let phone = QALogReturnFixture.client(journal: journal) { return phone }
       guard QAHooks.enabled,
         let name = defaults.string(forKey: "qaJournal"), let id = UUID(uuidString: name),
         let role = defaults.string(forKey: "qaCaregivers"), ["owner", "join"].contains(role),
@@ -206,6 +207,14 @@
       }
       return encoded
     }
+
+    func accountLogs() async throws -> AccountLogs { AccountLogs(logs: [], wasInLog: false) }
+
+    func returnToLog(logID: UUID, caregiverID: UUID) async throws -> UUID {
+      throw MembershipError.forbidden
+    }
+
+    func membersOnSeveralDevices(logID: UUID) async throws -> Set<UUID> { [] }
 
     func createLog(displayName: String, caregiverID: UUID) async throws -> UUID {
       let id = try await phone.createLog(displayName: displayName, caregiverID: caregiverID)

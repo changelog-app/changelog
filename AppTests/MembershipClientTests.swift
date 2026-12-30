@@ -283,6 +283,20 @@ import XCTest
       }
     }
 
+    func testAccountLogsDecodeTheServerReply() throws {
+      let log = UUID()
+      let join = UUID()
+      let reply = """
+        {"logs":[{"log_id":"\(log)","join_id":"\(join)","started_at_ms":1767441600000,
+        "others":["Robin"]}],"was_in_log":true}
+        """
+      let found = try LiveMembershipClient.decodeAccountLogs(Data(reply.utf8))
+      let started = Date(timeIntervalSince1970: 1_767_441_600)
+      XCTAssertEqual(
+        found.logs, [AccountLog(id: log, joinID: join, startedAt: started, others: ["Robin"])])
+      XCTAssertTrue(found.wasInLog)
+    }
+
     private func assertDenied(
       _ expected: MembershipError, file: StaticString = #filePath, line: UInt = #line,
       operation: () async throws -> Void

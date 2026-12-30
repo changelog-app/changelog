@@ -72,14 +72,14 @@ Show Owner or Partner once per account. Clear names on account, log or enrollmen
    Both buttons fill the sheet width with 16 pt side margins. Minimum height
    60 pt. Labels have padding and wrap as needed. Sign in with Apple if needed.
    Checking a code doesn’t consume it. New caregiver enters a name. Existing caregiver confirms “Join as Sage” without retyping.
-   Use a fresh code per device. Unusable code: ask for a new one and offer Scan again.
+   Use a fresh code to join. A member’s own new phone needs none: [return addendum](log-return-addendum.md). Unusable code: ask for a new one and offer Scan again.
 5. **Join.** Redemption grants immediate access. No approval. If the reply is lost, check membership before retrying.
    Refresh while the QR is visible and on foreground. When a new member appears, show the roster.
    Only issue another code on request ([owner choice A](https://github.com/changelog-app/changelog/issues/520#issuecomment-7925412593)).
    Same-account joins keep role and one roster entry. Unchanged headcount cannot prove a code is unused.
 6. **Choose history.** “You joined. Sync hasn’t started.” Show local count, journal and date range.
    Add merges by ID. Archive keeps a device copy for export outside the timeline and upload source.
-   Every joining device chooses, even with zero entries or on a second owner device. Coming back to the same log
+   Every device joining by code chooses, even with zero entries or on a second owner device. Coming back to the same log
    asks only if this phone has something new, and counts only what the log lacks.
    Recheck changed counts and dates. Resume a saved choice with Continue.
    If history changes before the archive file moves, show the new summary and ask again

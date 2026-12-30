@@ -75,7 +75,7 @@ extension CaregiverFlow {
     if sharingEnded { return .ended }
     if case .opening = page { return .opening }
     guard recordedUser == user else { return .opening }
-    guard let record else { return busy ? .opening : .notEnrolled }
+    guard let record else { return busy && logReturn.phase == nil ? .opening : .notEnrolled }
     if !record.completed, SyncPolicy.realDataEnabled || record.wasOwner != true {
       return .redeemedUnresolved
     }
