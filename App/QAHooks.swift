@@ -25,7 +25,9 @@
     var body: some View {
       let updated = QAHooks.date(.now)
       Group {
-        if UserDefaults.standard.string(forKey: "qaLiveActivity") != nil {
+        if UserDefaults.standard.bool(forKey: "qaFirstRunBoard") {
+          QAFirstRunBoard()
+        } else if UserDefaults.standard.string(forKey: "qaLiveActivity") != nil {
           QALiveActivity()
         } else if UserDefaults.standard.bool(forKey: "qaLockWidgets") {
           QALockWidgetFaces(now: updated, light: appearance == "light")
@@ -47,7 +49,13 @@
           reference.practice(updated, palette: palette, home: home)
         }
       }
-      .preferredColorScheme(appearance == "light" ? .light : .dark)
+      .preferredColorScheme(scheme)
+    }
+
+    /// The board of the first page follows the test, which takes both modes in one launch.
+    private var scheme: ColorScheme? {
+      if UserDefaults.standard.bool(forKey: "qaFirstRunBoard") { return nil }
+      return appearance == "light" ? .light : .dark
     }
 
     private func lockTour(_ now: Date) -> some View {
@@ -107,7 +115,7 @@
   @MainActor
   enum QAHooks {
     private static let defaults = UserDefaults.standard
-    private static let directory = defaults.string(forKey: "qaJournal").flatMap { name -> URL? in
+    static let directory = defaults.string(forKey: "qaJournal").flatMap { name -> URL? in
       guard UUID(uuidString: name) != nil else { return nil }
       return FileManager.default.temporaryDirectory.appending(path: "QATour").appending(path: name)
     }
@@ -129,6 +137,11 @@
     static let capturesTimer = ProcessInfo.processInfo.arguments.contains("-qaTimerCapture")
     static let testDynamicType = enabled && defaults.bool(forKey: "qaTestDynamicType")
     static let typeSizeNotification = "com.kivarsha.changelog.qa-text-size"
+
+    /// `-qaFirstRunDemo slide` or `hold`: the introduction's ring stays open there.
+    static var firstRunDemo: String? {
+      enabled ? UserDefaults.standard.string(forKey: "qaFirstRunDemo") : nil
+    }
 
     /// Text sizes UI tests post as Darwin notifications (`<typeSizeNotification>.<size>`) to the running app.
     /// `XCUIApplication.open(_:)` relaunched the app and closed every sheet (#455 run 50566378877).
@@ -207,10 +220,13 @@
         defaults.bool(forKey: "qaHoldRemovalUndo")
         ? .init(now: { .zero }, sleep: { _ in try await Task.sleep(for: .seconds(3600)) })
         : .continuous
+      let firstRun = FirstRunFile(directory: directory.appending(path: "FirstRun"))
       let store = QuickLogStore(
         source: .local(journal),
         widgetPublisher: defaults.bool(forKey: "qaWidget") ? .live : .disabled,
-        accountFiles: AccountJournalFiles(directory: directory), clock: { QAHooks.date(.now) },
+        accountFiles: AccountJournalFiles(
+          directory: directory, eraseWidget: { try PhoneSettingsReset.run(firstRun: firstRun) }),
+        clock: { QAHooks.date(.now) },
         undoClock: undoClock)
       store.qaFailNextStop = defaults.bool(forKey: "qaFailSaves")
       store.qaFailRemovalUndo = defaults.bool(forKey: "qaFailRemovalUndo")

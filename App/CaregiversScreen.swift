@@ -8,16 +8,20 @@ struct CaregiversScreen: View {
   @Environment(PracticeLiveSync.self) private var live
   let flow: CaregiverFlow
   let store: QuickLogStore
+  /// The introduction only joins: no status, sharing or exit.
+  let joins: Bool
   @State private var scanner = false
-  @State private var name = "Caregiver"
+  @State private var name: String
   @State var confirmation: ExitConfirmation?
   @FocusState private var editingName: Bool
   @Environment(\.pebbleMode) private var mode
   @ScaledMetric(relativeTo: .body) private var signInHeight = Pebble.Size.minTapTarget
 
-  init(flow: CaregiverFlow, store: QuickLogStore) {
+  init(flow: CaregiverFlow, store: QuickLogStore, joins: Bool = false) {
     self.flow = flow
     self.store = store
+    self.joins = joins
+    _name = State(initialValue: joins ? "Partner" : "Caregiver")
   }
 
   static func makeFlow(
@@ -44,8 +48,8 @@ struct CaregiversScreen: View {
 
   var body: some View {
     let status = flow.displayStatus(live: live)
-    SettingsPage(title: "Caregivers", spacing: Size.sectionGap) {
-      SharingStatusRow(flow: flow, status: status, store: store)
+    SettingsPage(title: joins ? "Join a log" : "Caregivers", spacing: Size.sectionGap) {
+      if !joins { SharingStatusRow(flow: flow, status: status, store: store) }
       SharedLogReturnSection(flow: flow)
       VStack(alignment: .leading, spacing: Size.footnoteGap) {
         switch flow.account.state {
@@ -67,7 +71,7 @@ struct CaregiversScreen: View {
       if let message = feedback {
         SettingsFootnote { Text(message).accessibilityIdentifier("caregiverError") }
       }
-      exitTray.disabled(flow.busy)
+      if !joins { exitTray.disabled(flow.busy) }
     }
     .modifier(LogReturnAnnouncement(flow: flow))
     .modifier(BirthDetailsAddQuestion(flow: flow, store: store))
@@ -78,7 +82,7 @@ struct CaregiversScreen: View {
     }
     .onChange(of: flow.currentUser) { previous, current in
       if previous != nil, previous != current {
-        name = "Caregiver"
+        name = joins ? "Partner" : "Caregiver"
         scanner = false
         confirmation = nil
       }
@@ -126,8 +130,8 @@ extension CaregiversScreen {
         SettingsTray(title: "Shared log") { refreshButton }
       }
     case .home:
-      if flow.logReturn.phase == nil { share(ended: false) }
-    case .ended: share(ended: true)
+      if flow.logReturn.phase == nil, !joins { share(ended: false) }
+    case .ended: if !joins { share(ended: true) }
     case .create: profile(joining: false)
     case .checkingInvite, .join: profile(joining: true)
     case .unusableInvite:
@@ -220,7 +224,7 @@ extension CaregiversScreen {
     if case .join = flow.page, flow.membershipFailure == nil { joinNotice }
     if let question = flow.detailsQuestion {
       BirthDetailsCreateQuestion(flow: flow, question: question)
-    } else {
+    } else if !joins || flow.account.state == .signedIn {
       submitTray(joining: joining)
     }
   }
@@ -244,7 +248,8 @@ extension CaregiversScreen {
           .disabled(!validName)
         }
       }
-      settingsButton("Cancel", symbol: "xmark") { flow.cancelProfile() }
+      // The first run's sheet has Close instead.
+      if !joins { settingsButton("Cancel", symbol: "xmark") { flow.cancelProfile() } }
     }
   }
 

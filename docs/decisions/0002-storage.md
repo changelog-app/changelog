@@ -244,6 +244,15 @@ Previously installed controls stop working after the update. App Shortcuts and t
 Only the app process may write journal entries. The app removes the retired App Group
 `nursingRunning` Boolean at launch and on phone erase.
 
+## First run and reinstall
+[Owner choice A on #885](https://github.com/changelog-app/changelog/issues/885) (from chat): deleted and
+reinstalled app starts signed out. The Keychain outlives the app, so a provably fresh start clears the
+session before use.
+Progress file: `Application Support/FirstRun/state.json`, protected until first unlock. No personal data.
+Erase deletes it with the settings.
+Decided by factory: `bottleVolumeUnit` and `growthUnits` defaults in code stay mL and metric. Region
+preset written only on a fresh start, because a new default would switch units for people who never chose.
+
 ## Consequences
 Offline reconciliation and privacy: [sync design](../sync-design.md).
 Phase 1A shipped no backend.

@@ -18,7 +18,11 @@ final class PracticePushRuntime {
     stopSync: { [unowned self] in await self.stopAccountSync() },
     drainWrites: { [unowned self] in await self.flow?.drainForErase() },
     devices: devices,
-    cleanup: { [unowned self] in try await self.cleanUp(erase: $0) })
+    cleanup: { [unowned self] in try await self.cleanUp(erase: $0) },
+    report: EraseReport(
+      unconfirmed: { [unowned self] in
+        try FirstRunProgress.shared.warn(.init(subject: $0, wasOwner: self.ownerBeforeErase))
+      }, finished: { FirstRunProgress.shared.decide() }))
   lazy var flow: CaregiverFlow? = store.accountFiles.map { files in
     let flow = CaregiversScreen.makeFlow(
       store: store, account: account, directory: files.directory,
@@ -27,6 +31,8 @@ final class PracticePushRuntime {
     return flow
   }
   private var token: Data?
+  /// The erase itself forgets who created the log.
+  private var ownerBeforeErase: Bool?
   private lazy var devices = PushDevices.live()
 
   init(store: QuickLogStore) { self.store = store }
@@ -48,6 +54,7 @@ final class PracticePushRuntime {
   }
 
   private func stopAccountSync() async {
+    ownerBeforeErase = flow?.ownerBeforeErase
     store.invalidateRemovalUndo()
     flow?.disconnectingUser = flow?.currentUser
     await flow?.cancelReturn()

@@ -168,9 +168,15 @@ struct AccountServiceTests {
         fixture.session = nil
         throw AccountRequestError.deletionStatus(502)
       })
+    var reports = [String]()
     let service = SessionAccountService(
       deletion: deletion, authenticate: {}, logout: {},
-      cleanup: { choices.append($0) })
+      cleanup: { choices.append($0) },
+      report: EraseReport(
+        unconfirmed: { subject in
+          #expect((try? store.read()) != nil)
+          reports.append(subject.rawValue)
+        }, finished: { reports.append("finished") }))
     await #expect(throws: AccountRequestError.self) {
       try await service.deleteAccount(eraseThisIPhone: allowedErase)
     }
@@ -188,9 +194,12 @@ struct AccountServiceTests {
       }
     }
     #expect(choices.isEmpty)
+    #expect(reports.isEmpty)
     #expect(try store.read()?.confirmed == false)
     try await service.finishDeletionLocally(eraseThisIPhone: allowedErase)
     #expect(choices == [allowedErase])
+    // Nobody knows whether the server deleted the account. Only an erase opens page 1.
+    #expect(reports == (allowedErase ? ["account", "finished"] : ["finished"]))
     #expect(service.state == .signedOut)
   }
 }

@@ -33,11 +33,15 @@ enum LogButtonDefaults {
 
   static func erase(logButtons: UserDefaults?, shortcuts: UserDefaults) throws {
     guard let logButtons else { throw CocoaError(.fileWriteNoPermission) }
-    logButtons.removeObject(forKey: key)
-    let keys = [shortcutKey, ringKey, bottleMillilitersKey, bottleOuncesKey]
-    for key in keys { shortcuts.removeObject(forKey: key) }
-    guard logButtons.object(forKey: key) == nil,
-      keys.allSatisfy({ shortcuts.object(forKey: $0) == nil })
+    try remove([key], from: logButtons)
+    try remove([shortcutKey, ringKey, bottleMillilitersKey, bottleOuncesKey], from: shortcuts)
+  }
+
+  /// A launch argument also answers for its key, but nothing stored it.
+  static func remove(_ keys: [String], from defaults: UserDefaults) throws {
+    for key in keys { defaults.removeObject(forKey: key) }
+    let arguments = defaults.volatileDomain(forName: UserDefaults.argumentDomain)
+    guard keys.allSatisfy({ defaults.object(forKey: $0) == nil || arguments[$0] != nil })
     else { throw CocoaError(.fileWriteUnknown) }
   }
 }

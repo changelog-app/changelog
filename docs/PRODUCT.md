@@ -16,6 +16,7 @@ beyond selected backend dependencies.
 - [x] Care times widgets: feed and diaper times on small Home and opt-in Lock Screen widgets; feed details on medium, plus daily totals and recent entries on large.
 - [x] Editable timeline with delete and undo: swipe an entry, or tap it and Delete; both at once with Undo ([owner choice A on #770](https://github.com/changelog-app/changelog/issues/770), [owner on #882](https://github.com/changelog-app/changelog/issues/882)). An entry opens in the drawer that logs it. Closing saves a valid change, with Undo; a wrong value is never saved.
 - [x] Next-feed estimate using a parent-set interval.
+- [ ] First run on a phone without a log: welcome, practice with the real ring, sample day and widgets, then start, join or bring a log and pick units. Skip on every page after Welcome. Settings › About shows the introduction again ([design](design/first-run-addendum.md)).
 - [x] Raw growth measurements in metric or imperial units. Free-text notes among Today's entries.
 - [ ] Trends: feeding, diapers, pumping and growth by week or month, growth also over all time ([design](design/trends-addendum.md)). Recorded values, plus WHO growth percentiles for the first two years once birth date and sex are set in Settings; both optional ([#884](https://github.com/changelog-app/changelog/issues/884), [design](design/growth-percentiles-addendum.md)).
 - [ ] Two-caregiver sync.

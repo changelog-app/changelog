@@ -351,6 +351,14 @@ proof of enforcement.
   local session, key, binding, staged token or removal ID remains. A push or
   widget reload cannot restore the journal. A copied widget key may still work
   until server revocation.
+- Keychain outlives a deleted app. [#885 choice A](https://github.com/changelog-app/changelog/issues/885):
+  a reinstalled app starts signed out. A provably fresh start clears session and widget key before anything
+  reads them; shared log back only after a new Apple sign-in. Keychain refuses → no first run yet, retry at the
+  next foreground. Limit: the old device row stays on the server, since its ID went with the app. It
+  gets contentless wakes at most.
+- First-run progress holds page, how the log arrived, unit origin and finished marker. Never invite code, birth date,
+  sex or account. Unconfirmed removal warning: phone or account, plus owner or partner. No IDs. Saved before the erase
+  record goes, so a crash can't lose it. Failed erase never opens the first run. Practice and replay write nothing.
 - [#652 choice A](https://github.com/changelog-app/changelog/issues/652#issuecomment-8012375052):
   erase even if device removal is unconfirmed. Warn and explain how to stop sharing.
   Erase ends local and legacy practice Live Activities. Relaunch leaves the erased journal absent.

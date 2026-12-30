@@ -389,10 +389,12 @@ Keep the server log, account, membership, other iPhones and earlier backups inta
    credentials are absent before clearing stores and again afterward.
 4. End local and legacy practice Live Activities. Clear journals (including practice, archives and upgrade copies),
    sync state and widget data. Verify stores, binding, `PendingDeviceRevocation`
-   and staged `WidgetRegistration` are gone. Delete the erase record last and
+   and staged `WidgetRegistration` are gone. Reset [settings](ARCHITECTURE.md#first-run) to their start.
+   For `unconfirmed`, save the warning (outcome and role, no IDs). Delete the erase record last and
    verify its absence. Only then report success. Keep no IDs for automatic retry.
-5. For `unconfirmed`, [warn by role](design/settings-addendum.md#erase-this-iphone)
-   that device removal was not confirmed. Keep the steps to stop sharing.
+5. Open the [first run](design/first-run-addendum.md). For `unconfirmed`, first
+   [warn by role](design/settings-addendum.md#erase-this-iphone)
+   that device removal was not confirmed. The warning stays until OK, also after relaunch. Keep the steps to stop sharing.
    The [finished-entry policy](decisions/0017-two-caregiver-sync-supabase.md#amendment-finished-entries-only-2026-12-23)
    does not allow remote timer starts. A signed-out background wake only ends unmatched timers.
 
@@ -954,7 +956,8 @@ one set of merge rules (§3).
   it does not identify the person holding the phone.
 - Signing out or deleting the account keeps both journals by default. "Also
   erase the journal on this iPhone" removes both journals, their upgrade copies and the
-  widget snapshot. Other phones keep their copies.
+  widget snapshot, and resets this phone's settings. After sign-out and once the deletion file is gone, the
+  [first run](design/first-run-addendum.md) opens. Other phones keep their copies.
 - A protected, backup-excluded file records an unfinished deletion. The app
   keeps the account binding and erase choice, not the Apple code or token.
   After interruption, Settings → Account offers cleanup separately. If the

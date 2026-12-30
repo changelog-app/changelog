@@ -242,6 +242,30 @@ requires fresh confirmation. On relaunch, it blocks sync, push registration
 and widget publication. Local logging still works; timer reconciliation only
 dismisses cards without a matching open local session.
 No server account or membership changes.
+Last local step: `PhoneSettingsReset` puts log buttons, shortcuts, ring, estimate, units, Live Activity,
+last backup date and first-run progress back to their start. New stored setting → add its key there.
+
+### First run
+
+`FirstRunGate.decide` = one pure rule. First match wins:
+
+1. Unfinished erase or account deletion → Today.
+2. Unconfirmed removal → warning. OK → page 1.
+3. Finished marker → Today.
+4. Saved page → resume. Log with entries while on Begin or Bring = import cut off → units.
+5. No marker: journal and membership provably absent → page 1. Any log, even empty → write marker. Unreadable → Today,
+   decide again at the next foreground.
+
+Runs in `ChangelogApp.init`, before anything reads a session. `FirstRunView` replaces the tabs inside `PebbleRoot`;
+account, sync and store tasks keep running. Drawer request from widget or Siri meanwhile → dropped at the end.
+`FirstRunFile` (`Application Support/FirstRun/state.json`): page, how the log arrived, whether a backup set the units,
+finished marker, removal warning. Unit choices = the normal unit settings.
+Fresh start writes both units once: US measurement system → fl oz, lb/in; else mL, kg/cm. Code defaults stay mL and metric.
+Practice: `RadialPractice` sends ring and drawer results to a closure; its store has no journal on disk and no publisher.
+Settings replay = `FirstRunProgress.replay()`: no file, lookup or writes.
+UI tests start with a saved finished marker, the rule still runs. `-qaFirstRun YES` starts without it.
+
+### Caregivers
 
 Caregivers uses the signed-in Apple account for log membership. Redeeming an
 invite grants immediate access. A member's other phone needs none:

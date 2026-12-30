@@ -258,20 +258,29 @@ extension ShippedFlowsTests {
     tour.step(erase ? "account-journal-erased" : "account-journal-kept") {
       if !erase { try pressControl("accountDelete", in: tour) }
       try pressControl("confirmAccountDelete", in: tour)
-      try requireAccountState("Not signed in", in: tour)
-      try requireResult(
-        erase
-          ? "Account deleted. The journal was erased from this iPhone."
-          : "Account deleted. Your journal is still on this iPhone.", in: tour)
+      try requireDeleted(erased: erase, in: tour)
       tour.preserveEvidence()
       // Reopen the same isolated journal so an in-memory reset cannot pass as erasure.
       tour.launch("light", journal: journal, extra: ["--fake-account-signed-out"])
+      if erase { app.leaveFirstRun() }
       tour.app.showEntries()
       if erase {
         try requireEmptyTimeline(tour)
       } else {
         try tour.require(tour.row("Diaper, wet"))
       }
+    }
+  }
+
+  @MainActor
+  private func requireDeleted(erased: Bool, in tour: QATour) throws {
+    if erased {
+      // The erased iPhone starts over at the introduction's first page.
+      try tour.require(tour.element("firstRunHeading"))
+      try tour.require(tour.app.buttons["accountSignIn"])
+    } else {
+      try requireAccountState("Not signed in", in: tour)
+      try requireResult("Account deleted. Your journal is still on this iPhone.", in: tour)
     }
   }
 

@@ -3,6 +3,7 @@ import SwiftUI
 
 struct BottleEntrySheet: View {
   let store: QuickLogStore
+  var practice: RadialPractice?
   @AppStorage("bottleVolumeUnit") private var unit = VolumeUnit.milliliters
   @Environment(\.dismiss) private var dismiss
   @State private var initialized = false
@@ -29,6 +30,10 @@ struct BottleEntrySheet: View {
         let volume = amount.validation.volume
         let milk = milk
         endTyping()
+        if let practice {
+          practice.chose(CareEvent(date: date, kind: .bottle(amount: volume, milk: milk)))
+          return dismiss()
+        }
         Task {
           let saved = await store.saveBottle(amount: volume, milk: milk, at: date, id: id)
           if saved || store.failures.contains(where: { $0.id == id }) {
@@ -39,18 +44,18 @@ struct BottleEntrySheet: View {
     }
     .task {
       guard !initialized else { return }
-      await store.refresh()
+      if practice == nil { await store.refresh() }
       loadDraftIfReady()
     }
     .onChange(of: store.phase) { loadDraftIfReady() }
-    .onChange(of: amount.unit) { unit = amount.unit }
+    .onChange(of: amount.unit) { if practice == nil { unit = amount.unit } }
   }
 
   private func loadDraftIfReady() {
     guard !initialized, store.phase == .ready else { return }
     var last: Volume?
     if case .bottle(let amount, _) = store.summary?.lastBottle?.kind { last = amount }
-    amount = AmountDraft(last: last, unit: unit)
+    amount = AmountDraft(last: last, unit: practice?.unit ?? unit)
     milk = store.lastMilkType
     initialized = true
   }

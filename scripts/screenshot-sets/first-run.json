@@ -1,0 +1,54 @@
+{
+  "area": "FirstRun",
+  "minutes": 5.6,
+  "tests": [
+    "QuickLogScreenshotTests/testFirstRun"
+  ],
+  "paths": [
+    "App/FirstRunBegin.swift",
+    "App/FirstRunControls.swift",
+    "App/FirstRunGate.swift",
+    "App/FirstRunLive.swift",
+    "App/FirstRunPractice.swift",
+    "App/FirstRunProgress.swift",
+    "App/FirstRunSamples.swift",
+    "App/FirstRunSetup.swift",
+    "App/FirstRunView.swift",
+    "App/FirstRunWelcome.swift",
+    "App/LighthouseArt.swift",
+    "App/Pebble/PebbleFirstRunTokens.swift",
+    "App/PebbleRoot+Actions.swift",
+    "App/PhoneSettingsReset.swift",
+    "App/QAFirstRunBoard.swift"
+  ],
+  "light": [
+    "first-run-account-light",
+    "first-run-ax5-light",
+    "first-run-bring-done-light",
+    "first-run-bring-light",
+    "first-run-drawer-light",
+    "first-run-join-light",
+    "first-run-joined-light",
+    "first-run-offer-light",
+    "first-run-replay-light",
+    "first-run-small-light",
+    "first-run-story-light",
+    "first-run-warning-light",
+    "first-run-welcome-light"
+  ],
+  "dark": [
+    "first-run-account-dark",
+    "first-run-ax5-dark",
+    "first-run-bring-done-dark",
+    "first-run-bring-dark",
+    "first-run-drawer-dark",
+    "first-run-join-dark",
+    "first-run-joined-dark",
+    "first-run-offer-dark",
+    "first-run-replay-dark",
+    "first-run-small-dark",
+    "first-run-story-dark",
+    "first-run-warning-dark",
+    "first-run-welcome-dark"
+  ]
+}

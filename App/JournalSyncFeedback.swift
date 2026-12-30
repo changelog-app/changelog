@@ -26,6 +26,8 @@ extension QuickLogStore {
 struct RowSync {
   let author: String
 
+  init(author: String) { self.author = author }
+
   @MainActor init?(_ id: UUID, in store: QuickLogStore, ended: Bool = false) {
     guard let author = ended ? store.endedAttribution(for: id) : store.attribution(for: id) else {
       return nil

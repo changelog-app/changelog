@@ -34,6 +34,7 @@ struct SettingsView: View {
   @State private var didFocusEstimate = false
   @State private var backupBusy = false
   @State var accountBusy = false
+  @State private var introduction: FirstRunProgress?
   @State var syncSetup = SettingsSyncSetup()
 
   init(store: QuickLogStore, account: AccountHolder, focusEstimate: Bool) {
@@ -241,6 +242,15 @@ extension SettingsView {
         .opacity(account.service == nil ? Pebble.Size.disabledOpacity : 1)
         .accessibilityLabel("Copy diagnostics")
         .accessibilityIdentifier("copyDiagnostics")
+        Button {
+          introduction = .replay()
+        } label: {
+          SettingsRow(title: "Show introduction again", symbol: "hand.wave") { SettingsChevron() }
+        }
+        .buttonStyle(PebbleButtonStyle(drawsSurface: false))
+        .accessibilityLabel("Show introduction again")
+        .accessibilityIdentifier("showIntroduction")
+        .fullScreenCover(item: $introduction) { FirstRunView(progress: $0, store: store) }
       }
       if copied { SettingsFootnote { Text("Diagnostics copied.") } }
       GrowthStandardsCredit()
