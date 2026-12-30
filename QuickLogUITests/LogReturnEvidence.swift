@@ -17,19 +17,21 @@ extension QuickLogScreenshotTests {
     let app = try returnSettings("offer")
     tapWhenEnabled(app.buttons["settingsCaregivers"])
     XCTAssertTrue(app.buttons["caregiverJoin"].waitForExistence(timeout: Self.busyTimeout))
-    try captureRow(app.buttons["logReturnUse"], in: app, name: "log-return-caregivers-light")
+    try shootReturnRow(app.buttons["logReturnUse"], in: app, name: "log-return-caregivers-light")
     tapWhenEnabled(app.navigationBars["Caregivers"].buttons.firstMatch)
     tapWhenEnabled(app.buttons["settingsAccount"])
-    try captureRow(app.buttons["logReturnUse"], in: app, name: "log-return-offer-light")
+    try shootReturnRow(app.buttons["logReturnUse"], in: app, name: "log-return-offer-light")
     tapWhenEnabled(app.buttons["logReturnUse"])
     // The question opens Caregivers by itself.
     let add = app.buttons["caregiverAdd"]
     XCTAssertTrue(add.waitForExistence(timeout: Self.busyTimeout))
-    try captureRow(add, in: app, name: "log-return-history-light")
+    try shootReturnRow(add, in: app, name: "log-return-history-light")
     tapWhenEnabled(add)
     let own = element("caregiverMemberSelf", in: app)
-    waitForLabel(own, "Sage (You), Partner · on more than one device", in: app)
-    try captureRow(own, in: app, name: "log-return-members-light")
+    let label = "Sage (You), Partner · on more than one device"
+    XCTAssertTrue(
+      own.wait(for: \.label, toEqual: label, timeout: Self.busyTimeout), "Saw \(own.label)")
+    try shootReturnRow(own, in: app, name: "log-return-members-light")
     app.terminate()
   }
 
@@ -41,7 +43,7 @@ extension QuickLogScreenshotTests {
         Self.contentSizeArgument, UIContentSizeCategory.accessibilityExtraExtraExtraLarge.rawValue,
       ])
     tapWhenEnabled(app.buttons["settingsAccount"])
-    try captureRow(app.buttons["logReturnUse"], in: app, name: "log-return-offer-ax5-light")
+    try shootReturnRow(app.buttons["logReturnUse"], in: app, name: "log-return-offer-ax5-light")
     app.terminate()
   }
 
@@ -50,13 +52,13 @@ extension QuickLogScreenshotTests {
     let app = try returnSettings("several")
     tapWhenEnabled(app.buttons["settingsCaregivers"])
     let robin = app.buttons.matching(identifier: "logReturnChoice").element(boundBy: 0)
-    try captureRow(robin, in: app, name: "log-return-several-light")
+    try shootReturnRow(robin, in: app, name: "log-return-several-light")
     tapWhenEnabled(robin)
     let loading = element("logReturnLoading", in: app)
     XCTAssertTrue(loading.waitForExistence(timeout: Self.busyTimeout))
     try shoot(app, named: "log-return-loading-light")
     notify_post("com.kivarsha.changelog.qa-drop-return")
-    try captureRow(app.buttons["logReturnContinue"], in: app, name: "log-return-paused-light")
+    try shootReturnRow(app.buttons["logReturnContinue"], in: app, name: "log-return-paused-light")
     app.terminate()
   }
 
@@ -64,11 +66,49 @@ extension QuickLogScreenshotTests {
   func captureLostLog() throws {
     let app = try returnSettings("lost")
     tapWhenEnabled(app.buttons["settingsAccount"])
-    try captureRow(element("logReturnLost", in: app), in: app, name: "log-return-lost-light")
+    try shootReturnRow(element("logReturnLost", in: app), in: app, name: "log-return-lost-light")
     relaunchAtAX5(app)
     openReturnSettings(in: app)
     tapWhenEnabled(app.buttons["settingsAccount"])
-    try captureRow(element("logReturnLost", in: app), in: app, name: "log-return-lost-ax5-light")
+    try shootReturnRow(
+      element("logReturnLost", in: app), in: app, name: "log-return-lost-ax5-light")
+  }
+
+  /// Takes the page once the whole row is at rest between the navigation bar and the bottom edge.
+  @MainActor
+  private func shootReturnRow(
+    _ row: XCUIElement, in app: XCUIApplication, name: String
+  ) throws {
+    XCTAssertTrue(row.waitForExistence(timeout: Self.busyTimeout), name)
+    restReturnRow(row)
+    let top = app.navigationBars.firstMatch.frame.maxY
+    let bottom = app.frame.maxY
+    for _ in 0..<4 where row.frame.minY < top { dragReturnPage(app, from: 0.35, to: 0.6) }
+    for _ in 0..<4 where row.frame.maxY > bottom { dragReturnPage(app, from: 0.7, to: 0.45) }
+    if row.elementType == .button { XCTAssertTrue(row.isHittable, name) }
+    XCTAssertGreaterThanOrEqual(row.frame.minY, top, name)
+    XCTAssertLessThanOrEqual(row.frame.maxY, bottom, name)
+    try shoot(app, named: name)
+  }
+
+  @MainActor
+  private func restReturnRow(_ row: XCUIElement) {
+    var last = CGRect.null
+    let deadline = Date.now.addingTimeInterval(Self.busyTimeout)
+    while Date.now < deadline {
+      let now = row.frame
+      if !now.isEmpty, now == last { return }
+      last = now
+      _ = XCTWaiter.wait(for: [XCTestExpectation(description: "Row rests")], timeout: 0.2)
+    }
+    XCTFail("\(row.identifier) never came to rest")
+  }
+
+  @MainActor
+  private func dragReturnPage(_ app: XCUIApplication, from startY: CGFloat, to endY: CGFloat) {
+    let start = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: startY))
+    let end = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: endY))
+    start.press(forDuration: 0.05, thenDragTo: end, withVelocity: .slow, thenHoldForDuration: 0.3)
   }
 
   @MainActor
