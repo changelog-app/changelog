@@ -224,6 +224,14 @@ struct PebbleRoot: View {
         await caregiverFlow.checkMembership()
       }
     }
+    .task(id: scenePhase == .active && caregiverFlow?.logReturn.accepted == true) {
+      guard scenePhase == .active, let caregiverFlow else { return }
+      while caregiverFlow.logReturn.accepted {
+        do { try await Task.sleep(for: .seconds(10)) } catch { return }
+        // The retry itself ends this task. It must not cancel what's left to do.
+        await Task { await caregiverFlow.retryReturn() }.value
+      }
+    }
     .onReceive(openToday) { _ in
       routing.openToday()
     }

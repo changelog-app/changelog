@@ -100,7 +100,7 @@ The shared replica may therefore omit parts of local history.
 [#79 choice B](https://github.com/changelog-app/changelog/issues/79#issuecomment-7884318729):
 require Sign in with Apple. Redeeming a valid invite grants immediate access
 without owner approval. Activate existing pending memberships. Each extra
-device uses a fresh invite and keeps the account's caregiver identity and role.
+device uses a fresh invite (superseded below for members' own phones) and keeps the account's caregiver identity and role.
 Each joining device chooses Add or Archive before upload.
 
 Anyone who sees a valid QR can join and read the log. Keep invites single-use
@@ -118,6 +118,18 @@ start a new log from a local copy to share again.
 [#518 recorded choice A](https://github.com/changelog-app/changelog/issues/518#issuecomment-7906721756):
 keep the server log and events until the owner deletes the log or their account.
 Delete shared log remains a separate, explicit action.
+
+## Amendment: return by Apple sign-in, 2026-12-29
+
+[Owner direction](https://github.com/changelog-app/changelog/issues/883#issuecomment-8203263547) of 2026-12-29 and his recorded answer A on the plan of [#883](https://github.com/changelog-app/changelog/issues/883):
+an account that is an active member right now gets its log on a new phone with one tap,
+without a code. Same caregiver identity, name and role. Anyone inside that Apple Account
+can read and extend the log; the owner accepts this.
+
+Three additive functions answer only for `auth.uid()` with a linked Apple identity. Used
+codes prove former membership; no new list of former members. Somebody else's log still needs a code.
+A returning phone is asked only about entries the log lacks, none missing → no question.
+Rejected: a network monitor for retries. A 10-second retry of an accepted return also covers a server outage.
 
 ## Consequences
 - Supabase and its cloud host can read entries. A wrong access rule or a takeover

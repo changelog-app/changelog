@@ -65,6 +65,35 @@ struct LiveMembershipClient: MembershipClient {
     }
   }
 
+  func accountLogs() async throws -> AccountLogs {
+    try await request {
+      let reply = try await $0.rpc("account_logs", params: ["practice": practice]).execute()
+      return try Self.decodeAccountLogs(reply.data)
+    }
+  }
+
+  static func decodeAccountLogs(_ data: Data) throws -> AccountLogs {
+    let decoder = JSONDecoder()
+    decoder.dateDecodingStrategy = .millisecondsSince1970
+    return try decoder.decode(AccountLogs.self, from: data)
+  }
+
+  func returnToLog(logID: UUID, caregiverID: UUID) async throws -> UUID {
+    var params = scope(logID)
+    params["device_nonce"] = .string(caregiverID.uuidString)
+    do {
+      return try await request { try await $0.rpc("return_to_log", params: params).execute().value }
+    } catch let error as PostgrestError where error.code == "22023" {
+      throw MembershipError.forbidden
+    }
+  }
+
+  func membersOnSeveralDevices(logID: UUID) async throws -> Set<UUID> {
+    try await request {
+      try await $0.rpc("members_on_several_devices", params: scope(logID)).execute().value
+    }
+  }
+
   func createLog(displayName: String, caregiverID: UUID) async throws -> UUID {
     let params: [String: AnyJSON] = [
       "display_name": try .string(checkedName(displayName)),

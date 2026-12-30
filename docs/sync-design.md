@@ -16,7 +16,7 @@ checked against official docs on 2026-12-15; sources at the end.
 | Quiet-week pause | Accepted (no keep-awake job) |
 | Running timers | Stay on the device that started them. No pushed Live Activity on other devices (owner 2026-12-23, [#662](https://github.com/changelog-app/changelog/issues/662#issuecomment-8019061330)) |
 | Server deploys | Automatic after merge to `main`; no reviewer gate; post-merge privacy scan stays |
-| Invites | Sign in with Apple. A valid QR grants immediate access. Each extra device needs a fresh code; the same account keeps its caregiver identity. |
+| Invites | Sign in with Apple. A valid QR grants immediate access. An active member's other phone needs no code: signing in offers the log ([#883](https://github.com/changelog-app/changelog/issues/883#issuecomment-8203263547)). The same account keeps its caregiver identity. |
 | Local entries at join | Show count and date range on each joining device. Add merges by ID; Archive keeps them on that device for export. |
 | Start | Real entries on, no further practice round (owner 2026-12-23, [#525](https://github.com/changelog-app/changelog/issues/525)). Off on each device until someone turns it on there |
 | Demo and practice | Demo mode has no sharing. Practice sharing is gone from the app (owner 2026-12-23, [#525](https://github.com/changelog-app/changelog/issues/525)) |
@@ -265,6 +265,18 @@ never guess. Never rewrite a stored line to change its author. "By" means who lo
   outside the timeline and upload source. Either way the shared log is this
   phone's log from then on.
   Hide empty archives from export. Later entries stay in the timeline.
+- Return by Apple sign-in ([#883](https://github.com/changelog-app/changelog/issues/883#issuecomment-8203263547)), no code: `CaregiverFlow+Return` looks
+  up the account's active logs when the known-phone check finds none, on foreground and
+  every 5 minutes. A failed lookup shows nothing. One tap saves a pending return (account,
+  log, join ID once known), registers the phone, loads all lines and compares.
+  Nothing missing from the log → no question, sync starts. Else Add or Archive, counting only what
+  the log lacks. The answer covers that exact set of entry IDs, not their number:
+  compared again before the merge, asked again on change. The membership file appears only when finished.
+  Interrupted: journal untouched. An accepted return retries every 10 s while the app is
+  open, on foreground and launch. A return without an answer from the server asks again after relaunch,
+  unless the server did register the phone. Refused or another join ID: drop it, look up again.
+  Sign-out, account deletion and account change cancel it and wait. Joining by code
+  keeps its count, its question at zero entries and its manual Continue.
 - Archive never moves a running timer or anything it depends on: start, switches, stops,
   undos, corrections. The count leaves it out: it's logged once stopped, and uploads then
   after either answer. Every other entry moves whole. A retry after a crash moves what the first run
@@ -304,7 +316,7 @@ never guess. Never rewrite a stored line to change its author. "By" means who lo
   log, including each device's `activity_tokens`. Each iPhone keeps its local entries. The owner
   keeps the shared log. If another device rejoins first, the old phone checks
   its own roster ID after nonce recovery misses. A different join ID ends only
-  the old local enrollment. Scan a new invite to come back.
+  the old local enrollment. After Leave or Remove, only a new invite brings the log back.
 - Owner Off ([S4 B](https://github.com/changelog-app/changelog/issues/79#issuecomment-7905398900)):
   confirm End sharing. Stop future sync for everyone. Keep the server log
   and all local copies. Call `end_sharing` (§7), never Delete.
@@ -494,6 +506,16 @@ RPCs (`security definer`, `search_path = ''`, check `auth.uid()`):
   their role, name and caregiver ID. Ignore the supplied name for them.
   Register the device nonce and consume the invite in one transaction,
   even for an owner self-scan. A failed transaction never consumes an invite.
+- `account_logs(practice)`: require Sign in with Apple. Return the caller's active logs that
+  haven't ended: log ID, join ID, start date, other active members' names. `was_in_log`: the
+  caller used a code for a log still on the server, or belongs to an ended one. Nothing new
+  is stored; a deleted log leaves no proof.
+- `return_to_log(log_id, device_nonce, practice)`: require Sign in with Apple. Lock the log,
+  then the membership; it must be active. Add the nonce, return the unchanged join ID.
+  Safe to repeat. Removed, ended, foreign and invented logs, and a nonce of another log: `22023`.
+- `members_on_several_devices(log_id, practice)`: active members only. Accounts with two or
+  more registered devices with a push token in this log. A best guess: an erased phone counts
+  until Apple reports its token gone, a phone without a token is missed.
 - `membership_private.device_recovery` supports multiple nonces per membership.
   Backfill from `membership_private.recovery` and mirror new log creation.
   Reusing a nonce for the same log with a fresh invite succeeds.
@@ -1040,6 +1062,8 @@ channel. Delivery is checked on the owner's devices (§15).
 - Push content passes through Apple: times and random IDs only.
 - Invites: anyone who sees the unused QR can sign in with Apple and read the
   log immediately. Single use, 10 minutes, no links. Owner Remove stops future access.
+- Return by Apple sign-in: whoever gets into a member's Apple Account gets the log
+  on a new phone in one tap. Accepted ([THREAT-MODEL](THREAT-MODEL.md)).
 - Paused project = availability loss only; phones keep data.
 
 ## 18. Why not the alternatives

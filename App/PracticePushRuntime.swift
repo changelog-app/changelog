@@ -50,6 +50,7 @@ final class PracticePushRuntime {
   private func stopAccountSync() async {
     store.invalidateRemovalUndo()
     flow?.disconnectingUser = flow?.currentUser
+    await flow?.cancelReturn()
     await live.stop()
     if allowsPush || (account.isErasing && store.journal === CareJournal.shared) {
       await FeedTimers.clear(practice: true)
@@ -61,6 +62,7 @@ final class PracticePushRuntime {
     store.invalidateRemovalUndo()
     let original = flow?.currentUser
     flow?.disconnectingUser = original
+    await flow?.cancelReturn()
     token = nil
     await live.stop()
     if allowsPush {

@@ -13,14 +13,14 @@ final class CaregiverFlow {
   }
 
   let account: any AccountService
-  private let directory: URL
-  private let project: String
-  private let recoveryKey: (UUID, UUID, String) -> UUID
+  let directory: URL
+  let project: String
+  let recoveryKey: (UUID, UUID, String) -> UUID
   private let realJournal: Journal
   let refreshJournal: () async -> Void
   let stopSync: () async -> Void
   typealias PrepareSharing = @Sendable (Journal) async throws -> UUID
-  private let prepareSharing: PrepareSharing
+  let prepareSharing: PrepareSharing
   private let client: (any MembershipClient)?
   var record: CaregiverMembershipRecord? {
     didSet {
@@ -30,6 +30,8 @@ final class CaregiverFlow {
         roster = nil
         invite = nil
         membershipFailure = nil
+        logReturn.severalDevices = []
+        if record != nil { logReturn.found = nil }
         if eligibleMembership?.log != record?.logID || eligibleMembership?.join != record?.joinID {
           eligibleMembership = nil
         }
@@ -53,6 +55,7 @@ final class CaregiverFlow {
   var isOwner = false
   var roster: [RosterEntry]?
   var sharingEnded = false
+  var logReturn = LogReturn()
   var enrollment: UUID? { record?.joinID }
   var page = Page.opening
   private(set) var busy = false
@@ -117,6 +120,7 @@ final class CaregiverFlow {
           if case .opening = self.page { self.page = .ended }
         }
       }
+      if try await self.resumeReturn(scope) { return }
       let id = try await self.selectedJournal().sharingCaregiverID()
       try self.check(scope)
       if let id {
@@ -127,8 +131,8 @@ final class CaregiverFlow {
         let name = try await scope.client.inviteMemberName(code: code)
         try self.check(scope)
         self.page = .join(name)
-      } else if case .opening = self.page {
-        self.page = .home
+      } else {
+        try await self.openHome(scope)
       }
     }
   }
@@ -188,6 +192,7 @@ final class CaregiverFlow {
     }
     try check(scope)
     let key = recoveryKey(marker, scope.user, project)
+    if try await finishReturnExit(scope, key: key) { return }
     guard try await restore(scope, caregiverID: key, checkingExit: true) else {
       throw MembershipError.unavailable
     }
@@ -240,68 +245,6 @@ final class CaregiverFlow {
 }
 
 extension CaregiverFlow {
-  func joinLines(
-    _ scope: Scope, _ record: CaregiverMembershipRecord, _ journal: Journal
-  ) async throws -> [String] {
-    let lines = try await scope.client.fetchLines(logID: record.logID)
-    try check(scope)
-    guard let id = try await journal.sharingCaregiverID() else { throw MembershipError.forbidden }
-    try check(scope)
-    let membership = try await scope.client.recoverLog(
-      caregiverID: recoveryKey(id, scope.user, project))
-    try check(scope)
-    guard membership?.joinID == record.joinID, membership?.logID == record.logID else {
-      throw MembershipError.forbidden
-    }
-    return lines
-  }
-
-  func showActive(_ scope: Scope, _ saved: CaregiverMembershipRecord) async throws {
-    var value = saved
-    let journal = try selectedJournal()
-    let syncScope = binding(scope, value).scope
-    let (receipt, missing) = try await openReceipt(scope, value, journal)
-    if let receipt {
-      value.choice = receipt.choice
-      value.summary = receipt.summary
-      value.completed = receipt.completed
-    } else if saved.completed {
-      value.choice = nil
-      value.summary = nil
-      value.completed = false
-    }
-    if !value.completed, value.choice != nil {
-      do {
-        try await journal.checkJoinHistory(
-          logID: value.logID, joinID: value.joinID, summary: value.summary, scope: syncScope)
-        try check(scope)
-      } catch let change as JoinHistoryChanged {
-        try requestChoice(scope, value, change.latest)
-        return
-      }
-    }
-    if saved != value { try scope.file.write(value) }
-    record = value
-    if value.completed {
-      enableSync(scope, value)
-      if isOwner {
-        page = .owner
-        return
-      }
-    } else {
-      eligibleMembership = nil
-    }
-    if value.completed {
-      page = .joined(conflicts: receipt?.conflictCount)
-    } else if let choice = value.choice {
-      page = .resuming(choice)
-    } else {
-      let summary = if let missing { missing } else { try await journal.joinSummary() }
-      try check(scope)
-      page = .choice(summary)
-    }
-  }
-
   func scope() throws -> Scope {
     guard let user = currentUser, let client,
       recordedUser == nil || recordedUser == user
@@ -317,6 +260,7 @@ extension CaregiverFlow {
   }
 
   func reset() {
+    forgetReturn()
     membershipFailure = nil
     eligibleMembership = nil
     record = nil

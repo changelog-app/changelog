@@ -15,8 +15,9 @@
       let practice: Bool
       var endedAt: Date?
       var ended: Bool { endedAt != nil }
+      var startedAt = Date(timeIntervalSince1970: 1_767_441_600)
       var members: [UUID: Member]
-      let lines: [String]
+      var lines: [String]
     }
 
     private let now: () -> Date
@@ -25,6 +26,10 @@
     private let checkRoster: @MainActor () async throws -> Void
     var checkRecovery: () throws -> Void = {}
     var didAccept: () throws -> Void = {}
+    var beforeReturn: @MainActor () async throws -> Void = {}
+    var didReturn: () throws -> Void = {}
+    var severalDevices: Set<UUID> = []
+    private var former: Set<UUID> = []
     private var logs: [UUID: Log] = [:]
     private var invites: [String: (logID: UUID, expiresAt: Date)] = [:]
 
@@ -47,12 +52,14 @@
 
     func seed(
       logID: UUID, practice: Bool = !SyncPolicy.realDataEnabled, ownerID: UUID,
-      lines: [String] = [], ownerCaregiverID: UUID = UUID(), ownerJoinID: UUID = UUID()
+      ownerName: String = "Owner", lines: [String] = [], startedAt: Date? = nil,
+      ownerCaregiverID: UUID = UUID(), ownerJoinID: UUID = UUID()
     ) {
       let owner = Member(
-        recoveryNonces: [ownerCaregiverID], joinID: ownerJoinID, displayName: "Owner",
+        recoveryNonces: [ownerCaregiverID], joinID: ownerJoinID, displayName: ownerName,
         status: .owner)
       logs[logID] = Log(practice: practice, members: [ownerID: owner], lines: lines)
+      if let startedAt { logs[logID]?.startedAt = startedAt }
     }
 
     func seedInvite(code: String, expiresAt: Date, logID: UUID) {
@@ -89,6 +96,46 @@
         }
         guard matches.count <= 1 else { throw MembershipError.unavailable }
         return matches.first
+      }
+
+      func accountLogs() throws -> AccountLogs {
+        try hub.checkRecovery()
+        let id = try caller()
+        let logs = hub.logs.compactMap { logID, log -> AccountLog? in
+          guard !log.ended, log.practice == practice, let member = log.members[id] else {
+            return nil
+          }
+          let others = log.members.filter { $0.key != id }.values.sorted {
+            $0.status == $1.status ? $0.displayName < $1.displayName : $0.status == .owner
+          }
+          return AccountLog(
+            id: logID, joinID: member.joinID, startedAt: log.startedAt,
+            others: others.map(\.displayName))
+        }
+        let ended = hub.logs.values.contains { $0.ended && $0.members[id] != nil }
+        return AccountLogs(
+          logs: logs.sorted { $0.startedAt > $1.startedAt },
+          wasInLog: ended || hub.former.contains(id))
+      }
+
+      func returnToLog(logID: UUID, caregiverID: UUID) async throws -> UUID {
+        let id = try caller()
+        try await hub.beforeReturn()
+        guard let log = hub.logs[logID], !log.ended, log.practice == practice,
+          let member = log.members[id]
+        else { throw MembershipError.forbidden }
+        if let bound = try recoverLog(caregiverID: caregiverID), bound.logID != logID {
+          throw MembershipError.forbidden
+        }
+        hub.logs[logID]?.members[id]?.recoveryNonces.insert(caregiverID)
+        try hub.didReturn()
+        return member.joinID
+      }
+
+      func membersOnSeveralDevices(logID: UUID) throws -> Set<UUID> {
+        let status = try membership(logID: logID)
+        guard status == .owner || status == .active else { throw MembershipError.forbidden }
+        return hub.severalDevices
       }
 
       func createLog(displayName: String, caregiverID: UUID) throws -> UUID {
@@ -140,6 +187,7 @@
             recoveryNonces: [], joinID: hub.makeJoinID(), displayName: name, status: .active)
         member.recoveryNonces.insert(caregiverID)
         hub.logs[logID]?.members[id] = member
+        hub.former.insert(id)
         hub.invites.removeValue(forKey: code)
         try hub.didAccept()
         return logID

@@ -220,6 +220,29 @@ class InstantJoinTests(unittest.TestCase):
             self.upload(home)
         self.assertEqual(self.swept(home), ["phone", "tablet"])
 
+    def test_removal_while_a_phone_returns(self):
+        """Whichever comes first, a removed member's new phone stays out."""
+        for first in ("removal", "return"):
+            with self.subTest(first=first):
+                home, nonce = self.family(), uuid4()
+                sql(f"""insert into auth.identities(user_id, provider_id, provider, identity_data)
+                    values ('{home.guest}', '{home.guest}', 'apple', jsonb_build_object('sub', '{home.guest}'))""")
+                remove = f"""{signed_in(home.owner)}
+                    delete from members where log_id = '{home.log}' and user_id = '{home.guest}'; reset role;"""
+                back = f"{signed_in(home.guest)} select return_to_log('{home.log}', '{nonce}', true); reset role;"
+                with self.held(remove if first == "removal" else back):
+                    late = self.blocked(back if first == "removal" else remove)
+                error = late.communicate(timeout=10)[1]
+                if first == "removal":
+                    self.assertIn("22023: No access to this log", error)
+                else:
+                    self.assertEqual(error, "")
+                self.assertEqual(sql(f"""
+                    select count(*) from membership_private.device_recovery where log_id = '{home.log}';
+                    {signed_in(home.guest)}
+                    select count(*) from membership_for_caregiver('{nonce}', true);
+                    select membership_status('{home.log}', true);""").split(), ["0", "0", "removed"])
+
     def test_upload_while_an_account_is_erased(self):
         home = self.family()
         with self.held(f"delete from auth.users where id = '{home.guest}';"):

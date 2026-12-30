@@ -152,7 +152,7 @@ After a verified save or foreground refresh, the store uploads unconfirmed
 lines, records acknowledged IDs, then merges catch-up lines. Today's entries
 show who logged each entry and whether its upload was confirmed.
 Each phone keeps its journal. In a configured build, sharing starts per device: Create,
-or Join plus Add or Archive ([§15](sync-design.md#15-real-sharing)). Foreground
+Join plus Add or Archive ([§15](sync-design.md#15-real-sharing)), or Use this log after Apple sign-in ([§5](sync-design.md#5-deletion-semantics)). Foreground
 sync catches up, then uploads finished entries; a Realtime insert only starts a catch-up. Join and
 catch-up share one reader (`PostgrestClient.events`): everything new, then one atomic write.
 A running timer stays on this phone, unmarked and not counted as waiting.
@@ -231,9 +231,10 @@ dismisses cards without a matching open local session.
 No server account or membership changes.
 
 Caregivers uses the signed-in Apple account for log membership. Redeeming an
-invite grants immediate access. Each extra device needs a fresh invite and
-registers its own recovery nonce under the same membership. Even a second
-owner device must choose Add or Archive before upload. Leave and Remove use
+invite grants immediate access. A member's other phone needs none:
+`CaregiverFlow+Return` finds the account's logs, registers this phone's recovery nonce under
+the same membership and merges. It asks Add or Archive only about entries the log lacks. A device joining
+by code always chooses before upload. Leave and Remove use
 the `leave_or_remove` policy. Foreign keys delete all the member's recovery
 nonces, device registrations and activity tokens for that log in one transaction.
 The sync switch follows `liveMembership`. Partner Off confirms Leave. Owner Off
