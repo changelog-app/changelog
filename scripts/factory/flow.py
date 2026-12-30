@@ -248,10 +248,11 @@ class Flow:
 
     def rounds(self, n):
         """[(start, end, 'green'|'red')] per PR CI attempt that concluded success or failure, from the run's own
-        conclusion per attempt (cancelled and superseded attempts don't count). End = next attempt's start."""
+        conclusion per attempt (cancelled and superseded attempts don't count). End = next attempt's start. A run that
+        never got a job is no round (`guardrail_report.jobless`)."""
         out = []
         for run in self.ci_runs[n]:
-            if run["event"] != "pull_request":
+            if run["event"] != "pull_request" or self.jobs.get(run["id"]) == []:
                 continue
             tries = attempts_of(self.snap, run)
             for i, (_, start, conclusion) in enumerate(tries):
@@ -790,7 +791,7 @@ def red_causes(snap):
             continue
         rows = snap["jobs"].get(run["id"])
         for attempt, start, conclusion in attempts_of(snap, run):
-            if conclusion != "failure":
+            if conclusion != "failure" or rows == []:
                 continue
             failed = [j for j in rows or [] if j["attempt"] == attempt and j["conclusion"] == "failure"]
             if rows is None or not failed:

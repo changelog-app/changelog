@@ -343,14 +343,9 @@ confirmation. Use the active Pebble palette throughout.
 - Recessed, radius 34.
 - VoiceOver: a single element, `.accessibilityElement(children: .combine)`, with a label like "Nursing, left side, 8 minutes 42 seconds elapsed. Started 2:32 PM."
 - Add `.accessibilityAddTraits(.updatesFrequently)`, and keep the Switch pill as a separate element.
-- Elapsed time comes from the stored start date, not a counter:
-  ```swift
-  TimelineView(.periodic(from: feed.start, by: 1)) { context in
-      let seconds = Int(context.date.timeIntervalSince(feed.start))
-      ElapsedText(seconds: seconds) // "8m 42s"; 1 hour or more: "1h 05m"
-          .contentTransition(reduceMotion ? .identity : .numericText(countsDown: false))
-  }
-  ```
+- Elapsed time comes from the stored start date, not a counter: "8m 42s"; 1 hour or more: "1h 05m".
+- Only digits and spoken value update each second (`RunningFeedTimer`). A task sleeps until the
+  next full second. No once-a-second `TimelineView`: it keeps the app busy between ticks (#906).
 
 ### Record row (Today)
 - Min height 68, inside the tray. Chip 40 with `chipFill` and `chipGlyph`.
@@ -457,7 +452,7 @@ Next feed drops visible row labels. VoiceOver keeps “Last feed” and “Estim
 |---|---|
 | Press (light, dark) | `.scaleEffect(isPressed ? 0.97 : 1)`, `.animation(.spring(response: 0.4, dampingFraction: 0.85), value: isPressed)` |
 | Press (Reduce Motion on) | No scale. `.opacity(isPressed ? 0.7 : 1)`, `.easeOut(duration: 0.12)` |
-| Timer digits | `.contentTransition(.numericText(countsDown: false))` with `.animation(.default, value: seconds)`; no animation with Reduce Motion |
+| Timer digits | None. Digits change without rolling: rolling even one digit each second is too much work for a feed of 20 to 40 minutes (#906) |
 | Today banner in and out | Opacity transition, `.spring(response: 0.4, dampingFraction: 0.9)`; no animation with Reduce Motion. |
 | New Timeline row | `.transition(.opacity.combined(with: .move(edge: .top)))`, 0.25 s |
 | Partner's entry arriving | Same as a new row, with no other highlight |

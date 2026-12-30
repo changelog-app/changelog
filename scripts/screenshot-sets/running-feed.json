@@ -1,0 +1,20 @@
+{
+  "area": "RunningFeed",
+  "minutes": 2.2,
+  "tests": [
+    "QuickLogScreenshotTests/testRunningFeedTimer"
+  ],
+  "paths": [
+    "App/RunningFeedTimer.swift"
+  ],
+  "light": [
+    "running-feed-light",
+    "running-feed-ax5-light",
+    "running-feed-hours-light"
+  ],
+  "dark": [
+    "running-feed-dark",
+    "running-feed-ax5-dark",
+    "running-feed-hours-dark"
+  ]
+}

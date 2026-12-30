@@ -83,6 +83,35 @@ class AdmissionTests(unittest.TestCase):
             self.q["mergeQueueEntry"] = {"id": "Q"}
             self.writes.append("enqueue")
 
+    def test_a_pr_that_merged_while_it_was_checked_is_no_error(self):
+        # Run 52691297623: #902 merged 06:02:24Z, its check failed at 06:02:27Z and the job went red.
+        def main(*after):
+            reads = iter(after)
+            def api(path, **_):
+                if path.startswith("pulls?state=open"):
+                    return [self.p | {"number": 6}, self.p]
+                state = next(reads)
+                if state is None:
+                    raise RuntimeError("GitHub operation failed")
+                return self.p | {"state": state}
+            def reconcile(n):
+                if n == 7:
+                    raise RuntimeError("GitHub operation failed")
+            with tempfile.TemporaryDirectory() as folder, patch.object(a, "api", api), patch.object(a, "settle"), \
+                    patch.object(a, "reconcile", reconcile), patch.object(a, "issue_token", "", create=True), \
+                    patch.dict(os.environ, GH_REPO=self.repo, ALLOWED_AUTHORS='["maintainer"]', GH_TOKEN="x", ISSUE_TOKEN="x",
+                               GITHUB_OUTPUT=os.path.join(folder, "out")):
+                try:
+                    a.main()
+                    failed = None
+                except SystemExit as error:
+                    failed = str(error)
+                with open(os.environ["GITHUB_OUTPUT"], encoding="utf-8") as out:
+                    return failed, out.read()
+        self.assertEqual(main("closed"), (None, "reasons=\n"))
+        for state in ("open", None):  # Still open, or unreadable: a real error stays red.
+            self.assertEqual(main(state), ("Could not reconcile PRs: 7", "reasons=7:merge_error\n"))
+
     def test_green_duplicate_wake_and_hold_withdrawal(self):
         a.reconcile(7)
         a.reconcile(7)

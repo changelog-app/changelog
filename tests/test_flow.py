@@ -1195,6 +1195,12 @@ class CiHealthTests(unittest.TestCase):
         self.assertEqual([c for _, c in flow.red_causes(snap([], runs=runs, jobs=jobs, annotations=notes))],
                          ["Test failed"])
         self.assertEqual(flow.cause(["Process completed with exit code 65.", "Tests failed: A.testB, A.testC."]), "Test failed")
+        # #909: a run that never got a job is no red round; one whose jobs weren't read still is.
+        pr, empty = item(2, pr=True), run(13, "copilot/item-2", conclusion="failure")
+        for read, causes, record in (({13: []}, [], (0, 0, "In CI")), ({}, ["Unknown"], (1, 1, "Fixing"))):
+            s = snap([pr], runs=[empty], jobs=read)
+            rec = flow.Flow(s, NOW).record(2)
+            self.assertEqual(([c for _, c in flow.red_causes(s)], (rec["rounds"], rec["red"], rec["stage"])), (causes, record))
 
 
 class ReadTests(unittest.TestCase):
