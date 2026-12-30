@@ -11,8 +11,6 @@ struct FeedCard: View {
   @Environment(\.pebblePalette) private var palette
   @AppStorage("bottleVolumeUnit") private var unit = VolumeUnit.milliliters
   @Environment(\.dynamicTypeSize) private var typeSize
-  @Environment(\.accessibilityReduceMotion) private var reduceMotion
-  @ScaledMetric(relativeTo: .largeTitle) private var timerSize = Pebble.TypeStyle.timerBaseSize
   @ScaledMetric(relativeTo: .largeTitle) private var lastValueSize: CGFloat = 48
 
   var body: some View {
@@ -35,7 +33,9 @@ struct FeedCard: View {
     Button {
       editRunning(open.id)
     } label: {
-      runningTimer(open, title: title, side: side, started: started)
+      RunningFeedTimer(
+        start: open.date, title: title, started: started, now: { store.journalNow(tick: $0) },
+        header: { header(title, image: QuickLogGlyph.nursing(side).image) })
     }
     .buttonStyle(.plain)
     .accessibilityHint("Opens the entry")
@@ -61,41 +61,6 @@ struct FeedCard: View {
         }
       }
     }
-  }
-
-  private func runningTimer(
-    _ open: CareEvent, title: String, side: Side?, started: String
-  ) -> some View {
-    TimelineView(.periodic(from: open.date, by: 1)) { context in
-      let seconds = max(
-        0, Int(store.journalNow(tick: context.date).timeIntervalSince(open.date)))
-      let duration = Duration.seconds(seconds).formatted(
-        .units(allowed: [.hours, .minutes, .seconds], width: .wide))
-      VStack(spacing: 4) {
-        header(title, image: QuickLogGlyph.nursing(side).image)
-        timerDigits(seconds)
-          .contentTransition(reduceMotion ? .identity : .numericText(countsDown: false))
-          .animation(reduceMotion ? nil : .default, value: seconds)
-      }
-      .accessibilityElement(children: .combine)
-      .accessibilityLabel(title)
-      .accessibilityValue("\(duration) elapsed. \(started)")
-      .accessibilityAddTraits(.updatesFrequently)
-      .contentShape(Rectangle())
-    }
-  }
-
-  private func timerDigits(_ seconds: Int) -> some View {
-    let hours = seconds >= 3600
-    let first = hours ? seconds / 3600 : seconds / 60
-    let second = hours ? (seconds / 60) % 60 : seconds % 60
-    let firstUnit = Text(hours ? "h" : "m").font(Pebble.TypeStyle.timerUnit(size: timerSize))
-    let secondUnit = Text(hours ? "m" : "s").font(Pebble.TypeStyle.timerUnit(size: timerSize))
-    let trailing = second.formatted(.number.precision(.integerLength(hours ? 2...2 : 1...2)))
-    return Text("\(first)\(firstUnit) \(trailing)\(secondUnit)")
-      .font(Pebble.TypeStyle.timerValue(size: timerSize))
-      .monospacedDigit()
-      .foregroundStyle(palette.timer)
   }
 
   @ViewBuilder private var lastFeed: some View {
