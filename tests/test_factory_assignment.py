@@ -531,7 +531,7 @@ class AssignmentTests(unittest.TestCase):
         def why(fix=False, **case):
             read, item = self.broken_main(**{"log": self.error} | case)
             return a.failing(read, item, ALLOWED, fix=fix)
-        self.assertEqual(why(), ("", "- build, App/Today.swift:24: 'x' is inaccessible"))
+        self.assertEqual(why(), ("", "- build, App/Today.swift:24:9: 'x' is inaccessible"))
         self.assertEqual(why(log="", notes=["QuickLogUITests/A.swift"]), ("", "- build, QuickLogUITests/A.swift:4: T.testA failed"))
         # Every name, also of those past the seven with a line of their own.
         self.assertEqual(why(log="", notes=["QuickLogUITests/A.swift"], listed="T.testA, T.testH"),
@@ -556,7 +556,7 @@ class AssignmentTests(unittest.TestCase):
                 self.assertEqual(why(**case), (key, ""))
                 # A fix round works on what the repair's own pull request left: only an edit, or a job that passed again, ends it.
                 self.assertEqual(why(fix=True, **case)[0], key if key in ("changed", "gone") else "")
-        for log, more in (("", ""), (self.error, "- build, App/Today.swift:24: 'x' is inaccessible\n")):  # A time limit. Or it didn't compile.
+        for log, more in (("", ""), (self.error, "- build, App/Today.swift:24:9: 'x' is inaccessible\n")):  # A time limit. Or it didn't compile.
             read, item = self.broken_main(log=log, notes=["QuickLogUITests/A.swift"], listed="T.testA, T.testH")
             asked, github = [], autonomy.api
 

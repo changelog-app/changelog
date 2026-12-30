@@ -532,7 +532,8 @@ note): only a clean verdict on its final version admits. A merge of main equal t
 temporary store; main's commits never count) or a docs-only push keeps it. Max three verdicts, counted from the note; reviews after the first verdict and the last review wait for green CI. One exception (owner
 request 2026-12-25, `admission.before_tests`): second review, first verdict must-fix, finished or ready version changed
 beyond merging main, ci-core green (Mac builder's PR: may still run, #823, `admission.core_passed`), nothing red, no `design_shots` → asked before the iPhone tests, its one retry too;
-doubt → after green. Third verdict must-fix → its
+doubt → after green. Second one: Mac builder's fix run calls the must-fix wrong (`builder stuck --wrong`, its comment links the verdict), nothing red →
+next review of the same version at once, once per verdict, sensitive or not (#892); two failed ones don't admit it. Third verdict must-fix → its
 fix round too (`admission.third_round`, #699 and #718): last review judges the next version (pushed after the verdict, more
 than main merged; a push from while it ran doesn't count), or the
 same one once the author replied (comment linking that verdict; one PR note says so) or after 4 h
@@ -757,7 +758,7 @@ ci-core and never parks (#684, #679 2026-12-25: parked before `stop` could diagn
 
 Repair (job `repair`): a design (`drawn`: branch `copilot/*` + label `factory:design`) gets every round from Copilot, as below.
 Everything else, `app_round`: Mac builder's PR → fix round on a Mac, two per PR; conflict its only problem → `@copilot` merges `main`,
-in app source a fix round instead (`repair.for_mac`, git merges both in job `stop`); either counts as a round. No round left, switched off (`MAC_BUILDER_FIXES`), ended without a new version for an hour, idea closed or
+in app source a fix round instead (`repair.for_mac`, git merges both in job `stop`); either counts as a round. No round left, switched off (`MAC_BUILDER_FIXES`), ended without a new version (its Mac said why → at once, linked; else after an hour; only the review disputed → next review instead), idea closed or
 rejected, failed in the merge queue, or last Copilot session died → bot note `Held: …` once per version, with reason and way on
 (`factory-held:v1:<head>:<code>`; board: "Stopped, needs a look by hand" or "a fix by hand"). PR someone gave Copilot by hand: merge of `main` only, else held.
 A person's own PR: admission's notes.
@@ -1123,7 +1124,7 @@ builds a planned idea on a free Mac: first build while it writes, quick looks at
 unit test classes it names and the idea's own screen test once at the end, Mac free. Old screen tests: adapted, compiled, run first on `main` ([ADR 0025](decisions/0025-ui-test-budget.md)). Can't be built as planned: stops with a report. Work saved every
 10 min, load and memory every minute. Linux jobs: `push` scans change and PR text, pushes `mac-builder/<issue>-<run>`, also
 in conflict with `main` (then with `main`'s workflow files, or GitHub refuses it); `open` opens the PR as the factory App. Started again with an open PR of its own: `start` (Linux) collects must-fix, failed checks, owner's
-comments; the Mac fixes only those, a conflict with `main` in app files too; same branch, `open` closes and reopens for the checks. With variable `MAC_BUILDER_FIXES` = `on`, controller job `repair` starts such a run itself, twice
+comments; the Mac fixes only those, a conflict with `main` in app files too; same branch, `open` closes and reopens for the checks. Gives up → job `say` puts its reason on the PR. With variable `MAC_BUILDER_FIXES` = `on`, controller job `repair` starts such a run itself, twice
 per PR at most. Job `builder-restart` starts a build again that GitHub never gave a Mac; giving up, it comments on the idea. With
 `MAC_BUILDER_STARTS` = `on` it also starts his planned ideas, once each. At most one start per controller pass. The PR round proves unit tests,
 the builder's own run its screens.

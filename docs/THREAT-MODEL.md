@@ -124,7 +124,7 @@ proof of enforcement.
   same reason, no `[`: `[skip ci]` in the commit message would stop the checks. The scan knows listed terms only, spelled in another way
   they pass, as in every change. Whether the text is true: review judges it against the diff.
   Fix runs bring new text to the Mac: review verdict (model-written; bot account, exact version, receipt), error lines of the PR's
-  checks (written by PR code), the owner's comments. All public. The prompt calls them findings to check, not orders. The agent has no write
+  checks or, without one, lines from the failed job's log (both written by PR code), the owner's comments. All public. The prompt calls them findings to check, not orders. The agent has no write
   token either way; the change passes the same scans, refused paths, review and checks. Branch, number and commit come from the
   Linux job `start`, never from the Mac. In a merge with `main` the agent's part is what differs from git's own merge: only that is
   scanned and checked for refused paths, so a Mac can't pass a workflow or factory change off as main's.
@@ -153,6 +153,11 @@ proof of enforcement.
   message, scanned before the push, checked and scanned again before it opens. Someone with write access could push another commit there: without the
   line `Stands on` no PR opens by itself, with it only their change since the parent commit is scanned again; review and checks see all of it.
   Worst case: PR underneath thrown out, one build wasted. `builder-restart` comments once more per dropped build: fixed text plus numbers.
+  2026-12-29: a fix run that gives up says why on the PR. Job `say` in `mac-builder.yml`: `main`, owner account only, Linux, env `factory` for
+  the private word list, main's code only, `pull-requests: write` on GitHub's own token, no App key; invariants pin that. The agent's words: scanned
+  like the PR text, at most 1,500 characters, in one code block, without `@`, `#`, `<`, `>`, backticks or invisible characters, so no mention, link or factory
+  marker. A hit → only `privacy check failed`. The next review reads them as a claim to check. Worst case: a wrong claim costs one review inside the
+  usual limits, or a bug comments on or changes PRs as the bot.
 - The deterministic QA tour uses DEBUG simulator hooks and a separate
   synthetic journal. It does not publish widget snapshots. The QA job checks
   that the Release executable contains no QA launch keys or probe.

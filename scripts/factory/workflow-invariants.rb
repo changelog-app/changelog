@@ -61,6 +61,7 @@ module FactoryWorkflowInvariants
     "ci.yml" => { "testflight" => %w[testflight ASC_KEY_ID ASC_ISSUER_ID ASC_KEY_P8] },
     "mac-builder.yml" => {
       "build" => %w[factory COPILOT_GITHUB_TOKEN], "push" => %w[factory FACTORY_PRIVACY_DENYLIST],
+      "say" => %w[factory FACTORY_PRIVACY_DENYLIST],
       # Owner 2026-12-28 (from chat): the App opens the builder's pull requests, with a token for pull requests only.
       "open" => %w[factory-write FACTORY_APP_PRIVATE_KEY]
     },
@@ -228,13 +229,14 @@ module FactoryWorkflowInvariants
     raise ArgumentError, "untrusted review run" if [REVIEW, DIAGNOSE].include?(path) && events.keys != ["workflow_dispatch"]
     if path == BUILDER
       raise ArgumentError, "untrusted Mac builder" unless events.keys == ["workflow_dispatch"] &&
-        jobs.keys == %w[start build push open] && jobs.values.all? { |job| job.is_a?(Hash) && main_only?(job, *BY_OWNER) } &&
-        jobs.values.map { |job| job["runs-on"] } == %w[ubuntu-24.04 xcode-27 ubuntu-24.04 ubuntu-24.04] &&
+        jobs.keys == %w[start build push open say] && jobs.values.all? { |job| job.is_a?(Hash) && main_only?(job, *BY_OWNER) } &&
+        jobs.values.map { |job| job["runs-on"] } == %w[ubuntu-24.04 xcode-27 ubuntu-24.04 ubuntu-24.04 ubuntu-24.04] &&
         jobs.transform_values { |job| job["needs"] } == { "start" => nil, "build" => "start", "push" => %w[start build],
-                                                          "open" => %w[start push] } &&
+                                                          "open" => %w[start push], "say" => %w[start build] } &&
         %w[start build].all? { |id| jobs[id]["permissions"] == %w[actions contents issues pull-requests].to_h { |scope| [scope, "read"] } } &&
         jobs["push"]["permissions"] == { "contents" => "write", "issues" => "read", "pull-requests" => "read" } &&
-        jobs["open"]["permissions"] == %w[contents issues pull-requests].to_h { |scope| [scope, "read"] }
+        jobs["open"]["permissions"] == %w[contents issues pull-requests].to_h { |scope| [scope, "read"] } &&
+        jobs["say"]["permissions"] == { "contents" => "read", "issues" => "read", "pull-requests" => "write" }
     end
     jobs.each do |id, job|
       mapping(job)
