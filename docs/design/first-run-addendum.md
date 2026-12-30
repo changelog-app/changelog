@@ -1,31 +1,33 @@
 # Pebble addendum: first run
 
-**Approved design: pending owner choice.** Draft, round 2 for
-[#885](https://github.com/changelog-app/changelog/issues/885#issuecomment-8204156833).
+**Approved design: pending owner choice.** Draft, round 3 for
+[#885](https://github.com/changelog-app/changelog/issues/885#issuecomment-8204739594).
 Apple only. Bring back a shared log on a new phone.
 
 ## A. What should the first minute feel like?
 
-**Recommend 2.** The bottle and diaper give the lighthouse context before anyone reads the first line.
-Only the Welcome drawing changes. Both use the same six pages.
+**Recommend 1.** Join and Bring have as much room as Start.
+Paired examples make units easy to compare. Continue stays on the right.
 
 | Start | Light | Dark |
 |---|---|---|
-| 1. Lighthouse alone | [Light](mockups/first-run/r2/beacon-light.png) | [Dark](mockups/first-run/r2/beacon-dark.png) |
-| 2. Lighthouse with bottle, diaper and waves | [Light](mockups/first-run/r2/shore-light.png) | [Dark](mockups/first-run/r2/shore-dark.png) |
-| Shared story | [Light](mockups/first-run/r2/story-light.png) | [Dark](mockups/first-run/r2/story-dark.png) |
+| Shared Welcome: bottle lit, diaper lit, rest, Reduce Motion | [Light](mockups/first-run/r3/welcome-light.png) | [Dark](mockups/first-run/r3/welcome-dark.png) |
+| 1. Continue right, three equal choices, paired examples | [Light](mockups/first-run/r3/side-light.png) | [Dark](mockups/first-run/r3/side-dark.png) |
+| 2. Continue centered, Start above Join and Bring, stacked examples | [Light](mockups/first-run/r3/center-light.png) | [Dark](mockups/first-run/r3/center-dark.png) |
 
-Read across, then down. The first five panels show **one page**:
+Read across, then down. Both variants use the same first four pages except for navigation.
 
-1. Gesture demonstration, touch down, slide.
-2. Release, Reduce Motion still, shared timeline on Today.
-3. Home and Lock Screen widgets, Begin, setup.
+1. Practice: demonstration sliding to an amount, finger down, release.
+2. Shared timeline, widgets, Begin.
+3. Bottle units, weight and length, optional details.
 
 Label all samples “Example” or “Practice”. Use synthetic data only, including during replay.
-The [cached captures](https://github.com/changelog-app/changelog/actions/runs/52388083307) predate
-[one continuous Today](main-screen-addendum.md). The board places real controls above the day line and entries.
-Show [Growth enabled](quick-log-addendum.md#51-rule-d9) in the full-width fifth slot without changing anyone’s settings.
-Example clock: 4:30 AM, 70 minutes after the 3:20 AM bottle. The widget examples have independent clocks.
+Use the [cached captures](https://github.com/changelog-app/changelog/actions/runs/52388083307) for controls and widget faces.
+Practice shows Bottle, Diaper, Nursing and Pump only. No Growth button anywhere in the introduction.
+Show the timeline from [Today](main-screen-addendum.md) without log buttons or tabs.
+Keep a full day in reverse order, 10 PM through 3 AM, with “by you” and “by Partner” under entries.
+Show Home Screen Care times and Quick log, then [Lock Screen Care times and Next feed estimate](lock-screen-addendum.md)
+side by side. Home and Lock Screen samples have independent clocks.
 Keep “around now” and “No feed logged since” per [#859](https://github.com/changelog-app/changelog/issues/859#issuecomment-8187121409).
 Never extrapolate another feed. The widget shows an upcoming estimate.
 
@@ -41,6 +43,17 @@ Resume interrupted recovery under [#883](https://github.com/changelog-app/change
 Keep sensitive fields out of progress state.
 
 ## C. Welcome and recovery
+
+**Recommend one warm shimmer.** Use round 2’s lighthouse alone. No icon tile, waves or separate symbols.
+Follow the [transparent artwork](icon/svg/daymark-dark-transparent.svg) and [hidden shape](icon/board.png).
+Use a thin amber stroke (about 1.6 pt at 336 pt). A soft highlight follows each contour once:
+
+1. Bottle: bridge the finial to the roof. Follow the lantern, gallery and tower back to the roof in one closed line.
+   Add one short measuring mark at the left edge. Exclude the beams and ledge.
+2. Diaper: follow the painted band clipped to the tower, both leg scoops and the rounded bottom. Trace the waistband seam.
+3. Fade both strokes away. Leave the lighthouse still. Reduce Motion shows both strokes faintly from the start, without a sweep.
+
+Never delay interaction. Stop on leaving Welcome.
 
 **Recommend two equal-width, 48 pt actions.** Use Apple’s native button above “Continue without account”.
 Keep the reason beside them. Let the stack grow for a future provider. No empty slot.
@@ -61,11 +74,15 @@ Never promise recovery for a local-only log.
 
 **Recommend one thumb-reachable action per page.** Full screen, real status bar, no tabs.
 Use [flat bands](flat-addendum.md) and [Pebble §§6–11, 14](pebble-spec.md).
-Back returns one page before commitment. Keep Skip next to Back, below the main action.
-Target under a minute: six taps from Welcome to Today with defaults.
+Back returns one page before commitment. Put all three pills in one row, equal height, above the safe area.
+Continue gets the widest, filled pill. Back and Skip use quieter fills. Follow visual order for VoiceOver.
+Variant 1: Back, Skip, Continue. Variant 2: Back, Continue, Skip.
+On one-tap choice pages, show only Back and Skip. Welcome keeps the two account actions instead.
+Target under a minute: eight taps from Welcome to Today with defaults.
 
-Show six equal segments below the status bar on every page. Fill through the current page, never by elapsed time.
-Welcome is 1, practice 2, Today 3, widgets 4, Begin 5 and setup 6.
+Show eight equal segments below the status bar. Fill through the current page, never by elapsed time.
+Welcome is 1, practice 2, Today 3, widgets 4, Begin 5, bottle 6, weight and length 7, optional details 8.
+When a log already has both details, omit page 8 and shorten the indicator once that log is known.
 Recovery belongs to 1. Bring, Join and their results belong to 5. Returning restores the matching segment.
 Swipe forward or tap Continue through features. Swipe back mirrors Back. Skip stays visible.
 Never infer sign-in, account choice, file access or consent from a swipe. Keep explicit actions at these boundaries.
@@ -73,13 +90,15 @@ Never infer sign-in, account choice, file access or consent from a swipe. Keep e
 | Page | Main action | Skip |
 |---|---|---|
 | Practice, Today, widgets | Next page | Begin |
-| Begin | Start on this phone, then setup | Same new-log path |
-| Bring | Choose Huckleberry CSV | New-log path without import |
-| Setup | Apply choices and open Today | Open Today with regional presets, discard unsaved edits |
+| Begin | Tap Start, Join or Bring directly. Start opens bottle units. | New log on this phone |
+| Bring | Tap Huckleberry CSV or backup to open the picker | New-log path without import |
+| Units | Keep the visible selection and advance | Keep this regional preset and advance |
+| Optional details | Apply choices and open Today | Open Today without adding details |
 
 Join opens the existing [scanner](sharing-addendum.md) in one tap.
 Ask for camera access only there. Ask for Apple sign-in after scanning only if needed.
 Bring opens the source page. Backup opens the existing restore picker directly.
+No second confirmation of the route. Keep the checks before changing data.
 Keep file previews, disclosures and confirmation steps. Cancel before commitment returns to Begin without changing the log.
 
 After join, import or backup restore, show setup. Back now shows only the result and Continue back to setup.
@@ -102,7 +121,10 @@ No journal, Practice mode switch, timer, permission, sync or widget change. Cont
 ## E. What to ask
 
 **Recommend units first.** Preset bottle volume and growth independently from iPhone region.
-Show checks for mL or fl oz and kg, cm or lb, in. No other preferences or name.
+Ask one question per page. Show “120 mL” beside “4 fl oz”, then “5 kg, 60 cm” beside “11 lb, 24 in”.
+These are examples, not exact conversions or entries. Tap to change selection. Continue accepts it.
+Mark the selection by outline and fill in variant 1, solid fill and contrasting text in variant 2.
+Announce the selected value. Keep the regional explanation accurate after changes. No other preferences or name.
 Birth date and sex start unset. Either can stay unset. Allow clearing each.
 
 Proposed sentence: “Changelog uses birth date and sex to show growth percentiles in Trends.”
@@ -118,13 +140,14 @@ then practice, Today and widgets. Use four segments. Done or Skip returns to the
 No recovery lookup, setup, writes or checkpoint changes.
 
 Follow [Pebble §§12, 15](pebble-spec.md). At 375 × 667 pt and AX5, scroll the body above the safe-area actions.
-Stack values under labels, wrap freely, drop decorative art first. If actions crowd out content, scroll the whole page.
+Stack examples, wrap freely, drop decorative art first. Let the pills grow equally tall.
+If the row cannot fit full labels at AX5, wrap the actions rather than truncate. Scroll the whole page if needed.
 Keep every target at least 44 × 44 pt. Reduce Motion uses a fade instead of sliding.
 
-VoiceOver focuses the heading with position (“Log with one hand, page 2 of 6”), then content, then actions.
+VoiceOver focuses the heading with position (“Log with one hand, page 2 of 8”), then content, then actions.
 Hide individual segments and the animated marker. Describe each example once:
-“Bottle shortcut at 120 milliliters”, “Today with Growth and your partner’s entries”,
-“Last feed and next estimate”, “Quick log shortcuts” or “Lock Screen feed and diaper times”.
+“Bottle shortcut at 120 milliliters”, “A day of feeds and diapers logged by you and Partner”,
+“Last feed and next estimate”, “Quick log shortcuts”, “Lock Screen feed and diaper times” or “Estimated feed at 5:10 PM”.
 Hide decorative pixels. Read selected units in full. Announce recovery progress and result once each.
 Offer “Try a tap” and “Try a hold” as buttons with the same outcomes for VoiceOver, Switch Control and large text.
 Verify the short-phone path with VoiceOver and Reduce Motion, including Back after joining and focus after replay.
