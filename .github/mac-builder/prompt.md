@@ -11,7 +11,7 @@ another name. If one is wrong in a way that changes what people see or the chose
 1. Write the code, its tests and the docs the plan names, but never tick a box in `docs/PRODUCT.md`: the weekly retro does that. The
    first build runs meanwhile; its simulator then stays on. Start no test before your edits are made: it would build twice.
 2. Iterate until the app does what the plan says, each time with the cheapest check that can prove you wrong: `builder build`
-   compiles, `builder unit CLASS...` runs the unit test classes you name, `builder look` takes pictures of one spot in 2 to 3 minutes.
+   compiles, `builder unit CLASS...` runs the unit test classes you name, `builder look` shows you one spot.
 3. Prove it once, on the final code. Both commands run `builder lint` first and stop if it fails.
    - `builder unit CLASS...` with every test class you changed or added and those that cover what you changed, like
      `builder unit SheetVolumeTests RadialQuickLogTests`, not the whole suite. Once `Packages/Core` changed, it adds all test classes of
@@ -21,13 +21,13 @@ another name. If one is wrong in a way that changes what people see or the chose
      changed file that draws something: each place that looks different now needs its light and dark picture, also a small difference on a
      secondary screen, like a row that is gone from the entry editor. Take those the plan names too. The review sees only the pictures you
      take here, and one that is missing costs a whole fix run.
-   - Get that test right with `builder look`, which can call the same capture functions. `builder ui` then runs it once, as the proof. If
-     it fails, fix it and run only that test again. A change nobody sees needs no such test, only a `builder look` at the final code.
+   - Go its way with `builder look` first and write it with the names that worked. `builder ui` runs it once. If it fails, fix it and run
+     only that test again. A change nobody sees needs only a `builder look` with a picture at the final code.
    - Older screen tests, in `QuickLogUITests/` and `QATour/`, run only on `main`, twice a day, after the merge. Adapt every one your change
      makes wrong before the proof: names, places, expectations. Search them for the texts, labels and helpers you changed. They have to
      compile: `builder ui` checks that, without one `builder build`.
    - For a change to a widget also `builder ui WidgetScreenshotTests/testWidgetBoards`, as a command of its own: its pictures. The boards never
-     open the widget's edit screen: for a change there also take that screen with `builder look`, opened as in
+     open the widget's edit screen: for a change there also take that screen with `builder look FILE.swift`, opened as in
      `WidgetScreenshotTests+QuickLog.swift`, in light only.
    - Exception: the brief has a heading `What fails on main`. Then the UI tests named there are the proof, all of them, as it says there.
    - A command that hits its limit of 30 minutes keeps no picture: run its tests again, split over two commands.
@@ -42,24 +42,19 @@ Fail fast. Write in `$ROOT/save/notes.md` what you tried, what happened instead 
   custom-built replacement or a smaller result is the owner's decision.
 - the third attempt at the same problem failed, also when its tests pass and only the picture is wrong.
 
-`builder look` runs your throwaway test `$ROOT/look.swift`, never part of the change. Get sample data from a launch option
-(`App/QAHooks.swift`); typing entries takes over a minute. Look at every picture with `view`: clipped or touching text, contrast,
-spacing, and whether it is what the plan asks.
+`builder look` does your steps and leaves the app open: the next one goes on from there, in seconds. After an edit of the app's code or
+another build it builds first and begins with `launch`. A step that fails lists what is on the screen: go on from there, not from the start.
+`builder look help` explains all steps. Look at every picture with `view`: clipped or touching text, contrast, spacing, and whether it is
+what the plan asks.
 
-```swift
-import XCTest
-
-extension QuickLogScreenshotTests {
-  @MainActor
-  func testLook() throws {
-    let app = try launchOnFreshSimulator(arguments: [
-      "-qaJournal", UUID().uuidString, "-qaNow", "2026-12-15T15:00", "-qaDayLineFixture", "YES",
-    ])
-    // Largest text: relaunchAtAX5(app)
-    app.tabBars.buttons["Trends"].tap()
-    try shoot(app, named: "look-light")  // Takes light and dark.
-  }
-}
+```sh
+builder look <<'E'
+launch -qaNow 2026-12-15T15:00 -qaDayLineFixture YES
+tap logBottle
+tap amountValue
+type 85
+picture look-light
+E
 ```
 
 The pull request goes in `$ROOT/save/pull-request.md`, for a reviewer who has the plan and the diff but nothing from this Mac:

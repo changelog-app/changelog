@@ -124,12 +124,12 @@ made mergeable by one agent on a free Mac. Planning, review and release stay.
   [approved by owner](https://github.com/changelog-app/changelog/pull/792#issuecomment-8142182389), details
   [decided by factory](https://github.com/changelog-app/changelog/pull/792#issuecomment-8142007154)):
   1. First build starts at once; agent reads and writes meanwhile. Simulator boots after it.
-  2. Iterate: `builder look` = one throwaway UI test for the spot in question, pictures in light and dark (widget's edit
-     screen: light only, a switch there leaves the simulator light).
+  2. Iterate: `builder look` = steps to the spot in question in an app that stays open, pictures in light and dark. Own point below. Widget's edit
+     screen: a look in Swift, light only, a switch there leaves the simulator light.
      Fail fast: standard means can't do what the plan promises, or third attempt failed → `builder stuck`, report in the
      job summary. No workaround.
   3. `builder done` needs lint, unit test classes the agent names and each screen test the idea adds, the widget boards too if a widget file changed, on the same code. App file changed, no such
-     test (nobody sees the change) → one `look`. Then the Mac is free. Agent is told to take every screen it visibly changes: the PR round
+     test (nobody sees the change) → one `look` with a picture, no step missed. Then the Mac is free. Agent is told to take every screen it visibly changes: the PR round
      takes none ([ADR 0025](0025-ui-test-budget.md)). Stops mistakes, not a hostile agent: it could write the marks itself.
 - Builder runs no old screen test (Owner, 2026-12-29, from chat: "798 also spent a lot of time clicking around [...] any way to reduce this?"). Rule,
   price and numbers: [ADR 0025](0025-ui-test-budget.md). In code: `may_run`. New test (`added`) = in `QuickLogUITests/`, and neither the start commit
@@ -160,6 +160,19 @@ made mergeable by one agent on a free Mac. Planning, review and release stay.
 - PR round is the proof for unit tests: agent can't touch it, tests the merge with `main`, last iPhone tests before `main`. Screens and pictures:
   the builder's own run alone (owner 2026-12-28, from chat; [ADR 0025](0025-ui-test-budget.md)). Review reads them from artifact `mac-builder` of the runs that pushed.
 - One simulator, on for the whole run, app deleted before each test command. No automatic second try.
+- A look stays open (Owner, 2026-12-29, from chat, on trying out: "why did it need to test it so much? seems excessive", "any way to reduce this?";
+  details decided by factory). Before: each look compiled a throwaway UI test, started app and test, walked from the start. Run
+  [52673486037](https://github.com/changelog-app/changelog/actions/runs/52673486037): 19 looks, 107 of 120 min; 9 missed on the way
+  (control named differently, keyboard guessed wrong), 4 to 8 min each. Average look: 1 min build, 0.5 start, 3.4 walk.
+  - One UI test (`.github/mac-builder/Look.swift`) runs until told to stop, does steps from a file: `launch`, `tap`, `type`, `picture` and more, all in
+    `builder look help`. Miss → stops, says what is on the screen by name. App stays where it is, next call goes on.
+  - Edit of the app, or another build in between → next look builds, begins with `launch`. Edit of tests or docs → doesn't. `launch` without a build deletes and installs the app: as new.
+  - Ends by itself: before anything is built (7 GB, never two), after 30 min without steps, when a step hangs until the command's limit.
+  - Own test target `BuilderLook`, only in the project `builder` generates (`project`), scheme `Changelog` doesn't know it. So a UI test the agent has half
+    written stops no look (2 of 12 in run [52639396968](https://github.com/changelog-app/changelog/actions/runs/52639396968)), and a
+    branch from before it works too. No CI job compiles it: SwiftLint reads it, Linux tests compare its steps with `mac_builder.STEPS`.
+  - `builder look FILE.swift` = throwaway test as before, for what steps can't do. Builds each time.
+  - Rejected for now: test stays open during a look's own build. Would save 30 to 45 s per edit; the build then has less of the 7 GB, not tried there.
 - One agent step for the whole run, 300 min instead of 180 ([owner 2026-12-27, from chat](https://github.com/changelog-app/changelog/pull/792#issuecomment-8142182389)).
   Before: five slices of 30 min. Agent stops 280 min after setup starts, the rest is for the last upload. A CLI
   that stays after `builder done` or `builder stuck` is stopped after 60 s. Each slice started a new CLI; now one that hangs
@@ -352,6 +365,26 @@ No thinking time in it. It ran the version from [#792](https://github.com/change
 - Tests themselves run no faster: load stays at 150 to 390. Saved: restarts, repeats, tests nobody needed.
 - Not proven: the long agent step itself (the script took its place; the longest one so far was a 30-minute slice), time and result
   of a real idea with the agent. The owner's next small one shows it.
+
+## Open look on GitHub Macs (2026-12-30)
+Runs [52703625977](https://github.com/changelog-app/changelog/actions/runs/52703625977) and
+[52713541874](https://github.com/changelog-app/changelog/actions/runs/52713541874): real `prepare` and `builder` commands, a script played the agent and
+walked to the spots of the 19 looks above. First one reached `builder done`.
+
+| Step | Seconds | Before |
+|---|---|---|
+| Missed step, with the list of the screen | 6, 7, 9 | 4 to 8 min |
+| Goes on from there, 3 to 7 steps, pictures in light and dark | 24, 30, 30 | in the same 4 to 8 min |
+| Another spot, no edit | 42 (6 steps), 89 (15 steps) | 117 (4 steps, same Mac) |
+| After an edit, 5 steps | 128, 177 | 206 (4 steps, same Mac) |
+| No edit, but `builder ui`, `unit` or a Swift look before | 74 | 117 |
+
+- After an edit: build 54 and 85 s, start and launch 47 and 70 s, steps 4 to 5 s each.
+- First half hour after the simulator's first start: load 200 to 750, looks after an edit 4.5 min, one `launch` gave up after 5.5 min: app kept its
+  main thread busy, XCTest never got through. An agent still writes code then.
+- With a look open: 1.5 GB or more free, once 1.0 while the simulator still started its own apps. Unit and UI tests right after it passed.
+- Expected for a build like run 52673486037: about 55 to 65 min of looks instead of 107. 12 of its 19 looks followed an edit and still build; the 9 misses
+  and the ways walked again (27 min) go. Not proven yet with a real agent.
 
 ## Consequences
 No key created. App key: one more job, see `open`. Worst cases: Copilot spend, wrong writes to pull requests, what a stolen App key can
