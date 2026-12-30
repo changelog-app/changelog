@@ -1,0 +1,18 @@
+{
+  "round": 3,
+  "changes": "Read across, then down. Welcome shows bottle, diaper, rest and Reduce Motion. Both routes use eight untimed pages. I split setup into bottle units, weight and length, then optional details. Compare the pill row, one-tap starts and unit examples. The shared day runs from 3 AM to 10 PM. Both Lock Screen widgets appear together. Captures use the cached baseline.",
+  "variants": [
+    {"title": "Continue on the right, equal starting choices and paired units", "images": ["welcome-light.png", "side-light.png", "welcome-dark.png", "side-dark.png"]},
+    {"title": "Continue in the center, new log first and stacked units", "images": ["welcome-light.png", "center-light.png", "welcome-dark.png", "center-dark.png"]}
+  ],
+  "baseline": {
+    "run": 52388083307,
+    "sha": "a680e883c3c6f2e2352cc00f6664b56d3acdcd08",
+    "created_at": "2026-12-28T21:20:58Z",
+    "images": 343
+  },
+  "recommend": {
+    "variant": 1,
+    "why": "Join and Bring are as easy to find as Start. You can compare both units at a glance, and Continue stays on the same side throughout."
+  }
+}
