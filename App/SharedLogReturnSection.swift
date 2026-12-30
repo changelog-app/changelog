@@ -26,7 +26,9 @@ struct SharedLogReturnSection: View {
       SettingsTray(title: "Shared log") {
         summary(
           "Loading paused",
-          "Your entries are safe on this iPhone. Loading will continue when you’re back online.")
+          flow.logReturn.accepted
+            ? "Your entries are safe on this iPhone. Loading will continue when you’re back online."
+            : "Your entries are safe on this iPhone. Try again when you’re back online.")
         row("Continue", "logReturnContinue") { await flow.continueReturn() }
       }
     case nil:

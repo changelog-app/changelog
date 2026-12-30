@@ -47,6 +47,7 @@ This exception to the zero-entry question applies only to returning through Appl
 Replace the offer in place with “Loading your shared log…” and one progress indicator.
 Both pages reflect the same operation. Keep the journal intact until the full log is ready.
 Offline or interrupted: show “Loading paused” and Continue. Resume automatically when online or on next launch.
+Phone not registered on the server yet: say “Try again when you’re back online.” The next check may show the offer again.
 Continue retries now. Recheck account and membership first. Resume the saved choice without duplicate uploads.
 Before a match, a failed lookup stays unverified. Retry later without claiming access or removal.
 
