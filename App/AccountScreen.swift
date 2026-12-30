@@ -25,6 +25,8 @@ struct SettingsPage<Content: View>: View {
 struct AccountScreen: View {
   let account: any AccountService
   @Binding var busy: Bool
+  var flow: CaregiverFlow?
+  var openCaregivers: () -> Void = {}
   var onSignIn: ((Bool) async -> Void)?
   @Environment(\.pebbleMode) private var mode
   @Environment(\.pebblePalette) private var palette
@@ -56,7 +58,14 @@ struct AccountScreen: View {
           AccountResultBanner(notice: result).transition(.opacity)
         }
       }
+      if let flow, account.state == .signedIn {
+        SharedLogReturnSection(flow: flow).disabled(busy)
+      }
       stateContent.disabled(busy)
+    }
+    .modifier(LogReturnAnnouncement(flow: flow))
+    .onChange(of: flow?.asksHistory) { _, asks in
+      if asks == true { openCaregivers() }
     }
     .navigationBarBackButtonHidden(busy)
     .sensoryFeedback(.success, trigger: successCount)

@@ -3,7 +3,9 @@ import SwiftUI
 
 extension CaregiversScreen {
   @ViewBuilder func memberRow(_ entry: RosterEntry) -> some View {
-    let role = entry.role == .owner ? "Owner" : "Partner"
+    let several = flow.logReturn.severalDevices.contains(entry.id)
+    let role =
+      (entry.role == .owner ? "Owner" : "Partner") + (several ? " · on more than one device" : "")
     let name = entry.isSelf ? "\(entry.displayName) (You)" : entry.displayName
     let stacked = typeSize.isAccessibilitySize
     let layout =
@@ -66,7 +68,7 @@ extension CaregiversScreen {
 
   private var canManageSharing: Bool {
     switch flow.page {
-    case .home, .ended, .owner, .joined: true
+    case .home, .ended, .owner, .joined: flow.logReturn.phase == nil
     default: false
     }
   }

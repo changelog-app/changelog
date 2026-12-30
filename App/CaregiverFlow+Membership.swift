@@ -47,7 +47,7 @@ extension CaregiverFlow {
     value.summary = nil
     value.completed = false
     try scope.file.write(value)
-    message = "Your entries have changed. Check the count and dates before choosing."
+    message = Self.changedEntriesMessage
     eligibleMembership = nil
     record = value
     page = .choice(latest)
@@ -55,6 +55,7 @@ extension CaregiverFlow {
   }
 
   func choose(_ choice: JoinChoice) async {
+    if let pendingReturn { return await chooseAfterReturn(choice, pendingReturn) }
     await run("Couldn’t finish joining. Your entries are safe on this iPhone.") {
       let scope = try self.scope()
       let journal = try self.selectedJournal()
@@ -255,6 +256,7 @@ extension CaregiverFlow {
     }
     if active.contains(where: { !$0.isSelf && roster?.contains($0) != true }) { invite = nil }
     roster = active
+    await findSeveralDevices(scope, old)
   }
 
   private func endFromRoster(_ scope: Scope, _ old: CaregiverMembershipRecord) async throws {
@@ -270,11 +272,16 @@ extension CaregiverFlow {
   func checkMembership() async {
     if accountChanged { reset() }
     guard !busy, !checkingMembership, let user = currentUser else { return }
-    if membershipFailure != nil || sharingPhase == .opening || sharingPhase == .checkFailed {
+    let unsettled = membershipFailure != nil || logReturn.phase != nil || pendingReturn != nil
+    if unsettled || sharingPhase == .opening || sharingPhase == .checkFailed {
       await refresh()
       return
     }
-    guard let old = record, recordedUser == user else { return }
+    guard let old = record else {
+      if let scope = try? scope() { await findLogs(scope) }
+      return
+    }
+    guard recordedUser == user else { return }
     checkingMembership = true
     defer { checkingMembership = false }
     let start = revision

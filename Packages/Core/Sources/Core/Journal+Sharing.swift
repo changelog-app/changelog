@@ -39,6 +39,8 @@ public struct JoinSummary: Codable, Equatable, Sendable {
   public let count: Int
   public let firstDay: Date?
   public let lastDay: Date?
+  /// Exactly the entries the log lacks. Set only after signing in brought the log back.
+  public internal(set) var missing: Set<UUID>?
 
   public init(entries: [TimelineEntry], calendar: Calendar = .current) {
     let dates = entries.map(\.value.date)
@@ -164,7 +166,10 @@ extension Journal {
   ) throws -> JoinReceipt? {
     let receipt = try joinReceipt(logID: logID, joinID: joinID, scope: scope)
     if let receipt {
-      if receipt.completed || (receipt.choice == .add && receipt.summary != nil) { return receipt }
+      let comparesAgain = receipt.summary?.missing != nil
+      if receipt.completed || (receipt.choice == .add && receipt.summary != nil && !comparesAgain) {
+        return receipt
+      }
       let archived = try verifiedSidecar(archiveURL(receipt.archiveID ?? joinID)) != nil
       if receipt.choice == .archive, archived { return receipt }
     }

@@ -183,7 +183,9 @@ Owner setup: none. blocked_by: 5, 8.
 - Settings > Caregivers: create a log (practice while the flag is off), choose a
   display name, show a QR holding only the invite code (10 minutes, single use).
 - Scan, sign in with Apple, enter a name or confirm the existing name.
-  Join immediately. Each extra device needs a fresh invite and its own join choice.
+  Join immediately. Superseded 2026-12-29
+  ([#883](https://github.com/changelog-app/changelog/issues/883)): a member's own extra device returns
+  by Apple sign-in, no invite; it chooses only about entries the log lacks.
 - Join prompt: "This iPhone has 132 entries from Jan 3 to Jan 5. Add them to the
   shared log?" Add merges by ID; Archive keeps them on that phone.
 - First opt-in runs the history upgrade (§2.1).

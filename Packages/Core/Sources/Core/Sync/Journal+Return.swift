@@ -10,6 +10,10 @@ private struct StoppedSharing: Codable {
   let events: Set<UUID>
   /// What the log held when the phone came back, except where this phone has other text.
   var inLog: Set<UUID>?
+  var signIn: SignIn?
+
+  /// Back by signing in, without a code. Only then is the answer tied to the exact entries.
+  enum SignIn: String, Codable { case first, again }
 }
 
 public enum SharingReturn: Equatable, Sendable {
@@ -69,7 +73,46 @@ extension Journal {
   ) throws -> SharingReturn {
     try requireScope(scope)
     try stopSharing { $0.enrollmentID != joinID }
-    guard var stopped = try stoppedSharing(scope) else { return .first }
+    try forgetSignIn(scope)
+    guard let stopped = try stoppedSharing(scope) else { return .first }
+    return try resume(stopped, as: joinID, scope: scope, lines: lines)
+  }
+
+  /// Back to a log by signing in. A phone that never shared it compares too, so only entries
+  /// the log lacks are asked about. Joining by code asks about everything here.
+  /// - Parameter lines: Everything in the log.
+  /// - Returns: `.choose` with a count of 0 if a phone new to this log has nothing to add.
+  public func returnBySignIn(
+    joinID: UUID, scope: SyncScope, lines: [String]
+  ) throws -> SharingReturn {
+    try requireScope(scope)
+    try prepareSharing()
+    try stopSharing { $0.enrollmentID != joinID }
+    var stopped =
+      try stoppedSharing(scope)
+      ?? StoppedSharing(
+        choice: .add, conflictCount: nil, removedRoots: [], events: [], signIn: .first)
+    if stopped.signIn != .first {
+      stopped.signIn = .again
+      return try resume(stopped, as: joinID, scope: scope, lines: lines)
+    }
+    stopped.inLog = same(lines, as: try Self.replay(verifiedJournalBytes()))
+    try staged.replace(stoppedURL(scope), with: JSONEncoder().encode(stopped))
+    return .choose(try summary(stopped))
+  }
+
+  /// Ends an unfinished return by sign-in. What the phone knew before stays.
+  private func forgetSignIn(_ scope: SyncScope) throws {
+    guard var stopped = try stoppedSharing(scope), let signIn = stopped.signIn else { return }
+    if signIn == .first { return try finishReturn(scope) }
+    (stopped.signIn, stopped.inLog) = (nil, nil)
+    try staged.replace(stoppedURL(scope), with: JSONEncoder().encode(stopped))
+  }
+
+  private func resume(
+    _ stopped: StoppedSharing, as joinID: UUID, scope: SyncScope, lines: [String]?
+  ) throws -> SharingReturn {
+    var stopped = stopped
     let history = try Self.replay(verifiedJournalBytes())
     if !stopped.events.isSuperset(of: history.events.map(\.id)) {
       guard let lines else { return .compare }
@@ -115,7 +158,9 @@ extension Journal {
       else { continue }
       entries.append(TimelineEntry(id: id, value: value))
     }
-    return JoinSummary(entries: entries)
+    var summary = JoinSummary(entries: entries)
+    if stopped.signIn != nil { summary.missing = Set(entries.map(\.id)) }
+    return summary
   }
 
   /// Entries whose removal stays on this phone. After a stop, a removal still reaches an entry

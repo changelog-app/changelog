@@ -238,3 +238,123 @@ struct SharingReturnTests {
     }
   }
 }
+
+/// Signing in brings a log back without a code, also on a phone that never shared it.
+struct SignInReturnTests {
+  private let mine = UUID()
+  private let store = RealStore()
+  private let scope = SyncScope(accountID: UUID(), logID: UUID(), practice: false)
+  private let shared = CareEvent(kind: .diaper(.wet), by: UUID())
+
+  private func line(_ event: CareEvent) throws -> String {
+    try #require(String(data: Journal.line(for: event), encoding: .utf8))
+  }
+
+  private func comeBack(_ journal: Journal) async throws -> JoinSummary {
+    let back = try await journal.returnBySignIn(
+      joinID: mine, scope: scope, lines: [line(shared)])
+    guard case .choose(let summary) = back else {
+      Issue.record("Expected a comparison, got \(back)")
+      return JoinSummary(entries: [])
+    }
+    return summary
+  }
+
+  private func finish(
+    _ journal: Journal, _ choice: JoinChoice, _ summary: JoinSummary
+  ) async throws -> [UUID] {
+    try await journal.finishJoin(
+      logID: scope.logID, joinID: mine, choice: choice, summary: summary, lines: [line(shared)],
+      scope: scope)
+    let live = try SyncSession.live(
+      journal: journal, transport: store, scope: scope, caregiverID: mine)
+    try await live.synchronize()
+    return await store.uploads.filter { $0 != shared.id }
+  }
+
+  @Test func emptyPhoneHasNothingToAsk() async throws {
+    try await withJournalFile { url in
+      let journal = Journal(url: url)
+      let summary = try await comeBack(journal)
+      #expect(summary.count == 0)
+      #expect(try await finish(journal, .add, summary).isEmpty)
+      #expect(try await journal.load().map(\.id) == [shared.id])
+    }
+  }
+
+  @Test(arguments: [JoinChoice.add, .archive])
+  func onlyEntriesTheLogLacksAreAskedAbout(_ choice: JoinChoice) async throws {
+    try await withJournalFile { url in
+      let journal = Journal(url: url)
+      let own = CareEvent(kind: .bottle(amount: nil))
+      let removed = CareEvent(kind: .diaper(.dirty))
+      let removal = CareEvent(kind: .correction(entryID: removed.id, replacement: nil))
+      // The shared one came from a backup of the old phone.
+      #expect(try await journal.merge([line(shared)]).appended == 1)
+      for event in [own, removed, removal] { try await journal.append(event) }
+      let summary = try await comeBack(journal)
+      #expect(summary.count == 1 && summary.missing == [own.id])
+      #expect(try await finish(journal, choice, summary) == (choice == .add ? [own.id] : []))
+      let kept = try await journal.load().map(\.id)
+      #expect(kept.contains(shared.id) && kept.contains(own.id) == (choice == .add))
+    }
+  }
+
+  @Test(arguments: [false, true])
+  func sameNumberOfOtherEntriesAsksAgain(interrupted: Bool) async throws {
+    try await withJournalFile { url in
+      let journal = Journal(url: url)
+      let date = Date.now
+      let first = CareEvent(date: date, kind: .diaper(.wet))
+      try await journal.append(first)
+      let asked = try await comeBack(journal)
+      if interrupted {
+        try await journal.record(
+          JoinReceipt(
+            logID: scope.logID, choice: .add, summary: asked, completed: false, conflictCount: nil,
+            accountID: scope.accountID, enrollmentID: mine, removedRoots: []), joinID: mine)
+      }
+      let second = CareEvent(date: date, kind: .diaper(.dirty))
+      try await journal.append(
+        CareEvent(kind: .correction(entryID: first.id, replacement: nil)))
+      try await journal.append(second)
+      let error = await #expect(throws: JoinHistoryChanged.self) {
+        _ = try await finish(journal, .add, asked)
+      }
+      let latest = try #require(error?.latest)
+      #expect(latest.count == asked.count && latest.firstDay == asked.firstDay)
+      #expect(latest.missing == [second.id])
+      #expect(await store.uploads.isEmpty)
+      #expect(try await finish(journal, .add, latest) == [second.id])
+    }
+  }
+
+  @Test func interruptedAnswerFinishesOnce() async throws {
+    try await withJournalFile { url in
+      let journal = Journal(url: url)
+      let own = CareEvent(kind: .bottle(amount: nil))
+      try await journal.append(own)
+      let asked = try await comeBack(journal)
+      try await journal.record(
+        JoinReceipt(
+          logID: scope.logID, choice: .add, summary: asked, completed: false, conflictCount: nil,
+          accountID: scope.accountID, enrollmentID: mine, removedRoots: []), joinID: mine)
+      let relaunched = Journal(url: url)
+      #expect(try await finish(relaunched, .add, asked) == [own.id])
+      #expect(try await finish(relaunched, .add, asked) == [own.id])
+    }
+  }
+
+  @Test func codeAfterAnUnfinishedReturnAsksAboutEverything() async throws {
+    try await withJournalFile { url in
+      let journal = Journal(url: url)
+      #expect(try await journal.merge([line(shared)]).appended == 1)
+      try await journal.append(CareEvent(kind: .bottle(amount: nil)))
+      #expect(try await comeBack(journal).count == 1)
+      #expect(try await journal.returnToLog(joinID: mine, scope: scope) == .first)
+      let whole = try await journal.joinSummary()
+      #expect(whole.count == 2 && whole.missing == nil)
+      #expect(try await journal.joinSummary(scope) == whole)
+    }
+  }
+}
