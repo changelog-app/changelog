@@ -1108,6 +1108,9 @@ every app-running macOS job (shards, `qa-tour`, `testflight`) runs on literal
 pinned Xcode or its SDK major is missing, never the image default. Only `build` (Swift
 CodeQL) uses `macos-26` + Xcode 26.6. Simulator picks require an iOS 27 runtime.
 `workflow-invariants.rb` rejects an unpinned macOS job or a dynamic runner.
+Linux (`ci-core`, Copilot setup, `.swift-version`) has that Xcode's Swift, 6.4.2: `workflow_invariants_test.rb` fails when only one
+of them is raised (2026-12-29; 6.2.3 before refused code the Macs had compiled, #892). So no PR check compiles Core with Xcode 26.6's
+older Swift: only nightly `build` does, red opens a fix idea (below). `swift-tools-version` stays 6.2 for it.
 
 Mac builder pilot ([ADR 0026](decisions/0026-mac-builder-pilot.md)): `mac-builder.yml`, owner's account only, by hand or by the controller with his token. One agent
 builds a planned idea on a free Mac: first build while it writes, quick looks at the spot in question, then lint, the

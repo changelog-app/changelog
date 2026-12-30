@@ -140,6 +140,8 @@ made mergeable by one agent on a free Mac. Planning, review and release stay.
   new one among them, or `builder done` refuses. Rest: `ci-ios-test` runs all of `CoreAppTests` in each PR round that touches the
   app, before merge; the two widget drawing suites when what they draw changed (`ci_paths.LAYOUT`). Tests outside a class (three Core
   files) can't be named: `ci-core` runs them, no Mac. `unit` and `ui` lint first and stop if it fails.
+  Compiler warning in `Packages/Core` → build fails, as in `ci-core` (2026-12-29, #900: unused `merge` result passed `unit`, cost a fix
+  round). `Package.swift` makes warnings errors, but `CoreAppTests` compiles Core's tests without its settings. App warnings stay warnings.
   Edited UI test or tour → it has to compile: `ui` builds every test, else one full `builder build`. Widget boards get their own `ui`
   (2026-12-29): run [52456589792](https://github.com/changelog-app/changelog/actions/runs/52456589792) hit the limit in them, a stopped command keeps
   no pictures, so three passed tests ran again. Why: run

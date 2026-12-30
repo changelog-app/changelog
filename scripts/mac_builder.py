@@ -733,9 +733,22 @@ def xcodebuild(*args):
 def build(*only):
     mark = tree("build")
     sh("xcodegen", "generate", "--quiet", cwd=APP)
-    xcodebuild("-quiet", *only, "build-for-testing")
+    try:
+        xcodebuild("-quiet", *only, "build-for-testing")
+    finally:
+        core_warnings()
     if not only:
         passed(mark, "build")
+
+
+def core_warnings():
+    """Errors, as in ci-core: `Package.swift` says so, but CoreAppTests compiles Core's tests without its settings (#900)."""
+    log = Path(os.environ.get("BUILDER_LOG", os.devnull)).read_text(errors="replace")
+    found = dict.fromkeys(re.findall(r"(?m)^\S*/(Packages/Core/\S+\.swift)(:\d+:\d+): warning: (.*)", log))
+    if found := [(path, at, text) for path, at, text in found if (APP / path).exists()]:
+        for path, *_ in found:
+            (APP / path).touch()  # Xcode names a warning only when it compiles the file. The next build has to as well.
+        raise SystemExit("\n".join(f"{path}{at}: error: {text}. A warning in Packages/Core fails ci-core" for path, at, text in found))
 
 
 def first():
@@ -1044,6 +1057,7 @@ def job(log, name, *args):
     os.setsid()
     sys.stdout.reconfigure(line_buffering=True)
     fcntl.flock(turn, fcntl.LOCK_EX)  # One at a time.
+    os.environ["BUILDER_LOG"] = str(log)
     result, code = Path(log).with_suffix(".exit"), 1
 
     def late(*_):

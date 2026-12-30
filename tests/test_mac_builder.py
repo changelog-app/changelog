@@ -549,6 +549,19 @@ class MacBuilderTests(unittest.TestCase):
                     mac_builder.wait()
             self.assertEqual(end.exception.code, 0)
 
+            # #900: the Mac printed this warning and passed, ci-core stopped at it. Xcode says it only when it compiles the file.
+            test, other = "Packages/Core/Tests/CoreTests/A.swift", "AppTests/B.swift"
+            for path in (test, other):
+                (root / "app" / path).parent.mkdir(parents=True)
+                (root / "app" / path).touch()
+                os.utime(root / "app" / path, (0, 0))
+            for paths, code in (((test, other), 1), ((other,), 0)):
+                lines = "; ".join(f"echo '{root}/app/{path}:293:25: warning: result of call is unused'" for path in paths)
+                (Path(folder) / "bin/xcodebuild").write_text(f"#!/bin/bash\n{lines}\n")
+                ended = subprocess.run([mac_builder.sys.executable, "-I", script, "build"], env=env | {"SLOW": "0"}, capture_output=True, text=True, timeout=20)
+                self.assertEqual((ended.returncode, re.findall(r"(?m)^(\S+): error: ", ended.stdout)), (code, [f"{test}:293:25"] * code))
+            self.assertEqual([(root / "app" / path).stat().st_mtime > 0 for path in (test, other)], [True, False])
+
     def test_lint_fails_without_a_clean_swiftlint(self):
         def tool(folder, name, code):
             (folder / name).write_text(f"#!/bin/sh\nexit {code}\n")

@@ -109,7 +109,7 @@ Rules:
 
 At sync opt-in, rewrite the journal once with a staged atomic rewrite (verified
 temp file, then `rename(2)` over the old file; same helper #234 needs). Not
-`replaceItemAt`: Linux Foundation 6.2 (CI) renames the wrong way. v1 events become v2 with the
+`replaceItemAt`: Linux Foundation 6.2 renames the wrong way (6.4.2, CI's now, doesn't). v1 events become v2 with the
 same `id` and `at`, `by: null`, `hlc: [at, 0]`. Identical v1 histories upgrade
 identically. Legacy entries show without attribution.
 
