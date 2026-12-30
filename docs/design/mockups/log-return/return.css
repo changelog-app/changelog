@@ -46,14 +46,12 @@ button {
 }
 .band button { background: var(--chip-fill); text-align: center; margin: 14px 0 20px }
 .band p { font-size: 20px }
-.people strong { display: block; font-size: 24px; margin-bottom: 8px }
-.people button { text-align: right; padding-bottom: 16px }
 .hint {
   position: absolute; left: 64px; top: 553px; width: 244px;
   background: var(--background); font-size: 15px; color: var(--text-secondary);
 }
 .ax section, .ax p { font-size: inherit; line-height: 1.13 }
-.ax small, .ax strong { font-size: 47px; margin-top: 10px }
+.ax small { font-size: 47px; margin-top: 10px }
 .ax h2 { font-size: 32px; line-height: 1.2 }
 .ax button { margin-top: 16px }
 .lost p, .loading p, .ax p:last-child { font-weight: 400 }

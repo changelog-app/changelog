@@ -1,25 +1,22 @@
 # Pebble addendum: returning to a shared log
 
-**Approved design: pending.** Draft, round 1 for [#883](https://github.com/changelog-app/changelog/issues/883).
+**Approved design: full-width action band and device hint.** [Factory judge, round 1, variant 2](https://github.com/changelog-app/changelog/pull/894#issuecomment-8205414062) for [#883](https://github.com/changelog-app/changelog/issues/883).
 [Owner direction](https://github.com/changelog-app/changelog/issues/883#issuecomment-8203263547): Apple sign-in only. Current members can use their log without a code.
 Section numbers refer to [Pebble](pebble-spec.md). Keep [flat Settings bands](flat-addendum.md) and [Account](account-addendum.md) navigation.
 
-| Round 1 | Light | Dark |
+| Approved boards | Light | Dark |
 |---|---|---|
-| 1. Inline action, unchanged roster | [Row](mockups/log-return/r1/row-light.png) | [Row](mockups/log-return/r1/row-dark.png) |
-| 2. Action band, several devices | [Band](mockups/log-return/r1/band-light.png) | [Band](mockups/log-return/r1/band-dark.png) |
-| 3. Caregiver first, device count | [Names](mockups/log-return/r1/people-light.png) | [Names](mockups/log-return/r1/people-dark.png) |
-| All three: choice, progress and access | [States](mockups/log-return/r1/states-light.png) | [States](mockups/log-return/r1/states-dark.png) |
+| Offer and device hint | <img src="mockups/log-return/band-light.png" alt="Offer and caregiver row in light mode" width="320"> | <img src="mockups/log-return/band-dark.png" alt="Offer and caregiver row in dark mode" width="320"> |
+| Choice, progress and access | <img src="mockups/log-return/states-light.png" alt="Recovery states in light mode" width="320"> | <img src="mockups/log-return/states-dark.png" alt="Recovery states in dark mode" width="320"> |
 
 [Main run 52388083307](https://github.com/changelog-app/changelog/actions/runs/52388083307). Independent synthetic examples. Read down each column.
 Left: Account, Caregivers, then Account without a log. Right: another caregiver’s view, then the offer at AX5.
-Shared board left: several logs, history, interruption. Right: loading, lost access, same message at AX5.
+Recovery board left: several logs, history, interruption. Right: loading, lost access, same message at AX5.
 Panels crop unchanged rows. AX5 shows the section scrolled to the top.
 
 ## A. Where does the offer go? (§§8, 10, 14)
 
-Recommend 2. The full-width action separates returning from creating or joining. Use `chipFill`, `timer` text and a 56 pt minimum row.
-Option 1 keeps the usual leading action. Option 3 leads with the other caregiver’s name and puts the action at the trailing edge.
+Center “Use this log” in a full-width band. Use `chipFill`, `timer` text and a 56 pt minimum row.
 
 After Sign in with Apple, check current membership. For one match show this below Account status and above Share in Caregivers:
 
@@ -34,7 +31,7 @@ Never offer a local-only journal. Joining someone else’s log still needs a fre
 
 ## B. Which log and whose entries? (§§10, 16)
 
-Recommend one button per active log when several match. Show other caregivers’ names and the localized start date.
+When several logs match, show one button per active log. Show other caregivers’ names and the localized start date.
 For a sole caregiver use “Your log” with the date. No default selection. Each row does the same work as Use this log.
 Recheck access for the chosen log. Keep the caregiver’s name and role. No name field, invite or partner approval.
 
@@ -47,7 +44,7 @@ This exception to the zero-entry question applies only to returning through Appl
 
 ## C. What if loading stops? (§§11, 12, 16)
 
-Recommend replacing the offer in place with “Loading your shared log…” and one progress indicator.
+Replace the offer in place with “Loading your shared log…” and one progress indicator.
 Both pages reflect the same operation. Keep the journal intact until the full log is ready.
 Offline or interrupted: show “Loading paused” and Continue. Resume automatically when online or on next launch.
 Continue retries now. Recheck account and membership first. Resume the saved choice without duplicate uploads.
@@ -57,7 +54,7 @@ On success use the existing shared status and roster. Start syncing new entries.
 
 ## D. Who sees a message? (§§14, 16)
 
-Recommend silence for an account that never belonged to a log. Keep the signed-in Account page unchanged.
+If the account never belonged to a log, leave the signed-in Account page unchanged.
 Only confirmed departure, removal or ended sharing with no active log gets this inline message:
 
 > This account is no longer in a shared log. You need a code to join one. Your entries stay on this iPhone.
@@ -67,14 +64,19 @@ If other active logs remain, offer only those.
 
 ## E. What do other caregivers see? (§§6, 15)
 
-Recommend 2: append “on more than one device” to the role only when confirmed for this log.
-One person, one row. Option 1 leaves the role alone. Option 3 gives the count, such as “2 devices”.
+Append “on more than one device” to the role only when confirmed for this log.
+Keep one row per caregiver. Don’t show a device count.
 Never infer a device from a sign-in. Omit unknown hints. No device names, activity times or extra Remove actions.
 
 ## F. How does it read? (§§6, 15)
 
-Recommend a scrolling column with wrapping text through AX5. Stack role, hint and Remove when space runs out.
+Use a scrolling column with wrapping text through AX5. Stack role, hint and Remove when space runs out.
 Use native buttons. Read the question and sync consequence before the button. Read each log’s names and date together.
 Keep Remove separate. With VoiceOver, check one announcement at loading start and one per result:
 “Loading paused”, “Your shared log is ready” or the access message. No repeat on redraw or page change.
 At AX5 verify both messages and the action remain reachable in either palette.
+
+## Rejected
+
+- Round 1, variant 1: the unchanged roster hides use on another phone.
+- Round 1, variant 3: the trailing action loses the full-width band, and the exact device count adds unnecessary detail.
