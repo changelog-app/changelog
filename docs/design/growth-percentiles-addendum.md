@@ -1,8 +1,8 @@
 # Pebble addendum: growth percentiles
 
-**Approved design: pending round 2 review.** [Owner’s Pairs revision](https://github.com/changelog-app/changelog/issues/884#issuecomment-8204256689) replaces the [round 1 factory pick](https://github.com/changelog-app/changelog/pull/890#issuecomment-8204104774).
+**Approved design: Pairs with All time, round 2, variant 1.** [Factory judge’s pick](https://github.com/changelog-app/changelog/pull/890#issuecomment-8204607022) following the [owner’s revision on #884](https://github.com/changelog-app/changelog/issues/884#issuecomment-8204256689).
 [Owner direction](https://github.com/changelog-app/changelog/issues/884#issuecomment-8203264419): percentiles yes, judgments no.
-For Growth only, this proposal changes the percentile and period rules in [Pebble §10](pebble-spec.md#trends-and-notes)
+For Growth only, these rules supersede the percentile and period rules in [Pebble §10](pebble-spec.md#trends-and-notes)
 and [Trends](trends-addendum.md#reading-the-chart).
 
 Dates, readings, curves and percentiles are synthetic layout examples, never reference values. See F for the data source.
@@ -14,8 +14,8 @@ All time without a birth date, then two scroll positions at AX5.
 
 | Screen | Light | Dark |
 |---|---|---|
-| Growth | <img src="mockups/growth-percentiles/r2/pairs-light.png" width="320" alt="All time, Month, Week and largest text"> | <img src="mockups/growth-percentiles/r2/pairs-dark.png" width="320" alt="Pairs in dark mode"> |
-| Settings: empty, one, both shared. Edit sex, remove, Create. Add, existing details, edit birth date. | <img src="mockups/growth-percentiles/r2/setup-light.png" width="320" alt="Optional details and sharing choices"> | <img src="mockups/growth-percentiles/r2/setup-dark.png" width="320" alt="Settings and sharing in dark mode"> |
+| Growth | <img src="mockups/growth-percentiles/pairs-light.png" width="320" alt="All time, Month, Week and largest text"> | <img src="mockups/growth-percentiles/pairs-dark.png" width="320" alt="Pairs in dark mode"> |
+| Settings: empty, one, both shared. Edit sex, remove, Create. Add, existing details, edit birth date. | <img src="mockups/growth-percentiles/setup-light.png" width="320" alt="Optional details and sharing choices"> | <img src="mockups/growth-percentiles/setup-dark.png" width="320" alt="Settings and sharing in dark mode"> |
 
 ## A. Where does the number go? (§§6, 10, 11, 14)
 
@@ -149,6 +149,6 @@ Ship the files unchanged. Put this notice in About and beside the files in the r
 
 ## Rejected
 
-- Pairs (round 1): the owner requested All time, one source key and drawers that keep changes on close.
+- Pairs (round 1, variant 1): the owner requested All time, one source key, only the age sentence and drawers that save on close.
 - Ledger (round 1, variant 2): putting percentiles below readings made three-measurement rows taller.
 - Columns (round 1, variant 3): the split headline broke alignment with the other Trends categories.
