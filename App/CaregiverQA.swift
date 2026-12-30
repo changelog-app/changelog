@@ -191,6 +191,7 @@
         try lines.append(Self.line(conflict))
       }
       hub.seed(logID: logID, ownerID: peerID, lines: lines)
+      if let details = QAPercentilesFixture.logDetails { hub.seedDetails(details, logID: logID) }
     }
 
     private static func localEntryID(_ index: Int) throws -> UUID {
@@ -320,6 +321,10 @@
         try FileManager.default.removeItem(at: guestFile)
       }
       return status
+    }
+
+    func birthDetails(logID: UUID) async throws -> BirthDetailsRow {
+      try await phone.birthDetails(logID: logID)
     }
 
     func fetchLines(logID: UUID) async throws -> [String] {

@@ -7,8 +7,8 @@ A caregiver needs to move the journal without restoring the whole phone.
 
 ## Decision
 Share a [versioned JSON file](../backup-format.md) through the system share
-sheet. Include every supported event kind and both units preferences. Each new
-kind must extend the format. Preview imports from Files before merging them by
+sheet. Include every supported event kind, both units preferences and, since version 3, birth date and
+sex with their removals. Each new kind must extend the format. Preview imports from Files before merging them by
 event ID under [ADR 0002](0002-storage.md). No scheduled export or app upload.
 
 ## Consequences

@@ -88,6 +88,37 @@ struct BackupStoreTests {
     #expect(backup.growthUnits == .imperial)
   }
 
+  @Test func restoreBringsBirthDetailsOnlyToAPhoneWithoutAny() async throws {
+    let suite = UUID().uuidString
+    let defaults = try #require(UserDefaults(suiteName: suite))
+    let folder = FileManager.default.temporaryDirectory.appending(path: suite)
+    defer {
+      defaults.removePersistentDomain(forName: suite)
+      try? FileManager.default.removeItem(at: folder)
+    }
+    let journal = Journal(url: folder.appending(path: "events.jsonl"))
+    let store = QuickLogStore(journal: journal, publisher: SnapshotProbe().publisher(suite: suite))
+    await store.refresh()
+    await store.changeBirthDetails(.birthDate(BirthDate(text: "2026-08-06")))
+    await store.changeBirthDetails(.sex(.female))
+    let backup = try await store.backup(volumeUnit: .milliliters, growthUnits: .metric)
+    #expect(backup.birthDetails.values == store.birth.values)
+    #expect(
+      BackupMessages.includes(backup.birthDetails.values)
+        == "This backup includes birth date and sex. Restoring won’t bring back details you removed."
+    )
+    await store.changeBirthDetails(.birthDate(nil))
+    _ = try await store.restore(backup, defaults: defaults)
+    #expect(store.birth.values == BirthDetailValues(sex: .female))
+
+    let other = QuickLogStore(
+      journal: Journal(url: folder.appending(path: "other/events.jsonl")),
+      publisher: SnapshotProbe().publisher(suite: suite))
+    await other.refresh()
+    _ = try await other.restore(backup, defaults: defaults)
+    #expect(other.birth.values == backup.birthDetails.values)
+  }
+
   @Test func verifiedRestoreRefreshesJournalAndUnitsIncludingOnRepeat() async throws {
     let suite = UUID().uuidString
     let defaults = try #require(UserDefaults(suiteName: suite))

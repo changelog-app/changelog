@@ -17,6 +17,7 @@ targets:
         excludes:
           - Info.plist
           - Changelog.entitlements
+          - WHOGrowth/NOTICE.md
       - Shared/CareWidgetFile.swift
       - Shared/FeedTimerAttributes.swift
       - Shared/FeedTimerFaces.swift
@@ -113,8 +114,10 @@ targets:
       - App/AppDemoMode.swift
       - App/BackupFiles.swift
       - App/BackupMessages.swift
+      - App/BirthDetailsModel.swift
       - App/CaregiverCamera.swift
       - App/CaregiverFlow.swift
+      - App/CaregiverFlow+Details.swift
       - App/CaregiverFlow+Invite.swift
       - App/CaregiverFlow+Membership.swift
       - App/CaregiverFlow+Live.swift
@@ -179,6 +182,7 @@ targets:
       - App/SyncConfig.swift
       - App/SyncClient.swift
       - App/TimelineRemoval.swift
+      - App/PercentileText.swift
       - App/TrendsScale.swift
       - App/TrendsText.swift
       - App/UploadTime.swift

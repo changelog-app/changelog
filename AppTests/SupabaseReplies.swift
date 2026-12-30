@@ -109,6 +109,9 @@ final class SupabaseReplies: URLProtocol {
       return (204, "")
     }
     if url.lastPathComponent == "add_events" { return try content(mode: mode) }
+    if ["birth_details", "put_birth_details"].contains(url.lastPathComponent) {
+      return try birthDetails(mode: mode, log: value("log_id"))
+    }
     XCTAssertEqual(url.lastPathComponent, "events")
     return try events(mode: mode, value: value)
   }
@@ -123,6 +126,23 @@ final class SupabaseReplies: URLProtocol {
     for key in ["last_diaper_at_ms", "nursing_since_ms", "nursing_by"] {
       XCTAssertTrue(fields[key] is NSNull)
     }
+  }
+
+  /// The row as the server returns it: the birth date was removed, sex was never set.
+  private func birthDetails(mode: String, log: String?) throws -> (Int, String) {
+    if mode == "details-refused" { return (403, "") }
+    let row = """
+      {"log_id":"\(Self.scope.logID.uuidString.lowercased())","revision":7,"birth_date":null,\
+      "birth_date_id":"\(Self.secondID.uuidString.lowercased())","birth_date_wall":101,\
+      "birth_date_counter":3,"sex":null,"sex_id":null,"sex_wall":null,"sex_counter":null,\
+      "decided":["\(Self.secondID.uuidString.lowercased())"]}
+      """
+    if request.httpMethod == "POST" {
+      try record(body())
+      return (200, row)
+    }
+    XCTAssertEqual(log, "eq.\(Self.scope.logID.uuidString)")
+    return (200, mode == "details-none" ? "[]" : "[\(row)]")
   }
 
   private func record(_ params: Any) throws {

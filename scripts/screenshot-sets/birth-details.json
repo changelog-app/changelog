@@ -1,0 +1,20 @@
+{
+  "area": "BirthDetails",
+  "minutes": 4,
+  "tests": [
+    "QuickLogScreenshotTests/testBirthDetails"
+  ],
+  "paths": [
+    "App/BirthDetailSheet.swift",
+    "App/BirthDetailsConsent.swift",
+    "App/BirthDetailsModel.swift",
+    "App/BirthDetailsSettings.swift",
+    "App/CaregiverFlow+Details.swift"
+  ],
+  "light": [
+    "birth-details-setup-light"
+  ],
+  "dark": [
+    "birth-details-setup-dark"
+  ]
+}

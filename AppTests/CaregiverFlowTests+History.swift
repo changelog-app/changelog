@@ -241,7 +241,9 @@
   final class HistoryClient: MembershipClient {
     var base: any MembershipClient
     var beforeFetch: @MainActor () async throws -> Void = {}
+    var afterCreate: @MainActor () async throws -> Void = {}
     var failRoster = false
+    var failDetails = false
     var calledLeave = false
     var beforeExit: () throws -> Void = {}
     var afterExit: @MainActor () async throws -> Void = {}
@@ -252,6 +254,11 @@
     func pinned(to userID: UUID) throws -> any MembershipClient {
       _ = try base.pinned(to: userID)
       return self
+    }
+
+    func birthDetails(logID: UUID) async throws -> BirthDetailsRow {
+      if failDetails { throw MembershipError.unavailable }
+      return try await base.birthDetails(logID: logID)
     }
 
     func fetchLines(logID: UUID) async throws -> [String] {
@@ -298,7 +305,9 @@
     }
 
     func createLog(displayName: String, caregiverID: UUID) async throws -> UUID {
-      try await base.createLog(displayName: displayName, caregiverID: caregiverID)
+      let id = try await base.createLog(displayName: displayName, caregiverID: caregiverID)
+      try await afterCreate()
+      return id
     }
 
     func createInvite(logID: UUID) async throws -> MembershipInvite {

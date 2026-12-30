@@ -47,6 +47,7 @@ extension CaregiverFlow {
     let summary = try await journal.joinSummary()
     try check(scope)
     invalidateUndo()
+    try await keepDetails(createdDetails, value, scope)
     try await journal.finishJoin(
       logID: value.logID, joinID: value.joinID, choice: .add, summary: summary,
       lines: [], scope: binding(scope, value).scope)

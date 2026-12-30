@@ -131,6 +131,19 @@ codes prove former membership; no new list of former members. Somebody else's lo
 A returning phone is asked only about entries the log lacks, none missing → no question.
 Rejected: a network monitor for retries. A 10-second retry of an accepted return also covers a server outage.
 
+## Amendment: birth date and sex, 2026-12-30
+
+[#884](https://github.com/changelog-app/changelog/issues/884): a shared log can have one birth date and one sex, in a row of their own
+(`birth_details`), changed through `put_birth_details`. Not entries: older builds keep syncing and backing up.
+Rules: [sync design §3.7](../sync-design.md#birth-date-and-sex).
+
+- Separate consent. The Add or Create answer for entries doesn't cover them. No answer sends nothing.
+- A log's own values are never replaced by those of a joining phone.
+- Removal wins over changes from phones that hadn't seen it.
+- Server decides about each change once and keeps the IDs. Phone repeats a change until answered. Rejected: guessing
+  on the phone whether a lost reply meant stored or not. Three reviews found three gaps in that.
+- The migration goes live before the app that needs it. Without the table entries still sync.
+
 ## Consequences
 - Supabase and its cloud host can read entries. A wrong access rule or a takeover
   of the owner's Supabase or GitHub account exposes the log. RLS tests run in CI.

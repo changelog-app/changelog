@@ -17,12 +17,12 @@ beyond selected backend dependencies.
 - [x] Editable timeline with delete and undo: swipe an entry, or tap it and Delete; both at once with Undo ([owner choice A on #770](https://github.com/changelog-app/changelog/issues/770), [owner on #882](https://github.com/changelog-app/changelog/issues/882)). An entry opens in the drawer that logs it. Closing saves a valid change, with Undo; a wrong value is never saved.
 - [x] Next-feed estimate using a parent-set interval.
 - [x] Raw growth measurements in metric or imperial units. Free-text notes among Today's entries.
-- [ ] Trends: feeding, diapers, pumping and growth by week or month, recorded values only ([design](design/trends-addendum.md)).
+- [ ] Trends: feeding, diapers, pumping and growth by week or month, growth also over all time ([design](design/trends-addendum.md)). Recorded values, plus WHO growth percentiles for the first two years once birth date and sex are set in Settings; both optional ([#884](https://github.com/changelog-app/changelog/issues/884), [design](design/growth-percentiles-addendum.md)).
 - [ ] Two-caregiver sync.
 - [ ] Live Activity: partner's running feed on both Lock Screens.
 - [x] Pumping (amount, duration, time; no timer) and bottle milk type (breast milk / formula).
 - [x] Huckleberry CSV import.
-- [x] JSON backup and restore. [Version 1](backup-format.md) covers every current event kind, including corrections, growth and notes, plus volume and growth units. Each new event kind must extend the format and pass a round-trip test.
+- [x] JSON backup and restore. [The format](backup-format.md) covers every current event kind, including corrections, growth and notes, plus volume and growth units, birth date and sex. Each new event kind must extend the format and pass a round-trip test.
 
 ## Non-goals
 

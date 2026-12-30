@@ -54,12 +54,14 @@ extension QuickLogStore {
     @MainActor func write(
       _ journal: Journal, _ publisher: SnapshotPublisher
     ) async throws -> (Int, RestoredSnapshot?) {
-      let count = try await Self.restore(backup.events, journal: journal)
+      let count = try await Self.restore(backup, journal: journal)
       defaults.set(backup.volumeUnit.rawValue, forKey: "bottleVolumeUnit")
       defaults.set(backup.growthUnits.rawValue, forKey: "growthUnits")
       return await Self.snapshotAfterWrite(count, journal: journal, publisher: publisher)
     }
-    return try await updateJournal(write)
+    let count = try await updateJournal(write)
+    await loadBirthDetails()
+    return count
   }
 
   func confirmImport(_ preview: HuckleberryPreview) async throws -> Int {
@@ -114,14 +116,17 @@ extension QuickLogStore {
     journal: isolated Journal, volumeUnit: VolumeUnit, growthUnits: GrowthUnits
   ) throws -> Backup {
     try Backup(
-      events: journal.eventsForBackup(), volumeUnit: volumeUnit, growthUnits: growthUnits)
+      events: journal.eventsForBackup(), volumeUnit: volumeUnit, growthUnits: growthUnits,
+      birthDetails: journal.birthDetails().details)
   }
 
   static func restore(
-    _ events: [CareEvent], journal: isolated Journal
+    _ backup: Backup, journal: isolated Journal
   ) throws -> Int {
     try prepareForMerge(journal)
-    return try journal.restore(events)
+    let count = try journal.restore(backup.events)
+    try journal.restoreBirthDetails(backup.birthDetails)
+    return count
   }
 
   static func confirmImport(

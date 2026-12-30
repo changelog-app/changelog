@@ -46,6 +46,19 @@ enum BackupRefusal {
   }
 }
 
+enum BackupMessages {
+  static let exportNotice = """
+    Anyone with this file can read your journal, including notes, entries you removed, and any \
+    birth date and sex you saved.
+    """
+
+  static func includes(_ values: BirthDetailValues) -> String? {
+    values.names.map {
+      "This backup includes \($0). Restoring won’t bring back details you removed."
+    }
+  }
+}
+
 enum BackupOperation: String {
   case readJournal = "Reading journal…"
   case prepareShare = "Preparing file…"

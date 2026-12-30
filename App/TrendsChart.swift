@@ -77,13 +77,19 @@ struct TrendsChart: View {
     let value: Double
   }
 
+  /// One line of the WHO growth standards: positions in days, values on the scale.
+  typealias Curve = [CGPoint]
+
   let period: TrendsPeriod
   let columns: [TrendsColumn]
   /// Growth only.
   let points: [Point]
+  /// Growth with percentiles only.
+  var curves: [Curve] = []
   let scale: TrendsScale
   /// Pounds and ounces instead of a bare number.
   var showsPounds = false
+  var unit = ""
   let selected: Int?
   let text: TrendsText
   let select: (Int) -> Void
@@ -91,6 +97,8 @@ struct TrendsChart: View {
   @Environment(\.pebblePalette) private var palette
   @Environment(\.dynamicTypeSize) private var typeSize
   @ScaledMetric(relativeTo: .footnote) private var dateWidth = Pebble.Size.Trends.dateWidth
+  @ScaledMetric(relativeTo: .footnote) private var timeLabelWidth =
+    Pebble.Size.Trends.timeLabelWidth
   private typealias Size = Pebble.Size.Trends
   private var count: Int { period.days.count }
   private var stacked: Bool { typeSize.isAccessibilitySize }
@@ -107,12 +115,23 @@ struct TrendsChart: View {
         .contentShape(Rectangle())
         .gesture(
           SpatialTapGesture().onEnded { tap in
-            select(min(max(Int(tap.location.x / dayWidth), 0), count - 1))
+            select(day(at: tap.location.x, dayWidth: dayWidth))
           })
       }
-      if !stacked { axis }
+      if !stacked || !curves.isEmpty { axis }
     }
     .frame(height: Size.plotHeight + labelHeight)
+  }
+
+  /// In all time a day is too narrow to hit: near a reading, its day.
+  private func day(at location: CGFloat, dayWidth: CGFloat) -> Int {
+    let position = Double(location / dayWidth)
+    let nearest =
+      period.span == .allTime
+      ? points.map(\.position).min { abs($0 - position) < abs($1 - position) }
+        .flatMap { abs($0 - position) * dayWidth <= Pebble.Size.minTapTarget / 2 ? $0 : nil }
+      : nil
+    return min(max(Int(nearest ?? position), 0), count - 1)
   }
 
   private func plot(dayWidth: CGFloat) -> some View {
@@ -140,6 +159,15 @@ struct TrendsChart: View {
     .chartXAxis(.hidden)
     .chartYAxis(.hidden)
     .chartLegend(.hidden)
+    .chartBackground { proxy in
+      Path { path in
+        for curve in curves {
+          path.addLines(
+            curve.map { CGPoint(x: $0.x * dayWidth, y: proxy.position(forY: Double($0.y)) ?? 0) })
+        }
+      }
+      .stroke(palette.textSecondary, lineWidth: Size.curveWidth)
+    }
     .chartOverlay { proxy in bars(dayWidth: dayWidth, in: proxy) }
     .background(alignment: .bottomLeading) {
       selection(dayWidth: dayWidth) { $0.fill(palette.chipFill) }
@@ -156,9 +184,10 @@ struct TrendsChart: View {
     dayWidth: CGFloat, style: (RoundedRectangle) -> some View
   ) -> some View {
     if let selected {
+      let width = period.span == .allTime ? max(dayWidth, Size.columnWidth) : dayWidth
       style(RoundedRectangle(cornerRadius: Size.selectionRadius))
-        .frame(width: dayWidth, height: selectionHeight(selected))
-        .offset(x: CGFloat(selected) * dayWidth)
+        .frame(width: width, height: selectionHeight(selected))
+        .offset(x: (CGFloat(selected) + 0.5) * dayWidth - width / 2)
     }
   }
 
@@ -188,7 +217,35 @@ struct TrendsChart: View {
     }
   }
 
-  private func labels(dayWidth: CGFloat) -> some View {
+  @ViewBuilder private func labels(dayWidth: CGFloat) -> some View {
+    if period.span == .allTime {
+      timeLabels(dayWidth: dayWidth)
+    } else {
+      dayLabels(dayWidth: dayWidth)
+    }
+  }
+
+  /// The start and today end at the edges, months are centered on their first day.
+  private func timeLabels(dayWidth: CGFloat) -> some View {
+    let width = dayWidth * CGFloat(count)
+    let labels = text.timeLabels(period, width: width, labelWidth: timeLabelWidth)
+    return ZStack {
+      ForEach(labels, id: \.day) { label in
+        let edge: Alignment? =
+          label.day == count - 1 ? .trailing : label.day == 0 ? .leading : nil
+        Text(label.text)
+          .font(Pebble.TypeStyle.meta)
+          .foregroundStyle(palette.textSecondary)
+          .dynamicTypeSize(...DynamicTypeSize.accessibility1)
+          .fixedSize()
+          .frame(width: edge == nil ? nil : width, alignment: edge ?? .center)
+          .position(
+            x: edge == nil ? (CGFloat(label.day) + 0.5) * dayWidth : width / 2, y: labelHeight / 2)
+      }
+    }
+  }
+
+  private func dayLabels(dayWidth: CGFloat) -> some View {
     ZStack {
       ForEach(labeledDays(dayWidth: dayWidth), id: \.self) { index in
         let day = period.days[index]
@@ -219,7 +276,7 @@ struct TrendsChart: View {
     VStack(alignment: .trailing, spacing: 0) {
       ForEach(Array(scale.labels.enumerated()), id: \.offset) { index, label in
         if index > 0 { Spacer(minLength: 0) }
-        Text(hasValues ? tick(label) : " ")
+        Text(hasValues ? tick(label, unit: index == 0) : " ")
           .font(Pebble.TypeStyle.trendsScale)
           .dynamicTypeSize(...DynamicTypeSize.xLarge)
           .lineLimit(1)
@@ -229,14 +286,19 @@ struct TrendsChart: View {
     }
     .foregroundStyle(palette.textSecondary)
     .frame(
-      width: showsPounds ? Size.poundsAxisWidth : Size.axisWidth, height: Size.plotHeight + 18,
+      width: wideAxis ? Size.poundsAxisWidth : Size.axisWidth, height: Size.plotHeight + 18,
       alignment: .trailing
     )
     .offset(y: -9)
   }
 
-  private func tick(_ value: Double) -> String {
-    showsPounds ? text.tick(value) : value.formatted(.number.precision(.fractionLength(0...2)))
+  private var wideAxis: Bool { showsPounds || !curves.isEmpty || period.span == .allTime }
+
+  /// The unit stands once, at the top, beside the growth curves.
+  private func tick(_ value: Double, unit: Bool) -> String {
+    guard !showsPounds else { return text.tick(value) }
+    let number = value.formatted(.number.precision(.fractionLength(0...2)))
+    return unit && !curves.isEmpty ? [number, self.unit].joined(separator: " ") : number
   }
 
   private var hasValues: Bool { !points.isEmpty || columns.contains { $0.total > 0 } }

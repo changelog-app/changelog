@@ -9,7 +9,7 @@ import XCTest
 #endif
 
 final class SupabaseSyncTransportTests: XCTestCase {
-  private let scope = SupabaseReplies.scope
+  let scope = SupabaseReplies.scope
 
   func testPracticeScopeSendsNothing() async throws {
     let practice = SyncScope(accountID: scope.accountID, logID: scope.logID, practice: true)
@@ -251,7 +251,7 @@ final class SupabaseSyncTransportTests: XCTestCase {
     }
   }
 
-  private func transport(
+  func transport(
     _ mode: String, scope: SyncScope = SupabaseReplies.scope, device: UUID? = nil
   ) throws -> SupabaseSyncTransport {
     #if DEBUG

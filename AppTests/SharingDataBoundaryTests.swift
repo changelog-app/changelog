@@ -331,6 +331,10 @@ import Testing
     func removeMember(logID: UUID, userID: UUID, joinID: UUID) {}
     func deleteLog(logID: UUID) {}
     func putSummary(_ summary: SyncSummary, scope: SyncScope) {}
+    func birthDetails(scope: SyncScope) -> BirthDetailsRow { BirthDetailsRow() }
+    func putBirthDetails(
+      _ waiting: WaitingBirthDetails, scope: SyncScope
+    ) -> BirthDetailsRow { BirthDetailsRow() }
 
     func read(scope: SyncScope, after: SyncCursor?) -> SyncPage {
       SyncPage(scope: scope, rows: [])

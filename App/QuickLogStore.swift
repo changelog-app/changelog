@@ -58,7 +58,7 @@ final class QuickLogStore {
   private(set) var banner: Banner?
   private(set) var resultID: UUID?
   private(set) var failures: [CareEvent] = []
-  var hasPendingPastFeed: Bool { failures.contains { pastFeedStops[$0.id] != nil } }
+  var birth = BirthDetailsState()
   private(set) var savedCount = 0
   private(set) var eraseGeneration = UUID()
   private(set) var failedCount = 0

@@ -1,0 +1,19 @@
+{
+  "area": "GrowthPercentiles",
+  "minutes": 4,
+  "tests": [
+    "QuickLogScreenshotTests/testGrowthPercentiles"
+  ],
+  "paths": [
+    "App/GrowthStandardsCredit.swift",
+    "App/PercentileText.swift",
+    "App/QAPercentilesFixture.swift",
+    "App/WHOGrowth/"
+  ],
+  "light": [
+    "growth-percentiles-pairs-light"
+  ],
+  "dark": [
+    "growth-percentiles-pairs-dark"
+  ]
+}

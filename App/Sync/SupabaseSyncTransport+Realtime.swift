@@ -28,6 +28,9 @@ extension SupabaseSyncTransport {
     let changes = channel.postgresChange(
       InsertAction.self, schema: "public", table: "events",
       filter: .eq("log_id", value: scope.logID.uuidString.lowercased()))
+    let details = channel.postgresChange(
+      AnyAction.self, schema: "public", table: "birth_details",
+      filter: .eq("log_id", value: scope.logID.uuidString.lowercased()))
     let statuses = channel.statusChange
     let system = channel.system()
     do {
@@ -51,6 +54,12 @@ extension SupabaseSyncTransport {
         group.addTask {
           // Only a doorbell: rows come one at a time, and a catch-up reads them together.
           for await _ in changes {
+            try checkAccount()
+            try await onInsert(scope)
+          }
+        }
+        group.addTask {
+          for await _ in details {
             try checkAccount()
             try await onInsert(scope)
           }

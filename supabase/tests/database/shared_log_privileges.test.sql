@@ -8,7 +8,7 @@ select no_plan();
 create temporary view denied_operations as
 select relation, op, format(template, relation, col) as statement
 from (values ('logs', 'practice'), ('members', 'status'), ('events', 'type'),
-             ('summary', 'hlc_c'), ('devices', 'apns_token'), ('activity_tokens', 'token'),
+             ('summary', 'hlc_c'), ('birth_details', 'sex'), ('devices', 'apns_token'), ('activity_tokens', 'token'),
              ('invites', 'expires_at'), ('push_jobs', 'state'), ('push_deliveries', 'state'),
              ('la_sessions', 'state'), ('apns_token_cache', 'jwt')) t(relation, col)
 cross join (values ('select', 'select * from public.%1$I'), ('insert', 'insert into public.%1$I default values'),
@@ -21,6 +21,8 @@ from (select distinct relation from denied_operations) t
 left join pg_class c on c.oid = to_regclass(format('public.%I', relation));
 select ok(exists(select from pg_publication_tables where pubname = 'supabase_realtime'
                  and schemaname = 'public' and tablename = 'events'), 'Realtime publishes events');
+select ok(exists(select from pg_publication_tables where pubname = 'supabase_realtime'
+                 and schemaname = 'public' and tablename = 'birth_details'), 'Realtime publishes birth details');
 -- A body-level "authentication required" error alone does not prove the
 -- anonymous role lacks EXECUTE; PostgREST must not expose these functions.
 select ok(not has_function_privilege('anon', rpc, 'execute')
@@ -31,6 +33,7 @@ from unnest(array['public.is_member(uuid)', 'public.create_log(text,uuid,boolean
                   'public.invite_member_name(text,boolean)',
                   'public.membership_status(uuid,boolean)', 'public.membership_for_caregiver(uuid,boolean)',
                   'public.approve_member(uuid,uuid)', 'public.put_summary(uuid,jsonb,bigint,integer)',
+                  'public.put_birth_details(uuid,jsonb)',
                   'public.register_widget_key(uuid,bytea)',
                   'public.add_events(uuid,text[],uuid,jsonb,bigint,integer)',
                   'public.account_logs(boolean)', 'public.return_to_log(uuid,uuid,boolean)',
@@ -38,7 +41,9 @@ from unnest(array['public.is_member(uuid)', 'public.create_log(text,uuid,boolean
 select ok(not has_function_privilege('authenticated', rpc, 'execute')
           and not has_function_privilege('anon', rpc, 'execute'), 'unscoped client RPC disabled: ' || rpc)
 from unnest(array['public.create_invite(uuid)', 'public.accept_invite(text,text,uuid)',
-                  'membership_private.apple_caller()']) rpc;
+                  'membership_private.apple_caller()',
+                  'membership_private.takes_birth_detail(uuid,boolean,bigint,bigint,uuid,boolean,uuid[],bigint,bigint)'
+                 ]) rpc;
 
 set local role anon;
 set local request.jwt.claims to '{"role":"anon"}';
@@ -59,6 +64,7 @@ from (values
     ('members_on_several_devices', 'select members_on_several_devices(gen_random_uuid(), true)'),
     ('approve_member', 'select approve_member(gen_random_uuid(), gen_random_uuid())'),
     ('put_summary', 'select put_summary(gen_random_uuid(), ''{}'', 1, 0)'),
+    ('put_birth_details', 'select put_birth_details(gen_random_uuid(), ''{}'')'),
     ('add_events', 'select add_events(gen_random_uuid(), array[''{}''], null, ''{}'', 1, 0)'),
     ('register_widget_key', 'select register_widget_key(gen_random_uuid(), sha256(''synthetic''::bytea))')
 ) t(rpc, statement);
@@ -87,6 +93,7 @@ where relation in ('invites', 'push_jobs', 'push_deliveries', 'la_sessions', 'ap
    or (relation = 'logs' and op in ('insert', 'update'))
    or (relation = 'members' and op in ('insert', 'update'))
    or (relation = 'events' and op in ('update', 'delete'))
+   or (relation = 'birth_details' and op in ('insert', 'update', 'delete'))
    or (relation = 'summary' and op in ('insert', 'update', 'delete'))
 order by relation, op;
 

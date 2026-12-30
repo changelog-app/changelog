@@ -24,6 +24,21 @@ struct TrendsScale: Equatable {
     return Self(bottom: bottom, middle: bottom + step, top: bottom + 2 * step)
   }
 
+  /// Around readings and the growth curves. Finer steps than `line`, as curves fill the plot.
+  static func fitted(_ values: [Double]) -> Self {
+    let low = values.min() ?? 0
+    let high = values.max() ?? 0
+    var bottom = 0.0
+    var unit = 0.1
+    let step = first([1, 1.5, 2, 2.5, 3, 4, 5], from: unit) { step in
+      while step > unit * 5.001 { unit *= 10 }
+      let grid = unit / 2
+      bottom = max(0, ((low - step * 0.05) / grid).rounded(.down) * grid)
+      return bottom + 2 * step > high + step * 0.05
+    }
+    return Self(bottom: bottom, middle: bottom + step, top: bottom + 2 * step)
+  }
+
   /// Around readings in pounds: 4 oz apart, then 8 oz, then whole pounds.
   static func pounds(_ values: [Double]) -> Self {
     let low = values.min() ?? 0

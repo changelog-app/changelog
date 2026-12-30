@@ -93,6 +93,15 @@ struct AccountJournalFilesTests {
 
   enum Exit: CaseIterable { case signOut, cancel, failure, keep, erase }
 
+  private func account(leaving store: QuickLogStore, _ exit: Exit) -> SessionAccountService {
+    SessionAccountService(
+      state: .signedIn, authenticate: {}, logout: {},
+      deleteRemote: {
+        if exit == .failure { throw AccountRequestError.deletionStatus(502) }
+      }, cleanup: { try await store.cleanUpAccount(eraseThisIPhone: $0) },
+      cancelAuthorization: exit == .cancel)
+  }
+
   @Test(arguments: Exit.allCases)
   func journalsAfterAccountExit(exit: Exit) async throws {
     let manager = FileManager.default
@@ -107,6 +116,7 @@ struct AccountJournalFilesTests {
     let event = CareEvent(kind: .diaper(.wet))
     try await real.append(event)
     try await practice.append(event)
+    try await real.changeBirthDetails(.sex(.female))
     try CareWidgetFile.write(
       WidgetSnapshot(summary: Summary(events: [event]), generatedAt: .now), in: widget)
     let store = QuickLogStore(
@@ -120,12 +130,7 @@ struct AccountJournalFilesTests {
     let upgrade = realURL.deletingLastPathComponent().appending(path: "v1-history-copy")
     try manager.copyItem(at: realURL, to: upgrade)
 
-    let account = SessionAccountService(
-      state: .signedIn, authenticate: {}, logout: {},
-      deleteRemote: {
-        if exit == .failure { throw AccountRequestError.deletionStatus(502) }
-      }, cleanup: { try await store.cleanUpAccount(eraseThisIPhone: $0) },
-      cancelAuthorization: exit == .cancel)
+    let account = account(leaving: store, exit)
     switch exit {
     case .signOut:
       try await account.signOut()
@@ -140,6 +145,8 @@ struct AccountJournalFilesTests {
     let erase = exit == .erase
     #expect((try CareWidgetFile.read(in: widget) == nil) == erase)
     #expect(store.entries.isEmpty == erase)
+    #expect(store.birth.values.sex == (erase ? nil : .female))
+    #expect(try await Journal(url: realURL).birthDetails().details.isUntouched == erase)
     for url in [confirmed, clock, checkpoint] {
       #expect(manager.fileExists(atPath: url.path) == (exit == .cancel || exit == .failure))
     }

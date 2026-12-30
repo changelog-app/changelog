@@ -113,4 +113,60 @@ struct TrendsPeriodTests {
     let day = navigation.selectedDay(now: now, calendar: pacific)
     #expect(day == trendsDate(11, 5, 0, 0, pacific))
   }
+
+  @Test func allTimeRunsFromItsStartThroughToday() {
+    func days(since start: Date?) -> [Date] {
+      TrendsPeriod(since: start, through: now, calendar: calendar).days
+    }
+    let today = [date(12, 1)]
+    for start in [nil, date(12, 1, 8), date(12, 9)] { #expect(days(since: start) == today) }
+    let some = days(since: date(11, 6, 15))
+    #expect(some.count == 26)
+    #expect(some.first == date(11, 6))
+    #expect(some.last == today[0])
+  }
+
+  /// A partner in a time zone ahead can save a birth date that hasn't begun here.
+  @Test func theFirstDayToChooseIsNeverAfterToday() {
+    var navigation = TrendsNavigation()
+    navigation.show(.growth)
+    func earliest(since: Date?) -> Date? {
+      navigation.earliestDay(now: now, calendar: calendar, since: since)
+    }
+    #expect(earliest(since: date(8, 6)) == nil)
+    navigation.show(.allTime, now: now, calendar: calendar)
+    #expect(earliest(since: date(8, 6)) == date(8, 6))
+    for since in [nil, date(12, 2)] { #expect(earliest(since: since) == date(12, 1)) }
+  }
+
+  @Test func allTimeStaysInGrowthAndHasNoNeighbors() {
+    var navigation = TrendsNavigation()
+    navigation.show(.allTime, now: now, calendar: calendar)
+    #expect(navigation.span == .week)
+    navigation.show(.month, now: now, calendar: calendar)
+    navigation.show(.growth)
+    let since = date(8, 6)
+    navigation.show(.allTime, now: now, calendar: calendar, since: since)
+    navigation.move(by: -1, now: now, calendar: calendar)
+    let all = navigation.period(now: now, calendar: calendar, since: since)
+    #expect(all.start == since)
+    #expect(!navigation.canMoveForward(now: now, calendar: calendar))
+
+    navigation.show(.diapers)
+    #expect(navigation.span == .month)
+    navigation.show(.growth)
+    #expect(navigation.span == .month)
+  }
+
+  @Test func aDayOfAllTimeOpensItsWeek() {
+    var navigation = TrendsNavigation()
+    navigation.show(.growth)
+    let since = date(8, 6)
+    navigation.show(.allTime, now: now, calendar: calendar, since: since)
+    navigation.select(date(9, 9), now: now, calendar: calendar)
+    #expect(navigation.span == .allTime)
+    #expect(navigation.selectedDay(now: now, calendar: calendar, since: since) == date(9, 9))
+    navigation.show(.week, now: now, calendar: calendar, since: since)
+    #expect(shown(navigation).contains(date(9, 9)))
+  }
 }

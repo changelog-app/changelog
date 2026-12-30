@@ -48,6 +48,7 @@ extension Journal {
   }
 
   func stopSharing(where stops: (JoinReceipt) -> Bool) throws {
+    try dropOpenBirthDetailsAnswer(where: stops)
     let receipts = try joinReceipts().filter { stops($0.receipt) }
     guard !receipts.isEmpty else { return }
     // An unreadable journal counts as all new: that asks again instead of uploading unasked.
@@ -61,6 +62,7 @@ extension Journal {
         let scope = SyncScope(accountID: account, logID: receipt.logID, practice: false)
         try staged.replace(stoppedURL(scope), with: JSONEncoder().encode(stopped))
       }
+      try keepSharedBirthDetails(receipt)
       try FileManager.default.removeItem(at: file)
       guard try verifiedSidecar(file) == nil else { throw JournalError.verificationFailed }
     }
@@ -120,6 +122,9 @@ extension Journal {
       try staged.replace(stoppedURL(scope), with: JSONEncoder().encode(stopped))
       let missing = try summary(stopped)
       if missing.count > 0 { return .choose(missing) }
+    }
+    if try !birthDetailsAnswerHolds(joinID: joinID, scope: scope) {
+      try skipBirthDetails(joinID: joinID, scope: scope)
     }
     // The journal may have been archived meanwhile. Read the log from the start.
     try clearCheckpoint(scope)

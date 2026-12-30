@@ -32,6 +32,45 @@
       publish(summary, through: summary.through)
     }
 
+    private var detailsServer = BirthDetailsServer()
+    var details: BirthDetailsRow { detailsServer.row }
+    /// What the phones sent.
+    var detailRequests: [WaitingBirthDetails] = []
+    private var detailsFail = false
+    private var detailsReplyLost = false
+    private var detailsHang = false
+    private var onDetailsRead: (@Sendable () async throws -> Void)?
+
+    func failDetails(_ value: Bool) { detailsFail = value }
+    func loseDetailsReply() { detailsReplyLost = true }
+    func hangDetails(_ value: Bool) { detailsHang = value }
+    func setDetails(_ value: BirthDetailsRow) { detailsServer = BirthDetailsServer(row: value) }
+    func afterDetailsRead(_ action: @escaping @Sendable () async throws -> Void) {
+      onDetailsRead = action
+    }
+
+    func birthDetails(scope: SyncScope) async throws -> BirthDetailsRow {
+      if detailsFail { throw SyncFailure.unavailable }
+      if detailsHang { try await Task.sleep(for: .seconds(3600)) }
+      let row = details
+      let action = onDetailsRead
+      onDetailsRead = nil
+      try await action?()
+      return row
+    }
+
+    func putBirthDetails(
+      _ waiting: WaitingBirthDetails, scope: SyncScope
+    ) throws -> BirthDetailsRow {
+      detailRequests.append(waiting)
+      let row = detailsServer.put(waiting)
+      if detailsReplyLost {
+        detailsReplyLost = false
+        throw SyncFailure.unavailable
+      }
+      return row
+    }
+
     private func publish(_ summary: SyncSummary, through: UUID?) {
       summaries.append(summary)
       let newest = rows.last?.cursor.id

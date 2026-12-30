@@ -249,6 +249,47 @@ offline, stops S at 3:21. After sync: "ended 3:20 AM by Partner" on Caregiver
 offline, had also edited S to start at 3:00 (`observed` = [S]): the stop isn't
 observed and the replacement is open, so the stop applies: 3:00 to 3:20.
 
+### 3.7 Birth date and sex
+<a id="birth-date-and-sex"></a>
+
+One row per log, not entries ([#884](https://github.com/changelog-app/changelog/issues/884)): older builds would count an unknown entry as unreadable and stop
+exporting. They ignore the row.
+
+What each side keeps, per field:
+
+| Where | What | Ends when |
+|---|---|---|
+| Phone, `own` | Last change made while sharing nothing | User changes it, or sharing stops |
+| Phone, `row` | Log's last answer | Newer answer |
+| Phone, `waiting` | One change not decided yet: ID, value or removed, `(wall, counter)`, `seen`, `agreed` | Log answered to this very change, a newer change here replaced it, or sharing stops. From “include” also: answer changed to no or sign-out before joining, or the phone read another `revision` than `agreed` |
+| Server, row | Last change taken, `revision` | Newer change taken |
+| Server, `decided` | ID of every change decided about, plus all in its `seen` | Log deleted |
+
+- `seen`: the change this phone showed when the user made the new one. If that one still waited, also its `seen`.
+- Settings show `waiting`, else `row`. A phone sends the same change until answered, so lost requests and lost
+  replies need no case of their own.
+- Server decides about each change once. ID in `decided` → no effect, whatever arrived since.
+- `seen` holds the log's current change → taken, clocks don't matter. Else neither knew of the other: removal wins
+  over value, later `(wall, counter, id)` wins of two values, first of two removals stays. Server caps `wall` at its own clock.
+- Create and Add ask first, only if this phone has a value and the log has none. “Include” makes waiting changes
+  for exactly the shown values, with `agreed` = the log's revision at the question. Values or row changed before the
+  answer → asked again. Nothing leaves before joining has finished. A retry and the step before `finishJoin` read the
+  row again and compare both: changed → nothing sent, asked again; both values removed → answer dropped. `finishJoin`
+  itself refuses changed values. After joining, every pass reads before it sends: other revision → the included values
+  stay here, the log's details show. Changed between that read and the request → the server doesn't take them. A later
+  change in Settings carries no `agreed`: the drawer says that everyone sees it. Archive, resume and a silent return
+  send nothing.
+- Skipped or not asked: this phone's own values stay here, hidden while it shares. They come back when
+  sharing stops, unless the log ever had details.
+- Changes wait in `birth-details.json`, bound to account, log and enrollment, and go out at the end of a sync pass,
+  after entries. A failure there never holds entries back, a request that hangs holds the next pass 15 s at most. A later
+  pass tries again.
+- Sharing stops (sign-out, Leave, End, removal): what Settings showed, removals too, replaces this phone's own. A change
+  still waiting then stays on this phone. Erase removes both.
+- Same rules in `put_birth_details` and, for tests and QA, `BirthDetailsServer`. `BirthDetailsSequenceTests` plays every
+  short and many long sequences of two phones against the latter: lost, late and repeated messages, relaunch, fast clock,
+  leaving and joining again. It judges what is sent, taken, shown and kept in the file.
+
 ## 4. Attribution
 
 `by` = caregiver ID from `members.caregiver_id`. "by you" when equal to this
@@ -430,6 +471,13 @@ create table summary (
   content jsonb,                       -- what a widget shows (§9.4)
   content_through timestamptz          -- `created_at` of the newest entry it covers
 );
+create table birth_details (
+  log_id uuid primary key references logs on delete cascade,
+  revision bigint not null,            -- +1 per request that changed a field
+  birth_date date, birth_date_id uuid, birth_date_wall bigint, birth_date_counter bigint,
+  sex text, sex_id uuid, sex_wall bigint, sex_counter bigint,
+  decided uuid[] not null              -- change IDs that no longer count (§3.7)
+);
 -- function-only tables (RLS on, no client policies)
 create table push_jobs (
   event_id uuid primary key, log_id uuid not null references logs on delete cascade,
@@ -488,6 +536,7 @@ RLS enabled on every table. Helper `is_member(log uuid) returns boolean`
 | `devices` | own rows | own rows, `is_member(log_id)` | own APNs, push-to-start and widget tokens | own rows |
 | `activity_tokens` | own (via device) | own | own | own |
 | `summary` | `is_member(log_id)` | via RPC `put_summary` | via RPC | none |
+| `birth_details` | `is_member(log_id)` | via RPC `put_birth_details` | via RPC | none |
 | `push_*`, `la_sessions`, `apns_token_cache` | none | none | none | none |
 
 RPCs (`security definer`, `search_path = ''`, check `auth.uid()`):
@@ -547,6 +596,8 @@ RPCs (`security definer`, `search_path = ''`, check `auth.uid()`):
 - `read_widget(key_hash)`: service role only. The four times and `content` for an active member's
   own device on a log that hasn't ended.
 - `register_widget_key(device_id, key_hash)`: own device.
+- `put_birth_details(log_id, changes)`: active members of a log that hasn't ended. Decides about each field by the
+  rules in §3.7, answers with the row as stored.
 
 Leave, removal and log deletion use table DELETE policies, not RPCs
 ([owner choice A](https://github.com/changelog-app/changelog/issues/282#issuecomment-7751066215)).
@@ -569,9 +620,9 @@ Keep the log and events until the owner deletes the log or their account
 
 ## 8. Realtime and transport
 
-- Publication: add `events` to `supabase_realtime`.
-- Subscribe `postgres_changes` INSERT on `public.events`, filter
-  `log_id=eq.<log>`; RLS applies (doc). An insert is only a doorbell: it starts a catch-up
+- Publication: `events` and `birth_details` in `supabase_realtime`.
+- Subscribe `postgres_changes` INSERT on `public.events` and every change of `public.birth_details`, filter
+  `log_id=eq.<log>`; RLS applies (doc). A change is only a doorbell: it starts a catch-up
   and its payload is ignored. Realtime has no replay; catch up on subscribe, foreground and reconnect too.
 - No live connection while the app is open: start a catch-up every 10 s, also after a failed one, so
   entries still come in. Reconnect after 1 s, doubling to 60 s, from 1 s again once it was connected. A

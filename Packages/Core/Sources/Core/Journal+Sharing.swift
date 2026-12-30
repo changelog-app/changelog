@@ -199,6 +199,11 @@ extension Journal {
     var receipt: JoinReceipt
     let prior = try checkJoinHistory(
       logID: logID, joinID: joinID, summary: summary, scope: scope)
+    if !isolatedPractice, let scope {
+      guard try birthDetailsAnswerHolds(joinID: joinID, scope: scope) else {
+        throw BirthDetailsChanged()
+      }
+    }
     if let previous = prior {
       guard previous.choice == choice else { throw JournalError.restoreConflict }
       receipt = previous

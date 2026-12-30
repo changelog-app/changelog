@@ -4,6 +4,8 @@ extension Pebble.Size {
   enum Trends {
     static let bandHeight: CGFloat = 48
     static let switchWidth: CGFloat = 158
+    /// With "All time"
+    static let growthSwitchWidth: CGFloat = 200
     static let underline: CGFloat = 3
     static let keyHeight: CGFloat = 44
     static let swatch: CGFloat = 14
@@ -22,8 +24,11 @@ extension Pebble.Size {
     static let outline: CGFloat = 2
     static let stripe: CGFloat = 6
     static let lineWidth: CGFloat = 3
+    static let curveWidth: CGFloat = 1
+    static let timeLabelWidth: CGFloat = 38
     static let dot: CGFloat = 11
     static let timeWidth: CGFloat = 74
+    static let rowDateWidth: CGFloat = 60
   }
 }
 

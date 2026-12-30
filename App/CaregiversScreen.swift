@@ -70,6 +70,7 @@ struct CaregiversScreen: View {
       exitTray.disabled(flow.busy)
     }
     .modifier(LogReturnAnnouncement(flow: flow))
+    .modifier(BirthDetailsAddQuestion(flow: flow, store: store))
     .navigationBarBackButtonHidden(waiting)
     .refreshable { await flow.refresh() }
     .task {
@@ -208,6 +209,7 @@ extension CaregiversScreen {
             .accessibilityLabel("Display name")
             .accessibilityIdentifier("caregiverName")
             .focused($editingName)
+            .onChange(of: name) { flow.detailsQuestion = nil }
             .submitLabel(.done)
             .onSubmit { editingName = false }
         }
@@ -216,6 +218,14 @@ extension CaregiversScreen {
       }
     }
     if case .join = flow.page, flow.membershipFailure == nil { joinNotice }
+    if let question = flow.detailsQuestion {
+      BirthDetailsCreateQuestion(flow: flow, question: question)
+    } else {
+      submitTray(joining: joining)
+    }
+  }
+
+  private func submitTray(joining: Bool) -> some View {
     SettingsTray(title: "Shared log") {
       if flow.account.state == .signedIn {
         if flow.membershipFailure != nil {

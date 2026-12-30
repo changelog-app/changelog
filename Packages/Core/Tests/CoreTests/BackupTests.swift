@@ -57,7 +57,7 @@ struct BackupTests {
     for (bad, error): (String, BackupError) in [
       (String(json.dropLast()), .invalidFile),
       (json.replacingOccurrences(of: "changelog-backup", with: "other"), .invalidFile),
-      (json.replacingOccurrences(of: "\"version\":2", with: "\"version\":3"), .unsupportedVersion),
+      (json.replacingOccurrences(of: "\"version\":2", with: "\"version\":4"), .unsupportedVersion),
       (
         json.replacingOccurrences(of: "\"type\":\"diaper\"", with: "\"type\":\"other\""),
         .invalidFile
@@ -73,6 +73,44 @@ struct BackupTests {
     obj["events"] = entries + entries
     let duplicate = try JSONSerialization.data(withJSONObject: obj)
     #expect(throws: BackupError.invalidFile) { try Backup.decode(duplicate) }
+  }
+
+  @Test func birthDetailsComeBackOnlyToAPhoneThatNeverHadAny() async throws {
+    try await withJournalFile { url in
+      let journal = Journal(url: url)
+      let birth = try #require(BirthDate(text: "2026-08-06"))
+      func backup() async throws -> (Backup, version: Int?) {
+        let data = try Backup(
+          events: [], volumeUnit: .milliliters, growthUnits: .metric,
+          birthDetails: await journal.birthDetails().details
+        ).encoded()
+        let json = try JSONSerialization.jsonObject(with: data) as? [String: Any]
+        return (try Backup.decode(data), json?["version"] as? Int)
+      }
+      #expect(try await backup().version == 2)
+      try await journal.changeBirthDetails(.birthDate(birth))
+      try await journal.changeBirthDetails(.sex(.female))
+      let (full, version) = try await backup()
+      #expect(version == 3)
+      #expect(full.birthDetails.values == BirthDetailValues(birthDate: birth, sex: .female))
+
+      try await journal.changeBirthDetails(.birthDate(nil))
+      try await journal.changeBirthDetails(.sex(nil))
+      #expect(try await !journal.restoreBirthDetails(full.birthDetails))
+      #expect(try await journal.birthDetails().details.values.isEmpty, "A removed value is back")
+
+      // The removals travel too.
+      let removed = try await backup().0
+      #expect(removed.birthDetails.values.isEmpty)
+      func phone(_ name: String) -> Journal {
+        Journal(url: url.deletingLastPathComponent().appending(path: "\(name)/events.jsonl"))
+      }
+      let (second, third) = (phone("second"), phone("third"))
+      #expect(try await second.restoreBirthDetails(removed.birthDetails))
+      #expect(try await !second.restoreBirthDetails(full.birthDetails))
+      #expect(try await third.restoreBirthDetails(full.birthDetails))
+      #expect(try await third.birthDetails().details == full.birthDetails)
+    }
   }
 
   @Test func v1GrowthRestoresAsStoredAndV2PreservesMixedUnits() async throws {

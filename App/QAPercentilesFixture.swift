@@ -1,0 +1,76 @@
+#if DEBUG && targetEnvironment(simulator)
+  import Core
+  import Foundation
+
+  /// Synthetic readings for `-qaPercentiles`. Born August 6, 2026, a girl. `unset` has no birth date.
+  enum QAPercentilesFixture: String {
+    case one, three, year, month, unset, ends
+
+    private struct Stored: Encodable { let own: BirthDetails }
+
+    var events: [CareEvent] {
+      switch self {
+      case .one: [event(11, 6, 5.7)]
+      case .three: [event(8, 6, 3.2), event(9, 6, 4.4), event(11, 6, 5.7)]
+      case .year:
+        [3.2, 4.2, 5.0, 5.7, 6.3, 6.8, 7.2, 7.5, 7.8, 8.1, 8.4, 8.6, 8.8].enumerated()
+          .map { event(8 + $0.offset, 6, $0.element) }
+      case .month:
+        [
+          event(11, 1, length: 590), event(11, 2, 5.5, length: 58.4),
+          event(11, 6, 5.7, length: 59, head: 39), event(11, 15, 5.9), event(11, 27, 6.1),
+        ]
+      case .unset: [event(11, 2, 5.5), event(11, 5, 5.6), event(11, 6, 5.7)]
+      case .ends:
+        [
+          event(8, 7, 3.2), event(8, 13, 2.0, length: 57), event(8, 20, 5.4, length: 45.5),
+          event(8, 27, 3.8, length: 52.6, head: 36.2),
+        ]
+      }
+    }
+
+    static var chosen: Self? {
+      UserDefaults.standard.string(forKey: "qaPercentiles").flatMap(Self.init(rawValue:))
+    }
+
+    private static let stamp = CareEvent.HLC(wall: 1, counter: 0)
+
+    /// `-qaLogDetails both|sex`: what the log to join, or the backup, already has.
+    static var logDetails: BirthDetailsRow? {
+      guard let kind = UserDefaults.standard.string(forKey: "qaLogDetails") else { return nil }
+      let birth = BirthDate(one.date(8, 4), calendar: .current)
+      return BirthDetailsRow(
+        details: BirthDetails(
+          birthDate: kind == "both" ? BirthDetail(value: birth, stamp: stamp) : nil,
+          sex: BirthDetail(value: .male, stamp: stamp)), revision: 1)
+    }
+
+    func details() throws -> Data {
+      let stamp = Self.stamp
+      let birth = BirthDate(date(8, 6), calendar: .current)
+      return try JSONEncoder().encode(
+        Stored(
+          own: BirthDetails(
+            birthDate: self == .unset ? nil : BirthDetail(value: birth, stamp: stamp),
+            sex: BirthDetail(value: .female, stamp: stamp))))
+    }
+
+    private func date(_ month: Int, _ day: Int) -> Date {
+      let parts = DateComponents(year: 2026, month: month, day: day, hour: 8)
+      return Calendar.current.date(from: parts) ?? .distantPast
+    }
+
+    private func event(
+      _ month: Int, _ day: Int, _ kilograms: Double? = nil, length: Double? = nil,
+      head: Double? = nil
+    ) -> CareEvent {
+      CareEvent(
+        date: date(month, day),
+        kind: .growth(
+          GrowthMeasurement(
+            weight: kilograms.map { Weight(value: $0, unit: .kilograms) },
+            length: length.map { Length(value: $0, unit: .centimeters) },
+            headCircumference: head.map { Length(value: $0, unit: .centimeters) })))
+    }
+  }
+#endif

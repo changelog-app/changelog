@@ -138,8 +138,13 @@ feed since ([around-now addendum](design/around-now-addendum.md)). App reads it 
 widgets get the same rule from `nextFeedAround` and the entry's date. No timer, job or stored state.
 Trends reads the same local projection. Core's `Trends` groups entries by local start day,
 once per change of entries, calendar or date, never on the minute tick; `TrendsPeriod` holds
-week and month bounds. Selecting a day reuses those values. Swift Charts supplies grid, scale
+week, month and all-time bounds. Selecting a day reuses those values. Swift Charts supplies grid, scale
 and line. Nothing Trends computes is stored, logged or sent.
+Growth percentiles: Core's `GrowthTable` parses `App/WHOGrowth/who-by-day.csv`, `GrowthPercentiles` looks up
+whole calendar days since birth, no interpolation. Bottom and top read 1st and 99th; an impossible size, a day
+before birth or after day 730 gets none. Birth date and sex live in `birth-details.json` beside the journal,
+never as entries: this phone's own and, apart from them, those of the shared log
+([ADR 0002](decisions/0002-storage.md#birth-date-and-sex), [sync](sync-design.md#birth-date-and-sex)).
 New readings use grams and centimeters; Trends and Timeline share one display preference. The app runs the local
 [growth upgrade](decisions/0002-storage.md#growth-and-notes) before edits and
 keeps the original journal for seven days if rewritten. A journal-side receipt

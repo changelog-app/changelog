@@ -191,12 +191,12 @@ struct TrendsTextTests {
     let text = text(growth: .imperial)
     let row = text.row(entry)
     #expect(row.title == "Weight 9 lb 4.2 oz")
-    #expect(row.spoken == "Weight 9 pounds 4.2 ounces")
+    #expect(row.spoken == "November 29. Weight 9 pounds 4.2 ounces.")
     let trends = Trends(entries: [entry], calendar: calendar)
     let day = calendar.startOfDay(for: date(11, 29))
     let spoken = text.spokenDay(
       day, category: .growth, values: trends.values(on: day),
-      growth: (.weight, trends.readings(.weight, on: day)), beforeFirstEntry: false)
+      growth: (.weight, trends.entries(.growth, on: day)), beforeFirstEntry: false)
     #expect(spoken.contains("9 pounds 4.2 ounces"))
   }
 }

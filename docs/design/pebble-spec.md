@@ -288,13 +288,14 @@ Section rules:
 **Trends nav bar.** Inline "Trends". Add measurement (`plus`) trails.
 
 [Recorded choice A](https://github.com/changelog-app/changelog/issues/233#issuecomment-7732022835):
-Growth category shows recorded weight, length and head circumference only. Per the [owner answer on #353](https://github.com/changelog-app/changelog/issues/353#issuecomment-7804667656),
+Growth category shows recorded weight, length and head circumference. Per the [owner answer on #353](https://github.com/changelog-app/changelog/issues/353#issuecomment-7804667656),
 Trends and Timeline share one display unit. Only Settings changes it
 ([owner approval on #801](https://github.com/changelog-app/changelog/issues/801#issuecomment-8148159794)). Use kg/cm with
 at most two decimal places, without trailing zeros. Imperial: pounds and ounces to one decimal ("9 lb 4.2 oz"), inches like cm.
 VoiceOver reads the same values with full unit names.
 The [Growth sheet](growth-entry-addendum.md) starts in the display units and takes grams for metric weights; changing its units leaves the list alone.
-No percentiles or judgments. Use the `plus` button to add
+WHO growth percentiles and three reference lines for the first two years, only once birth date and sex are set:
+[growth percentiles addendum](growth-percentiles-addendum.md). No judgments. Use the `plus` button to add
 a measurement; tap a row to edit or remove it.
 
 Today's + can add a note. Its entry shows the text inline and wraps
