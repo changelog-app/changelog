@@ -305,17 +305,13 @@ instead, until the app catches up. Disconnect the recipient and reload:
 its own snapshot stays. A pump must not appear as a feed or, with this build on both, trigger a
 widget push.
 
-PRs that touch widgets run the Widgets area (`scripts/screenshot-sets/widgets.json`), in-app boards only; those that touch
-Care times or Lock Screen faces, or what both draw, also LockWidgets (`lock-widgets.json`).
-`WidgetScreenshotTests/testLockWidgetFaces`: Lock Screen faces on synthetic wallpapers, one VoiceOver label each,
-every mismatch in one failure. The rows sheet compares 147 pt Next feed faces
-across states, then 140 and 172 pt at `.xxLarge` with Bold Text and both clocks.
+PRs that touch widgets, Lock Screen faces or the Live Activity run the Widgets area (`scripts/screenshot-sets/widgets.json`),
+in-app boards only. `testWidgetBoards` takes pictures and checks one thing, that the card has its Stop and Switch buttons: Home faces at a fixed 2:41 PM, idle and nursing,
+the Lock Screen gallery, the Live Activity card. Unit tests check what faces say, fit and hide.
 SwiftUI still exposes leaf texts and images to XCUITest under a face's ignored children:
 hide each leaf, not just the container.
-`testWidgetBoards` captures the Home faces at a fixed 2:41 PM, idle and nursing, plus dense medium light and large
-dark, and the four Clay boards `widget-home-clay-*` made from them. No CI round installs Care times (ADR 0025), only the
-QA tour: `CareWidgetFileTests` covers the files an installed widget reads, the Practice switch included. Check install,
-refresh and tap on a phone.
+No CI round installs Care times (ADR 0025), only the QA tour: `CareWidgetFileTests` covers the files an installed widget
+reads, the Practice switch included. Check install, refresh and tap on a phone.
 Home faces use Clay (`PebblePalette.widget`, [design](design/widget-background-addendum.md)); Lock Screen, Tinted, Clear and
 StandBy keep the app's palette.
 Synthetic Home and Care times Lock Screen captures use the 402 pt phone's measured
@@ -327,31 +323,20 @@ the day line, and other text may not touch what it draws. Canvas hours and “no
 use the shared Core placement check. Next feed also keeps its color-tagged raster check
 and the shipping midpoint collision fixture. Island regions use Apple's published
 dimensions where available; the table marks derived sizes.
-Under privacy redaction, check `widget-face-lock-{idle,running,practice}-{light,dark}.png`
-for readable times on synthetic wallpapers. Check feeds above the axis, diapers below,
-and Practice instead of marks. On device, check vibrant contrast on both wallpapers
-and one VoiceOver stop. At xxLarge, ticks can drop; both glyphs stay below the chart.
-LockWidgets includes `widget-care-times-{short,long}-{light,dark}.png`.
-Each synthetic board shows three sections with times-row crops. Fit probes read
-each half with Vision at 140–220 pt, including 147 pt. No ellipsis; `12h` keeps full speech.
-`just now` and `Not logged` wrap in Small's half at xxLarge.
-Check `widget-face-small-redacted-light.png`, `widget-face-large-redacted-{light,dark}.png`
-and `widget-quick-log-{small,medium}-redacted-{light,dark}.png` for hidden Home Screen care data.
+On device, check vibrant contrast on both wallpapers and one VoiceOver stop per Lock Screen face. At xxLarge, ticks can drop;
+both glyphs stay below the chart. No ellipsis; `12h` keeps full speech. `just now` and `Not logged` wrap in Small's half at xxLarge.
 `CareWidgetRedactionTests` renders each Home and StandBy face redacted, idle and running: pixels must match (#626).
 It also checks the redacted Quick log keeps the chosen idle keys in order whatever runs, a chosen timer key keeps its own
 timer's intent (an omitted timer stops in the app; owner decision on #626) and timer keys speak only their kind.
-`testLockWidgetFaces` also checks Large keeps its totals strip at the xxLarge cap.
 Quick log uses one `AppIntentConfiguration`, with four optional positions on small and five numbered slots on medium.
 Default on both sizes: Bottle, Mixed, Nursing, Pump. Core maps Today's Diaper to Mixed; Wet and Dirty are explicit picks.
 Unset positions fall back to the saved `first` through `fourth` choices, including Off.
 Keep the existing widget kind. WidgetKit stores slots per widget. Core resolves them against
 the current Today settings and keeps a running nursing timer reachable, except while iOS hides details (above).
 The snapshot format is unchanged.
-Quick log adds 16 fixed-clock captures:
-`widget-quick-log-{small,medium}-{idle,running,two,four}-{light,dark}.png`.
-`testQuickLogEditor` (WidgetEditor area: configuration changes only) installs both sizes and orders their buttons in
-iOS's editor, once and last: `widget-quick-log-edit-{light,dark}.png`, `widget-quick-log-installed-{light,dark}.png`.
-The widget boards add seven synthetic panels, `widget-quick-log-board-{light,dark}.png`. Check Button 5 is readable.
+`testQuickLogEditor` (WidgetEditor area: configuration changes only) installs the medium size, orders its buttons in
+iOS's editor and logs one bottle with one tap, once and last: `widget-quick-log-edit-{light,dark}.png`,
+`widget-quick-log-installed-{light,dark}.png`. Small only on a phone.
 On device, check VoiceOver and that an installed widget survives upgrade.
 On device, start and stop nursing. Check both widgets refresh. Tap Pump: its sheet opens, nothing saved yet.
 With no usable bottle, try Bottle from a cold launch and from deep in Today's entries.
@@ -378,7 +363,7 @@ Activity off dismisses the nursing card without changing the journal. Live Activ
 intents run in the app, restore the shared-log membership, check the open session,
 then use the same save and retry path as Today and upload like other background saves.
 The extension reads only the kind cache and activity state, which carries the nursing side. The DEBUG simulator
-gallery renders the same faces for the `LiveActivity` screenshot set.
+gallery renders the Lock Screen card for `testWidgetBoards`.
 
 Job `ci-ios-timer` in `feed-timer.yml` runs `bash scripts/capture-feed-timer.sh`, by hand only (ADR 0025):
 `gh workflow run feed-timer.yml --ref <branch>`. It is not a required check. A real red (it ran, test failed; #598) still gets a repair request
@@ -984,8 +969,8 @@ GitHub's difference of the two versions, only files the PR touches, plus those o
 the plan's areas too. `paths` hands the other pictures of that round to the review as artifact `quick-log-screenshots-earlier`; an owed picture it
 lacks → its area runs. Doubt → all touched areas.
 `ci_paths.built`: a PR the Mac builder made runs unit tests only; review gets the pictures of all its builder's runs, newest of each (`review.builder_pictures`, ADR 0025).
-`ci_paths.shares`: setup 16.2 min (+5 with the layout suites) + `minutes` ≤ 75 → all on `ci-ios-test`, else (main's full suite always) the longest
-areas go in turn to the job with less; the widget editor runs after the widget boards, in the same job, Lock Screen faces too.
+`ci_paths.shares`: setup 16.2 min (+5 with the layout suites) + `minutes` ≤ 75 → all on `ci-ios-test`, main's full suite too, else the longest
+areas go in turn to the job with less; the widget editor runs after the widget faces, in the same job.
 `ci-ios-test` adds unit tests and, but for a Mac builder's PR, `EveryRound`. Two of the suites draw every widget and Live Activity state (5 min):
 they run when a PR changes what they draw (`ci_paths.LAYOUT`; after a passed round, since then) or GitHub gives no file list, else only in main's full
 suite. Update `minutes` when a test grows.
@@ -994,7 +979,7 @@ in both, for the App Group. `MainOnly` runs in the full suite, and on a PR that 
 `ci-ios.sh extract` stops on a picture that is missing, repeated or from another test than its set's, on a missing later
 page the plan names (`paths` output `planned`), and on a gap in pages; `shoot` fails a test whose screen never shows the
 mode it is named for.
-With the widget boards run the QA tour's two `widget-redacted-*` steps, light, red on failure (2026-12-25: nothing else
+With the widget faces run the QA tour's two `widget-redacted-*` steps, light, red on failure (2026-12-25: nothing else
 checks what hidden widgets speak, #631 nearly shipped a leak); dark ones stay in the tour.
 Setup is mostly the first-boot data migration, ~7–11 min (runs 49780087643, 49794305943). UI tests 6–10 min after the
 build can freeze 90–400 s after a save (run 50679067605); the retry absorbs it, and the failure artifact keeps the app
@@ -1026,7 +1011,7 @@ per must-fix, so the wait follows this head's own review: first, or second befor
 limits, but its 10 min start with the wait, right after ci-core). Never for a later review, approved mockups, once the last
 review was asked (`ci_flow.critic`, `waited`). Critic failed, timed out or never asked → start. Same checks on the final head.
 `supabase/`-only PRs skip ci-ios (not in TRIGGERS); `Packages/` runs it.
-Merge groups run no iPhone job (see the queue above). Main pushes run `ci-core` + `testflight` only. Full suite (every area, two Macs) = ci.yml dispatch
+Merge groups run no iPhone job (see the queue above). Main pushes run `ci-core` + `testflight` only. Full suite (every area; one Mac, two once `ci_paths.shares` says so) = ci.yml dispatch
 `suite: full` (title "CI full suite") from the controller's autonomy wake (`autonomy.dispatch_full`, sweep or main CI
 wake; Actions cron is unreliable): ≥2 h after the last full run (≥12 h while `.github/factory/drain.json` exists: owner
 B, [#79 comment 7925401172](https://github.com/changelog-app/changelog/issues/79#issuecomment-7925401172), was 6 h), only when main changed TRIGGERS since it, never while
@@ -1034,8 +1019,9 @@ one runs; per-shard concurrency keeps one. A due run waits while a PR shard wait
 6 h past its gap (`FULL_YIELD`; so ≤18 h in drain; it held 0.6–0.7 of 5 Macs while PR shards queued). Red full run → fix idea naming
 the commits since the last green run;
 `testflight` never waits for it.
-Each walk seeds its own synthetic journal. One test walks an area once; `shoot` takes each picture in light and in dark
-on the way (`QuickLogUITests/Shots.swift`). `Waits.swift` replaces XCTest's waits, which sleep a second before looking.
+Each walk seeds its own synthetic journal and names the serious failure only it finds, in the comment above it. `shoot` takes each picture
+in light and in dark on the way (`QuickLogUITests/Shots.swift`). `QuickLogUITests/Screens.swift`: one place per screen to open, reach and read it,
+controls by accessibility identifier. `Waits.swift` replaces XCTest's waits, which sleep a second before looking.
 Every shard test call runs through `scripts/xcfail.py`. Fast fail (coordinator 2026-12-19, owner test-time plan step 1)
 only until a PR's first red iOS round: stops (SIGINT; partial xcresult kept) at a test's last failed attempt (2 with PR
 retry, else 1) or once the sibling shard failed (`actions: read`), annotates `Fast fail: <test>`. Earlier red round = a

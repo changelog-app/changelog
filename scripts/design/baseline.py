@@ -30,7 +30,8 @@ def gh(*args, raw=False):
 
 
 def newest(repo):
-    """Newest successful `main` CI run that still has every screenshot artifact: (run, {name: artifact id})."""
+    """Newest successful `main` CI run with its screenshots: (run, {name: artifact id}). The full suite needs a second Mac, and
+    so has the second artifact, only when its lists are long (ADR 0025)."""
     found = {}
     for name in ARTIFACTS:
         rows = gh(f"repos/{repo}/actions/artifacts?name={name}&per_page=50")["artifacts"]
@@ -39,7 +40,7 @@ def newest(repo):
             if not a["expired"] and run.get("head_branch") == "main" and run.get("id"):
                 found.setdefault(run["id"], {})[name] = a["id"]
     for run_id in sorted(found, reverse=True):
-        if set(found[run_id]) != set(ARTIFACTS):
+        if ARTIFACTS[0] not in found[run_id]:
             continue
         run = gh(f"repos/{repo}/actions/runs/{run_id}")
         if (run["conclusion"] == "success" and run["head_branch"] == "main" and run["path"] == ".github/workflows/ci.yml"
@@ -55,7 +56,7 @@ def fetch(repo, dest):
     shutil.rmtree(dest, ignore_errors=True)
     dest.mkdir(parents=True)
     count = 0
-    for name in ARTIFACTS:
+    for name in ids:
         blob = gh(f"repos/{repo}/actions/artifacts/{ids[name]}/zip", raw=True)
         with zipfile.ZipFile(io.BytesIO(blob)) as z:
             for info in z.infolist():

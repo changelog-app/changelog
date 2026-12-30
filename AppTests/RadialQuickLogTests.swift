@@ -14,6 +14,21 @@ struct RadialQuickLogTests {
     #expect(choices.map(\.label) == minutes.map { DurationText.compact(minutes: $0) })
   }
 
+  /// Stop's inner ring is the time. Every other button takes it from the outer ring.
+  @Test func eachRingChoiceSavesItsOwnTime() throws {
+    let journal = Journal(url: URL(fileURLWithPath: "unused-radial-times-\(UUID()).jsonl"))
+    let store = QuickLogStore(journal: journal, publisher: .discarding)
+    let now = Date(timeIntervalSinceReferenceDate: 800_000_000)
+    func ago(_ slot: RadialSlot, choice index: Int, outer: Int?) -> TimeInterval {
+      let choice = slot.choices(store: store, unit: .milliliters, times: [5, 10, 15])[index]
+      return now.timeIntervalSince(
+        choice.event(at: now, minutes: choice.minutes(outer: outer)).date)
+    }
+    #expect(ago(.stopNursing(UUID()), choice: 1, outer: nil) == 600)
+    #expect(ago(.bottle, choice: 1, outer: 15) == 900)
+    #expect(ago(.bottle, choice: 1, outer: nil) == 0)
+  }
+
   @Test func bottleShortcutOverridesRestorePerUnitWithTimeRingOff() throws {
     let suite = UUID().uuidString
     let defaults = try #require(UserDefaults(suiteName: suite))

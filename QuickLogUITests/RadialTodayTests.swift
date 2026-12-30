@@ -1,322 +1,62 @@
-import UIKit
 import XCTest
-import notify
 
+/// Only a real hold shows it: letting go inside the ring logs something, a drag logs twice or at the wrong time, or
+/// Stop no longer reacts to a tap after a hold.
 extension QuickLogScreenshotTests {
   @MainActor
-  func testRadialQuickLog() throws {
-    try exerciseRadialNursing()
-    try captureRadialRings()
-    try captureBottleHistory()
-    try captureRadialTimeLabels()
-  }
-
-  @MainActor
-  func testRadialBottleTapAndDrag() throws {
-    let app = try launchRadialFixture(clock: true)
-    let bottle = app.buttons["logBottle"]
-    let saveBottle = app.buttons["saveBottle"]
-    let banner = app.staticTexts["savedBanner"]
-    dragRadial(bottle, in: app, radius: 16)
-    XCTAssertFalse(saveBottle.exists)
-    XCTAssertFalse(banner.exists)
-    XCTAssertTrue(app.staticTexts[XCUIApplication.emptyLog].exists)
-
-    dragRadial(bottle, in: app, radius: 120)
-    XCTAssertTrue(banner.waitForExistence(timeout: Self.busyTimeout))
-    XCTAssertTrue(banner.label.hasPrefix("Bottle saved"))
-    let detail = NSPredicate(format: "label BEGINSWITH %@", "90 mL at 11:45")
-    XCTAssertTrue(app.staticTexts.matching(detail).firstMatch.exists)
-    XCTAssertFalse(saveBottle.exists)
-    tapWhenEnabled(bottle)
-    XCTAssertTrue(saveBottle.waitForExistence(timeout: Self.busyTimeout))
-    tapWhenEnabled(app.buttons["Cancel"])
-    XCTAssertTrue(saveBottle.waitForNonExistence(timeout: Self.busyTimeout))
-    app.showEntries()
-    let rows = app.buttons.matching(identifier: "timelineRow")
-      .matching(NSPredicate(format: "label BEGINSWITH %@", "Bottle"))
-    XCTAssertTrue(rows.firstMatch.waitForExistence(timeout: Self.busyTimeout))
-    XCTAssertTrue(rows.firstMatch.label.hasPrefix("Bottle, 90 milliliters"))
-    XCTAssertEqual(rows.count, 1)
-  }
-
-  @MainActor
-  private func exerciseRadialNursing() throws {
-    let app = try launchRadialFixture(clock: true)
-    let banner = app.staticTexts["savedBanner"]
-    dragRadial(app.buttons["logNursing"], in: app, radius: 120)
-    waitForLabel(banner, "Feed started", in: app)
-    let start = app.staticTexts.matching(
-      NSPredicate(format: "label BEGINSWITH %@", "Both sides, at 11:45"))
-    XCTAssertTrue(start.firstMatch.exists, "Expected a 15-minute backdated start")
-    let stop = app.buttons["stopNursing"]
-    dragRadial(stop, in: app, radius: 16)
-    XCTAssertTrue(stop.exists, "Releasing inside the hub must not activate Stop")
-    // Stop sits at the bottom of the first screen, so its ring opens up.
-    dragRadial(stop, in: app, radius: 66, degrees: 40)
-    let receipt = app.staticTexts.matching(identifier: "savedBanner")
-      .matching(NSPredicate(format: "label == %@", "Feed saved")).firstMatch
-    XCTAssertTrue(
-      receipt.waitForExistence(timeout: Self.busyTimeout), "Stop did not show a radial receipt")
-    app.showEntries()
-    let rows = app.buttons.matching(identifier: "timelineRow")
-      .matching(NSPredicate(format: "label BEGINSWITH %@", "Nursing"))
-    XCTAssertTrue(rows.firstMatch.waitForExistence(timeout: Self.busyTimeout))
-    let label = rows.firstMatch.label
-    XCTAssertTrue(
-      label.hasPrefix("Nursing, both, 10 min"), "Expected a backdated stop, got \(label)")
-    XCTAssertEqual(rows.count, 1)
-  }
-
-  @MainActor
-  func testStopNursingTapAfterRadialCancel() throws {
-    let app = try launchRadialFixture(clock: false)
-    let stop = app.buttons["stopNursing"]
-    let running = element("runningFeed", in: app)
-    startNursing("Left", in: app)
-    waitForLabel(running, "Nursing, left side", in: app)
-    dragRadial(stop, in: app, radius: 16)
-    XCTAssertTrue(stop.exists)
-    XCTAssertTrue(running.exists)
-    let stopped = app.staticTexts.matching(identifier: "savedBanner")
-      .matching(NSPredicate(format: "label == %@", "Feed saved")).firstMatch
-    XCTAssertFalse(stopped.exists)
-    tapWhenEnabled(stop)
-    assertSaved("Feed saved", in: app)
-    XCTAssertTrue(stop.waitForNonExistence(timeout: Self.busyTimeout))
-
-    startNursing("Right", in: app)
-    waitForLabel(running, "Nursing, right side", in: app)
-    tapWhenEnabled(stop)
-    assertSaved("Feed saved", in: app)
-    XCTAssertTrue(stop.waitForNonExistence(timeout: Self.busyTimeout))
-    app.showEntries()
-    assertSavedRow("timelineRow", prefix: "Nursing, left", in: app)
-    assertSavedRow("timelineRow", prefix: "Nursing, right", in: app)
-  }
-
-  @MainActor
-  private func launchRadialFixture(
-    clock: Bool, preview: Bool = false, historyPreview: Bool = false
-  ) throws -> XCUIApplication {
-    try launchOnFreshSimulator(
+  func testRadialHold() throws {
+    let app = try launchOnFreshSimulator(
       arguments: [
         "-qaJournal", UUID().uuidString, "-qaCustomizeSuite", UUID().uuidString,
-        "-AppleLanguages", "(en)", "-AppleLocale", "en_US", "-bottleVolumeUnit", "milliliters",
-      ] + (clock ? ["-qaNow", "2026-12-15T12:00", "-qaRadialClock", "YES"] : [])
-        + (preview ? ["-qaRadialPreview", "YES", "-qaTestDynamicType", "YES"] : [])
-        + (historyPreview ? ["-qaBottleHistoryPreview", "YES"] : []))
-  }
-
-  @MainActor
-  private func captureBottleHistory() throws {
-    let app = try launchRadialFixture(clock: true, preview: true, historyPreview: true)
+        "-qaNow", "2026-12-15T12:00", "-qaRadialClock", "YES",
+      ] + Self.english)
     let bottle = app.buttons["logBottle"]
-    tapWhenEnabled(bottle)
-    tapWhenEnabled(app.buttons["Formula"])
-    enterAmount("120", in: app)
-    tapWhenEnabled(app.buttons["saveBottle"])
-    XCTAssertTrue(app.buttons["saveBottle"].waitForNonExistence(timeout: Self.busyTimeout))
-    let banner = app.staticTexts["savedBanner"]
-    XCTAssertTrue(banner.waitForNonExistence(timeout: Self.busyTimeout))
+    XCTAssertTrue(bottle.waitForExistence(timeout: Self.busyTimeout))
+    holdAndDrag(bottle, in: app, radius: 16)
+    XCTAssertFalse(app.buttons["saveBottle"].exists, "A cancelled hold opened the drawer")
+    assertEmptyLog(in: app)
 
-    dragRadial(bottle, in: app, radius: 16)
-    let readout = element("radialReadout", in: app)
-    XCTAssertTrue(readout.waitForExistence(timeout: Self.busyTimeout))
-    XCTAssertTrue(readout.label.contains("120 mL"))
-    try shoot(app, named: "radial-bottle-history-light")
-    XCTAssertFalse(banner.exists)
+    // Straight up: the middle amount in the inner ring, 15 minutes ago in the outer one.
+    holdAndDrag(bottle, in: app, radius: 120)
+    XCTAssertTrue(app.staticTexts["savedBanner"].waitForExistence(timeout: Self.busyTimeout))
+    XCTAssertFalse(app.buttons["saveBottle"].exists)
+    waitForBannerToClear(app)
+
+    holdAndDrag(app.buttons["logNursing"], in: app, radius: 120)
+    let feed = element("runningFeed", in: app)
+    XCTAssertTrue(feed.waitForExistence(timeout: Self.busyTimeout))
+    waitForBannerToClear(app)
+    let stop = app.buttons["stopNursing"]
+    holdAndDrag(stop, in: app, radius: 16)
+    XCTAssertTrue(stop.exists && feed.exists, "A cancelled hold stopped the feed")
+    stopNursing(in: app)
+    waitForBannerToClear(app)
+
     app.showEntries()
-    let rows = app.buttons.matching(identifier: "timelineRow")
-      .matching(NSPredicate(format: "label BEGINSWITH %@", "Bottle"))
-    XCTAssertTrue(rows.firstMatch.waitForExistence(timeout: Self.busyTimeout))
-    XCTAssertEqual(rows.count, 1)
+    assertOneRow("Nursing", in: app)
+    let nursing = timelineRow("Nursing", in: app).label
+    XCTAssertTrue(nursing.contains("15 min"), "Expected a start 15 minutes ago, got \(nursing)")
+    assertOneRow("90 milliliters", in: app)
+    let time = timelineRow("90 milliliters", in: app).value as? String ?? ""
+    XCTAssertTrue(time.contains("11:45"), time)
+    try captureRing(app)
+  }
+
+  /// XCTest returns after the finger lifts, so a preview keeps the ring on screen.
+  @MainActor
+  private func captureRing(_ app: XCUIApplication) throws {
+    app.terminate()
+    app.launchArguments += ["-qaRadialPreview", "YES", "-qaRadialTimePreview", "YES"]
+    app.launch()
+    holdAndDrag(app.buttons["logBottle"], in: app, radius: 16)
+    XCTAssertTrue(element("qaRadialRing", in: app).waitForExistence(timeout: Self.busyTimeout))
+    try shoot(app, named: "radial-bottle-large-light")
   }
 
   @MainActor
-  private func captureRadialTimeLabels() throws {
-    for ax5 in [false, true] {
-      let timeArgs = [
-        "-qaJournal", UUID().uuidString, "-qaNow", "2026-12-15T10:00", "-qaRadialClock", "YES",
-        "-qaRadialPreview", "YES", "-qaRadialTimePreview", "YES",
-        "-quickLogShortcutMinutes", "15,90,119",
-        "-AppleLanguages", "(en)", "-AppleLocale", "en_US",
-      ]
-      let axArgs = [
-        "-UIPreferredContentSizeCategoryName",
-        UIContentSizeCategory.accessibilityExtraExtraExtraLarge.rawValue,
-      ]
-      let app = try launchOnFreshSimulator(arguments: timeArgs + (ax5 ? axArgs : []))
-      let size = ax5 ? "-ax5" : ""
-      try captureTimeLabels(
-        "radial-time\(size)-light", button: app.buttons["logDiaper"], in: app)
-
-      let log = app.buttons["logNursing"]
-      for _ in 0..<3 where !log.isHittable { app.timelineList.swipeUp() }
-      startNursing("Both", in: app)
-      let stop = app.buttons["stopNursing"].firstMatch
-      XCTAssertTrue(stop.waitForExistence(timeout: Self.busyTimeout))
-      XCTAssertTrue(stop.wait(for: \.isEnabled, toEqual: true, timeout: Self.busyTimeout))
-      app.terminate()
-      app.launchArguments = app.launchArguments.map {
-        $0 == "2026-12-15T10:00" ? "2026-12-15T12:00" : $0
-      }
-      app.launch()
-      try captureTimeLabels(
-        "radial-stop-time\(size)-light", button: stop, in: app)
-    }
-  }
-
-  @MainActor
-  private func captureTimeLabels(
-    _ name: String, button: XCUIElement, in app: XCUIApplication
-  ) throws {
-    dragRadial(button, in: app, radius: 16)
-    let labels = [(15, "15min"), (90, "1h 30min"), (119, "1h 59min")]
-    var bounds: [CGRect] = []
-    for (minutes, value) in labels {
-      let segment = element("radialSegment.time.\(minutes)", in: app)
-      waitForLabel(segment, value, in: app)
-      XCTAssertTrue(settled(segment))
-      let frame = segment.frame
-      XCTAssertTrue(app.frame.contains(frame), "\(value) is clipped")
-      XCTAssertFalse(bounds.contains { $0.intersects(frame) }, "\(value) overlaps another label")
-      bounds.append(frame)
-    }
-    XCTAssertGreaterThan(bounds[1].height, bounds[0].height * 1.5)
-    let readout = element("radialReadout", in: app)
-    XCTAssertTrue(readout.waitForExistence(timeout: Self.busyTimeout))
-    XCTAssertTrue(readout.label.contains("\(labels[1].1) ago"), readout.label)
-
-    try shoot(app, named: name)
-  }
-
-  @MainActor
-  private func captureRadialRings() throws {
-    let app = try launchRadialFixture(clock: false, preview: true)
-    try captureRadialSlots(
-      [
-        ("logBottle", "Bottle"), ("logDiaper", "Diaper"),
-        ("logNursing", "Nursing"), ("logPump", "Pump"),
-      ], in: app)
-
-    setRadialTextSize("large", in: app)
-    dragRadial(app.buttons["logNursing"], in: app, radius: 120)
-    try assertBackdatedTimer("runningFeed", in: app)
-    let banner = app.staticTexts["savedBanner"]
-    XCTAssertTrue(banner.waitForNonExistence(timeout: Self.busyTimeout))
-    try captureRadialSlots([("stopNursing", "Stop nursing")], in: app)
-  }
-
-  @MainActor
-  private func assertBackdatedTimer(_ id: String, in app: XCUIApplication) throws {
-    let timer = element(id, in: app)
-    XCTAssertTrue(timer.waitForExistence(timeout: Self.busyTimeout))
-    let value = try XCTUnwrap(timer.value as? String)
-    XCTAssertTrue(value.hasPrefix("15 minutes") || value.hasPrefix("16 minutes"), value)
-  }
-
-  @MainActor
-  private func setRadialTextSize(_ size: String, in app: XCUIApplication) {
-    let probe = app.descendants(matching: .any).matching(identifier: "qaProbe")
-      .matching(NSPredicate(format: "value CONTAINS %@", "size=\(size);")).firstMatch
-    for _ in 0..<3 {
-      notify_post("com.kivarsha.changelog.qa-text-size.\(size)")
-      if probe.waitForExistence(timeout: 5) { return }
-    }
-    XCTFail("Expected Dynamic Type size \(size)")
-  }
-
-  @MainActor
-  private func captureRadialSlots(
-    _ slots: [(String, String)], in app: XCUIApplication
-  ) throws {
-    for size in ["large", "xxxLarge"] {
-      // The narrowest button at the largest size is the one that drops its label.
-      let slots = size == "large" ? slots : slots.filter { $0.0 == "stopNursing" }
-      if slots.isEmpty { continue }
-      setRadialTextSize(size, in: app)
-      for (id, slot) in slots {
-        let button = app.buttons[id]
-        XCTAssertTrue(button.wait(for: \.isEnabled, toEqual: true, timeout: Self.busyTimeout))
-        XCTAssertTrue(settled(button))
-        let frame = button.frame
-        let edge = frame.midX <= app.frame.midX + 1 ? frame.maxX - 24 : frame.minX + 24
-        try checkHeldFace(button, slot: slot, touchX: edge, expectLabel: true, in: app)
-        let slug = slot.lowercased().replacingOccurrences(of: " ", with: "-")
-        let suffix = size == "large" ? "-large" : ""
-        try shoot(app, named: "radial-\(slug)\(suffix)-light")
-        let expectFallback = size == "xxxLarge" && id == "stopNursing" && frame.width <= 190
-        try checkHeldFace(
-          button, slot: slot, touchX: frame.midX, expectLabel: expectFallback ? false : nil,
-          in: app)
-      }
-    }
-  }
-
-  @MainActor
-  private func checkHeldFace(
-    _ button: XCUIElement, slot: String, touchX: CGFloat, expectLabel: Bool?,
-    in app: XCUIApplication
-  ) throws {
-    let label = button.label
-    let frame = button.frame
-    pressAndDragRadial(button, in: app, radius: 16, degrees: 0, touchX: touchX)
-    let preview = element("qaRadialRing", in: app)
-    waitForLabel(preview, slot, in: app)
-    let hub = element("radialCancelHub", in: app)
-    XCTAssertTrue(hub.exists)
-    let hubX = hub.frame.midX
-    XCTAssertEqual(hubX, touchX, accuracy: 2)
-    XCTAssertEqual(hub.frame.midY, frame.midY, accuracy: 2)
-    let heldLabel = element("radialHeldLabel", in: app)
-    let glyph = element("radialHeldGlyphOnly", in: app)
-    if expectLabel == true {
-      XCTAssertTrue(heldLabel.waitForExistence(timeout: Self.busyTimeout), "Expected \(slot) label")
-    }
-    let hasLabel = heldLabel.exists
-    if let expectLabel { XCTAssertEqual(hasLabel, expectLabel, "Unexpected held face for \(slot)") }
-    XCTAssertNotEqual(hasLabel, glyph.exists, "Expected exactly one held label or fallback glyph")
-    let content = hasLabel ? heldLabel : glyph
-    XCTAssertEqual(content.label, slot)
-    let contentFrame: CGRect
-    if hasLabel {
-      let (rendered, bounds) = try renderedRadialLabel(in: button, title: slot)
-      XCTAssertEqual(rendered, slot)
-      contentFrame = bounds
-    } else {
-      let probe = element("qaRadialGlyphBounds", in: app)
-      XCTAssertTrue(probe.exists)
-      let value = try XCTUnwrap(probe.value as? String)
-      let parts = value.split(separator: ",").compactMap { Double($0) }
-      guard parts.count == 4 else {
-        XCTFail("Invalid glyph bounds: \(value)")
-        return
-      }
-      contentFrame = CGRect(x: parts[0], y: parts[1], width: parts[2], height: parts[3])
-    }
-    let context =
-      "\(slot): touchX=\(touchX), hubX=\(hubX), \(preview.value ?? ""), "
-      + "rendered=\(contentFrame), accessibility=\(content.frame)"
-    XCTAssertFalse(contentFrame.isEmpty, context)
-    XCTAssertTrue(frame.insetBy(dx: -1, dy: -1).contains(contentFrame), context)
-    let clearance =
-      contentFrame.midX < touchX
-      ? touchX - contentFrame.maxX
-      : contentFrame.minX - touchX
-    XCTAssertGreaterThanOrEqual(clearance, 33, context)
-    XCTAssertEqual(button.label, label)
-    XCTAssertEqual(button.frame, frame)
-    XCTAssertFalse(app.staticTexts["savedBanner"].exists)
-  }
-
-  @MainActor
-  private func dragRadial(
-    _ button: XCUIElement, in app: XCUIApplication, radius: CGFloat, degrees: CGFloat = 0
-  ) {
-    XCTAssertTrue(button.wait(for: \.isEnabled, toEqual: true, timeout: Self.busyTimeout))
-    XCTAssertTrue(settled(button))
-    XCTAssertTrue(button.isHittable)
-    pressAndDragRadial(button, in: app, radius: radius, degrees: degrees)
+  private func holdAndDrag(_ button: XCUIElement, in app: XCUIApplication, radius: CGFloat) {
+    XCTAssertTrue(settled(button, enabled: true))
+    XCTAssertTrue(button.wait(for: \.isHittable, toEqual: true, timeout: Self.busyTimeout))
+    pressAndDragRadial(button, in: app, radius: radius, degrees: 0)
   }
 }

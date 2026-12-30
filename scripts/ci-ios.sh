@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # iOS CI jobs. Which UI tests run where: scripts/ci_paths.py from scripts/screenshot-sets/*.json (owner 2026-12-25).
-#   ci-ios.sh test      units, EveryRound and $AREAS (empty, as on main: this job's half of every area; `units`: only those)
+#   ci-ios.sh test      units, EveryRound and $AREAS (empty: this job's share of every area; `units`: only those)
 #   ci-ios.sh screens   $AREAS, the second job of a round too long for one Mac
 #   ci-ios.sh extract test|screens    copy the screenshots $AREAS names to $RUNNER_TEMP/quick-log-shots
 #   ci-ios.sh failures test|screens   export XCTest failure attachments to $RUNNER_TEMP/ci-ios-failure
@@ -108,7 +108,7 @@ run_shard() {
               -derivedDataPath "$RUNNER_TEMP/derived" "${simulator_signing_args[@]}")
   # The image's phone has never run this app on an ephemeral runner: fresh for the journal.
   export TEST_RUNNER_FRESH_QUICK_LOG_SIMULATOR=1
-  # The tour's two redaction steps run with the widget boards: nothing else checks what hidden widgets speak (#631).
+  # The tour's two redaction steps run with the widget faces: nothing else checks what hidden widgets speak (#631).
   export TEST_RUNNER_WIDGET_FACES=1 TEST_RUNNER_QA_TOUR_DIR="$RUNNER_TEMP/ci-ios-failure/widget-redaction"
   # Build first, then boot; tests start while data migration finishes. Booting during the build (step 2) slowed it
   # 2.6 → 11.6 min and the first test 9.3 → 16.7 min (runs 50553359416, 50590962621): reverted.

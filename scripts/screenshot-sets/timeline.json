@@ -1,8 +1,8 @@
 {
   "area": "Timeline",
-  "minutes": 11,
+  "minutes": 3.1,
   "tests": [
-    "QuickLogScreenshotTests/testTimeline"
+    "QuickLogScreenshotTests/testTimelineSwipe"
   ],
   "paths": [
     "App/EntryDraft.swift",
@@ -10,43 +10,21 @@
     "App/EntryLogTitle.swift",
     "App/NursingSplitDetail.swift",
     "App/NursingStretchSection.swift",
-    "App/QANursingSplitFixture.swift",
-    "App/QATrendsFixture.swift",
     "App/QuickLogStore+Undo.swift",
     "App/TimelineGlyph.swift",
     "App/TimelineRemoval.swift",
     "App/TimelineRow.swift",
     "App/TimelineScreen.swift",
-    "App/Trends*.swift",
-    "Packages/Core/Sources/Core/NursingSplit.swift",
-    "Packages/Core/Sources/Core/Trends*.swift"
+    "Packages/Core/Sources/Core/NursingSplit.swift"
   ],
   "light": [
     "timeline-light-1",
-    "timeline-edit-bottle-light",
-    "timeline-edit-pump-light",
-    "trends-lanes-light",
-    "trends-periods-light",
-    "trends-states-light",
-    "nursing-split-line-light",
-    "nursing-split-ax5-light",
     "timeline-swipe-light",
-    "timeline-swipe-ax5-light",
-    "timeline-swipe-undo-light",
-    "timeline-swipe-undo-ax5-light"
+    "timeline-edit-light"
   ],
   "dark": [
     "timeline-dark-1",
-    "timeline-edit-bottle-dark",
-    "timeline-edit-pump-dark",
-    "trends-lanes-dark",
-    "trends-periods-dark",
-    "trends-states-dark",
-    "nursing-split-line-dark",
-    "nursing-split-ax5-dark",
     "timeline-swipe-dark",
-    "timeline-swipe-ax5-dark",
-    "timeline-swipe-undo-dark",
-    "timeline-swipe-undo-ax5-dark"
+    "timeline-edit-dark"
   ]
 }

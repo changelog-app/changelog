@@ -67,7 +67,7 @@ Use neutral chips and action names. No Stop treatment, elapsed value or spoken s
 
 The fill makes the rendered face equal the token, so unit tests on token pairs hold for a real Home Screen
 ([factory decision](https://github.com/changelog-app/changelog/issues/686#issuecomment-8104344076)).
-Every widget round draws the four boards in the app: `widget-home-clay-*`, idle and running, light and dark.
+Every widget round draws the Home faces in the app: `widget-face-{small,medium,large}-{idle,running}-{light,dark}`.
 No round places an installed widget. The [probe](https://github.com/changelog-app/changelog/issues/686#issuecomment-8087923167) covers the fill;
 pictures of installed widgets belong in the PR.
 Require 7:1 primary text and timers, 4.5:1 secondary text, 3:1 key boundaries, chip glyphs, axis and marks.
