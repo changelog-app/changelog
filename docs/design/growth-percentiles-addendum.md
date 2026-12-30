@@ -1,8 +1,8 @@
 # Pebble addendum: growth percentiles
 
-**Approved design: pending.** Round 1 for [#884](https://github.com/changelog-app/changelog/issues/884).
+**Approved design: Pairs, round 1, variant 1.** [Factory judge’s pick](https://github.com/changelog-app/changelog/pull/890#issuecomment-8204104774) for [#884](https://github.com/changelog-app/changelog/issues/884).
 [Owner direction](https://github.com/changelog-app/changelog/issues/884#issuecomment-8203264419): percentiles yes, judgments no.
-All quoted copy awaits owner review. This draft proposes an exception to [Pebble §10](pebble-spec.md#trends-and-notes)
+The owner still reviews the health wording. These rules supersede the percentile restrictions in [Pebble §10](pebble-spec.md#trends-and-notes)
 and [Trends](trends-addendum.md#reading-the-chart) for Growth only.
 
 **Before build:** a person must check the exact WHO tables, redistribution terms for a free public app and required attribution.
@@ -12,26 +12,22 @@ If unclear or disallowed, stop and ask the owner. No tables included. Dates, rea
 Build with the approved Trends bar. Keep the [#859 estimate](around-now-addendum.md) unchanged.
 Read across, then down: Month in kg, Week in pounds and ounces with Monday selected, scrolled entries, AX5.
 
-| Direction | Light | Dark |
+| Screen | Light | Dark |
 |---|---|---|
-| 1. Pairs | <img src="mockups/growth-percentiles/r1/pairs-light.png" width="320" alt="Percentiles beside readings"> | <img src="mockups/growth-percentiles/r1/pairs-dark.png" width="320" alt="Pairs in dark mode"> |
-| 2. Ledger | <img src="mockups/growth-percentiles/r1/ledger-light.png" width="320" alt="Percentiles under readings and a changing chart key"> | <img src="mockups/growth-percentiles/r1/ledger-dark.png" width="320" alt="Ledger in dark mode"> |
-| 3. Columns | <img src="mockups/growth-percentiles/r1/column-light.png" width="320" alt="Split headline and dates above wide rows"> | <img src="mockups/growth-percentiles/r1/column-dark.png" width="320" alt="Columns in dark mode"> |
-| Settings: empty, one, both shared. Change, remove, Create. Add, existing details, missing sex. | <img src="mockups/growth-percentiles/r1/setup-light.png" width="320" alt="Optional details and sharing choices"> | <img src="mockups/growth-percentiles/r1/setup-dark.png" width="320" alt="Settings and sharing in dark mode"> |
-| Supplemental: before birth, past two years, edit date, export | <img src="mockups/growth-percentiles/r1/limits-light.png" width="320" alt="Measurements without percentiles, date picker and backup notice"> | <img src="mockups/growth-percentiles/r1/limits-dark.png" width="320" alt="Table limits and backup in dark mode"> |
+| Growth | <img src="mockups/growth-percentiles/pairs-light.png" width="320" alt="Percentiles beside readings"> | <img src="mockups/growth-percentiles/pairs-dark.png" width="320" alt="Pairs in dark mode"> |
+| Settings: empty, one, both shared. Change, remove, Create. Add, existing details, missing sex. | <img src="mockups/growth-percentiles/setup-light.png" width="320" alt="Optional details and sharing choices"> | <img src="mockups/growth-percentiles/setup-dark.png" width="320" alt="Settings and sharing in dark mode"> |
 
 ## A. Where does the number go? (§§6, 10, 11, 14)
 
-Recommend **Pairs**. Keep the date column and one disclosure per entry. Each measurement gets its own line.
+Keep the date column and one disclosure per entry. Each measurement gets its own line.
 Put “42nd percentile” beside “Weight 5.7 kg” in secondary text. Keep Weight, Length, Head size in that order.
-Skip missing fields. End each entry with percentiles with “WHO growth standards” once.
+Skip missing fields. If an entry shows any percentiles, put “WHO growth standards” once below them.
 Tap anywhere in the entry to edit the measurement. No percentile in the editor, Timeline, widgets or Siri.
 
-Keep the latest reading for the plotted field above the chart, even with a day selected.
+Center the latest reading for the plotted field above the chart, even with a day selected.
 Under “Latest weight · Nov 6” show “42nd percentile · WHO growth standards”.
 Below the chart keep the period and measurement count. On selection show the day, its latest plotted value, percentile, source and “All days”.
-Keep every reading in the filtered list. Never average percentiles. Ledger moves the percentile to the chart key, which follows selection.
-Columns splits the headline and gives long readings the width of the row.
+Keep every reading in the filtered list. Never average percentiles.
 
 Once after the entries:
 
@@ -41,7 +37,7 @@ Once after the entries:
 
 ## B. How do the lines fit? (§§3, 8, 10)
 
-Recommend widening only the vertical scale. Keep Week, Month, the field picker and plot height.
+Widen only the vertical scale. Keep Week, Month, the field picker and plot height.
 For each visible date in range, use age in calendar days from birth on that date, never age today.
 Fit the recorded values and all three curves together, then pad both ends and round ticks outward.
 Keep that scale when selecting a day. Reserve 86 pt on the right for “12 lb 8 oz”.
@@ -59,7 +55,7 @@ Without any percentiles, omit source and explanatory copy too.
 
 ## C. What goes in Settings? (§§8, 10, 14)
 
-Recommend a [flat band](flat-addendum.md) “Growth percentiles” after Account and sharing.
+Put a [flat band](flat-addendum.md) “Growth percentiles” after Account and sharing.
 Two independent rows: “Birth date” and “Sex”. Each starts at “Not set”.
 
 > Both are optional. Trends uses both to show growth percentiles for the first two years.
@@ -83,7 +79,7 @@ On a local log replace “for everyone in this log” with “from this log on t
 
 ## D. What leaves this iPhone? (§§10, 14)
 
-Recommend an explicit choice before upload. Keep [sharing](sharing-addendum.md) disclosures for entries, earlier logs, notes and removed entries.
+Ask before upload. Keep [sharing](sharing-addendum.md) disclosures for entries, earlier logs, notes and removed entries.
 Show “Include birth date and sex?”, the saved values and the shared-log notice from C.
 No default. Cancel or close sends nothing.
 
@@ -120,7 +116,7 @@ Name both in privacy copy, threat model and App Store answers.
 
 ## E. How does it read aloud? (§§6, 8, 15)
 
-Recommend one VoiceOver stop per editable row, one adjustable chart and one static reference description.
+Use one VoiceOver stop per editable row, one adjustable chart and one static reference description.
 Read full localized units. Omit absent clauses. Examples:
 
 - Row: “November 6. Weight 5.7 kilograms, 42nd percentile. Length 59 centimeters, 41st percentile. Head size 39 centimeters, 35th percentile. WHO growth standards.”
@@ -131,3 +127,8 @@ Keep previous and next day actions, range picker and “All days”. Never focus
 At AX5 stack date, each reading and its percentile, then source. Stack switches and actions, wrap labels and scroll above the timer.
 Thin ticks before they collide. Keep 44 pt targets and visible labels for Voice Control.
 Check both palettes with Increase Contrast, VoiceOver, Switch Control and AX5 on device, including removal and a day without readings.
+
+## Rejected
+
+- Ledger (round 1, variant 2): putting percentiles below readings made three-measurement rows taller.
+- Columns (round 1, variant 3): the split headline broke alignment with the other Trends categories.
