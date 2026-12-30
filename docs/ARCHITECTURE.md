@@ -884,12 +884,14 @@ annotation text), `flow.py` derives; both consumers share them.
   only up to the plan; no stall while a build runs or its PR is open (`Flow.in_hand`). Branch `mac-builder/<idea>-<run>`
   (not a fork's) links its PR, Project too. After the idea closed = replay: not that idea's, whatever its PR says; still
   in Mac usage.
-- "Right now" (`Flow.step`, in the record as `now`; open ideas only): what it waits for + who moves it on, same words on Project
-  and dashboard. First match: owner's answer, Mac build going on (its Mac job says if one is free; `Fix round k of 2` from the
-  factory's comment), hold, stuck, open PR (merge queue, Copilot, review asked and not answered, red, tests), build
-  waiting for the PR underneath (`Stands on` line of its commit), design, merged part (`flow_fetch.FACTS` `part`: what its review said), build over without a PR, open `blocked by`, line. Inputs
+- "Right now" (`Flow.step`, in the record as `now`; open ideas, and open PRs with a card of their own: `flow.OWN`, off-factory and
+  Dependabot): what it waits for + who moves it on, same words on Project and dashboard (ideas only there). First match: owner's answer, Mac build going on (its Mac job says if one is free; `Fix round k of 2` from the
+  factory's comment), hold, stuck, open PR (merge queue, Copilot, tests waiting for a Mac or on one, review asked and not answered, red, other tests), build
+  waiting for the PR underneath (`Stands on` line of its commit), design, merged part (`flow_fetch.FACTS` `part`: what its review said), build over without a PR, open `blocked by`, same app
+  files as current work (`flow_fetch.same_files`: `assignment.start_on`'s own reason, as in the controller log), line. The factory repairs no `OWN` PR: red, `must-fix` or a conflict there → "needs a … by hand". Inputs
   beyond the stage: `flow_fetch.FACTS`, markers of factory comments. Unsettled → "being checked" / "the factory checks". Display only. Known
-  gap: PR tests waiting for a Mac read "Being tested"; no event says when a CI job gets one, so "Waits: the next Mac goes to …" can stay until the next update.
+  gap: no event says when a CI job gets a Mac, so "Tests wait for a free Mac" and "Waits: the next Mac goes to …" can stay until the next update.
+  TestFlight upload and test runs on `main` have no row; that last line names the upload while it waits.
 - Private org Project, pinned (`project_sync.NUMBER`; title or visibility wrong → stop): `factory-project.yml`, one
   concurrency group, never on push. Every run reads changes since the last successful run started, never its trigger:
   a replaced pending run loses nothing.
@@ -900,14 +902,14 @@ annotation text), `flow.py` derives; both consumers share them.
     merge, queue, draft, Copilot work, `blocked by`), new issues and PRs, factory comments with one of `FACTS` or a review, PR and merge-group CI runs and Mac builds of open planned
     ideas started, re-run or finished. Mac build queued, started or over → `factory-project.yml` starts the update itself
     (`workflow_run`), no controller wake. Rows: changed items + same-repo closing and `Part of` links both ways,
-    two rounds (batch partners) + every open idea; current state; CI runs of open PRs, jobs of open ideas' unfinished or failed
+    two rounds (batch partners) + every open idea and PR; current state; each path read once; CI runs of open PRs, jobs of those not over and of open ideas' unfinished or failed
     Mac builds; writes Stage, Kind, dates, Right now; ≤`LIMIT` rows, rest to the full run. No Project scan, CI history or costs.
   - Full: `daily` = cron 13:07 UTC, else `project` once no full run succeeded since 13:00 UTC (retry ≤ hourly); a
     `daily` run stops if a full run already succeeded since 13:00 UTC, so cron + fallback never both scan a day.
     `full` = manual dispatch, always runs. Items: ideas, every PR, open `needs:decision` items. Order: asks → open or incomplete rows → terminal rows changed ≤26 h, pending uploads → history newest first
     (`HISTORY_SHARE` of cap). Per 10-item chunk: read, add, write; Stage written last; unreadable runs keep last-known metrics. Zero progress
   with backlog = red. Step summary: counts only. Errors log codes only. Views reconciled by name
-  (`updateProjectV2View`); one without "Right now" gets it after the title, his other columns stay; roadmap dates + charts have no API.
+  (`updateProjectV2View`); Board and In flight = open ideas + `OWN` PRs; one without "Right now" gets it after the title, his other columns stay; roadmap dates + charts have no API.
 - Recovery incidents. Each human-identity action (`flow.interventions`) gets a class (`flow.CLASSES`) from evidence:
   recovery (steering or commits on a held/red PR, unlabel of a bot hold, re-run of a failed attempt, manual dispatch
   (a server deploy only when the attempt before it had failed, a Mac build only when that idea's one before had, else

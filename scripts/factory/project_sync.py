@@ -140,14 +140,16 @@ def views(fields):
     """Views created once by name (REST views API). Roadmap dates and charts have no API."""
     fid = {name: f["databaseId"] for name, f in fields.items()}
     pick = lambda *names: [fid[n] for n in names if n in fid]
+    # Whatever can need a Mac. An idea stands for its own pull request.
+    work = 'kind:Idea,"Off-factory PR",Dependabot is:open'
     return [
-        {"name": "Board", "layout": "board", "filter": "kind:Idea is:open", "vertical_group_by": pick("Stage"),
-         "visible_fields": pick("Title", "Right now", "Labels", "Build started", "Red rounds")},
+        {"name": "Board", "layout": "board", "filter": work, "vertical_group_by": pick("Stage"),
+         "visible_fields": pick("Title", "Right now", "Labels", "Kind", "Build started", "Red rounds")},
         {"name": "Needs my decision", "layout": "table", "filter": 'is:open label:"needs:decision"',
          "visible_fields": pick("Title", "Right now", "Kind", "Stage", "Labels", "Filed"), "sort_by": [[fid["Filed"], "asc"]]},
         {"name": "In flight", "layout": "table",
-         "filter": 'kind:Idea is:open stage:Building,"Built, waiting","In CI",Fixing,"Merge queue"',
-         "group_by": pick("Stage"), "visible_fields": pick("Title", "Right now", "Build started", "PR opened",
+         "filter": work + ' stage:Building,"Built, waiting","In CI",Fixing,"Merge queue"',
+         "group_by": pick("Stage"), "visible_fields": pick("Title", "Right now", "Kind", "Build started", "PR opened",
                                                            "CI rounds", "Red rounds", "Mac minutes"),
          "sort_by": [[fid["Build started"], "asc"]]},
         {"name": "Shipped, last 7 days", "layout": "table", "filter": "kind:Idea stage:Shipped merged:>=@today-6d",
@@ -360,7 +362,7 @@ def add_items(pid, nodes):
 
 def needed_runs(f, numbers):
     """Runs whose jobs the records need: each PR's own and merge-group runs, for a merged PR its main push run plus the next
-    three (a newer pending upload cancels an older one), and an idea's Mac builds, the one still going too."""
+    three (a newer pending upload cancels an older one), and an idea's Mac builds. Builds and a PR's tests also while they go on."""
     out = {}
     for p in numbers:
         for r in f.ci_runs.get(p, []) + f.builds.get(p, []):
@@ -368,7 +370,7 @@ def needed_runs(f, numbers):
         own = f.own_push(p)
         if own is not None:
             out.update((r["id"], r) for r in f.pushes()[own:own + 4])
-    return [r for r in out.values() if r["status"] == "completed" or r["path"] == flow.BUILDER]
+    return [r for r in out.values() if r["status"] == "completed" or r["path"] == flow.BUILDER or r["event"] == "pull_request"]
 
 
 def archive(pid, rows):
@@ -404,7 +406,7 @@ def sync(repo, now, cap, budget):
     prs = [n for n in set().union(*linked.values()) if known[n]["pr"]]
     # Not only with PRs: an idea has none while a Mac builds it.
     snap = {"items": known, "events": {}, "runs": flow_fetch.runs(source, now - BUILDS_BACK, now, "mac-builder.yml"), "jobs": {},
-            "attempts": {}, "pushed": flow_fetch.pushed(source.get, repo), "first": flow_fetch.first(source)}
+            "attempts": {}, "pushed": flow_fetch.pushed(source.get, repo)} | flow_fetch.starts(source)
     since = max(min((flow.ts(known[n]["created"]) for n in prs), default=now) - timedelta(hours=1),
                 now - timedelta(days=60))
     if prs:

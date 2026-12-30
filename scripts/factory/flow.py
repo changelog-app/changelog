@@ -11,6 +11,8 @@ COPILOT = "Copilot"
 STAGES = ("Idea", "Design", "Planned", "Building", "Built, waiting", "In CI", "Fixing", "Merge queue", "Shipped", "Done, no PR",
           "Shelved")
 KINDS = ("Idea", "App PR", "Design PR", "Off-factory PR", "Dependabot", "Ask")
+# Pull requests with a card and a line of their own; an idea stands for the others. The factory starts no fix round for them.
+OWN = ("Off-factory PR", "Dependabot")
 MAC = re.compile(r"\A(?:xcode|macos)", re.I)
 # Title of a PR that changes the factory or CI: its merge marks the charts.
 FACTORY_PR = re.compile(r"(?:ci(?:\([^)]*\))?|(?:feat|fix|perf|refactor)\((?:factory|ci)\))!?:\s*")
@@ -365,7 +367,7 @@ class Flow:
             "rounds": len(rounds), "red": sum(r[2] == "red" for r in rounds),
             "mac": sum(self.mac_minutes(p) for p in {n, *prs}), "lead_h": hours(filed, merged_at), "prs": prs,
             "closed": ts(item["closed"]),
-            "now": self.step(n) if item["idea"] and item["state"] == "open" else None,
+            "now": self.step(n) if item["state"] == "open" and (item["idea"] or self.kind(n) in OWN) else None,
         }
 
     def blocked(self, n):
@@ -416,6 +418,14 @@ class Flow:
         first, free = self.snap.get("first") or ("", ())
         return f"Waits: the next Mac goes to {first}" if first and n not in free else None
 
+    def same_files(self, n):
+        """Current work this planned idea waits for because of its app files (`assignment.start_on`), else None."""
+        others, sure = self.snap.get("same", {}).get(n, ((), True))
+        if not others:
+            return None
+        who, does = ("it", "changes") if len(others) == 1 else ("they", "change")
+        return f"Waits for {refs(others)}, {who} {does if sure else 'may change'} the same files"
+
     def after_build(self, n, since=None):
         """`step` once every Mac build, started after `since`, is over and none left a pull request; None if there is none or the next
         one may still start by itself (`assignment.had_build`, controller job `builder-restart`)."""
@@ -438,12 +448,13 @@ class Flow:
         return None
 
     def step(self, n):
-        """(what an open idea waits for and who moves it on, since when): the one line the Project and the dashboard show. Never a
-        guess: facts that don't settle it read "being checked" or "the factory checks". Display only, nothing may start or stop
-        on it. `since` is None when no event says when. The newest open PR stands for the idea, as in `stage`."""
+        """(what an open idea, or a pull request without one, waits for and who moves it on, since when): the one line the Project
+        and the dashboard show. Never a guess: facts that don't settle it read "being checked" or "the factory checks". Display
+        only, nothing may start or stop on it. `since` is None when no event says when. The newest open PR stands for the idea,
+        as in `stage`."""
         item, stage = self.items[n], self.stage(n)
-        pr = max((p for p in self.prs_of[n] if self.items[p]["state"] == "open"), default=None)
-        rows = [n] if pr is None else [n, pr]
+        pr = n if item["pr"] else max((p for p in self.prs_of[n] if self.items[p]["state"] == "open"), default=None)
+        rows = [n] if pr in (None, n) else [n, pr]
         labels = {label for m in rows for label in self.items[m]["labels"]}
         live = [r for r in self.builds.get(n, []) if r["status"] != "completed"]
 
@@ -474,7 +485,7 @@ class Flow:
                 newest = max((e for m in rows for e in self.events.get(m, []) if e["e"] == "labeled" and e["label"] in held),
                              key=lambda e: e["t"], default={"human": False})
                 return "On hold until someone lifts it" if newest["human"] else "On hold, being checked", since
-            return "Stopped, needs a restart by hand", since
+            return f"Stopped, needs a {'look' if pr == n else 'restart'} by hand", since
         if labels & set(STUCK):
             return ("Stopped, needs a fix by hand" if pr else "Stopped, needs a restart by hand"), labeled(STUCK)
         if pr:
@@ -521,11 +532,11 @@ class Flow:
             drawn = len(waits) == 1 and self.items[min(waits)].get("design_for") == n
             return ("Waits for its design, " if drawn else "Waits for ") + refs(waits), max(
                 (t for t in (planned, *(latest("blocked_by_added", blocker=m) for m in waits)) if t), default=None)
-        return self.turn(n) or "Planned, the factory checks when it can start", planned
+        return self.same_files(n) or self.turn(n) or "Planned, the factory checks when it can start", planned
 
     def in_review(self, pr, stage, latest, said):
-        """`step` for the open PR that stands for an idea, with nothing stopping it."""
-        item, rounds = self.items[pr], self.rounds(pr)
+        """`step` for an open PR, an idea's or its own, with nothing stopping it."""
+        item, rounds, own = self.items[pr], self.rounds(pr), self.kind(pr) in OWN
         opened, mac = ts(item["created"]), built_idea(item.get("head"))
         started = latest("copilot_work_started")
         stopped = max((t for t in (latest("copilot_work_finished"), latest("copilot_work_finished_failure")) if t), default=None)
@@ -534,21 +545,34 @@ class Flow:
         if stage == "Merge queue":
             return "Being merged", latest("added_to_merge_queue")
         if started and not (stopped and started <= stopped):
-            return ("Copilot is fixing it" if rounds else "Being built by Copilot"), started
+            return ("Copilot is working on it" if own else "Copilot is fixing it" if rounds else "Being built by Copilot"), started
         moved = [ts(r["created"]) for r in self.builds.get(mac, [])] + [t for t in (started, latest("committed")) if t]
         if fixed and max(moved, default=opened) < fixed - CREATION:
             return f"Fix round {fix} of 2, being checked", fixed
+        live = [r for r in self.ci_runs[pr] if r["event"] == "pull_request" and r["status"] != "completed"]
+        # As `on_mac`: the run goes on without a Mac, only its job says that there is one. Before the review, which ends sooner.
+        macs = [j for r in live for j in self.jobs.get(r["id"], ()) if is_mac(j) and j["attempt"] == r["attempt"] and not j["conclusion"]]
+        if macs:
+            on = [ts(j["started"]) for j in macs if j["runner"]]
+            return ("Being tested on a Mac", min(on)) if on else ("Tests wait for a free Mac", min(ts(j["created"]) for j in macs))
         if state == "requested" and not (read and read > asked):
             return "In review", asked
         held, _ = said("held")
         stuck = held and held > (latest("committed") or opened)
         if stage == "Fixing":
             red = max((r[1] for r in rounds if r[2] == "red"), default=None)
-            return ("Stopped, needs a fix by hand" if mac and fix == 2 or stuck else "Tests failed, the factory checks what's next"), red
-        running = [ts(r.get("started") or r["created"]) for r in self.ci_runs[pr]
-                   if r["event"] == "pull_request" and r["status"] != "completed"]
-        if running:
-            return "Being tested", min(running)
+            return ("Stopped, needs a fix by hand" if mac and fix == 2 or stuck else "Tests failed, needs a look by hand" if own
+                    else "Tests failed, the factory checks what's next"), red
+        if live:
+            return "Being tested", min(ts(r.get("started") or r["created"]) for r in live)
+        if own:  # Its author moves it on. A note about an older version says nothing.
+            (clashed, at), (judged, verdict) = said("conflict"), said("verdict")
+            if item.get("draft"):
+                return "Being built", opened
+            if clashed and at == item.get("sha"):
+                return "Conflicts with main, needs a fix by hand", clashed
+            if judged and verdict.startswith(item.get("sha") or "-") and verdict.endswith("must-fix"):
+                return "Reviewed, needs a fix by hand", judged
         if stage == "Building":
             return ("Copilot stopped, the factory checks what's next", stopped) if stopped else ("Being built", opened)
         since = max(t for t in (opened, stopped, latest("reopened", [pr]), rounds and rounds[-1][1]) if t)
