@@ -39,6 +39,9 @@ public struct WaitingBirthDetails: Equatable, Sendable {
   }
 }
 
+/// A value differs from the ones the user agreed to send.
+public struct BirthDetailsChanged: Error {}
+
 extension Journal {
   private var birthDetailsURL: URL {
     url.deletingLastPathComponent().appendingPathComponent("birth-details.json")
@@ -150,6 +153,27 @@ extension Journal {
     else { return }
     stored.shared = nil
     try store(stored)
+  }
+
+  /// False if this phone's own details changed after "include" and joining hasn't finished.
+  public func birthDetailsAnswerHolds(joinID: UUID, scope: SyncScope) throws -> Bool {
+    try requireScope(scope)
+    let stored = try storedBirthDetails()
+    guard let shared = stored.shared, shared.agreedRevision != nil,
+      shared.accountID == scope.accountID, shared.logID == scope.logID,
+      shared.enrollmentID == joinID,
+      try joinReceipt(logID: scope.logID, joinID: joinID, scope: scope)?.completed != true
+    else { return true }
+    return shared.waiting.values == stored.own.values
+  }
+
+  /// Drops the answer and any unfinished Add it belongs to, so that both are asked again.
+  public func dropBirthDetailsAnswer(joinID: UUID, scope: SyncScope) throws {
+    try skipBirthDetails(joinID: joinID, scope: scope)
+    for (file, receipt) in try joinReceipts()
+    where receipt.enrollmentID == joinID && !receipt.completed {
+      try FileManager.default.removeItem(at: file)
+    }
   }
 
   /// Call only for a verified enrollment.

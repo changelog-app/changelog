@@ -93,6 +93,11 @@ public struct TrendsNavigation: Equatable, Sendable {
     return day
   }
 
+  /// The first day to choose from, never after today. Nil: no limit.
+  public func earliestDay(now: Date, calendar: Calendar, since: Date?) -> Date? {
+    span == .allTime ? period(now: now, calendar: calendar, since: since).start : nil
+  }
+
   public func canMoveForward(now: Date, calendar: Calendar) -> Bool {
     period(now: now, calendar: calendar).end <= now
   }

@@ -122,6 +122,9 @@ extension Journal {
       let missing = try summary(stopped)
       if missing.count > 0 { return .choose(missing) }
     }
+    if try !birthDetailsAnswerHolds(joinID: joinID, scope: scope) {
+      try skipBirthDetails(joinID: joinID, scope: scope)
+    }
     // The journal may have been archived meanwhile. Read the log from the start.
     try clearCheckpoint(scope)
     try record(

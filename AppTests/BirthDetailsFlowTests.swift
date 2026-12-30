@@ -71,6 +71,29 @@
       }
     }
 
+    /// The log exists, but this phone couldn't finish: the reply got lost, or a value changed.
+    @Test(arguments: [true, false])
+    func unfinishedCreateAsksAboutTodaysValues(replyLost: Bool) async throws {
+      try await real { setup in
+        let flow = setup.launch()
+        flow.startCreate()
+        await flow.submit(name: "Robin")
+        setup.client.afterCreate = {
+          try await setup.real.changeBirthDetails(.sex(.male))
+          if replyLost { throw MembershipError.unavailable }
+        }
+        await flow.answerDetails(including: true)
+        #expect(flow.liveMembership == nil)
+        await flow.refresh()
+        await flow.choose(.add)
+        #expect(flow.detailsQuestion?.values.sex == .male && flow.liveMembership == nil)
+        await flow.answerDetails(including: true)
+        #expect(flow.liveMembership != nil)
+        let sent = try await logDetails(flow)
+        #expect(sent?.sex == .male)
+      }
+    }
+
     @Test func withoutDetailsNothingIsAsked() async throws {
       try await real { setup in
         try await setup.real.changeBirthDetails(.birthDate(nil))
@@ -121,6 +144,83 @@
         await flow.answerDetails(including: false)
         #expect(flow.liveMembership != nil)
         #expect(try await logDetails(flow) == BirthDetailValues(), "Shows what the log answers")
+      }
+    }
+
+    enum Change: CaseIterable { case edited, removed }
+
+    /// After "include" the log couldn't load, and Settings changed before the retry.
+    @Test(arguments: Change.allCases, [true, false])
+    func changeBeforeARetryIsNeverSentUnasked(_ change: Change, restarts: Bool) async throws {
+      try await real { setup in
+        var flow = try await setup.join()
+        await flow.choose(.add)
+        setup.client.beforeFetch = { throw MembershipError.unavailable }
+        await flow.answerDetails(including: true)
+        setup.client.beforeFetch = {}
+        try await setup.real.changeBirthDetails(.sex(change == .edited ? .male : nil))
+        if restarts {
+          flow = setup.launch()
+          await flow.refresh()
+        }
+        await flow.choose(.add)
+        let question = try #require(flow.detailsQuestion)
+        let now = BirthDetailValues(birthDate: birth, sex: change == .edited ? .male : nil)
+        #expect(question.changed && question.values == now && flow.liveMembership == nil)
+        await flow.answerDetails(including: true)
+        #expect(flow.liveMembership != nil && flow.detailsQuestion == nil)
+        #expect(try await logDetails(flow) == now)
+      }
+    }
+
+    @Test func changeWhileTheLogLoadsAsksAgain() async throws {
+      try await real { setup in
+        let flow = try await setup.join()
+        await flow.choose(.add)
+        setup.client.beforeFetch = { try await setup.real.changeBirthDetails(.sex(.male)) }
+        await flow.answerDetails(including: true)
+        #expect(flow.detailsQuestion?.changed == true && flow.liveMembership == nil)
+        setup.client.beforeFetch = {}
+        await flow.answerDetails(including: false)
+        #expect(flow.liveMembership != nil)
+        #expect(try await logDetails(flow) == BirthDetailValues())
+      }
+    }
+
+    @Test func removingBothBeforeARetrySendsNothing() async throws {
+      try await real { setup in
+        let flow = try await setup.join()
+        await flow.choose(.add)
+        setup.client.beforeFetch = { throw MembershipError.unavailable }
+        await flow.answerDetails(including: true)
+        setup.client.beforeFetch = {}
+        try await setup.real.changeBirthDetails(.birthDate(nil))
+        try await setup.real.changeBirthDetails(.sex(nil))
+        await flow.choose(.add)
+        #expect(flow.detailsQuestion == nil && flow.liveMembership != nil)
+        #expect(try await logDetails(flow) == BirthDetailValues())
+      }
+    }
+
+    /// Signing in brought the log back. The same promise holds there.
+    @Test func changeBeforeALoadResumesAsksAgain() async throws {
+      try await real { setup in
+        let flow = try await setup.returning()
+        await flow.useLog(try #require(flow.offeredLogs.first))
+        await flow.choose(.add)
+        setup.client.beforeFetch = { throw URLError(.notConnectedToInternet) }
+        await flow.answerDetails(including: true)
+        #expect(flow.logReturn.phase == .paused)
+        setup.client.beforeFetch = {}
+        try await setup.real.changeBirthDetails(.sex(.male))
+        await flow.retryReturn()
+        #expect(flow.asksHistory && flow.liveMembership == nil)
+        #expect(flow.message == BirthDetailsQuestion.changedNote)
+        await flow.choose(.add)
+        #expect(flow.detailsQuestion?.values.sex == .male)
+        await flow.answerDetails(including: true)
+        #expect(flow.liveMembership != nil)
+        #expect(try await logDetails(flow)?.sex == .male)
       }
     }
 
@@ -185,6 +285,16 @@
           state: .signedIn, authenticate: {}, logout: {}, deleteRemote: {}, cleanup: { _ in }),
         client: client, directory: directory, project: "test", realJournal: real,
         recoveryKey: { marker, _, _ in marker })
+    }
+
+    /// Another phone of this account already shares the log.
+    func returning() async throws -> CaregiverFlow {
+      let code = try await owner.createInvite(logID: log).code
+      _ = try await client.acceptInvite(code: code, displayName: "Guest", caregiverID: UUID())
+      try await real.append(CareEvent(kind: .bottle(amount: nil)))
+      let flow = launch()
+      await flow.refresh()
+      return flow
     }
 
     func join() async throws -> CaregiverFlow {

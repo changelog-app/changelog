@@ -35,7 +35,6 @@ extension BirthDetailsQuestion {
 
   private static let keepsOwn =
     "This iPhone won’t send either detail. You can change them in Settings."
-  static let changedNote = "Something changed, so nothing was sent. Choose again."
 }
 
 /// In place of “Create log” until answered.

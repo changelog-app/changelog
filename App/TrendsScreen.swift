@@ -39,7 +39,8 @@ struct TrendsScreen: View {
         TrendsDatePicker(
           date: navigation.selectedDay(now: now, calendar: calendar, since: growth.since)
             ?? navigation.period(now: now, calendar: calendar, since: growth.since).start,
-          earliest: navigation.span == .allTime ? growth.since ?? now : nil, latest: now
+          earliest: navigation.earliestDay(now: now, calendar: calendar, since: growth.since),
+          latest: now
         ) { navigation.select($0, now: now, calendar: calendar) }
         .presentationBackground(palette.background)
       }

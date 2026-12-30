@@ -260,6 +260,7 @@ exporting. They ignore the row.
   removal (`seen`), however late that phone comes online. The server caps `wall` at its own clock.
 - Create and Add ask first, only if this phone has a value and the log has none. “Include” covers exactly the shown
   values and the log's row at that time (`agreed_revision`). Either differs before joining finishes → ask again.
+  A retry and `finishJoin` recheck the values a saved answer covers: changed → nothing sent, asked again; both removed → answer dropped.
   Later, on the server → it takes nothing, the log's details show. Archive, resume and a silent return send nothing.
 - Skipped or not asked: this phone's own values stay here, hidden while it shares. They come back when
   sharing stops, unless the log ever had details.

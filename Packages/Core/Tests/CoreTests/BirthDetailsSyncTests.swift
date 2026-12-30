@@ -255,4 +255,38 @@
       }
     }
   }
+
+  struct BirthDetailsAnswerTests {
+    @Test func changedDetailsCannotGoOutWithAnEarlierAnswer() async throws {
+      let (birth, store, logID) = (BirthDate(text: "2025-11-06")!, RealStore(), UUID())
+      try await SyncPolicy.$realDataOverride.withValue(true) {
+        try await withJournalFile { url in
+          let journal = Journal(url: url)
+          let (join, scope) = (UUID(), SyncScope(accountID: UUID(), logID: logID, practice: false))
+          try await journal.changeBirthDetails(.birthDate(birth))
+          #expect(
+            try await journal.includeBirthDetails(
+              BirthDetailValues(birthDate: birth), seeing: BirthDetailsRow(), joinID: join,
+              scope: scope))
+          #expect(try await journal.birthDetailsAnswerHolds(joinID: join, scope: scope))
+          try await journal.changeBirthDetails(.birthDate(nil))
+          await #expect(throws: BirthDetailsChanged.self) {
+            try await journal.finishJoin(
+              logID: logID, joinID: join, choice: .add, summary: journal.joinSummary(), lines: [],
+              scope: scope)
+          }
+          #expect(try await journal.joinReceipt(logID: logID, joinID: join, scope: scope) == nil)
+
+          try await journal.dropBirthDetailsAnswer(joinID: join, scope: scope)
+          try await journal.finishJoin(
+            logID: logID, joinID: join, choice: .add, summary: journal.joinSummary(), lines: [],
+            scope: scope)
+          try await SyncSession.live(
+            journal: journal, transport: store, scope: scope, caregiverID: join
+          ).synchronize()
+          #expect(await store.detailRequests.isEmpty)
+        }
+      }
+    }
+  }
 #endif

@@ -241,6 +241,7 @@
   final class HistoryClient: MembershipClient {
     var base: any MembershipClient
     var beforeFetch: @MainActor () async throws -> Void = {}
+    var afterCreate: @MainActor () async throws -> Void = {}
     var failRoster = false
     var calledLeave = false
     var beforeExit: () throws -> Void = {}
@@ -302,7 +303,9 @@
     }
 
     func createLog(displayName: String, caregiverID: UUID) async throws -> UUID {
-      try await base.createLog(displayName: displayName, caregiverID: caregiverID)
+      let id = try await base.createLog(displayName: displayName, caregiverID: caregiverID)
+      try await afterCreate()
+      return id
     }
 
     func createInvite(logID: UUID) async throws -> MembershipInvite {

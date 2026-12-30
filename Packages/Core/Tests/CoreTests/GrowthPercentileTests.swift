@@ -1,4 +1,3 @@
-import CryptoKit
 import Foundation
 import Testing
 
@@ -19,7 +18,7 @@ struct GrowthPercentileTests {
   }
 
   @Test func theFileIsTheOneCDCPublishes() {
-    let hash = SHA256.hash(data: bytes).map { String(format: "%02x", $0) }.joined()
+    let hash = SHA256.digest([UInt8](bytes)).map { String(format: "%08x", $0) }.joined()
     #expect(hash == "3d8315bfc02d6bc1c0a8fbdb00528b06557ca7d756d0bf64c7030e894ce47592")
   }
 

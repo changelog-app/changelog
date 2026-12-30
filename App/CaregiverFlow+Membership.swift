@@ -82,6 +82,8 @@ extension CaregiverFlow {
         guard try await self.settleDetails(choice, answer, record, scope) else { return }
         try self.saveChoice(choice, record: &record, scope: scope)
         let lines = try await self.joinLines(scope, record, journal)
+        // Settings stay open to changes while the log loads.
+        guard try await self.settleDetails(choice, nil, record, scope) else { return }
         self.invalidateUndo()
         conflicts = try await journal.finishJoin(
           logID: record.logID, joinID: record.joinID, choice: choice, summary: record.summary,

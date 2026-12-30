@@ -126,6 +126,19 @@ struct TrendsPeriodTests {
     #expect(some.last == today[0])
   }
 
+  /// A partner in a time zone ahead can save a birth date that hasn't begun here.
+  @Test func theFirstDayToChooseIsNeverAfterToday() {
+    var navigation = TrendsNavigation()
+    navigation.show(.growth)
+    func earliest(since: Date?) -> Date? {
+      navigation.earliestDay(now: now, calendar: calendar, since: since)
+    }
+    #expect(earliest(since: date(8, 6)) == nil)
+    navigation.show(.allTime, now: now, calendar: calendar)
+    #expect(earliest(since: date(8, 6)) == date(8, 6))
+    for since in [nil, date(12, 2)] { #expect(earliest(since: since) == date(12, 1)) }
+  }
+
   @Test func allTimeStaysInGrowthAndHasNoNeighbors() {
     var navigation = TrendsNavigation()
     navigation.show(.allTime, now: now, calendar: calendar)

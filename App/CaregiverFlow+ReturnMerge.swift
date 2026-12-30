@@ -108,8 +108,10 @@ extension CaregiverFlow {
     if receipt?.completed == true { return try await completeReturn(scope, value, journal) }
 
     let lines = try await joinLines(scope, value, journal)
+    var pending = pending
+    let changed = try await dropChangedAnswer(&pending, value, scope)
     var answer: (choice: JoinChoice, summary: JoinSummary?)?
-    if let receipt {
+    if let receipt, !changed {
       // The merge may have begun. Its own answer finishes it, unless the entries changed.
       answer = (receipt.choice, receipt.summary)
     } else {
@@ -118,7 +120,9 @@ extension CaregiverFlow {
       case .choose(let missing) where missing.count == 0: answer = (.add, missing)
       case .choose(let missing):
         guard let choice = pending.choice, pending.summary == missing else {
-          return try await ask(scope, pending, value, missing)
+          try await ask(scope, pending, value, missing)
+          if changed { message = BirthDetailsQuestion.changedNote }
+          return
         }
         answer = (choice, missing)
       case .first, .compare: throw MembershipError.unavailable
@@ -141,6 +145,19 @@ extension CaregiverFlow {
       try check(scope)
     }
     try await completeReturn(scope, value, journal)
+  }
+
+  /// This phone's birth date or sex changed after "include": the whole choice is asked again.
+  private func dropChangedAnswer(
+    _ pending: inout PendingLogReturn, _ value: CaregiverMembershipRecord, _ scope: Scope
+  ) async throws -> Bool {
+    if try await answerHolds(value, scope) { return false }
+    (pending.choice, pending.summary) = (nil, nil)
+    try scope.file.writeReturn(pending)
+    try await selectedJournal().dropBirthDetailsAnswer(
+      joinID: value.joinID, scope: binding(scope, value).scope)
+    try check(scope)
+    return true
   }
 
   private func ask(

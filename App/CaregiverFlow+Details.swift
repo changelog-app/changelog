@@ -10,6 +10,8 @@ struct BirthDetailsQuestion: Equatable {
   let log: BirthDetailValues
   /// The answer came too late: something differs from what the last question showed.
   var changed = false
+
+  static let changedNote = "Something changed, so nothing was sent. Choose again."
 }
 
 struct BirthDetailsAnswer {
@@ -36,7 +38,8 @@ extension CaregiverFlow {
 
   /// - Returns: Nil if the question shows now.
   func decideDetails(
-    _ answer: BirthDetailsAnswer?, name: String? = nil, _ scope: Scope, logID: UUID? = nil
+    _ answer: BirthDetailsAnswer?, name: String? = nil, _ scope: Scope, logID: UUID? = nil,
+    changed: Bool = false
   ) async throws -> BirthDetailsDecision? {
     guard SyncPolicy.realDataEnabled else { return .skip }
     if let answer, !answer.includes { return .skip }
@@ -53,28 +56,40 @@ extension CaregiverFlow {
       return .include(values, seeing: row)
     }
     detailsQuestion = BirthDetailsQuestion(
-      name: name, values: values, log: row.details.values, changed: answer != nil)
+      name: name, values: values, log: row.details.values,
+      changed: changed || answer != nil)
     return nil
   }
 
   /// - Returns: Nil if the question shows now. An archive never sends either detail.
   func details(
     for choice: JoinChoice, _ answer: BirthDetailsAnswer?, _ record: CaregiverMembershipRecord,
-    _ scope: Scope
+    _ scope: Scope, changed: Bool = false
   ) async throws -> BirthDetailsDecision? {
     guard choice == .add else { return .skip }
-    return try await decideDetails(answer, scope, logID: record.logID)
+    return try await decideDetails(answer, scope, logID: record.logID, changed: changed)
   }
 
-  /// - Returns: False if the question shows now. A choice made earlier already has its answer.
+  /// - Returns: False if the question shows now. A choice made earlier already has its answer,
+  /// asked again only if this phone's details changed since.
   func settleDetails(
     _ choice: JoinChoice, _ answer: BirthDetailsAnswer?, _ record: CaregiverMembershipRecord,
     _ scope: Scope
   ) async throws -> Bool {
-    guard record.choice == nil else { return true }
-    guard let decision = try await details(for: choice, answer, record, scope) else { return false }
+    let resumes = record.choice != nil && answer == nil
+    if resumes, try await answerHolds(record, scope) { return true }
+    guard let decision = try await details(for: choice, answer, record, scope, changed: resumes)
+    else { return false }
     try await keepDetails(decision, record, scope)
     return true
+  }
+
+  func answerHolds(_ record: CaregiverMembershipRecord, _ scope: Scope) async throws -> Bool {
+    guard SyncPolicy.realDataEnabled else { return true }
+    let holds = try await selectedJournal().birthDetailsAnswerHolds(
+      joinID: record.joinID, scope: binding(scope, record).scope)
+    try check(scope)
+    return holds
   }
 
   /// Call before `finishJoin`: from then on the log takes what is kept here.
