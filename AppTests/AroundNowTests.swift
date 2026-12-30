@@ -61,6 +61,34 @@ struct AroundNowTests {
     #expect(try read(midnight.footnote()) == "No feed logged since Jan 6 at 1:10 AM")
   }
 
+  /// The screen still carries the last minute tick when a feed is saved after it.
+  @Test func feedSavedBetweenTicksBringsBackANormalEstimateAtOnce() async throws {
+    let folder = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: folder) }
+    let journal = Journal(url: folder.appending(path: "events.jsonl"))
+    try await journal.append(bottle(feed))
+    let tick = feed + 200 * 60
+    var now = tick
+    let store = QuickLogStore(
+      source: .local(journal), widgetPublisher: .disabled, clock: { now })
+    await store.refresh()
+    func shown() throws -> (result: FeedEstimate, stage: EstimateStage) {
+      let shownNow = store.journalNow(tick: tick)
+      let result = try #require(store.summary).nextFeedEstimate(
+        preference: .automatic(fallbackMinutes: 180), now: shownNow, calendar: .current)
+      return (result, result.stage(now: shownNow))
+    }
+    let before = try shown()
+    #expect(before.result.estimate == .around(feed + 180 * 60))
+    #expect(before.stage == .now)
+
+    now = tick + 37
+    #expect(await store.save(.bottle(amount: nil), at: now))
+    let after = try shown()
+    #expect(after.result.estimate == .around(now + 180 * 60))
+    #expect(after.stage == .upcoming)
+  }
+
   private func content(practice: Bool = false, running: Bool = false) -> CareWidgetContent {
     var events = [bottle(feed), CareEvent(date: feed + 90 * 60, kind: .diaper(.wet))]
     if running { events.append(CareEvent(date: feed + 95 * 60, kind: .nursingStart(side: .left))) }

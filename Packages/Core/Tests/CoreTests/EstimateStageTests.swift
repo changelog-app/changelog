@@ -3,7 +3,8 @@ import Foundation
 import Testing
 
 struct EstimateStageTests {
-  private let latest = Date(timeIntervalSinceReferenceDate: 100 * 86_400 + 11 * 3600 + 10 * 60)
+  // April 11, 2001, 11:10 AM GMT.
+  private let latest = Date(timeIntervalSinceReferenceDate: 8_680_200)
 
   private func bottle(_ date: Date) -> CareEvent {
     CareEvent(date: date, kind: .bottle(amount: nil))
