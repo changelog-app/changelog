@@ -558,7 +558,9 @@ being built, why it needs him, what each option changes for people), options wit
 recommendation. Owner replies on the idea after the card (letter, `ok`/👍 recommendation, `no`/👎 hold, `?` pause, or
 own words ≤1000 chars); reply wakes controller. Card emoji still count on next wake. Controller records one final
 `Recorded your choice: X` (or quoted `Recorded your answer`) receipt beside the card, collapses the card and flips
-`needs:decision` → `decision:made`. Hold, question, bad letter or too-long reply → one note on the idea.
+`needs:decision` → `decision:made`. Hold, question, bad letter or too-long reply → one note on the idea. Too long but starts with a clear
+letter (`**B.** …`) and has no other capital A to E on its own → that letter; else own words count again only after that note. `Decided by factory…` and `Summary for the build…` from
+his account = factory notes, never an answer (#884).
 `assignment-plan` runs after `decisions`: receipt and assignment share a run. Owner cards elsewhere sit on their
 item too: a privacy hit pings on its revert PR or issue, a Firebase major on its Dependabot PR; a design round only for a new visual
 direction or a reversal (ADR 0020). Stall notes go on the stalled item, other factory health to the #84
@@ -665,7 +667,8 @@ or the one open builder PR in its way (`ready`: `ci-core` green, nothing stops i
 message, tells `builder-restart` which are dropped. The verifier refuses all other ideas. A repair starts only once
 `assignment.failing` proves it: App's own unedited text, plan, job still red on an error in an app or test file. `brief` asks it again. Else
 `builder-restart` says why on the idea, once per reason, and it waits for a person. Same for a planned idea no builder takes
-(`assignment.left`): an idea of another allowlisted author.
+(`assignment.left`): an idea of another allowlisted author. Same for an idea `assign` refuses for good (plan, receipt or author: selector and
+verifier disagree, a factory bug); starts by itself once that is repaired, until then it keeps its place in line.
 Finished work gets the next Mac (`assignment.finishing`, ADR 0026): while a PR's tests, its fix round, the TestFlight upload or a repair of `main` waits for
 one, up to 3 h, no first build starts, neither from `select` nor again from `builder-restart`. `brief` names it on the page of a start by hand, the board on the idea.
 No overlap (owner 2026-12-27, [ADR 0013](decisions/0013-factory-watchdog.md); `assignment.held`): plan names every file it

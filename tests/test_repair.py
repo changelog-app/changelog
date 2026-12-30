@@ -465,7 +465,7 @@ class RepairTests(unittest.TestCase):
                         {"id": next(ids), "name": name, "conclusion": end, "runner_name": machine, "steps": list(done), "notes": notes}
                         for name, end, machine, done in (("start", start, "Linux", [1]), ("build", job, runner, steps), ("push", push, "", []))]} | more
         said = []  # Comments on the idea. They stay from one wake to the next.
-        def started(*runs, state="open", labels=("factory:parked",), halted=(), then=None, more=0, appears=2, before=(), build="", blockers=0, dropped="", waits="", first=""):
+        def started(*runs, state="open", labels=("factory:parked",), halted=(), then=None, more=0, appears=2, before=(), build="", blockers=0, dropped="", waits="", first="", refused=""):
             """Ideas started, for these runs, newest first, or `told`. `then`: what GitHub lists at the second look. `build`: the planned
             idea `assign` checked."""
             made, looks = [], []
@@ -496,10 +496,10 @@ class RepairTests(unittest.TestCase):
                 return {"jobs": next(r["jobs"] for r in runs if r["id"] == key)}
             worker.update(api=api, time=Mock())
             log = io.StringIO()
-            with contextlib.redirect_stdout(log), patch.dict(os.environ, BUILD=build, DROPPED=dropped, WAITS=waits, FIRST=first):
+            with contextlib.redirect_stdout(log), patch.dict(os.environ, BUILD=build, DROPPED=dropped, WAITS=waits, FIRST=first, REFUSED=refused):
                 worker["main"]()
             told = len(said) - len(before)
-            self.assertEqual((len(re.findall("No Mac for #|Planned idea #|Build of #|waits\\.", log.getvalue())), log.getvalue().count("::warning::")), (len(made) + told, told * (not dropped and not waits)))
+            self.assertEqual((len(re.findall("No Mac for #|Planned idea #|Build of #|waits\\.", log.getvalue())), log.getvalue().count("::warning::")), (len(made) + told, told * (not dropped and not waits and not refused)))
             return made + ["told"] * told
         self.assertEqual(started(run()), [70])
         plain = "Mac builder pilot, idea {}"
@@ -605,13 +605,19 @@ class RepairTests(unittest.TestCase):
         self.assertIn("No Mac starts on this by itself: its job passed.", said[-1]["body"])
         self.assertEqual(started(waits=gone, before=list(said)), [])
         self.assertEqual(started(waits=files, before=list(said)), ["told"])
+        no = '[[71, "refused", "the last check refused it"]]'  # By `assign`: said once, and a lost build of another idea still starts.
+        self.assertEqual(started(run(), refused=no), [70, "told"])
+        self.assertEqual(said[-1]["body"], "This idea waits: the last check refused it. The mistake is in the factory. This starts by "
+                         "itself once that is repaired.\n\n<!-- factory-repair-waits:v1:refused -->")
+        self.assertEqual(started(refused=no, before=list(said)), [])
+        self.assertEqual(jobs["builder-restart"]["steps"][0]["env"]["REFUSED"], "${{ needs.assign.outputs.refused }}")
         self.assertEqual(jobs["builder-restart"]["steps"][0]["env"]["WAITS"], "${{ needs.assignment-plan.outputs.waits }}")
         self.assertEqual(jobs["assignment-plan"]["outputs"]["waits"], "${{ steps.select.outputs.waits }}")
         self.assertEqual((jobs["builder-restart"]["steps"][0]["env"]["DROPPED"], jobs["assignment-plan"]["outputs"]["dropped"]),
                          ("${{ needs.assignment-plan.outputs.dropped }}", "${{ steps.select.outputs.dropped }}"))
         self.assertEqual(jobs["builder-restart"]["steps"][0]["env"]["BUILD"], "${{ needs.assign.outputs.build }}")
-        self.assertIn("|| needs.assign.outputs.build != '')", jobs["builder-restart"]["if"])  # On any event that assigns.
-        self.assertEqual(jobs["assign"]["outputs"], {"build": "${{ steps.verify.outputs.build }}"})
+        self.assertIn("|| needs.assign.outputs.refused != '' || needs.assign.outputs.build != '')", jobs["builder-restart"]["if"])  # On any event that assigns.
+        self.assertEqual(jobs["assign"]["outputs"], {"build": "${{ steps.verify.outputs.build }}", "refused": "${{ steps.verify.outputs.refused }}"})
         self.assertEqual(jobs["assignment-plan"]["steps"][-1]["env"]["BUILDER_STARTS"], "${{ vars.MAC_BUILDER_STARTS }}")
         controller = (WORKFLOWS / "factory-controller.yml").read_text()  # The end of a build wakes it.
         self.assertRegex(controller, r"workflows: \[[^\]]*\bMac builder pilot\]")

@@ -149,6 +149,44 @@ class DecisionTests(unittest.TestCase):
         self.source.append(comment(70, 5, self.writes[0][2]))
         self.assertEqual(d.receipt(self.source, 10)[:2], ("custom", d.timestamp("2026-01-04T00:00:00Z")))
 
+    def test_a_factory_note_is_no_answer_and_a_too_long_one_keeps_the_question_open(self):
+        # #884: his answer was too long, and the factory's note 19 s later was recorded as his.
+        self.card()
+        self.reply(50, 3, "Always show a number. " * 60)
+        self.reply(51, 3, "Decided by factory: the files go into docs first.")
+        self.reply(52, 3, "And one more thing: keep the colors.")  # He doesn't know yet that the first one wasn't recorded.
+        self.poll()
+        [(_, path, told)] = self.writes
+        self.assertEqual((path, told.split("\n\n")[-1], self.runs), ("issues/2/comments", "<!-- factory-note:v1:50:long -->", []))
+        self.source.append(comment(60, 3, told))
+        self.reply(53, 4, "Summary for the build, all decisions in one place.")
+        self.poll()
+        self.assertEqual((self.writes, self.runs), ([], []))
+        self.reply(54, 5, "Always show a number.")
+        self.reply(55, 6, "Decided by factory: a later note changes nothing.")
+        self.poll()
+        self.assertIn("\n\n> Always show a number.\n\n<!-- factory-answer:v1:10:20:source:54:custom -->", self.writes[0][2])
+
+    def test_a_too_long_answer_counts_as_the_letter_it_clearly_starts_with(self):
+        rest = "Under the 1st percentile it shows a number. Tests compare both. " * 20
+        said = "Owner, 2026-12-29 (from chat):"
+        for text, letter in ((f"B. {rest}", "B"), (f"**B.** {rest}", "B"), (f"**A**: {rest}", "A"), (f"**A:** {rest}", "A"),
+                             (f"B\r\n\r\n{rest}", "B"), (f"{said} B. {rest}", "B"), (f"{said}\n\n**B.** {rest}", "B"),
+                             (f"A longer line. {rest}", None), (f"B is wrong. {rest}", None), (f"I take B. {rest}", None),
+                             (f"A. and B. are both wrong. {rest}", None), (f"A. Too slow.\nB. Too big.\n{rest}", None), (rest, None),
+                             (f"B. No wait, take A instead. {rest}", None), (f"B. Or A, if cheaper. {rest}", None), (f"B. Should it be A? {rest}", None),
+                             (f"B. No. A is better. {rest}", None), (f"B. {rest} A test compares both.", None)):  # An article, but who can tell.
+            with self.subTest(text[:50]):
+                self.assertEqual(d.led(text), letter)
+        self.card()
+        self.reply(50, 3, f"{said}\n\n**B.** {rest}")
+        self.reply(51, 3, "Decided by factory: the files go into docs first.")
+        self.poll()
+        self.assertEqual(self.writes[0][2], "Recorded your choice: B (2026-01-03T00:00:00Z).\n\n<!-- factory-answer:v1:10:20:source:50:B -->")
+        self.source[-2] = comment(50, 3, "**B.** Yes, but keep the colors.", OWNER)  # Short enough: his words are recorded with it.
+        self.poll()
+        self.assertIn("\n\n> **B.** Yes, but keep the colors.\n\n", self.writes[0][2])
+
     def test_plan_header_may_carry_a_title(self):
         # #284: "Factory plan (v1): QR invite, …" passed publishing but every decisions run skipped it (no card).
         self.source[0]["body"] = PLAN.replace("Factory plan (v1)\n", "Factory plan (v1): QR invite\n", 1)
@@ -263,3 +301,5 @@ class ReminderTests(unittest.TestCase):
     def test_an_owner_reply_since_the_ask_means_no_ping(self):
         self.comments[5].append(comment(3, 1, "?", OWNER, issue=5) | {"created_at": "2026-12-22T15:00:00Z"})
         self.assertEqual(self.remind(), ([], []))
+        self.comments[5][-1]["body"] = "Decided by factory: the files go into docs first."  # Not a word from him.
+        self.assertEqual(self.remind()[0], [5])

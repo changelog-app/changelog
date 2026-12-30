@@ -817,11 +817,15 @@ class AssignmentTests(unittest.TestCase):
         with patch("subprocess.check_output", side_effect=gh):
             grant = a.select(REPO, ALLOWED)
 
+            said = []
+
             def verify(g):
+                said.clear()
                 with patch.dict(os.environ, GRANT=json.dumps(g), GITHUB_REPOSITORY=REPO, GITHUB_OUTPUT="out", OWNER="Fixture-Owner"), \
                         patch("builtins.open", unittest.mock.mock_open()) as opened:
+                    opened().write.side_effect = said.append
                     exec(code, {})
-                    return "".join(call.args[0] for call in opened().write.call_args_list)
+                    return "".join(said)
 
             # The number, the last change and how many issues block it: `builder-restart` starts that, no step here does.
             self.assertEqual(verify(grant), "build=1 2026-01-01 0\n")
@@ -845,6 +849,7 @@ class AssignmentTests(unittest.TestCase):
                         *[{"checks": {k: v for k, v in grant["checks"].items() if k != missing}} for missing in grant["checks"]]]:
                 with self.subTest(bad=bad), self.assertRaises((ValueError, KeyError)):
                     verify(grant | bad)
+                self.assertEqual(bool(said), bad == {"plan": 15})  # Only what judges the idea itself is said on it.
             item["state"] = "closed"
             self.assertFalse(verify(grant))
             read, item, entries = fixture(True)
@@ -858,13 +863,19 @@ class AssignmentTests(unittest.TestCase):
             for bad in ({"card": 12}, {"choice": "B"}, {"receipt": 12}, {"choice": "custom"}):
                 with self.subTest(bad=bad), self.assertRaises(ValueError):
                     verify(sensitive | bad)
-            # #228: a written answer binds the same way; its receipt is never valid as a letter.
-            entries[-1] = comment(16, 6, CUSTOM)
-            written = a.select(REPO, ALLOWED)
-            self.assertEqual(written["choice"], "custom")
-            self.assertTrue(verify(written))
-            with self.assertRaises(ValueError):
-                verify(written | {"choice": "A"})
+                # The next wake would end the same, so `builder-restart` says it on the idea (#884).
+                self.assertEqual(json.loads("".join(said).removeprefix("refused=")),
+                                 [[1, "refused", "the last check before the start refused it (misbound decision authority)"]])
+            # #228: a written answer binds the same way; its receipt is never valid as a letter. #884: nor did one given on the idea start.
+            for kind in ("inbox", "source"):
+                entries[-1] = comment(16, 6, CUSTOM.replace(":inbox:", f":{kind}:"))
+                written = a.select(REPO, ALLOWED)
+                self.assertEqual(written["choice"], "custom")
+                self.assertTrue(verify(written), kind)
+                with self.assertRaises(ValueError):
+                    verify(written | {"choice": "A"})
+            for known in (a.d.RECEIPT, a.d.CUSTOM):  # This step has no checkout, so it has its own copy of what `decisions` knows.
+                self.assertIn(re.search(r":\(\?:[a-z|]+\):\[1-9\]\\d\*:(?:custom)?", known.pattern)[0], code)
             # #284: the planner may title the header line; selection took it and every assign run then failed.
             entries[0]["body"] = entries[0]["body"].replace("Factory plan (v1)\n", "Factory plan (v1): QR invite\n", 1)
             titled = a.select(REPO, ALLOWED)
