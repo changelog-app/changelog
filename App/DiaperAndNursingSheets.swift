@@ -148,8 +148,10 @@ struct NursingEntrySheet: View {
   }
 }
 
-private struct NursingLogMode: View {
+struct NursingLogMode: View {
   @Binding var past: Bool
+  var timer = "Start timer"
+  var pastFeed = "Past feed"
   @Environment(\.dynamicTypeSize) private var typeSize
 
   var body: some View {
@@ -157,8 +159,8 @@ private struct NursingLogMode: View {
       typeSize.isAccessibilitySize
       ? AnyLayout(VStackLayout(spacing: 4)) : AnyLayout(HStackLayout(spacing: 4))
     layout {
-      segment("Start timer", isPast: false)
-      segment("Past feed", isPast: true)
+      segment(timer, isPast: false)
+      segment(pastFeed, isPast: true)
     }
     .pebbleRecessed(radius: Pebble.Radius.strip)
   }
@@ -179,7 +181,7 @@ private struct NursingLogMode: View {
   }
 }
 
-private struct LogKindTiles<Content: View>: View {
+struct LogKindTiles<Content: View>: View {
   let title: String
   @ViewBuilder let content: () -> Content
   @Environment(\.dynamicTypeSize) private var typeSize
@@ -197,7 +199,7 @@ private struct LogKindTiles<Content: View>: View {
   }
 }
 
-private struct LogKindTile: View {
+struct LogKindTile: View {
   let title: String
   let glyph: Image
   let selected: Bool

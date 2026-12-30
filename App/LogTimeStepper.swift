@@ -69,6 +69,7 @@ struct SheetHeading: View {
 }
 
 struct LogTimeStepButton: View {
+  var field = LogTimeStepper.Field.when
   let earlier: Bool
   let disabled: Bool
   let action: () -> Void
@@ -95,7 +96,7 @@ struct LogTimeStepButton: View {
     .disabled(disabled)
     .opacity(disabled ? Size.disabledOpacity : 1)
     .accessibilityLabel(earlier ? "5 minutes earlier" : "5 minutes later")
-    .accessibilityIdentifier(earlier ? "whenEarlier" : "whenLater")
+    .accessibilityIdentifier("\(field.id)\(earlier ? "Earlier" : "Later")")
     .accessibilityHidden(voiceOver)
   }
 }
@@ -105,10 +106,16 @@ struct LogTimeStepper: View {
     case when = "When"
     case started = "Started"
     case ended = "Ended"
+
+    /// Two of them can stand in one drawer.
+    var id: String { rawValue.lowercased() }
   }
 
   struct LogDurationControl: View {
     @Binding var minutes: Int?
+    /// Editing: one less than a minute is "Not set" again.
+    var clears = false
+    @State private var maximum = 90
     @Environment(\.pebblePalette) private var palette
     @Environment(\.dynamicTypeSize) private var typeSize
 
@@ -127,13 +134,13 @@ struct LogTimeStepper: View {
           HStack {
             SheetStepButton(
               symbol: "minus", label: "Decrease duration", size: Pebble.Size.SheetRow.stepButton,
-              disabled: (minutes ?? 0) <= 1
-            ) { minutes = max(1, (minutes ?? 1) - 1) }
+              disabled: (minutes ?? 0) <= (clears ? 0 : 1)
+            ) { minutes = minutes.flatMap { $0 > 1 ? $0 - 1 : clears ? nil : 1 } }
             .accessibilityIdentifier("decreaseDuration")
             SheetStepButton(
               symbol: "plus", label: "Increase duration", size: Pebble.Size.SheetRow.stepButton,
-              disabled: (minutes ?? 0) >= 90
-            ) { minutes = min(90, (minutes ?? 9) + 1) }
+              disabled: (minutes ?? 0) >= maximum
+            ) { minutes = min(maximum, (minutes ?? 9) + 1) }
             .accessibilityIdentifier("increaseDuration")
           }
         }
@@ -142,6 +149,7 @@ struct LogTimeStepper: View {
         .frame(maxWidth: .infinity, minHeight: Pebble.Size.SheetRow.minHeight, alignment: .leading)
         .pebbleRecessed(radius: Pebble.Radius.strip)
       }
+      .onAppear { maximum = max(maximum, minutes ?? 0) }
     }
   }
 

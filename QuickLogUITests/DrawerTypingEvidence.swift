@@ -84,7 +84,7 @@ extension QuickLogScreenshotTests {
     row.tap()
     enterAmount("900", in: app, field: "entryAmount")
     try shoot(app, named: "drawer-typing-editor-light")
-    tapWhenEnabled(app.buttons["Cancel"])
+    tapWhenEnabled(app.buttons["entryDone"])
     XCTAssertTrue(row.waitForExistence(timeout: Self.busyTimeout))
   }
 

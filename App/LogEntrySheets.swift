@@ -126,6 +126,8 @@ struct LogSheet<Content: View, Actions: View>: View {
   let store: QuickLogStore
   let canCancel: Bool
   var cancelLabel: LocalizedStringKey = "Cancel"
+  /// Editing: closing saves, also while the store is busy. An older refusal says nothing about this drawer.
+  var savesOnClose = false
   @ViewBuilder let content: () -> Content
   @ViewBuilder let actions: () -> Actions
   @Environment(\.pebblePalette) private var palette
@@ -201,7 +203,10 @@ struct LogSheet<Content: View, Actions: View>: View {
     .presentationDetents(fits ? [.height(requestedHeight)] : [.large])
     .presentationDragIndicator(.visible)
     .presentationBackground(palette.sheetBackground)
-    .interactiveDismissDisabled(store.phase == .working)
+    .interactiveDismissDisabled(!savesOnClose && store.phase == .working)
+    .accessibilityAction(.escape) {
+      if savesOnClose || store.phase != .working { dismiss() }
+    }
     .animation(sheetAnimation, value: fits ? requestedHeight : nil)
   }
 
@@ -222,6 +227,7 @@ struct LogSheet<Content: View, Actions: View>: View {
     VStack(spacing: 4) {
       if let banner = store.banner {
         switch banner {
+        case .rejected where savesOnClose: EmptyView()
         case .rejected, .unreadable:
           QuickLogBanner(banner: banner, phase: store.phase) {
             Task { await store.refresh() }

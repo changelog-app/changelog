@@ -105,8 +105,8 @@ extension QuickLogStore {
     case .invalidGrowth: "Enter at least one measurement. Each value must be greater than zero."
     case .invalidNote: "Enter a note of 1 to \(NoteText.maxLength) characters."
     case .entryChanged: "This entry changed. Reopen it to see the latest details."
-    case .nursingSplitStart: "Move Start earlier to keep at least 10 seconds on the first side."
-    case .nursingSplitEnd: "Move End later to keep at least 10 seconds on the last side."
+    case .nursingSplitStart: "Start earlier to keep at least 10 seconds on the first side."
+    case .nursingSplitEnd: "End later to keep at least 10 seconds on the last side."
     }
   }
 

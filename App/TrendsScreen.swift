@@ -8,7 +8,8 @@ struct TrendsScreen: View {
   @State private var cache = TrendsCache()
   @State private var adding = false
   @State private var choosingDate = false
-  @State private var selection: TimelineEntry?
+  @State private var selection: EntryEditSession?
+  @State private var edits = EntryEditHost()
   var preferences = SettingsPreferences()
   @Environment(\.calendar) private var calendar
   @Environment(\.pebblePalette) private var palette
@@ -28,9 +29,12 @@ struct TrendsScreen: View {
       .sheet(isPresented: $adding) {
         GrowthEntrySheet(store: store)
       }
-      .sheet(item: $selection) { entry in
-        EntryEditDestination(store: store, entry: entry)
+      .sheet(item: $selection) {
+        edits.dismissed(showing: selection)
+      } content: { session in
+        EntryEditSheet(session: session)
       }
+      .onChange(of: selection?.id) { edits.shows(selection) }
       .sheet(isPresented: $choosingDate) {
         TrendsDatePicker(
           date: navigation.selectedDay(now: now, calendar: calendar)
@@ -79,7 +83,8 @@ struct TrendsScreen: View {
       TrendsEntryList(
         trends: trends, category: category, days: day.map { [$0] } ?? period.days,
         showsDays: day == nil && category != .growth, text: text,
-        enabled: store.phase == .ready, edit: { selection = $0 })
+        enabled: store.phase == .ready,
+        edit: { selection = EntryEditSession(store: store, entry: $0) })
     }
   }
 }

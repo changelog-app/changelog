@@ -209,7 +209,7 @@ extension ShippedFlowsTests {
   @MainActor
   private func corrections(_ tour: QATour) {
     let app = tour.app
-    let save = app.buttons["entrySave"]
+    let save = app.buttons["entryDone"]
     let wet = tour.row("Diaper, wet")
     let dirty = tour.row("Diaper, dirty")
     tour.step("timeline-editor") {
@@ -222,22 +222,16 @@ extension ShippedFlowsTests {
       try tour.require(save)
     }
     tour.step("timeline-edit-saved") {
-      try tour.press(app.buttons["entryDiaperKind"])
-      try tour.press(app.buttons["Dirty"])
+      try tour.press(app.buttons["diaperKind.dirty"])
       try tour.press(save)
       try tour.require(tour.banner("Changes saved"))
       try tour.require(dirty)
       try requireNewerNotice(tour)
     }
-    let remove = app.buttons["Remove from timeline"]
-    tour.step("timeline-remove-confirmation") {
-      try tour.press(dirty)
-      try tour.press(app.buttons["entryDelete"])
-      try tour.require(remove)
-    }
     let undo = app.buttons["entryUndo"]
     tour.step("timeline-removed") {
-      try tour.press(remove)
+      try tour.press(dirty)
+      try tour.press(app.buttons["entryDelete"])
       try tour.require(tour.banner("Entry removed from Timeline"))
       try tour.require(undo)
       try tour.check(!dirty.exists, "Removed entry still in the log")

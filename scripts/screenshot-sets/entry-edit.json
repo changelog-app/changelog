@@ -1,0 +1,42 @@
+{
+  "area": "EntryEdit",
+  "minutes": 4.0,
+  "tests": [
+    "QuickLogScreenshotTests/testEntryEdit"
+  ],
+  "paths": [
+    "App/EntryEditSession.swift",
+    "App/EntryEditSheet.swift",
+    "App/NoteEntrySheet.swift"
+  ],
+  "light": [
+    "entry-edit-bottle-light",
+    "entry-edit-diaper-light",
+    "entry-edit-nursing-light",
+    "entry-edit-pump-light",
+    "entry-edit-growth-light",
+    "entry-edit-note-light",
+    "entry-edit-wrong-light",
+    "entry-edit-side-light",
+    "entry-edit-running-light",
+    "entry-edit-saved-light",
+    "entry-edit-new-note-light",
+    "entry-edit-refused-light",
+    "entry-edit-ax5-light"
+  ],
+  "dark": [
+    "entry-edit-bottle-dark",
+    "entry-edit-diaper-dark",
+    "entry-edit-nursing-dark",
+    "entry-edit-pump-dark",
+    "entry-edit-growth-dark",
+    "entry-edit-note-dark",
+    "entry-edit-wrong-dark",
+    "entry-edit-side-dark",
+    "entry-edit-running-dark",
+    "entry-edit-saved-dark",
+    "entry-edit-new-note-dark",
+    "entry-edit-refused-dark",
+    "entry-edit-ax5-dark"
+  ]
+}

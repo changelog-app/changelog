@@ -129,6 +129,7 @@ targets:
       - App/ChangelogShortcuts.swift
       - App/DiagnosticsReport.swift
       - App/EntryDraft.swift
+      - App/EntryEditSession.swift
       - App/EntryLogTitle.swift
       - App/EstimateDetailsCopy.swift
       - App/FeedText.swift

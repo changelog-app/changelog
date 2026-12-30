@@ -13,6 +13,8 @@ struct QuickLogView: View {
   @Environment(\.dynamicTypeSize) private var typeSize
   @Environment(\.accessibilityReduceMotion) private var reduceMotion
   @State private var sheet: QuickLogSheet?
+  @State private var edits = EntryEditHost()
+  @State private var note = NoteDraft()
   @State private var restoreEstimateFocus = false
   @AccessibilityFocusState private var estimateCardFocused: Bool
   @State private var showCaregivers = false
@@ -56,10 +58,14 @@ struct QuickLogView: View {
       if case .settings = sheet { return }
       sheet = nil
     }
+    .onChange(of: store.eraseGeneration, initial: true) { _, generation in
+      note.forget(unless: generation)
+    }
     .onChange(of: canShowEstimateDetails) {
       if !canShowEstimateDetails, case .estimateDetails = sheet { sheet = nil }
     }
     .onChange(of: sheet?.id) {
+      edits.shows(sheet?.editing)
       if let sheet, case .estimateDetails = sheet { return }
       if sheet != nil { restoreEstimateFocus = false }
     }
@@ -126,7 +132,9 @@ struct QuickLogView: View {
         store: store, summary: summary, now: now,
         switchSide: { startID, side in save(.nursingSwitch(startID: startID, side: side)) },
         editRunning: { id in
-          if let entry = store.entries.first(where: { $0.id == id }) { sheet = .edit(entry) }
+          if let entry = store.entries.first(where: { $0.id == id }) {
+            sheet = .edit(entry, in: store)
+          }
         }
       )
       .id(summary.openNursing?.id)
@@ -179,6 +187,7 @@ extension QuickLogView {
   }
 
   fileprivate func sheetDismissed() {
+    edits.dismissed(showing: sheet?.editing)
     if restoreEstimateFocus, canShowEstimateDetails { estimateCardFocused = true }
     restoreEstimateFocus = false
   }
@@ -188,8 +197,8 @@ extension QuickLogView {
     switch route {
     case .picker: LogPicker(store: store, select: showEntry)
     case .bottle: BottleEntrySheet(store: store)
-    case .entry(let kind): LogDestination(store: store, kind: kind)
-    case .edit(let entry): EntryEditDestination(store: store, entry: entry)
+    case .entry(let kind): LogDestination(store: store, kind: kind, note: note)
+    case .edit(let session): EntryEditSheet(session: session)
     case .settings(let focus): SettingsView(store: store, account: account, focusEstimate: focus)
     case .estimateDetails:
       if let summary = store.summary, canShowEstimateDetails {

@@ -59,7 +59,7 @@ Only report success once removed content cannot enter later exports or phone bac
 Name the same Settings row wherever a parent might expect deletion to erase a copy.
 Use [Pebble §14](pebble-spec.md#14-copy).
 
-- **Delete dialog:** Keep “Remove from timeline” and Cancel. “This hides the entry. It stays in your journal, exports and phone backups. To remove it permanently from this iPhone, open Settings, then Data, then Deleted entries.”
+- **Delete dialog:** gone. Delete in the edit drawer acts at once, with Undo ([owner on #882](https://github.com/changelog-app/changelog/issues/882)).
 - **Export notice:** “Anyone with this file can read your journal, including notes.” When deleted content remains, add “This file includes deleted entries. To leave them out, remove them in Settings under Data, then Deleted entries, and start a new export.” Discard stale previews after removal. Never promise that existing files changed.
 - **Restore result:** Count only events actually restored. Keep unit and reopen notices. When applicable: “Restored 2 events. Skipped 3 permanently removed entries. The backup file hasn’t changed.” If none restored, omit the restored count and avoid “Already up to date” when entries were skipped. Don’t imply a fresh phone can recognize removals absent from an old file.
 

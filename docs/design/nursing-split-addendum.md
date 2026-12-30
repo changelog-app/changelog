@@ -6,7 +6,7 @@ for [#774](https://github.com/changelog-app/changelog/issues/774).
 Keep [flat bands](flat-addendum.md) and [Pebble §§6, 8–11, 14–15](pebble-spec.md).
 
 Each board reads across, then down: Timeline, Today’s last feed, Today’s
-record tray after a newer bottle, Edit entry. Synthetic examples use independent
+record tray after a newer bottle, Edit entry (before the [edit drawer](quick-log-addendum.md#61-edit-an-entry-882)). Synthetic examples use independent
 clocks from [main run 52083493518](https://github.com/changelog-app/changelog/actions/runs/52083493518).
 AX5 panels show the relevant scroll positions.
 
@@ -42,10 +42,9 @@ side and keep Switch and Stop separate.
   unspecified entries as they are. “Both” without switches gives no basis
   for dividing the time. Keep that label and total alone.
 
-## C. What changes in Edit entry? (Pebble §§8, 10–11)
+## C. What changes in Edit feed? (Pebble §§8, 10–11)
 
-Show a read-only list below End and above Delete entry. Keep the native
-Cancel and Save actions. The sheet template shows placement only.
+Show a read-only list right under the side tiles, in the [edit drawer](quick-log-addendum.md#61-edit-an-entry-882).
 Use a tonal heading for total and split. List stretches oldest first:
 
 | Start | End | Side | Duration |
@@ -60,10 +59,11 @@ gives the same summary but only two rows.
 
 Keep interior switch times fixed. Moving Start to 9:09 AM adds one minute
 to the first left stretch only. Changing End affects only the last stretch.
-Preview totals before saving. If a boundary would erase a qualifying stretch,
-keep the split and explain which time needs adjusting before Save.
-Choosing Left or Right replaces the split on Save. Preview “Saving will
-replace the split with one side.” Cancel keeps the original.
+Preview totals. If a boundary would erase a qualifying stretch,
+keep the split and say under that time what to change; closing then saves nothing.
+Both is selected and means: keep the split. Left, Right or no side replaces it on close:
+“The split will be replaced with one side.” Both brings it back. “Remove split, keep both sides”
+below the list: “The split will be removed. Both sides stay.” Undo restores the split.
 
 ## D. How does the split read? (Pebble §§9, 14–15)
 

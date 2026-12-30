@@ -5,7 +5,7 @@ import UIKit
 enum QuickLogSheet: Identifiable {
   case picker, bottle, estimateDetails
   case entry(LogPicker.Kind)
-  case edit(TimelineEntry)
+  case edit(EntryEditSession)
   case settings(focusEstimate: Bool)
 
   var id: String {
@@ -14,9 +14,17 @@ enum QuickLogSheet: Identifiable {
     case .bottle: "bottle"
     case .estimateDetails: "estimateDetails"
     case .entry(let kind): kind.rawValue
-    case .edit(let entry): "edit-\(entry.id)"
+    case .edit(let session): "edit-\(session.id)"
     case .settings: "settings"
     }
+  }
+
+  @MainActor static func edit(_ entry: TimelineEntry, in store: QuickLogStore) -> Self {
+    .edit(EntryEditSession(store: store, entry: entry))
+  }
+
+  var editing: EntryEditSession? {
+    if case .edit(let session) = self { session } else { nil }
   }
 }
 

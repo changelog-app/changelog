@@ -194,6 +194,8 @@
           try? seedFixture(in: directory, events: QAGrowthFixture.events)
         } else if defaults.bool(forKey: QAAmountPreview.fixtureKey) {
           try? seedFixture(in: directory, events: QAAmountPreview.events(now: fixedDate))
+        } else if defaults.bool(forKey: "qaEntryEditFixture") {
+          try? seedFixture(in: directory, events: QAEntryEditFixture.events(now: fixedDate))
         } else if dayLineFixture {
           try? seedFixture(in: directory, events: dayLineEvents(now: fixedDate))
         }

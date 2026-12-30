@@ -4,32 +4,38 @@ import Testing
 
 @MainActor
 struct NursingEditTests {
-  @Test func saveStateUsesExplicitSideChoiceAndBoundaryValidation() async throws {
+  @Test func recordedSideStaysUntilAnotherIsChosen() async throws {
     try await withFeed { store, _, original, change in
       var draft = EntryDraft(original)
-      @MainActor func validation(_ draft: EntryDraft) -> String? {
-        store.validation(
-          for: original.id, replacement: draft.replacement,
-          replacingNursingSplit: draft.replacesNursingSplit)
-      }
       #expect(draft.keepsRecordedSide)
-      #expect(draft.nursingSelection == .recorded)
-      #expect(!draft.replacesNursingSplit)
-      #expect(!draft.canSave(ready: true, validation: validation(draft)))
+      #expect(draft.shownSide == .both)
+      #expect(!draft.isChanged)
 
-      draft.nursingSelection = .side(.right)
+      draft.tapSide(.right)
       #expect(draft.replacement == original.value)
-      #expect(draft.replacesNursingSplit)
-      #expect(draft.canSave(ready: true, validation: validation(draft)))
-      #expect(!draft.canSave(ready: false, validation: validation(draft)))
+      #expect(draft.isChanged)
+      #expect(draft.shownSide == .right)
+      #expect(draft.shownSplit == nil)
+      #expect(draft.splitNotice == "The split will be replaced with one side.")
+      #expect(store.issue(in: draft) == nil)
 
-      draft.nursingSelection = .recorded
+      draft.tapSide(.right)
+      #expect(draft.shownSide == nil)
+      draft.tapSide(.both)
+      #expect(!draft.isChanged)
+      #expect(draft.shownSplit == original.nursingSplit)
+      draft.chooseSide(.side(.both))
+      #expect(draft.splitNotice == "The split will be removed. Both sides stay.")
+      draft.tapSide(.both)
+      #expect(!draft.isChanged)
+
       draft.date = change.date - 9
-      let reason = validation(draft)
-      #expect(reason == "Move Start earlier to keep at least 10 seconds on the first side.")
-      #expect(!draft.canSave(ready: true, validation: reason))
+      #expect(
+        store.issue(in: draft)
+          == .init(
+            place: .start, reason: "Start earlier to keep at least 10 seconds on the first side."))
       draft.date = change.date - 10
-      #expect(draft.canSave(ready: true, validation: validation(draft)))
+      #expect(store.issue(in: draft) == nil)
     }
   }
 
@@ -44,11 +50,11 @@ struct NursingEditTests {
       var draft = EntryDraft(original)
       switch edit {
       case .pick:
-        draft.nursingSelection = .side(.right)
+        draft.chooseSide(.side(.right))
         draft.date = change.date - 9
       case .reopen:
-        draft.nursingSelection = .side(.right)
-        draft.hasEnd = false
+        draft.chooseSide(.side(.right))
+        draft.setRunning(true, now: .now)
       case .moveTime:
         draft.date -= 60
       case .shortBoundary:

@@ -36,7 +36,7 @@ Focus, dismissal, date changes and unit changes never select a reading.
 - [Steps](https://github.com/changelog-app/changelog/issues/838#issuecomment-8173083780): weight 1 oz or 50 g; both lengths 0.25 in or 0.5 cm. Preserve off-step fractions.
 - Typing or stepping sets that row alone. Switch to `textPrimary`. Emptying the number, for weight both parts, removes the reading. Restore the hint on creation.
 - Enable Log growth only with at least one set reading and no errors. Save only set readings.
-- Edit measurement starts with the record’s exact time and values. Missing fields say “Not set”. An emptied number removes that field on Save changes. Never fill gaps from other records. Keep existing correction and deletion behavior.
+- Edit measurement starts with the record’s exact time and values. Missing fields say “Not set”. An emptied number removes that field. Closing saves ([edit drawer](quick-log-addendum.md#61-edit-an-entry-882)); no reading left → nothing saved. Never fill gaps from other records.
 
 ### C. Typing and units (§§6, 14–16)
 

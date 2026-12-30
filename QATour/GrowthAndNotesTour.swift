@@ -162,14 +162,14 @@ extension QATourTests {
       try tap(app.buttons["logAnything"])
       let note = app.buttons["logPicker.note"]
       try require(note.waitForExistence(timeout: 10), "Note tile did not open")
-      try openEditor(note, title: "Add note")
+      try openEditor(note, title: "Note")
       XCTAssertFalse(app.buttons["entrySave"].isEnabled)
       try fill("noteText", with: original)
     }
     step(
       "note-save", flow: "note", restore: { self.closeEditor() },
       {
-        try saveEditor("Add note")
+        try saveEditor("Note")
         // One equality wait, no label re-reads of the 4 s banner (flake sweep 2026-12-17). Equality also
         // proves the banner does not repeat the note text.
         let banner = app.staticTexts.matching(identifier: "savedBanner")
@@ -183,7 +183,7 @@ extension QATourTests {
         app.showEntries()
         try openEditor(originalRow, title: "Edit note")
         try fill("noteText", with: edited)
-        try saveEditor("Edit note")
+        try saveEditor("Edit note", with: "entryDone")
         XCTAssertTrue(editedRow.waitForExistence(timeout: 10))
         XCTAssertTrue(originalRow.waitForNonExistence(timeout: 5))
       })
@@ -192,7 +192,6 @@ extension QATourTests {
       {
         try openEditor(editedRow, title: "Edit note")
         try tap(app.buttons["entryDelete"])
-        try tap(app.buttons["Remove from timeline"])
         XCTAssertTrue(editedRow.waitForNonExistence(timeout: 10), "Deleted note still appears")
         XCTAssertTrue(app.buttons["entryUndo"].waitForExistence(timeout: 10))
       })
@@ -229,9 +228,9 @@ extension QATourTests {
   }
 
   @MainActor
-  private func saveEditor(_ title: String) throws {
+  private func saveEditor(_ title: String, with id: String = "entrySave") throws {
     try require(app.navigationBars[title].exists, "\(title) is not open")
-    try tap(app.buttons["entrySave"])
+    try tap(app.buttons[id])
     try require(
       app.navigationBars[title].waitForNonExistence(timeout: 10), "\(title) did not close")
   }

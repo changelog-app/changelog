@@ -22,7 +22,6 @@
   "light:timeline-estimate-learned",
   "light:timeline-growth-imperial",
   "light:timeline-growth-metric",
-  "light:timeline-remove-confirmation",
   "light:timeline-removed",
   "light:timeline-restored",
   "dark:timeline-radial-nursing-duration",
@@ -31,7 +30,6 @@
   "dark:timeline-editor",
   "dark:timeline-estimate-backdated",
   "dark:timeline-estimate-learned",
-  "dark:timeline-remove-confirmation",
   "dark:timeline-removed",
   "dark:timeline-restored"
 ]

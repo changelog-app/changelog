@@ -7,8 +7,9 @@ proof of enforcement.
 ## Owner decisions and evidence
 
 - Free-text notes stay in the local journal, device backups and manual JSON exports. The app
-  shows them among Today's entries and in the editor; keep them out of save feedback,
-  Siri replies, widgets and Lock Screen content
+  shows them among Today's entries and in the edit drawer; keep them out of save feedback,
+  Siri replies, widgets and Lock Screen content. Text of a new note not added yet stays in memory
+  until added, erase or app quit; never on disk, never logged
   ([recorded choice A](https://github.com/changelog-app/changelog/issues/233#issuecomment-7732022835)).
 - The app never covers its content when inactive. The app switcher may show the log and
   notes ([owner, from chat](https://github.com/changelog-app/changelog/issues/802#issuecomment-8147037965))
@@ -56,10 +57,11 @@ proof of enforcement.
   Delete confirmations on expiry, foreground, erase or any other publication.
   Never show or speak them under redaction, on the Lock Screen or in StandBy.
 - Timeline deletion hides an entry from app reads. Original values remain
-  recoverable from the local journal and device backups. The editor's confirmation
-  dialog discloses retention. Quick deletes on an entry in Today (swipe, long swipe,
-  VoiceOver Delete) skip it: someone who only swipes is never told
-  ([owner choice A on #770](https://github.com/changelog-app/changelog/issues/770)). Purging deleted values is a follow-up
+  recoverable from the local journal and device backups. No delete asks or discloses
+  retention: not the swipe or VoiceOver Delete
+  ([owner choice A on #770](https://github.com/changelog-app/changelog/issues/770)), not Delete in the
+  edit drawer ([owner on #882](https://github.com/changelog-app/changelog/issues/882)).
+  Settings > Data > Deleted entries does. Purging deleted values is a follow-up
   ([recorded choice B](https://github.com/changelog-app/changelog/issues/231#issuecomment-7732024307)).
 - The [sync opt-in upgrade](https://github.com/changelog-app/changelog/issues/278#issuecomment-7751071769)
   and [growth unit migration](https://github.com/changelog-app/changelog/issues/377#issuecomment-7805919887)

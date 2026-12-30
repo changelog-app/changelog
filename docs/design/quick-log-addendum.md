@@ -177,11 +177,11 @@ func point(_ o: CGPoint, _ r: CGFloat, _ deg: Double) -> CGPoint {
 ### 3.8 After a save on Today: banner with Undo and Edit
 
 - Same banner after ring, sheet and Stop: bottle, diaper, nursing start and stop, past feed, pump. Chosen by entry kind, not by ring use.
-- Everything else keeps the plain line: edits, removals, side switches, pump amounts, growth, notes, and all saves shown on Trends. There a stop keeps its plain Undo. An [amount slide](timeline-amount-addendum.md) adds "Undo" below the plain line.
+- Everything else keeps the plain line: edits, removals, side switches, pump amounts, growth, notes, and all saves shown on Trends. There a stop keeps its plain Undo. An [amount slide](timeline-amount-addendum.md) and an [edit](#61-edit-an-entry-882) add "Undo" below the plain line.
 - Saved banner (§11), 8 s (as Undo stop, pump §4). Title + detail, then raised 44 pt capsules "Undo" and "Edit".
 - No storage wording (#446): "Wet diaper saved", "At 2:26 PM, 15min ago". "Ago" is fixed when the save confirms.
 - **Undo:** removes the new entry by its ID (section 7). Stops keep `stopUndone`: the feed runs again. A past feed goes as a whole.
-- **Edit:** opens `EntryEditor(store:entry:)` for the new entry; after a stop, its feed.
+- **Edit:** opens the [edit drawer](#61-edit-an-entry-882) for the new entry; after a stop, its feed.
 - Announce once: "Wet diaper saved, 15 minutes ago." Don't move VoiceOver focus.
 - AX sizes stack the capsules under the text (existing banner rule).
 
@@ -310,8 +310,21 @@ The stacked rows (§15) drop hidden kinds; order unchanged. Pinned Stops follow 
 - **Picker:** a sheet sized to content (412), title "Log", leading close (`xmark`, "Cancel").
   - 3 × 2 raised tiles, 104 tall, radius 28, gap 12: Bottle, Diaper, Nursing / Pump, Growth, Note. Glyph 32 `logButtonGlyph` above `headline`.
   - Every kind, hidden or not (D11).
-  - Bottle → Bottle sheet; Diaper, Nursing, Pump → their sheets (4.2); Growth → `GrowthEntrySheet`; Note → `EntryEditor(creatingNoteIn:)`.
+  - Bottle → Bottle sheet; Diaper, Nursing, Pump → their sheets (4.2); Growth → `GrowthEntrySheet`; Note → `NoteEntrySheet`: text, WHEN, "Add note" at the bottom. Text not added is there again on the next new note, until the app quits or the phone is erased; its time is not kept.
 - VoiceOver: "Log", hint "Choose what to log". Tiles read "Bottle", "Diaper", and so on.
+
+### 6.1 Edit an entry (#882)
+
+Same drawer and controls as logging. Titles: Edit bottle, Edit diaper, Edit feed, Edit pump, Edit measurement, Edit note. No X.
+
+- **Closing saves:** Done, swipe down, tap outside, VoiceOver escape. One write, "Changes saved" with Undo for 8 s. Unchanged, or only mL ↔ fl oz switched: no write, no message.
+- **Wrong value:** reason under its control. Closing saves nothing and says "Change not saved." plus the reason. Done stays on.
+- **Bottom:** Done like the Log button. 8 below it Delete, same size, neutral fill, `destructiveText`. Delete drops unsaved changes, removes at once, offers "Undo removal".
+- **Times:** date control of [Earlier date](growth-entry-addendum.md#d-earlier-date-1112-16), any day. Untouched times keep their seconds.
+- **Feed:** STARTED, SIDE, "Still running" / "Ended", ENDED. "Ended" first picks now, or the recorded end.
+- **Pump:** amount, DURATION, ENDED. Moving the end keeps the duration. − at 1 min → "Not set". A stored duration over 90 min stays; + stops there.
+- Kind can't be changed: delete and log again.
+- **Identifiers:** `entryDone`, `entryDelete`, `entryUndo`, `entryAmount`, `noteText`, `diaperKind.<value>`, `nursingSide.<value>`, `startedStepper`, `endedStepper`.
 
 ## 7. Data each action writes
 
@@ -329,7 +342,7 @@ All saves go through `QuickLogStore.save(_:at:)` / `save(_ event:)`. No new `Car
 | Stop ring | `.nursingStop(startID:)` | release − Δ |
 | Banner Undo (new entry) | `.correction(entryID: id, replacement: nil)`; open starts per D18 | now |
 | Banner Undo (stop) | `.stopUndone(stopID:)` (existing) | now |
-| Banner Edit | `.correction(entryID:, replacement:)` from `EntryEditor` | now |
+| Banner Edit | `.correction(entryID:, replacement:)` from `EntryEditSession` | now |
 
 - Pump ring amounts are `Volume(value, unit)` in the selected `bottleVolumeUnit`.
 - Δ is whole minutes. `CareEvent` keeps its own date rounding.

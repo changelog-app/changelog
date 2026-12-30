@@ -32,9 +32,11 @@ extension QuickLogStore {
     return Timeline(events: history + [event]).entries.first { $0.id == id }
   }
 
+  /// `takingBack`: the edit this correction reverses. A nursing correction that has seen it can't bring a replaced
+  /// split back, so it leaves that one out. Its later time still makes it win.
   func correct(
     _ id: UUID, replacement: Entry?, expecting value: Entry? = nil, eventID: UUID = UUID(),
-    replacingNursingSplit: Bool = false, offersUndo: Bool = false
+    replacingNursingSplit: Bool = false, offersUndo: Bool = false, takingBack edit: UUID? = nil
   ) async -> Bool {
     guard phase == .ready, !failures.contains(where: { $0.id == eventID }),
       value != nil
@@ -48,17 +50,23 @@ extension QuickLogStore {
       guard let original = value ?? entries.first(where: { $0.id == id })?.value else {
         return false
       }
-      removalSequence += 1
-      pendingRemovals[eventID] = .init(
-        entry: TimelineEntry(id: id, value: original), sequence: removalSequence)
-      removalScopes[eventID] = removalScope
+      prepareUndo(of: eventID, on: TimelineEntry(id: id, value: original), edited: replacement)
     }
     expectedEntries[eventID] = value
-    let observed = correctionObservations(
+    var observed = correctionObservations(
       for: id, replacement: replacement, replacingNursingSplit: replacingNursingSplit)
+    if case .nursing = replacement { observed.removeAll { $0 == edit } }
     return await save(
       CareEvent(
         id: eventID, kind: .correction(entryID: id, replacement: replacement, observed: observed)))
+  }
+
+  private func prepareUndo(of eventID: UUID, on entry: TimelineEntry, edited: Entry?) {
+    removalSequence += 1
+    pendingRemovals[eventID] = .init(
+      entry: entry, edited: edited, seen: Set(Timeline.observedIDs(for: entry.id, in: events)),
+      sequence: removalSequence)
+    removalScopes[eventID] = removalScope
   }
 
   /// Saves only another amount, with Undo. An unchanged one writes nothing.
@@ -74,5 +82,71 @@ extension QuickLogStore {
     guard canChangeAmount(entry), let amount = entry.value.recordedAmount else { return nil }
     let next = AmountStep.from(amount, in: unit, steps: steps).volume
     return next == amount ? nil : next
+  }
+}
+
+/// The edit drawer.
+extension QuickLogStore {
+  /// Why this draft can't be saved, and where to correct it. Nil without a change.
+  func issue(in draft: EntryDraft) -> EntryDraft.Issue? {
+    if let issue = draft.issue { return issue }
+    let now = Date()
+    guard draft.isChanged,
+      let error = CorrectionValidator.validate(
+        entryID: draft.original.id, replacement: draft.replacement, timeline: timeline, now: now,
+        replacingNursingSplit: draft.replacesNursingSplit)
+    else { return nil }
+    return .init(place: draft.place(of: error, now: now), reason: Self.message(for: error))
+  }
+
+  /// Saves the draft as one change, with Undo. Nothing changed: nothing is written. Needs a store that isn't busy.
+  func save(_ draft: EntryDraft, addingAmountTo stopID: UUID?) async {
+    let entry = draft.original
+    // Another phone's change wins, whatever this draft holds: the journal refuses it with the usual message.
+    let isCurrent = entries.first { $0.id == entry.id }?.value == entry.value
+    if let reason = draft.issue?.reason ?? (isCurrent ? issue(in: draft)?.reason : nil) {
+      refuse(reason)
+      return
+    }
+    guard draft.isChanged else { return }
+    let replacement = draft.replacement
+    // Its own event: a partner's new time from the same moment stays.
+    if isCurrent, let stopID, let amount = entry.value.amountAdded(by: replacement) {
+      let event = CareEvent(kind: .pumpAmount(stopID: stopID, amount: amount), by: localAuthor)
+      prepareUndo(of: event.id, on: entry, edited: replacement)
+      if phase == .ready { _ = await save(event) } else { keepForRetry(event) }
+    } else {
+      await change(entry, to: replacement, replacingNursingSplit: draft.replacesNursingSplit)
+    }
+  }
+
+  /// Nil removes the entry. A journal that can't be read keeps the change for Retry, which offers Undo as well.
+  func change(
+    _ entry: TimelineEntry, to replacement: Entry?, replacingNursingSplit: Bool = false
+  ) async {
+    guard phase == .unavailable else {
+      _ = await correct(
+        entry.id, replacement: replacement, expecting: entry.value,
+        replacingNursingSplit: replacingNursingSplit, offersUndo: true)
+      return
+    }
+    let observed = correctionObservations(
+      for: entry.id, replacement: replacement, replacingNursingSplit: replacingNursingSplit)
+    let event = CareEvent(
+      kind: .correction(entryID: entry.id, replacement: replacement, observed: observed),
+      by: localAuthor)
+    prepareUndo(of: event.id, on: entry, edited: replacement)
+    expectedEntries[event.id] = entry.value
+    keepForRetry(event)
+  }
+}
+
+extension Entry {
+  /// Set if the edit only adds the amount an old pump was saved without.
+  fileprivate func amountAdded(by edit: Entry) -> Volume? {
+    guard case .pump(let end, nil, let duration) = self,
+      case .pump(end, let amount?, duration) = edit
+    else { return nil }
+    return amount
   }
 }

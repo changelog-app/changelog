@@ -166,17 +166,18 @@ At process start, remove only expired confirmations so consecutive taps can accu
 
 ## Timeline corrections
 Append corrections against the original entry ID (start ID for timed sessions).
-Edits carry a replacement. Delete hides the entry; Undo appends its prior
+Edits carry a replacement. Delete hides the entry; Undo of a delete or an edit appends its prior
 value. Replay corrections before computing the timeline or summary.
 Delete wins over concurrent or later edits; only that Undo restores it
 ([recorded choice A on #279](https://github.com/changelog-app/changelog/issues/279#issuecomment-7751070179)).
 Earlier builds cannot read journals containing corrections.
 
 [Recorded choice B](https://github.com/changelog-app/changelog/issues/231#issuecomment-7732024307):
-retain deleted payloads in the journal and device backups for now. The editor's
-"Delete entry" tells caregivers this before deletion. Quick deletes on a Timeline
-row (swipe, long swipe, VoiceOver Delete) may skip it
-([owner choice A on #770](https://github.com/changelog-app/changelog/issues/770), amends choice B).
+retain deleted payloads in the journal and device backups for now. No delete tells caregivers this first: quick deletes on a Timeline
+row (swipe, long swipe, VoiceOver Delete)
+([owner choice A on #770](https://github.com/changelog-app/changelog/issues/770), amends choice B), nor Delete in the
+edit drawer: at once, with Undo
+([owner on #882](https://github.com/changelog-app/changelog/issues/882), 2026-12-29, replaces that part of #770 choice A).
 Follow-up: design a purge for deleted
 data, including what happens to existing backups.
 

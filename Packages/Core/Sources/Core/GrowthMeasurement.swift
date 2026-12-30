@@ -93,7 +93,8 @@ public struct GrowthMeasurement: Codable, Equatable, Sendable {
 }
 
 extension Entry {
-  var canonicalizingGrowth: Self {
+  /// A correction can't store pounds or inches: the same measurement in grams and centimeters.
+  public var canonicalizingGrowth: Self {
     guard case .growth(let date, let measurement) = self else { return self }
     return .growth(date: date, measurement: measurement.canonicalized)
   }
