@@ -71,7 +71,7 @@ extension CaregiverFlow {
   }
 
   /// - Returns: False if the question shows now. A choice made earlier already has its answer,
-  /// asked again only if this phone's details changed since.
+  /// asked again only if this phone's details or the log's changed since.
   func settleDetails(
     _ choice: JoinChoice, _ answer: BirthDetailsAnswer?, _ record: CaregiverMembershipRecord,
     _ scope: Scope
@@ -86,8 +86,17 @@ extension CaregiverFlow {
 
   func answerHolds(_ record: CaregiverMembershipRecord, _ scope: Scope) async throws -> Bool {
     guard SyncPolicy.realDataEnabled else { return true }
-    let holds = try await selectedJournal().birthDetailsAnswerHolds(
-      joinID: record.joinID, scope: binding(scope, record).scope)
+    let journal = try selectedJournal()
+    let syncScope = binding(scope, record).scope
+    let holdsHere = try await journal.birthDetailsAnswerHolds(
+      joinID: record.joinID, scope: syncScope)
+    let open = try await journal.hasOpenBirthDetailsAnswer(joinID: record.joinID, scope: syncScope)
+    try check(scope)
+    guard holdsHere, open else { return holdsHere }
+    let row = try await scope.client.birthDetails(logID: record.logID)
+    try check(scope)
+    let holds = try await journal.birthDetailsAnswerHolds(
+      joinID: record.joinID, scope: syncScope, seeing: row)
     try check(scope)
     return holds
   }

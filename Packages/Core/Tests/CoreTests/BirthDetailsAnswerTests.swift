@@ -38,6 +38,32 @@
       }
     }
 
+    /// Signed out before joining had finished, so no receipt says that it began.
+    @Test(arguments: [true, false])
+    func signOutEndsAnOpenAnswer(signsOut: Bool) async throws {
+      let (birth, store, logID) = (BirthDate(text: "2025-11-06")!, RealStore(), UUID())
+      try await SyncPolicy.$realDataOverride.withValue(true) {
+        try await withJournalFile { url in
+          let journal = Journal(url: url)
+          let (join, scope) = (UUID(), SyncScope(accountID: UUID(), logID: logID, practice: false))
+          try await journal.changeBirthDetails(.birthDate(birth))
+          #expect(
+            try await journal.includeBirthDetails(
+              BirthDetailValues(birthDate: birth), seeing: BirthDetailsRow(), joinID: join,
+              scope: scope))
+          try await journal.stopSharing(except: signsOut ? nil : scope.accountID)
+          try await journal.finishJoin(
+            logID: logID, joinID: join, choice: .add, summary: journal.joinSummary(), lines: [],
+            scope: scope)
+          try await SyncSession.live(
+            journal: journal, transport: store, scope: scope, caregiverID: join
+          ).synchronize()
+          #expect(await store.detailRequests.isEmpty == signsOut)
+          #expect(try await journal.ownBirthDetails().values.birthDate == birth)
+        }
+      }
+    }
+
     enum Change: CaseIterable { case edited, removed }
 
     /// The log has the included value, the phone doesn't know yet, and the user changes it.

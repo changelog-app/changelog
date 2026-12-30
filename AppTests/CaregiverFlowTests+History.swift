@@ -243,6 +243,7 @@
     var beforeFetch: @MainActor () async throws -> Void = {}
     var afterCreate: @MainActor () async throws -> Void = {}
     var failRoster = false
+    var failDetails = false
     var calledLeave = false
     var beforeExit: () throws -> Void = {}
     var afterExit: @MainActor () async throws -> Void = {}
@@ -256,7 +257,8 @@
     }
 
     func birthDetails(logID: UUID) async throws -> BirthDetailsRow {
-      try await base.birthDetails(logID: logID)
+      if failDetails { throw MembershipError.unavailable }
+      return try await base.birthDetails(logID: logID)
     }
 
     func fetchLines(logID: UUID) async throws -> [String] {

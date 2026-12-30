@@ -94,11 +94,22 @@ extension Journal {
     try update { $0.skip(in: .init(scope, joinID)) }
   }
 
-  /// False if this phone's own details changed after "include" and joining hasn't finished.
-  public func birthDetailsAnswerHolds(joinID: UUID, scope: SyncScope) throws -> Bool {
+  /// An "include" while joining hasn't finished.
+  public func hasOpenBirthDetailsAnswer(joinID: UUID, scope: SyncScope) throws -> Bool {
+    try requireScope(scope)
+    return try !hasJoined(joinID, scope)
+      && storedBirthDetails().waiting(in: .init(scope, joinID)) != nil
+  }
+
+  /// False if this phone's own details or the log's row changed after "include" and joining hasn't
+  /// finished.
+  /// - Parameter row: The log's row as it is now. Nil: only this phone's details count.
+  public func birthDetailsAnswerHolds(
+    joinID: UUID, scope: SyncScope, seeing row: BirthDetailsRow? = nil
+  ) throws -> Bool {
     try requireScope(scope)
     return try hasJoined(joinID, scope)
-      || storedBirthDetails().answerHolds(in: .init(scope, joinID))
+      || storedBirthDetails().answerHolds(in: .init(scope, joinID), seeing: row)
   }
 
   private func hasJoined(_ joinID: UUID, _ scope: SyncScope) throws -> Bool {
@@ -124,6 +135,18 @@ extension Journal {
     _ row: BirthDetailsRow, sent: WaitingBirthDetails? = nil, scope: SyncScope, author: UUID
   ) throws {
     try update { $0.receive(row, to: sent, in: .init(scope, author)) }
+  }
+
+  /// An "include" ends with the stretch it was given for, also if joining never got to a receipt.
+  func dropOpenBirthDetailsAnswer(where stops: (JoinReceipt) -> Bool) throws {
+    guard let enrollment = try storedBirthDetails().shared?.enrollment,
+      try !joinReceipts().contains(where: { $0.receipt.enrollmentID == enrollment.id }),
+      stops(
+        JoinReceipt(
+          logID: enrollment.logID, choice: .add, summary: nil, completed: false,
+          accountID: enrollment.accountID, enrollmentID: enrollment.id))
+    else { return }
+    try update { $0.skip(in: enrollment) }
   }
 
   /// Call before the receipt goes.

@@ -261,7 +261,7 @@ What each side keeps, per field:
 |---|---|---|
 | Phone, `own` | Last change made while sharing nothing | User changes it, or sharing stops |
 | Phone, `row` | Log's last answer | Newer answer |
-| Phone, `waiting` | One change not decided yet: ID, value or removed, `(wall, counter)`, `seen`, `agreed` | Log answered to this very change, a newer change here replaced it, or sharing stops. Before joining also: answer changed to no |
+| Phone, `waiting` | One change not decided yet: ID, value or removed, `(wall, counter)`, `seen`, `agreed` | Log answered to this very change, a newer change here replaced it, or sharing stops. From “include” also: answer changed to no or sign-out before joining, or the phone read another `revision` than `agreed` |
 | Server, row | Last change taken, `revision` | Newer change taken |
 | Server, `decided` | ID of every change decided about, plus all in its `seen` | Log deleted |
 
@@ -273,9 +273,12 @@ What each side keeps, per field:
   over value, later `(wall, counter, id)` wins of two values, first of two removals stays. Server caps `wall` at its own clock.
 - Create and Add ask first, only if this phone has a value and the log has none. “Include” makes waiting changes
   for exactly the shown values, with `agreed` = the log's revision at the question. Values or row changed before the
-  answer → asked again. Nothing leaves before joining has finished. A retry and `finishJoin` compare the values with
-  `own`: changed → nothing sent, asked again; both removed → answer dropped. Other revision on the server → not taken, the log's details show. A later change in Settings carries no `agreed`:
-  the drawer says that everyone sees it. Archive, resume and a silent return send nothing.
+  answer → asked again. Nothing leaves before joining has finished. A retry and the step before `finishJoin` read the
+  row again and compare both: changed → nothing sent, asked again; both values removed → answer dropped. `finishJoin`
+  itself refuses changed values. After joining, every pass reads before it sends: other revision → the included values
+  stay here, the log's details show. Changed between that read and the request → the server doesn't take them. A later
+  change in Settings carries no `agreed`: the drawer says that everyone sees it. Archive, resume and a silent return
+  send nothing.
 - Skipped or not asked: this phone's own values stay here, hidden while it shares. They come back when
   sharing stops, unless the log ever had details.
 - Changes wait in `birth-details.json`, bound to account, log and enrollment, and go out at the end of a sync pass,
@@ -284,7 +287,8 @@ What each side keeps, per field:
 - Sharing stops (sign-out, Leave, End, removal): what Settings showed, removals too, replaces this phone's own. A change
   still waiting then stays on this phone. Erase removes both.
 - Same rules in `put_birth_details` and, for tests and QA, `BirthDetailsServer`. `BirthDetailsSequenceTests` plays every
-  short and many long sequences of two phones against the latter: lost, late and repeated messages, relaunch, fast clock.
+  short and many long sequences of two phones against the latter: lost, late and repeated messages, relaunch, fast clock,
+  leaving and joining again. It judges what is sent, taken, shown and kept in the file.
 
 ## 4. Attribution
 

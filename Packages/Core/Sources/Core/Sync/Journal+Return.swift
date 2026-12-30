@@ -48,6 +48,7 @@ extension Journal {
   }
 
   func stopSharing(where stops: (JoinReceipt) -> Bool) throws {
+    try dropOpenBirthDetailsAnswer(where: stops)
     let receipts = try joinReceipts().filter { stops($0.receipt) }
     guard !receipts.isEmpty else { return }
     // An unreadable journal counts as all new: that asks again instead of uploading unasked.

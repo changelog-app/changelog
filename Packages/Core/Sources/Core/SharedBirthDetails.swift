@@ -15,6 +15,10 @@ public struct WaitingDetail<Value: Codable & Equatable & Sendable>: Codable, Equ
     self.agreedRevision = agreedRevision
   }
 
+  fileprivate func holds(for row: BirthDetailsRow) -> Bool {
+    agreedRevision.map { $0 == row.revision } ?? true
+  }
+
   fileprivate init?(
     _ change: BirthDetail<Value>?, after waiting: Self?, or stored: BirthDetail<Value>?,
     agreedRevision: Int64?
@@ -77,6 +81,9 @@ struct SharedBirthDetails: Codable, Equatable, Sendable {
   /// - Parameter sent: The changes this answers. A change made meanwhile keeps waiting.
   mutating func receive(_ answer: BirthDetailsRow, to sent: WaitingBirthDetails?) {
     if answer.revision >= row.revision { row = answer }
+    // A yes covers one row. With another one the log has these values by now, or keeps its own.
+    if waiting.birthDate?.holds(for: row) == false { waiting.birthDate = nil }
+    if waiting.sex?.holds(for: row) == false { waiting.sex = nil }
     guard let sent else { return }
     if waiting.birthDate?.change.id == sent.birthDate?.change.id { waiting.birthDate = nil }
     if waiting.sex?.change.id == sent.sex?.change.id { waiting.sex = nil }
@@ -138,9 +145,13 @@ struct StoredBirthDetails: Codable, Equatable, Sendable {
     return true
   }
 
-  /// Before joining has finished: no yes, or one about the values saved here now.
-  func answerHolds(in enrollment: BirthDetailsEnrollment) -> Bool {
-    waiting(in: enrollment) == nil || shown(in: enrollment).values == own.values
+  /// Before joining has finished: no yes, or one about the values saved here now and, if given, the
+  /// log's row as it is now.
+  func answerHolds(
+    in enrollment: BirthDetailsEnrollment, seeing row: BirthDetailsRow? = nil
+  ) -> Bool {
+    guard let shared = shared(in: enrollment), !shared.waiting.isEmpty else { return true }
+    return shared.details.values == own.values && row.map { $0 == shared.row } != false
   }
 
   /// Before joining has finished: no yes, or not any more.

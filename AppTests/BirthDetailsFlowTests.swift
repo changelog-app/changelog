@@ -203,6 +203,22 @@
       }
     }
 
+    /// Someone else sets a detail after the yes, while this phone loads the log.
+    @Test func detailsInTheLogWhileItLoadsAskAgain() async throws {
+      try await real { setup in
+        let flow = try await setup.join()
+        await flow.choose(.add)
+        setup.client.beforeFetch = { setup.seedDetails(BirthDetailValues(sex: .male)) }
+        await flow.answerDetails(including: true)
+        let question = try #require(flow.detailsQuestion)
+        #expect(question.changed && question.log.sex == .male && flow.liveMembership == nil)
+        setup.client.beforeFetch = {}
+        await flow.answerDetails(including: false)
+        #expect(flow.liveMembership != nil)
+        #expect(try await logDetails(flow) == BirthDetailValues())
+      }
+    }
+
     @Test func removingBothBeforeARetrySendsNothing() async throws {
       try await real { setup in
         let flow = try await setup.join()
@@ -212,6 +228,7 @@
         setup.client.beforeFetch = {}
         try await setup.real.changeBirthDetails(.birthDate(nil))
         try await setup.real.changeBirthDetails(.sex(nil))
+        setup.client.failDetails = true
         await flow.choose(.add)
         #expect(flow.detailsQuestion == nil && flow.liveMembership != nil)
         #expect(try await logDetails(flow) == BirthDetailValues())

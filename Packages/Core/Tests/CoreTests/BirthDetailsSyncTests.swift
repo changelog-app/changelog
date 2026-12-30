@@ -160,6 +160,7 @@
           await store.setDetails(row(theirs))
           for _ in 0..<2 { try await live.synchronize() }
           #expect(await detailsOnServer == theirs)
+          #expect(await store.detailRequests.isEmpty, "Sent after the yes had expired")
           #expect(try await journal.birthDetails().details.values == theirs)
         }
       }
