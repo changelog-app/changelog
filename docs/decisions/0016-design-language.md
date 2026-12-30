@@ -23,7 +23,7 @@ scaled up).
   Dark iPhones stay dark. This ends the temporary Night setting under
   [#566 choice A](https://github.com/changelog-app/changelog/issues/566#issuecomment-7953007503).
   Retire #263's amber tabs and still digits at night.
-  Reduce Motion still stops digit animation.
+  Reduce Motion still stops digit animation (superseded by #906 below).
 - App icon: `AppIcon` single-size 1024 set with default (RGB, no alpha),
   dark and tinted appearances. Sources: `docs/design/icon/` (SVG, layers,
   board).
@@ -53,3 +53,7 @@ Owner decision, 2026-12-28 ([#798 approval](https://github.com/changelog-app/cha
 one main screen, Today, replaces the Today and Timeline tabs. Summary, log buttons, day lines
 and entries share one list. At AX sizes failures come first, then log buttons, then bands.
 See the [main screen addendum](../design/main-screen-addendum.md).
+
+Factory decision, 2026-12-30 ([#906 approved plan](https://github.com/changelog-app/changelog/issues/906)):
+running-feed digits change without rolling, for everyone. In the simulator, rolling only the changed
+digit took 17 to 21 % of a core, no rolling about 0 %; the limit is 5 %. See Pebble spec §§11 and 12.
