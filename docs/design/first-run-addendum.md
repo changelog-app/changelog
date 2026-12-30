@@ -1,18 +1,18 @@
 # Pebble addendum: first run
 
-**Approved design: pending owner choice.** Draft, round 4 for
-[#885](https://github.com/changelog-app/changelog/issues/885#issuecomment-8205144129).
+**Approved design: seven pages, round 4, variant 1.**
+[Owner approval on #885](https://github.com/changelog-app/changelog/issues/885#issuecomment-8206344585).
 Apple only. Bring back a shared log on a new phone.
 
 ## A. What should the first minute feel like?
 
-**Recommend one seven-page flow.** Start a new log spans the width above Join and Bring.
+“Start a new log” spans the width above Join and Bring.
 Both measurement questions fit on one page. Continue stays on the right.
 
 | Start | Light | Dark |
 |---|---|---|
-| Welcome: bottle lit, diaper lit, rest, Reduce Motion | [Light](mockups/first-run/r4/welcome-light.png) | [Dark](mockups/first-run/r4/welcome-dark.png) |
-| Practice through Open Today | [Light](mockups/first-run/r4/story-light.png) | [Dark](mockups/first-run/r4/story-dark.png) |
+| Welcome: bottle lit, diaper lit, rest, Reduce Motion | <img src="mockups/first-run/welcome-light.png" width="300" alt="Four lighthouse states in light mode"> | <img src="mockups/first-run/welcome-dark.png" width="300" alt="Four lighthouse states in dark mode"> |
+| Practice through Open Today | <img src="mockups/first-run/story-light.png" width="300" alt="Practice, timeline, widgets and setup in light mode"> | <img src="mockups/first-run/story-dark.png" width="300" alt="Practice, timeline, widgets and setup in dark mode"> |
 
 Read across, then down on the second board:
 
@@ -34,7 +34,7 @@ Never extrapolate another feed. The widget shows an upcoming estimate.
 
 ## B. When does it run?
 
-**Recommend a local checkpoint.** Show Welcome before Today only on a fresh phone without a log.
+Save progress on this phone. Show Welcome before Today only on a fresh phone without a log.
 An existing log, even empty, skips introduction on update. Finishing counts even without a first entry.
 Erasing everything on this iPhone clears the checkpoint. Signing out doesn't.
 
@@ -45,7 +45,7 @@ Keep sensitive fields out of progress state.
 
 ## C. Welcome and recovery
 
-**Recommend one warm shimmer.** Use round 2’s lighthouse alone. No icon tile, waves or separate symbols.
+Show the lighthouse alone. No icon tile, waves or separate symbols.
 Follow the [transparent artwork](icon/svg/daymark-dark-transparent.svg) and [hidden shape](icon/board.png).
 Use a thin amber stroke (about 1.6 pt at 336 pt). A soft highlight follows each contour once:
 
@@ -56,7 +56,7 @@ Use a thin amber stroke (about 1.6 pt at 336 pt). A soft highlight follows each 
 
 Never delay interaction. Stop on leaving Welcome.
 
-**Recommend two equal-width, 48 pt actions.** Use Apple’s native button above “Continue without account”.
+Use two equal-width, 48 pt actions. Place Apple’s native button above “Continue without account”.
 Keep the reason beside them. Let the stack grow for a future provider. No empty slot.
 Cancel returns to idle. Failure keeps both actions. After sign-in, Back to Welcome shows signed-in status and Continue.
 Never repeat sign-in just to advance.
@@ -73,7 +73,7 @@ Never promise recovery for a local-only log.
 
 ## D. Moving through the introduction
 
-**Recommend one thumb-reachable action per page.** Full screen, real status bar, no tabs.
+Use the full screen with the system status bar and no tabs.
 Use [flat bands](flat-addendum.md) and [Pebble §§6–11, 14](pebble-spec.md).
 Back returns one page before commitment. Put all three pills in one row, equal height, above the safe area.
 Continue gets the widest, filled pill. Back and Skip use quieter fills. Follow visual order for VoiceOver.
@@ -108,7 +108,7 @@ Never offer to start over or undo a completed operation. Open Today with its rea
 
 ### How does the demonstration become practice?
 
-**Recommend one silent pass.** A touch marker presses Bottle for 0.35 s, slides to 120 mL and lifts.
+Play once without sound. A touch marker presses Bottle for 0.35 s, slides to 120 mL and lifts.
 Show the amount, then rest on Bottle. Animation never advances the page.
 Reduce Motion starts with the still ring and instructions. No moving marker.
 
@@ -121,14 +121,14 @@ No journal, Practice mode switch, timer, permission, sync or widget change. Cont
 
 ## E. What to ask
 
-**Recommend units first.** Preset bottle volume and growth independently from iPhone region.
+Ask about units first. Preset bottle volume and growth independently from iPhone region.
 Show “120 mL” beside “4 fl oz” above “5 kg, 60 cm” beside “11 lb, 24 in” on the same page.
 These are examples, not exact conversions or entries. Tap to change either selection independently.
 Use a light fill and outline on each selected choice. Explain the iPhone region once below both pairs.
 Announce the selected value. Keep the regional explanation accurate after changes. No other preferences or name.
 Birth date and sex start unset. Either can stay unset. Allow clearing each.
 
-Proposed sentence: “Changelog uses birth date and sex to show growth percentiles in Trends.”
+Explain the optional fields: “Changelog uses birth date and sex to show growth percentiles in Trends.”
 Use [#884’s final wording](https://github.com/changelog-app/changelog/issues/884#issuecomment-8203638266) once approved.
 No percentile or judgment here. Omit fields already supplied by a joined or restored log.
 Never overwrite them on Skip. For shared logs, disclose server storage and visibility to everyone in the log.
@@ -136,7 +136,7 @@ Use #884’s explicit confirmation naming the values before sending. Declining l
 
 ## F. Replay and access
 
-**Recommend Settings, About, Show introduction again.** Show Welcome with Continue instead of account actions,
+In Settings under About, add “Show introduction again”. Show Welcome with Continue instead of account actions,
 then practice, Today and widgets. Use four segments. Done or Skip returns to the row.
 No recovery lookup, setup, writes or checkpoint changes.
 
@@ -152,3 +152,9 @@ Hide individual segments and the animated marker. Describe each example once:
 Hide decorative pixels. Read selected units in full. Announce recovery progress and result once each.
 Offer “Try a tap” and “Try a hold” as buttons with the same outcomes for VoiceOver, Switch Control and large text.
 Verify the short-phone path with VoiceOver and Reduce Motion, including Back after joining and focus after replay.
+
+## Rejected
+
+- [Round 1](https://github.com/changelog-app/changelog/issues/885#issuecomment-8204156833): No single direction combined a quiet welcome, a visual tour and hands-on practice.
+- [Round 2](https://github.com/changelog-app/changelog/issues/885#issuecomment-8204739594): Separate symbols obscured the shapes inside the lighthouse. Growth distracted from practice.
+- [Round 3](https://github.com/changelog-app/changelog/issues/885#issuecomment-8205144129): Separate unit pages added a tap. Quick log alone left space for another widget.

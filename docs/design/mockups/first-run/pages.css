@@ -1,24 +1,24 @@
 .light {
   --real: url(baseline/quick-log-light-idle.png);
-  --apple: url(../../baseline/account-light-signin.png);
-  --keys: url(../../baseline/quick-log-light-idle.png);
-  --hold: url(../../baseline/radial-bottle-history-light.png);
-  --times: url(../../baseline/widget-face-medium-idle-light.png);
-  --quick: url(../../baseline/widget-quick-log-small-idle-light.png);
-  --small: url(../../baseline/widget-face-small-idle-light.png);
-  --locks: url(../../baseline/widget-face-lock-rows-light.png);
-  --events: url(../../baseline/timeline-light-practice.png);
+  --apple: url(../baseline/account-light-signin.png);
+  --keys: url(../baseline/quick-log-light-idle.png);
+  --hold: url(../baseline/radial-bottle-history-light.png);
+  --times: url(../baseline/widget-face-medium-idle-light.png);
+  --quick: url(../baseline/widget-quick-log-small-idle-light.png);
+  --small: url(../baseline/widget-face-small-idle-light.png);
+  --locks: url(../baseline/widget-face-lock-rows-light.png);
+  --events: url(../baseline/timeline-light-practice.png);
 }
 .dark {
   --real: url(baseline/quick-log-dark-idle.png);
-  --apple: url(../../baseline/account-dark-signin.png);
-  --keys: url(../../baseline/quick-log-dark-idle.png);
-  --hold: url(../../baseline/radial-bottle-history-dark.png);
-  --times: url(../../baseline/widget-face-medium-idle-dark.png);
-  --quick: url(../../baseline/widget-quick-log-small-idle-dark.png);
-  --small: url(../../baseline/widget-face-small-idle-dark.png);
-  --locks: url(../../baseline/widget-face-lock-rows-dark.png);
-  --events: url(../../baseline/timeline-dark-practice.png);
+  --apple: url(../baseline/account-dark-signin.png);
+  --keys: url(../baseline/quick-log-dark-idle.png);
+  --hold: url(../baseline/radial-bottle-history-dark.png);
+  --times: url(../baseline/widget-face-medium-idle-dark.png);
+  --quick: url(../baseline/widget-quick-log-small-idle-dark.png);
+  --small: url(../baseline/widget-face-small-idle-dark.png);
+  --locks: url(../baseline/widget-face-lock-rows-dark.png);
+  --events: url(../baseline/timeline-dark-practice.png);
 }
 * { box-sizing: border-box }
 body { width: 402px; height: 874px; overflow: hidden; text-align: center; font: 500 18px/1.32 var(--font-rounded) }
@@ -46,7 +46,7 @@ footer b { flex: 2; font-weight: 600; background: var(--stop-fill); color: var(-
 .welcome footer span { display: block; font-weight: 600; margin-top: 12px; padding: 12px }
 .beacon {
   display: block; width: 336px; height: 336px; margin: 0 auto 18px;
-  background: url(../../../icon/svg/daymark-dark-transparent.svg) center / contain no-repeat;
+  background: url(../../icon/svg/daymark-dark-transparent.svg) center / contain no-repeat;
   stroke-linejoin: round; stroke-linecap: round; stroke-width: 5; fill: none;
 }
 .beacon path { stroke: #ffbd61; opacity: .15 }
