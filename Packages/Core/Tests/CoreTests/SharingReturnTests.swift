@@ -290,7 +290,7 @@ struct SignInReturnTests {
       let removed = CareEvent(kind: .diaper(.dirty))
       let removal = CareEvent(kind: .correction(entryID: removed.id, replacement: nil))
       // The shared one came from a backup of the old phone.
-      try await journal.merge([line(shared)])
+      #expect(try await journal.merge([line(shared)]).appended == 1)
       for event in [own, removed, removal] { try await journal.append(event) }
       let summary = try await comeBack(journal)
       #expect(summary.count == 1 && summary.missing == [own.id])
@@ -348,7 +348,7 @@ struct SignInReturnTests {
   @Test func codeAfterAnUnfinishedReturnAsksAboutEverything() async throws {
     try await withJournalFile { url in
       let journal = Journal(url: url)
-      try await journal.merge([line(shared)])
+      #expect(try await journal.merge([line(shared)]).appended == 1)
       try await journal.append(CareEvent(kind: .bottle(amount: nil)))
       #expect(try await comeBack(journal).count == 1)
       #expect(try await journal.returnToLog(joinID: mine, scope: scope) == .first)
