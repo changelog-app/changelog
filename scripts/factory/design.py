@@ -5,7 +5,8 @@ the `designer` model. Each round the designer pushes `docs/design/mockups/<topic
 its docs PR; round 1 has 3 variants. Session over → this job posts the round on the idea (no mention) and dispatches
 the factory judge (build-critic workflow, design mode; owner 2026-12-22). Verified pick → receipt, finalize request.
 Owner-only call (new visual direction, reversal) → one ask on the idea with `needs:decision`. No usable pick → the
-designer's `recommend` (coordinator 2026-12-24).
+designer's `recommend` (coordinator 2026-12-24). `design:owner` on the idea: no judge, no recommendation taken, every
+round is the owner's question (owner 2026-12-29).
 Owner comments on the idea always win: `approved 2` or owner-added `design:approved` → receipt, finalize; anything
 else → relay `@copilot` feedback on the PR, even over a factory pick while the PR is open. Admission holds the PR
 until the finalize request; merge closes the task, the idea unblocks, planner runs.
@@ -34,6 +35,7 @@ from scripts.factory.watchdog import BOT_ID, COPILOT_ID, FIXES, api, run, write_
 
 NEEDED, ITERATING, APPROVED, TASK = "design:needed", "design:iterating", "design:approved", "factory:design"
 HOLD = {NEEDED, ITERATING}
+OWNER = "design:owner"  # The owner picks every round of this idea (owner 2026-12-29, from chat).
 STOPS = {"factory:halt", "factory:parked", "factory:rejected", "factory:blocked", "blocked", "shelved"}
 # Open design tasks at once; more `design:needed` ideas wait, oldest first.
 OPEN_MAX = 2
@@ -63,6 +65,7 @@ JUDGE_WAIT = timedelta(minutes=30)
 PICK = re.compile(r"Factory design pick \(v1\) ([a-f0-9]{40})\n+Pick: ([1-9])\n+Owner: (no|new direction|reversal)\n+"
                   r"Why: ([^\n]+)")
 OWNER_ASK = "<!-- factory-design-ask:v1:{}:{} -->"
+PROMISE = "The factory picks one against the approved design direction and posts its pick here. To choose yourself"
 # Approved direction the judge reads from main: Bands supersede Pebble and older addenda (flat addendum, #566).
 DIRECTION = "docs/design/flat-addendum.md"
 PNG_MAX = 8 << 20
@@ -186,10 +189,19 @@ def round_body(repo, n, k, pr, sha, found):
     count = len(found["variants"])
     parts += [f"Designer recommends variant {found['recommend'][0]}: {found['recommend'][1]}", ""]
     mine = "reply `approved`" if count == 1 else "reply `approved 2` with its number"
-    parts += [f"The factory picks one against the approved design direction and posts its pick here. To choose "
-              f"yourself, {mine}; to ask for changes, reply in your own words. Sources: #{pr}.", "",
+    parts += [f"{PROMISE}, {mine}; to ask for changes, reply in your own words. Sources: #{pr}.", "",
               f"<!-- factory-design-round:v1:{n}:{k}:{pr}:{sha}:{count} -->"]
     return "\n".join(parts)
+
+
+def question(body, n, k):
+    """A round's text as the owner's question (`design:owner`): variants in columns, light above dark."""
+    shown = re.findall(r"\*\*([1-9]\. .+)\*\*\n(<img .+)\n", body)
+    rows = [title.replace("|", "/") for title, _ in shown], ["---"] * len(shown), [i.replace("> <", "><br><") for _, i in shown]
+    table = "\n".join(f"| {' | '.join(row)} |" for row in rows)
+    start, end = body.index("**1. "), body.index("\nDesigner recommends ")
+    body = (body[:start] + table + "\n" + body[end:]).replace(PROMISE, "The factory picks nothing here. To choose")
+    return OWNER_ASK.format(n, k) + "\n" + body.replace(" is ready.", " needs your pick.", 1)
 
 
 def rounds(entries, n):
@@ -212,6 +224,11 @@ def approval(entries, n):
     """Latest approval receipt on idea n as (k, variant, source), else None."""
     found = receipts(entries, n)
     return found[-1][1:] if found else None
+
+
+def void(idea, done):
+    """A factory pick on an idea whose designs the owner picks doesn't count."""
+    return bool(done) and done[2][0] in "jd" and OWNER in labels(idea)
 
 
 def approved_mockups(repo, n):
@@ -371,7 +388,8 @@ def converse(repo, idea, task, pr, entries, actions):
     done = approval(entries, n)
     floor, sent = max(((int(m[1]), c["created_at"]) for c in comments(repo, pr["number"]) if is_owner(c.get("user") or {})
                        for m in re.finditer(rf"<!-- factory-design-feedback:v1:{n}:([1-9]\d*) -->", c["body"])), default=(0, ""))
-    current = done and done[0] == k and APPROVED in labels(idea) and receipts(entries, n)[-1][0] > floor
+    current = (done and done[0] == k and APPROVED in labels(idea) and receipts(entries, n)[-1][0] > floor
+               and not void(idea, done))
     if current and done[2][0] not in "jd":
         return final(repo, n, pr, done, actions)
     redraw = floor > round_comment["id"] and not marked((c for c in entries if bot(c) and c["id"] > floor), OWNER_ASK.format(n, k))
@@ -480,17 +498,24 @@ def judge(repo, idea, pr, entries, actions):
     """Factory pick for the newest round unless the owner spoke on it (owner 2026-12-22). Clean pick → receipt and
     finalize, no mention. Judge says new direction or reversal → one ask on the idea, `needs:decision`. A failed or
     late run, or a pick outside the round → the designer's recommendation (coordinator 2026-12-24: a failed pick is
-    not the owner's question); a missing or broken one → one ask."""
-    n = idea["number"]
+    not the owner's question); a missing or broken one → one ask. `design:owner` → his question, whatever was picked."""
+    n, his = idea["number"], OWNER in labels(idea)
     posted = rounds(entries, n)
     if not posted or APPROVED in labels(idea):
         return
     k, number, sha, count, round_comment = posted[-1]
-    if (number != pr["number"] or any(r[1] == k for r in receipts(entries, n)) or marked(entries, OWNER_ASK.format(n, k))
+    asked_him = marked(entries, OWNER_ASK.format(n, k))
+    if (number != pr["number"] or any(r[1] == k and not void(idea, r[1:]) for r in receipts(entries, n))
+            or asked_him and not his
             or any(is_owner(c.get("user") or {}) and c["id"] > round_comment["id"] for c in entries)):
         return
     if max(round_paths(repo, number)[1], default=0) > k:
         return  # A newer round waits to be posted; it gets its own judge.
+    if his:
+        set_labels(repo, n, labels(idea), add=[ASK])
+        if not asked_him:
+            post(repo, n, ROUND_MARK.sub("", question(round_comment["body"], n, k)).rstrip())
+        return
     pr_entries = comments(repo, number)
     asked = [c for c in pr_entries if bot(c) and immutable(c) and c["body"] == JUDGE.format(sha)]
     if not asked:
@@ -626,6 +651,8 @@ def publish(repo, idea, pr, entries, actions):
         if k <= max((r[0] for r in rounds(entries, n)), default=0):
             return
         body = round_body(repo, n, k, pr["number"], sha, manifest(raw, k, folder, present))
+        if OWNER in labels(idea):
+            body = question(body, n, k)
     except Invalid as error:
         if not marked(comments(repo, pr["number"]), f"<!-- factory-design-fix:v1:{pr['number']}:{sha} -->"):
             actions.append({"kind": "fix", "pr": pr["number"], "sha": sha, "code": str(error)})
@@ -634,7 +661,7 @@ def publish(repo, idea, pr, entries, actions):
     set_labels(repo, n, labels(idea), add=[ITERATING], drop=[NEEDED, APPROVED])
 
 
-COLORS = {NEEDED: "d4c5f9", ITERATING: "c5def5", APPROVED: "0e8a16", TASK: "5319e7"}
+COLORS = {NEEDED: "d4c5f9", ITERATING: "c5def5", APPROVED: "0e8a16", OWNER: "e11d21", TASK: "5319e7"}
 
 
 def ensure_labels(repo):
@@ -716,6 +743,8 @@ def gate(read, p):
         return "design_open"
     # The finalize request for the newest receipt: an owner override of a factory pick needs its own.
     done = approval(read(f"issues/{n}/comments?per_page=100", pages=True), n)
+    if void(idea, done):
+        return "design_open"  # He picks this one himself: `reconcile` asks him.
     final = done and "<!-- factory-design-final:v1:{}:{}:{}:{} -->".format(n, *done)
     if not final or not any(is_owner(c["user"]) and immutable(c) and final in c["body"] for c in entries):
         return "design_open"
@@ -751,7 +780,12 @@ def reconcile(repo, allowed, model):
             if TASK not in labels(pr):
                 write_json(f"repos/{repo}/issues/{pr['number']}/labels", "POST", {"labels": [TASK]})
             entries = comments(repo, n)
-            if not approval(entries, n) or APPROVED not in labels(idea):
+            done = approval(entries, n)
+            picked = next((c["created_at"] for c in entries if done and c["id"] == receipts(entries, n)[-1][0]), "")
+            if void(idea, done) and APPROVED in labels(idea) and not owner_approved_label(repo, n, picked):  # Labeled late.
+                set_labels(repo, n, labels(idea), add=[ITERATING, ASK], drop=[APPROVED])
+                idea = api(f"repos/{repo}/issues/{n}")
+            if not done or APPROVED not in labels(idea):
                 publish(repo, idea, pr, entries, actions)
                 entries = comments(repo, n)
                 idea = api(f"repos/{repo}/issues/{n}")
