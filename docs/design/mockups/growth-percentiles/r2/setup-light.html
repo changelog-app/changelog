@@ -1,8 +1,8 @@
 <!doctype html>
-<html class="dark" lang="en">
+<html class="light" lang="en">
 <meta charset="utf-8"><title>Growth details and sharing</title>
-<link rel="stylesheet" href="../pebble.css">
-<link rel="stylesheet" href="../chrome.css">
+<link rel="stylesheet" href="../../pebble.css">
+<link rel="stylesheet" href="../../chrome.css">
 <link rel="stylesheet" href="boards.css">
 <body><main class="setup">
 <section class="phone settings"><div class="real-full"></div>
@@ -37,12 +37,17 @@
   </div>
 </section>
 <section class="phone settings"><div class="real-full"></div>
-  <div class="panel"><h2>Growth percentiles</h2><div class="row link">Birth date<b>Aug 6, 2026</b></div></div><div class="dim"></div>
-  <div class="sheet"><div class="sheet-grabber"></div><div class="sheet-close"></div><div class="sheet-title">Sex</div>
+  <div class="panel" style="top:148px">
+    <h2>Growth percentiles</h2>
+    <div class="row link">Birth date<b>Aug 6, 2026</b></div>
+    <div class="row link">Sex<b>Female</b></div>
+  </div><div class="dim"></div>
+  <div class="sheet edit"><div class="sheet-grabber"></div><div class="sheet-title">Sex</div>
     <div class="sheet-body">
+      <p>Everyone in this log can see and change birth date and sex. The server stores both with the log.</p>
       <div class="row">Female</div><div class="row">Male<b>✓</b></div>
+      <div class="choice">Done</div>
       <div class="row action">Remove sex</div>
-      <div class="choice action">Save</div>
     </div>
   </div>
 </section>
@@ -92,21 +97,19 @@
     </div>
   </div>
 </section>
-<section class="phone"><div class="real-full"></div><div class="nav-title">Trends</div>
-  <div class="content" style="background:var(--background)">
-    <nav>Feeding<span>Diapers</span>Pumping<b>Growth</b></nav>
-    <header>‹ <b>Nov 2–8</b> › <span><b>Week</b>　Month　</span></header>
-    <div class="band"><strong>5.7 kg</strong><small>Latest weight · Nov 6</small></div>
-    <div class="picker"><b>Weight</b> Length <span>Head size</span></div>
-    <div class="plot">
-      <svg viewBox="0 0 288 128"><polyline points="20,104 144,64 185,24"/><circle cx="20" cy="104" r="5"/><circle cx="144" cy="64" r="5"/><circle cx="185" cy="24" r="5"/></svg>
-      <div class="axis">5.76<span>5.6</span>5.44</div>
+<section class="phone settings"><div class="real-full"></div>
+  <div class="panel" style="top:148px">
+    <h2>Growth percentiles</h2>
+    <div class="row link">Birth date<b>Aug 6, 2026</b></div>
+    <div class="row link">Sex<b>Female</b></div>
+  </div><div class="dim"></div>
+  <div class="sheet edit"><div class="sheet-grabber"></div><div class="sheet-title">Birth date</div>
+    <div class="sheet-body">
+      <p>Everyone in this log can see and change birth date and sex. The server stores both with the log.</p>
+      <div class="wheel">July　　6　　2025<b>August　　7　　2026</b>September　　8　　2027</div>
+      <div class="choice">Done</div>
+      <div class="row action">Remove birth date</div>
     </div>
-    <div class="dates">M<span>T</span>W<span>Th</span>F<span>Sa</span>Su</div>
-    <footer>Nov 2–8</footer>
-    <article><time>Nov 6</time><div>Weight 5.7 kg</div></article>
-    <article><time>Nov 5</time><div>Weight 5.6 kg</div></article>
-    <article><time>Nov 2</time><div>Weight 5.5 kg</div></article>
   </div>
 </section>
 </main></body></html>

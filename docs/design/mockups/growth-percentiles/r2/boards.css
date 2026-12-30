@@ -1,7 +1,6 @@
 * { box-sizing:border-box }
 body { width:402px; height:874px; overflow:hidden }
-main { width:804px; display:grid; grid-template-columns:repeat(2,402px); transform:scale(.5); transform-origin:top left; background:var(--separator) }
-.setup { width:1206px; grid-template-columns:repeat(3,402px); transform:scale(.33333333) }
+main { display:grid; background:var(--separator); transform-origin:top left; width:1206px; grid-template-columns:repeat(3,402px); transform:scale(.33333333) }
 .phone { transform:scale(.98); border-radius:30px; font:550 17px/22px var(--font-rounded); font-variant-numeric:tabular-nums }
 .light { --chart:url(baseline/growth-light-1.png); --settings:url(baseline/settings-light.png); --create:url(baseline/caregiver-real-light-create.png); --add:url(baseline/caregiver-real-light-choice.png) }
 .dark { --chart:url(baseline/growth-dark-1.png); --settings:url(baseline/settings-dark.png); --create:url(baseline/caregiver-real-dark-create.png); --add:url(baseline/caregiver-real-dark-choice.png) }
@@ -14,8 +13,16 @@ nav, footer, .band, h2 { background:var(--surface-recessed) }
 nav, header, .picker { height:46px }
 nav, .picker, small, time, .dates, .axis, .lines { font-size:15px; color:var(--text-secondary) }
 nav b, .picker b { line-height:40px; border-bottom:3px solid var(--run-bar); color:var(--text-primary) }
-header span { background:var(--surface-recessed); border-radius:var(--radius-pill); padding:6px 4px; font-size:15px }
-header span b { background:var(--surface-raised); border-radius:inherit; padding:4px 15px }
+header { padding:0 16px; font-size:16px }
+header i { font-style:normal }
+header span { display:flex; align-items:center; justify-content:space-around; width:207px; background:var(--surface-recessed); border-radius:var(--radius-pill); padding:3px; font-size:15px }
+header span b { background:var(--surface-raised); border-radius:inherit; padding:4px 9px }
+.large header { display:block; height:auto; font-size:34px; line-height:42px; padding:8px 24px }
+.large header span { display:grid; width:100%; justify-content:stretch; text-align:center; font-size:34px; line-height:50px; border-radius:var(--radius-strip); margin-top:8px }
+.large .band, .large .rank, .large small { font-size:34px; line-height:42px }
+.large strong { font-size:48px; line-height:56px }
+.large .picker { font-size:34px; height:66px }
+.large .lines { font-size:32px; line-height:38px }
 .band { text-align:center; padding:8px 24px }
 strong { display:block; font-size:34px; line-height:39px }
 small { display:block; line-height:20px }
@@ -39,7 +46,8 @@ time { align-self:flex-start; width:62px }
 article span { display:flex; justify-content:space-between; flex-wrap:wrap; gap:4px; margin-bottom:4px }
 article span i { font-style:normal; font-weight:500; color:var(--text-secondary) }
 p { margin:12px 24px; color:var(--text-secondary); font-size:16px }
-.ax article { display:block; font-size:42px; line-height:1.17; padding-block:24px }
+.ax footer { display:block; font-size:34px; line-height:42px; padding-block:6px }
+.ax article { position:relative; display:block; font-size:42px; line-height:1.17; padding-block:12px }
 .ax time, .ax small, .ax i { display:block; font-size:34px; line-height:1.2; width:auto }
 .ax span { display:block; font-size:42px; margin:16px 0 }
 .ax article::after { position:absolute; right:24px; top:36px; font-size:42px }
@@ -53,6 +61,10 @@ h2 { font-size:13px; font-weight:600; letter-spacing:1px; padding:5px 24px; marg
 .row b { text-align:right }
 .real-full.continuation { position:relative; margin-top:24px; height:460px; background-position-y:-373px }
 .sheet { --sheet-top:502px }
+.edit { --sheet-top:346px }
+.edit .choice { background:var(--stop-fill); color:var(--stop-label); border-radius:var(--radius-pill); font-weight:700 }
+.wheel { text-align:center; line-height:44px; color:var(--text-secondary); font-size:19px }
+.wheel b { display:block; background:var(--surface-recessed); color:var(--text-primary); border-radius:12px }
 .sheet-body p { margin:12px 8px 24px }
 .sheet-body .row { padding-inline:8px }
 .action { color:var(--log-button-glyph); font-weight:650 }

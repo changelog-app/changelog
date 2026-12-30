@@ -1,0 +1,20 @@
+{
+  "round": 2,
+  "changes": "Pairs only. Growth adds All time from birth or the first measurement. One, three and thirteen readings, plus largest text. I stacked the choices at AX5 and kept readings past 24 months while stopping the curves there. One WHO key, spoken once. Only the age sentence stays. Shared drawers explain who sees the details before selection and save on close. CDC credit goes in About and beside the files.",
+  "variants": [
+    {
+      "title": "Pairs with All time",
+      "images": ["pairs-light.png", "setup-light.png", "pairs-dark.png", "setup-dark.png"]
+    }
+  ],
+  "baseline": {
+    "run": 52388083307,
+    "sha": "a680e883c3c6f2e2352cc00f6664b56d3acdcd08",
+    "created_at": "2026-12-28T21:20:58Z",
+    "images": 343
+  },
+  "recommend": {
+    "variant": 1,
+    "why": "All time shows the whole growth history without paging. One key identifies the curves while each percentile stays beside its reading."
+  }
+}
