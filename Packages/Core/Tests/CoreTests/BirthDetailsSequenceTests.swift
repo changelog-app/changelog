@@ -14,8 +14,8 @@
       [.join(0)],
       [.join(0), .set(0, .birthDate), .sync(0), .sync(1)],
       [.join(0), .set(0, .birthDate), .sync(0), .remove(0, .birthDate), .sync(0), .sync(1)],
-      [.set(0, .birthDate), .set(0, .sex), .include(0)],
-      [.set(0, .birthDate), .set(0, .sex), .include(0), .join(0)],
+      [.set(0, .birthDate), .set(0, .sex), .ask(0)],
+      [.set(0, .birthDate), .set(0, .sex), .ask(0), .include(0), .join(0)],
     ]
 
     @Test(arguments: starts, [0, 5 * 3600.0])

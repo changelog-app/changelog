@@ -6,8 +6,9 @@ struct BirthDetailsQuestion: Equatable {
   /// Creating a log under this name. Nil: adding entries to a joined one.
   let name: String?
   let values: BirthDetailValues
-  /// The log's details at that time.
-  let log: BirthDetailValues
+  /// The log's row at that time. A yes covers this one only.
+  let row: BirthDetailsRow
+  var log: BirthDetailValues { row.details.values }
   /// The answer came too late: something differs from what the last question showed.
   var changed = false
 
@@ -52,12 +53,11 @@ extension CaregiverFlow {
       try check(scope)
     }
     let question = answer?.question
-    if question?.values == values, row.details.values.isEmpty, question?.log.isEmpty == true {
+    if question?.values == values, question?.row == row, row.details.values.isEmpty {
       return .include(values, seeing: row)
     }
     detailsQuestion = BirthDetailsQuestion(
-      name: name, values: values, log: row.details.values,
-      changed: changed || answer != nil)
+      name: name, values: values, row: row, changed: changed || answer != nil)
     return nil
   }
 

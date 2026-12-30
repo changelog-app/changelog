@@ -24,12 +24,17 @@ actor LiveSyncEngine {
   private var lastError: SyncFailure?
   private var skew = ClockSkewMonitor()
   private var detailsFailed = false
+  private let detailsLimit: Duration
 
-  init(journal: Journal, scope: SyncScope, transport: any LiveSyncTransport, author: UUID) {
+  init(
+    journal: Journal, scope: SyncScope, transport: any LiveSyncTransport, author: UUID,
+    detailsLimit: Duration = .seconds(15)
+  ) {
     self.journal = journal
     self.scope = scope
     self.transport = transport
     self.author = author
+    self.detailsLimit = detailsLimit
   }
 
   func invalidate() async {
@@ -175,33 +180,6 @@ actor LiveSyncEngine {
     return try await snapshot()
   }
 
-  /// Entries never wait for this. The next pass tries again.
-  private func exchangeBirthDetails() async throws {
-    guard !scope.practice else { return }
-    do {
-      try await receive(try await transport.birthDetails(scope: scope))
-      let waiting = try await withJournal { [scope, author] in
-        try $0.waitingBirthDetails(scope, author: author)
-      }
-      if let waiting {
-        let row = try await transport.putBirthDetails(waiting, scope: scope)
-        try await receive(row, sent: waiting)
-      }
-      detailsFailed = false
-    } catch {
-      try checkActive()
-      detailsFailed = true
-    }
-  }
-
-  private func receive(
-    _ row: BirthDetailsRow, sent: WaitingBirthDetails? = nil
-  ) async throws {
-    try await withJournal { [scope, author] in
-      try $0.receiveBirthDetails(row, sent: sent, scope: scope, author: author)
-    }
-  }
-
   private func waiting(
     _ eligible: Set<UUID>?, limit: Int = 100
   ) async throws -> [[Journal.PendingLine]] {
@@ -278,5 +256,48 @@ actor LiveSyncEngine {
     try await transport.putSummary(summary, scope: scope)
     try checkActive()
     try await withJournal { [scope] in try $0.finishSummary(scope, revision: revision) }
+  }
+}
+
+extension LiveSyncEngine {
+  /// Entries go first and never fail with this. A request that hangs holds the next pass only until
+  /// `detailsLimit`. A later pass tries again: the server decides about each change once.
+  private func exchangeBirthDetails() async throws {
+    guard !scope.practice else { return }
+    let exchange = Task { try await readAndSendBirthDetails() }
+    let limit = Task { [detailsLimit] in
+      try await Task.sleep(for: detailsLimit)
+      exchange.cancel()
+    }
+    defer { limit.cancel() }
+    do {
+      try await withTaskCancellationHandler {
+        try await exchange.value
+      } onCancel: {
+        exchange.cancel()
+      }
+      detailsFailed = false
+    } catch {
+      try checkActive()
+      detailsFailed = true
+    }
+  }
+
+  private func readAndSendBirthDetails() async throws {
+    try await receive(try await transport.birthDetails(scope: scope))
+    let waiting = try await withJournal { [scope, author] in
+      try $0.waitingBirthDetails(scope, author: author)
+    }
+    guard let waiting else { return }
+    let row = try await transport.putBirthDetails(waiting, scope: scope)
+    try await receive(row, sent: waiting)
+  }
+
+  private func receive(
+    _ row: BirthDetailsRow, sent: WaitingBirthDetails? = nil
+  ) async throws {
+    try await withJournal { [scope, author] in
+      try $0.receiveBirthDetails(row, sent: sent, scope: scope, author: author)
+    }
   }
 }

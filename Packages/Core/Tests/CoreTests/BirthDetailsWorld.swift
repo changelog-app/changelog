@@ -22,7 +22,8 @@
       case straggler
       /// An answer from before the log's last change arrives after everything else.
       case outdated(Int)
-      /// Before joining: yes or no to the values saved here, then the end of joining.
+      /// Before joining: the question, yes or no to what it showed, then the end of joining.
+      case ask(Int)
       case include(Int)
       case skip(Int)
       case join(Int)
@@ -37,7 +38,7 @@
       let removes: Bool
       /// Everything its author had seen of this field by then.
       let saw: Set<UUID>
-      /// The log's details at the question, if a yes sent it.
+      /// The log's details the question showed, if a yes sent it.
       var agreed: BirthDetails?
       var arrived = 0
     }
@@ -47,6 +48,7 @@
       let clockAhead: TimeInterval
       var joined: Bool
       var stored = StoredBirthDetails()
+      var question: (values: BirthDetailValues, row: BirthDetailsRow)?
       var yes: BirthDetailValues?
       var onTheWay: (row: BirthDetailsRow, sent: WaitingBirthDetails)?
       var seen: [Field: Set<UUID>] = [:]
@@ -81,7 +83,8 @@
           if mark(phone.shown, field)?.removed == false { steps.append(.remove(index, field)) }
         }
         if !phone.joined {
-          steps += [.include(index), .skip(index), .join(index)]
+          steps += [.ask(index), .skip(index), .join(index)]
+          if phone.question != nil { steps.append(.include(index)) }
         } else if phone.onTheWay != nil {
           steps += [.answered(index), .relaunch(index)]
         } else {
@@ -113,6 +116,8 @@
         if let sent = phones[index].waiting { stragglers.append(sent) }
       case .straggler: _ = try arrive(stragglers.removeFirst())
       case .outdated(let index): try receive(index, rowBefore, to: nil)
+      case .ask(let index):
+        phones[index].question = (phones[index].stored.own.values, server.row)
       case .include(let index): try include(index)
       case .skip(let index): skip(index)
       case .join(let index): join(index)
@@ -181,11 +186,12 @@
     }
 
     private mutating func include(_ index: Int) throws {
-      let values = phones[index].stored.own.values
-      let row = server.row
+      guard let (values, row) = phones[index].question else { return }
+      phones[index].question = nil
+      let current = values == phones[index].stored.own.values
       let kept = phones[index].stored.include(
         values, seeing: row, in: phones[index].enrollment, now: now(phones[index].clockAhead))
-      guard kept == (!values.isEmpty && row.details.values.isEmpty) else {
+      guard kept == (current && !values.isEmpty && row.details.values.isEmpty) else {
         throw Wrong(description: "A yes was \(kept ? "" : "not ")kept")
       }
       guard kept, let waiting = phones[index].waiting else { return }

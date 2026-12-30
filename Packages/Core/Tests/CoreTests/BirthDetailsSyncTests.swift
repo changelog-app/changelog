@@ -212,6 +212,28 @@
       }
     }
 
+    @Test func hangingDetailsLetTheNextEntriesThrough() async throws {
+      try await shared {
+        try await withJournalFile { url in
+          let phone = try await phone(url)
+          let live = LiveSyncEngine(
+            journal: phone.journal, scope: phone.scope, transport: store, author: phone.join,
+            detailsLimit: .milliseconds(50))
+          try await phone.journal.changeBirthDetails(.sex(.male))
+          await store.hangDetails(true)
+          let first = try await phone.log(1, .diaper(.wet))
+          #expect(try await live.runPass(only: nil).summaryPending)
+          let second = try await phone.log(2, .diaper(.wet))
+          _ = try await live.runPass(only: nil)
+          #expect(await store.uploads == [first, second])
+
+          await store.hangDetails(false)
+          #expect(try await !live.runPass(only: nil).summaryPending)
+          #expect(await detailsOnServer.sex == .male)
+        }
+      }
+    }
+
     @Test func changeDuringARequestIsSentNext() async throws {
       try await shared {
         try await withJournalFile { url in

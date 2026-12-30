@@ -84,7 +84,7 @@ begin
       raise exception 'Invalid birth date' using errcode = '22023';
     end if;
     change_id := (change ->> 'id')::uuid;
-    seen := array(select jsonb_array_elements_text(change -> 'seen')::uuid);
+    seen := array(select x.id from jsonb_array_elements_text(change -> 'seen') as x(id) where x.id is not null)::uuid[];
     stamp := least((change ->> 'wall')::bigint, latest);
     if change_id <> all(saved.decided) then
       saved.decided := saved.decided || seen || change_id;
@@ -108,7 +108,7 @@ begin
       raise exception 'Invalid sex' using errcode = '22023';
     end if;
     change_id := (change ->> 'id')::uuid;
-    seen := array(select jsonb_array_elements_text(change -> 'seen')::uuid);
+    seen := array(select x.id from jsonb_array_elements_text(change -> 'seen') as x(id) where x.id is not null)::uuid[];
     stamp := least((change ->> 'wall')::bigint, latest);
     if change_id <> all(saved.decided) then
       saved.decided := saved.decided || seen || change_id;

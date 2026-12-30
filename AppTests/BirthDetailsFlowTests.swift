@@ -147,6 +147,22 @@
       }
     }
 
+    /// Set and removed again while the question showed: the log looks the same but isn't.
+    @Test func aRemovalNobodyHereSawAsksAgain() async throws {
+      try await real { setup in
+        let flow = try await setup.join()
+        await flow.choose(.add)
+        #expect(flow.detailsQuestion?.log.isEmpty == true)
+        setup.seedDetails(BirthDetailValues(), revision: 2)
+        await flow.answerDetails(including: true)
+        let question = try #require(flow.detailsQuestion)
+        #expect(question.changed && question.log.isEmpty && flow.liveMembership == nil)
+        await flow.answerDetails(including: true)
+        #expect(flow.liveMembership != nil)
+        #expect(try await logDetails(flow) == both)
+      }
+    }
+
     enum Change: CaseIterable { case edited, removed }
 
     /// After "include" the log couldn't load, and Settings changed before the retry.
@@ -271,12 +287,12 @@
 
     func cleanUp() { try? FileManager.default.removeItem(at: directory) }
 
-    func seedDetails(_ values: BirthDetailValues) {
+    func seedDetails(_ values: BirthDetailValues, revision: Int64 = 1) {
       let stamp = CareEvent.HLC(wall: 1, counter: 0)
       let details = BirthDetails(
         birthDate: values.birthDate.map { BirthDetail(value: $0, stamp: stamp) },
         sex: values.sex.map { BirthDetail(value: $0, stamp: stamp) })
-      hub.seedDetails(BirthDetailsRow(details: details, revision: 1), logID: log)
+      hub.seedDetails(BirthDetailsRow(details: details, revision: revision), logID: log)
     }
 
     func launch() -> CaregiverFlow {

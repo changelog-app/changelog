@@ -38,10 +38,12 @@
     var detailRequests: [WaitingBirthDetails] = []
     private var detailsFail = false
     private var detailsReplyLost = false
+    private var detailsHang = false
     private var onDetailsRead: (@Sendable () async throws -> Void)?
 
     func failDetails(_ value: Bool) { detailsFail = value }
     func loseDetailsReply() { detailsReplyLost = true }
+    func hangDetails(_ value: Bool) { detailsHang = value }
     func setDetails(_ value: BirthDetailsRow) { detailsServer = BirthDetailsServer(row: value) }
     func afterDetailsRead(_ action: @escaping @Sendable () async throws -> Void) {
       onDetailsRead = action
@@ -49,6 +51,7 @@
 
     func birthDetails(scope: SyncScope) async throws -> BirthDetailsRow {
       if detailsFail { throw SyncFailure.unavailable }
+      if detailsHang { try await Task.sleep(for: .seconds(3600)) }
       let row = details
       let action = onDetailsRead
       onDetailsRead = nil

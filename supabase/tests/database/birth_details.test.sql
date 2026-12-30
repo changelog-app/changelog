@@ -81,6 +81,8 @@ select is((pg_temp.birth(:'log', pg_temp.change(gen_random_uuid(), '2026-08-03',
 select is((pg_temp.birth(:'log', pg_temp.change(:'removal', null, 9000))).birth_date,
           '2026-08-03'::date, 'the first removal does not win after a second one either');
 select is((select sex from birth_details), 'female', 'sex survived every birth date change');
+select put_birth_details(:'log', jsonb_build_object('sex', pg_temp.change(gen_random_uuid(), 'female', 1, array[null]::uuid[])));
+select is((select array_position(decided, null) from birth_details), null, 'an empty ID is not kept');
 select ok((put_birth_details(:'log', jsonb_build_object('sex', pg_temp.change(gen_random_uuid(), 'male', 9000000000000000)))).sex_wall
           <= floor(extract(epoch from clock_timestamp()) * 1000), 'a clock in the future is cut to the server time');
 
