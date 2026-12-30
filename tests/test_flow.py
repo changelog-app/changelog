@@ -334,6 +334,57 @@ class StepTests(unittest.TestCase):
         events = {2: [ev("copilot_work_started", t(10), human=False)], 3: [ev("copilot_work_started", t(5), human=False)]}
         self.assertEqual(self.step(1, item(1), old, new, events=events), ("Being built by Copilot", flow.ts(t(5))))
 
+    def test_a_pr_without_an_idea_says_who_moves_it_on(self):
+        pr, sha = item(2, pr=True, head="thin-tests", created=t(2), sha="a" * 40), "a" * 40
+        def ci(**kw):
+            return [run(10, "thin-tests", created=t(4), updated=t(5), **kw)]
+        held, judged = "Held: x\n\n<!-- factory-held:v1:{}:{} -->", "Factory review (v1) {}\n\nVerdict: {}\n\nMust-fix:\n\n- x\n"
+        passed = ("Tests passed, the factory checks if it can merge", t(5))
+        for want, changed, events, runs in (
+                (("Waits for its tests to start", t(2)), {}, [], []),
+                (("Being tested", t(4)), {}, [], ci(status="in_progress", conclusion=None)),
+                (("Tests failed, needs a look by hand", t(5)), {}, [], ci(conclusion="failure")),  # No fix round for these.
+                (passed, {}, [], ci()),
+                (("In review", t(6)), {}, [said(t(6), "<!-- factory-review-requested:v1:a -->")], ci()),
+                (("Conflicts with main, needs a fix by hand", t(6)), {}, [said(t(6), held.format(sha, "conflict"))], ci()),
+                (passed, {}, [said(t(6), held.format("b" * 40, "conflict"))], ci()),  # About an older version.
+                (("Stopped, needs a look by hand", t(6)), {}, [said(t(6), held.format(sha, "partial_delivery"))], ci()),
+                (("Reviewed, needs a fix by hand", t(6)), {}, [said(t(6), judged.format(sha, "must-fix"))], ci()),
+                (passed, {}, [said(t(6), judged.format("b" * 40, "must-fix"))], ci()),
+                (passed, {}, [said(t(6), judged.format(sha, "must-fix")), said(t(7), judged.format(sha, "clean"))], ci()),
+                (("Being built", t(2)), {"draft": True}, [], ci()),
+                (("Being merged", t(7)), {}, [ev("added_to_merge_queue", t(7), human=False)], ci()),
+                (("Copilot is working on it", t(6)), {"head": "dependabot/x"}, [ev("copilot_work_started", t(6), human=False)], []),
+                (("Waits for your answer", t(8)), {"head": "dependabot/x", "labels": [flow.ASK]}, [ev("labeled", t(8), label=flow.ASK)], []),
+                (("On hold until someone lifts it", t(8)), {"labels": ["factory:parked"]}, [ev("labeled", t(8), label="factory:parked")], ci()),
+                (("Stopped, needs a look by hand", t(8)), {"labels": ["blocked"]}, [ev("labeled", t(8), label="blocked")], ci()),
+                (("Stopped, needs a fix by hand", None), {"labels": ["factory:stalled"]}, [], ci())):
+            with self.subTest(want=want, events=events):
+                now = flow.Flow(snap([pr | changed], {2: events}, runs), NOW).record(2)["now"]
+                self.assertEqual(now, (want[0], flow.ts(want[1])))
+        self.assertIsNone(flow.Flow(snap([item(1), item(2, pr=True, fixes=[1])]), NOW).record(2)["now"])  # Its idea says it.
+
+    def test_tests_say_whether_a_mac_has_them(self):
+        pr = item(2, pr=True, fixes=[1], created=t(2))
+        going = run(10, pr["head"], created=t(4), started=t(6), attempt=2, status="in_progress", conclusion=None)
+        lost = job(1, "ci-ios-test", "cancelled", 1, labels=["xcode-27"], runner=False)
+        waits = job(2, "ci-ios-test", None, 2, t(6, 10), t(6, 10), None, ["xcode-27"], runner=False)
+        has = waits | {"id": 3, "name": "ci-ios-screens", "started": t(6, 30), "runner": True}
+        asked = {2: [said(t(3), "<!-- factory-review-requested:v1:a -->")]}
+        for jobs, events, want in (([lost], {}, ("Being tested", t(6))), ([lost, waits], {}, ("Tests wait for a free Mac", t(6, 10))),
+                                   ([lost, waits, has], asked, ("Being tested on a Mac", t(6, 30))),
+                                   ([has | {"conclusion": "success"}], asked, ("In review", t(3)))):
+            f = flow.Flow(snap([item(1), pr], events, [going], {10: jobs}), NOW)
+            self.assertEqual(f.step(1), (want[0], flow.ts(want[1])))
+
+    def test_the_same_files_come_before_the_next_mac(self):
+        says = lambda same, **kw: flow.Flow(snap([item(1, labels=["plan:posted"]), item(8)], **kw) | {
+            "first": ["the TestFlight upload", []], "same": same}, NOW).step(1)[0]
+        self.assertEqual(says({1: [[878], True]}), "Waits for #878, it changes the same files")
+        self.assertEqual(says({1: [[878, 892], False]}), "Waits for #878 and #892, they may change the same files")
+        self.assertEqual(says({7: [[878], True]}), "Waits: the next Mac goes to the TestFlight upload")
+        self.assertEqual(says({1: [[878], True]}, events={1: [ev("blocked_by_added", t(1), blocker=8)]}), "Waits for #8")
+
     def test_a_second_part_shows_as_work_once_it_is_assigned(self):
         first = item(2, pr=True, part=[1], merged=t(3), state="closed", closed=t(3))
         idea = item(1, assignees=["Copilot"])
@@ -1200,6 +1251,32 @@ class ReadTests(unittest.TestCase):
                 self.assertEqual(pages.call_count, 3)
 
 
+class StartsTests(unittest.TestCase):
+    def test_the_controllers_own_reason_names_the_work_with_the_same_files(self):
+        files, busy = [f"App/{name}.swift" for name in "ABC"], {}
+        plans = {1: files, 2: files[:2], 3: ["App/Other.swift"], 4: ["docs/x.md"], 5: files, 6: files}
+        issue = lambda n, *more, **kw: {"number": n, "labels": [{"name": name} for name in ("plan:posted", *more)]} | kw
+        issues = [issue(1), issue(2), issue(3), issue(4), issue(5, "factory:parked"), issue(6, issue_dependencies_summary={"blocked_by": 1})]
+        def pages(path):
+            n = int(re.search(r"/issues/(\d+)/comments$", path)[1])
+            return [{"id": n, "issue_url": f"https://api.github.com/repos/o/r/issues/{n}", "user": {"login": "github-actions[bot]", "id": 41898282, "type": "Bot"},
+                     "created_at": t(1), "updated_at": t(1), "body": "Factory plan (v1)\n" + " ".join(f"`{p}`" for p in plans[n])}]
+        source = SimpleNamespace(repo="o/r", pages=pages)
+        a = flow_fetch.assignment
+        with patch.multiple(a, survey=lambda _: (issues, [], {}, set()), standing=lambda *_: {}, in_flight=lambda *_: busy, finishing=lambda *_: ("x", [])):
+            self.assertEqual(flow_fetch.starts(source), {"first": ("x", []), "same": {}})
+            busy |= {878: set(files), 892: {"App/Z.swift"}, 893: None}
+            # Two shared files are fine (2), and a plan that names no app file could change any (4).
+            self.assertEqual(flow_fetch.starts(source)["same"], {1: [[878], True], 4: [[878, 892], False]})
+            with patch.object(a, "finishing", side_effect=flow_fetch.GitHubOperationError("x")):
+                self.assertEqual(flow_fetch.starts(source)["first"], ("", []))
+
+    def test_an_update_reads_a_path_once(self):
+        with patch.object(flow_fetch.Source, "run", side_effect=[[1], [2], [3]]):
+            source = flow_fetch.Source("o/r", once=True)
+            self.assertEqual([source.get("x"), source.get("y"), source.get("x")], [[1], [2], [1]])
+
+
 class JobsTests(unittest.TestCase):
     def test_a_download_stays_bytes_and_its_error_keeps_the_status(self):
         answers = [subprocess.CompletedProcess([], 1, b"", b"gh: Gone (HTTP 410)"), subprocess.CompletedProcess([], 0, b"PK\xff", b"")]
@@ -1213,7 +1290,7 @@ class JobsTests(unittest.TestCase):
         runs = [run(1, "x"), run(2, "x", status="in_progress", attempt=2), run(3, "main", "push", status="in_progress"),
                 run(4, "main", "workflow_dispatch", flow.BUILDER, status="in_progress"),
                 run(5, "main", "workflow_dispatch", flow.AGENT_QA)]
-        with patch.multiple(flow_fetch, items=lambda _: {}, timelines=lambda *_: {}, annotations=lambda *_: {}, pushed=lambda *_: [], first=lambda _: ("", []),
+        with patch.multiple(flow_fetch, items=lambda _: {}, timelines=lambda *_: {}, annotations=lambda *_: {}, pushed=lambda *_: [], starts=lambda _: {},
                             attempts=lambda _, rows: {r["id"]: [] for r in rows}, runs=lambda _, a, b, name=None: {
                                 r["id"]: r for r in runs if name in (None, "ci.yml") and (name is None or r["path"] == flow.CI)}), \
                 patch.object(flow_fetch, "jobs", side_effect=lambda _, rows: {r["id"]: [] for r in rows}):

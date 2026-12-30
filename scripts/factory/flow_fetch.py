@@ -16,9 +16,11 @@ import time
 from urllib.parse import urlencode
 import zipfile
 
-from .assignment import STANDS, finishing
+from . import assignment
+from .assignment import STANDS
 from .decisions import CUSTOM, RECEIPT
-from .flow import BUILDER, cause
+from .flow import ASK as ASKED, BUILDER, cause
+from .owner_identity import owner_login
 from .retro import CLOSES
 from .watchdog import PART_LINE, GitHubOperationError
 
@@ -38,7 +40,7 @@ ASK = re.compile(r"<!-- factory-(?:decision:v3|design-round:v1|design-ask:v1|dep
 RELAY = re.compile(r"(?i)\b(?:relay(?:ed|ing)?|on the owner's behalf|on behalf of the owner|owner (?:says|asked|decided))\b")
 ANSWER_KIND = re.compile(r"<!-- factory-answer:v1:[^>]*:(reaction|source|inbox):[1-9]\d*:")
 # Cache layout versions: older timeline, attempt and annotation files are read again.
-VERSION, TIMELINE = 2, 6
+VERSION, TIMELINE = 2, 7
 MENTION = re.compile(r"@copilot\b", re.I)
 # The factory's agents name their workflow and run in the comment they leave.
 AGENT = re.compile(r'<!-- gh-aw-execution: \{[^>]*"aw_workflow_id":"([a-z-]+)","run_id":"([1-9]\d*)"')
@@ -48,6 +50,8 @@ FACTS = {name: re.compile(rx) for name, rx in {
     "review": r"<!-- factory-(?:last-)?review-(requested|failed):v1:", "fix": r"\AFix round (\d) of 2 for ",
     "repair": r"<!-- factory-repair-waits:v1:(\w+) -->", "part": r"<!-- factory-part:v1:\d+:\d+:(\w+) -->",
     "final": r"<!-- (factory-review-hold):v1:", "held": r"<!-- factory-held:v1:[a-f0-9]{40}:(?!conflict)(\w+) -->",
+    "conflict": r"<!-- factory-held:v1:([a-f0-9]{40}):conflict -->",
+    "verdict": r"\AFactory (?:last )?review \(v1\) ([a-f0-9]{40}\s+Verdict: (?:clean|must-fix))\n",
     "parked": r"\AParked: [^\n]+\nResume when: (?:issue #(\d+) is completed|the owner answers)"}.items()}
 WEB_FLOW = "noreply@github.com"
 FMT = "%Y-%m-%dT%H:%M:%SZ"
@@ -68,10 +72,12 @@ def stamp(when):
 
 
 class Source:
-    """Counted GET reads; `cache` is a directory for incremental local runs."""
+    """Counted GET reads; `cache` is a directory for incremental local runs. `once`: a path asked again gets the first answer,
+    for a short run whose parts need the same lists."""
 
-    def __init__(self, repo, cache=None, budget=None, workers=8):
+    def __init__(self, repo, cache=None, budget=None, workers=8, once=False):
         self.repo, self.budget, self.workers, self.calls = repo, budget, workers, 0
+        self.kept = {} if once else None
         self.cache = Path(cache) if cache else None
         self._lock = threading.Lock()
         if self.cache:
@@ -113,7 +119,12 @@ class Source:
         raise GitHubOperationError(f"{what}: {why}")
 
     def get(self, path, *headers):
-        return self.run(["gh", "api", *[a for h in headers for a in ("-H", h)], path], path.split("?")[0])
+        if self.kept and path in self.kept:
+            return self.kept[path]
+        out = self.run(["gh", "api", *[a for h in headers for a in ("-H", h)], path], path.split("?")[0])
+        if self.kept is not None:
+            self.kept[path] = out
+        return out
 
     def graphql(self, query):
         out = self.run(["gh", "api", "graphql", "-f", f"query={query}"], "graphql")
@@ -276,8 +287,8 @@ def timelines(source, rows):
     def one(item):
         name = f"timeline/{item['n']}.json"
         cached = source.load(name, None)
-        # Versions 4 and 5 lack only what an open item waits for.
-        if cached and cached["updated"] == item["updated"] and (cached.get("v") == TIMELINE or item["state"] == "closed" and cached.get("v") in (4, 5)):
+        # Versions 4 to 6 lack only what an open item waits for.
+        if cached and cached["updated"] == item["updated"] and (cached.get("v") == TIMELINE or item["state"] == "closed" and cached.get("v") in (4, 5, 6)):
             return item["n"], cached["events"]
         events = [event_facts(e) for e in source.pages(f"repos/{source.repo}/issues/{item['n']}/timeline")
                   if e.get("event") in KEEP]
@@ -346,11 +357,48 @@ def pushed(get, repo):
     return out
 
 
-def first(source):
-    try:
-        return finishing(lambda path: source.get(f"repos/{source.repo}/{path}"), source.repo)
-    except (GitHubOperationError, KeyError, TypeError, ValueError):
-        return "", []  # Only a line's words: the rest of the board goes on.
+class Reads(assignment.Reads):
+    """`assignment`'s reads through a Source: its retries and budget, lists page by page."""
+
+    def __init__(self, source):
+        super().__init__(source.repo)
+        self.source = source
+
+    def __call__(self, path):
+        full = f"repos/{self.repo}/{path}"
+        if path.startswith(("issues", "pulls")) and path.endswith("per_page=100"):
+            return self.source.pages(full.removesuffix("per_page=100").rstrip("?&"))
+        return self.source.get(full)
+
+
+def same_files(read):
+    """{planned idea: [the current work it waits for because of its app files, if that is certain]}. `assignment.start_on` decides,
+    and its reason names them: the one the controller logs."""
+    allowed = frozenset(json.loads(os.environ.get("ALLOWED_AUTHORS") or json.dumps([owner_login()])))
+    issues, pulls, _, taken = assignment.survey(read)
+    stands, out = assignment.standing(read, issues), {}
+    busy = assignment.in_flight(read, issues, pulls, taken, allowed, stands)
+    for issue in issues:
+        n, on = issue["number"], assignment.labels(issue)
+        # The others have an earlier reason (`Flow.step`): no need to read their plans.
+        if "plan:posted" not in on or on & (assignment.STOP | assignment.DESIGN_HOLD | {ASKED}) or assignment.waiting(issue) or n in busy:
+            continue
+        why, base = assignment.start_on(read, issue, None, issues, pulls, busy, stands)
+        if why and not base:
+            sure = re.findall(r"#(\d+) changes ", why)
+            out[n] = [sorted(map(int, sure or re.findall(r"#(\d+)", why))), bool(sure)]
+    return out
+
+
+def starts(source):
+    """What a planned idea's line says before its build. `first`: who gets the next Mac before it. `same`: `same_files`."""
+    read, out = Reads(source), {"first": ("", []), "same": {}}
+    for name, ask in (("first", lambda: assignment.finishing(read, read.repo)), ("same", lambda: same_files(read))):
+        try:
+            out[name] = ask()
+        except (GitHubOperationError, AttributeError, KeyError, TypeError, ValueError):
+            pass  # Only a line's words: the rest of the board goes on.
+    return out
 
 
 def job_facts(row, timed=False):
@@ -495,4 +543,4 @@ def snapshot(source, start, now, deep=True):
     notes = annotations(source, failed) if deep else {}
     reruns = attempts(source, [r for r in ({**every, **ci}).values() if r["attempt"] > 1])
     return {"items": known, "events": events, "runs": {**every, **ci}, "jobs": job_rows,
-            "annotations": notes, "attempts": reruns, "pushed": pushed(source.get, source.repo), "first": first(source)}
+            "annotations": notes, "attempts": reruns, "pushed": pushed(source.get, source.repo)} | starts(source)

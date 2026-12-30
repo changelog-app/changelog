@@ -132,7 +132,7 @@ class FullTests(unittest.TestCase):
         with patch.multiple(ps, ensure_project=lambda org: {"id": "P", "number": 1}, ensure_fields=lambda pid: FIELDS,
                             ensure_views=lambda *_: None, project_items=lambda *_: {}, report=lambda lines: None,
                             add_items=lambda pid, nodes: {1: "I1"}), \
-                patch.multiple(ps.flow_fetch, items=lambda source: {1: idea}, timelines=lambda source, rows: {1: []}, first=lambda source: ("", [])), \
+                patch.multiple(ps.flow_fetch, items=lambda source: {1: idea}, timelines=lambda source, rows: {1: []}, starts=lambda source: {}), \
                 patch.object(ps.flow_fetch.Source, "get", get), \
                 patch.object(ps, "write") as write:
             ps.sync("example/project", NOW, 10, 100)

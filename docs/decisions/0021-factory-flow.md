@@ -71,7 +71,7 @@ dashboard): until then Project read build runs, not their jobs, so #799 showed
 stage, which needs no job; it saved reads. Two needs now: same total, and a run
 says `in_progress` during its Linux jobs too, so only its Mac job proves that a
 Mac was free. Cost: one read per build; update reads only open ideas' builds
-that aren't over or failed.
+that aren't over or failed, and open PRs' tests that go on.
 
 "Right now" (owner 2026-12-29, from chat): each open idea says in one line what
 it waits for and who moves it on. One source, `Flow.step` in the shared record;
@@ -79,7 +79,9 @@ Project field and dashboard show the same words. Fixed phrases + issue numbers,
 no title or comment text. Facts don't settle it → "being checked" or "the
 factory checks", never a guess. Display only: nothing starts, stops or
 selects on it. No label, no second tracker. Every update rewrites all open ideas:
-one closing changes what others wait for.
+one closing changes what others wait for. Same day (owner, from chat): open PRs without an idea get a card and
+a line too, they need Macs and hold ideas up (#878 held #881 for hours, unseen). Both say if tests wait for a Mac or
+run on one; an idea behind the same app files names that work (`assignment.start_on` decides, not a second rule).
 
 Manual recovery is counted as incidents from evidence, not raw actions under
 a shared login (`flow.Incidents`).
