@@ -109,6 +109,7 @@ targets:
       - App/AccountDeletion.swift
       - App/AccountJournalFiles.swift
       - App/AccountService.swift
+      - App/AmountDraft.swift
       - App/AppDemoMode.swift
       - App/BackupFiles.swift
       - App/BackupMessages.swift
@@ -169,6 +170,7 @@ targets:
       - App/SettingsPreferences.swift
       - App/SettingsSyncSetup.swift
       - App/SheetVolume.swift
+      - App/ShortcutDrafts.swift
       - App/SnapshotPublisher.swift
       - App/StopPlacement.swift
       - App/SyntheticWidget.swift

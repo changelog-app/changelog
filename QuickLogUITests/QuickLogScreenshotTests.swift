@@ -37,16 +37,12 @@ final class QuickLogScreenshotTests: EvidenceTestCase {
 
     tapWhenEnabled(app.tabBars.buttons["Today"])
     tapWhenEnabled(app.buttons["logBottle"])
-    // The day's last bottle fills in 120.
-    tapWhenEnabled(app.buttons["Clear bottle defaults"])
-    element("amountValue", in: app).tap()
-    let amount = app.textFields["bottleAmount"]
-    typeFocused("75", into: amount)
+    // The day's last bottle fills in 120: typing replaces it.
+    enterAmount("75", in: app)
     leaveAndReturn(to: app)
-    XCTAssertTrue(amount.waitForExistence(timeout: 10))
-    XCTAssertEqual(amount.value as? String, "75")
-
-    tapWhenEnabled(app.buttons["amountDone"])
+    app.staticTexts["AMOUNT"].firstMatch.tap()
+    XCTAssertTrue(
+      element("amountValue", in: app).waitForValue("75 milliliters"), "The draft was lost")
     let size = "accessibility1"
     notify_post("com.kivarsha.changelog.qa-text-size.\(size)")
     XCTAssertTrue(element("qaProbe", in: app).waitForValue("size=\(size);"))

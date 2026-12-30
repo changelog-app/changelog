@@ -42,6 +42,16 @@ struct GrowthFieldTests {
     #expect(draft.canSave())
   }
 
+  @Test func emptiedRowShowsTheLastReadingAgain() {
+    var draft = hinted(pounds(9, 3.2))
+    draft[.weight].setText("8", .pounds, in: .imperial, locale: locale)
+    draft[.weight].setText("", .pounds, in: .imperial, locale: locale)
+    draft[.weight].finishTyping()
+    #expect(!draft[.weight].isSet)
+    #expect(placeholders(draft[.weight], .imperial) == ["9", "3.2"])
+    #expect(draft.measurement == GrowthMeasurement())
+  }
+
   @Test func eachKindTakesItsOwnNewestReading() {
     func entry(_ day: Double, _ measurement: GrowthMeasurement) -> TimelineEntry {
       let date = Date(timeIntervalSinceReferenceDate: day * 86_400)
@@ -118,8 +128,8 @@ struct GrowthFieldTests {
     (.ounces, "16", "Use 0 to 15.9 ounces."),
     (.pounds, "9.5", "Use a whole number for pounds."),
     (.pounds, "9a", "Use a whole number for pounds."),
-    (.pounds, "0", "Enter a number greater than zero, or clear it."),
-    (.ounces, "-1", "Enter a number greater than zero, or clear it."),
+    (.pounds, "0", "Enter a number greater than zero, or leave it blank."),
+    (.ounces, "-1", "Enter a number greater than zero, or leave it blank."),
   ])
   func invalidTextStaysAndBlocksEverythingButClear(
     part: GrowthField.Part, text: String, message: String
@@ -135,7 +145,7 @@ struct GrowthFieldTests {
     draft.switchUnits(to: .metric)
     #expect(draft.units == .imperial)
 
-    draft[.weight].clear()
+    draft[.weight].setText("", part, in: .imperial, locale: locale)
     #expect(draft.canSave())
     draft.switchUnits(to: .metric)
     #expect(draft.units == .metric)
@@ -155,15 +165,19 @@ struct GrowthFieldTests {
 
   // MARK: Editing
 
-  @Test func clearRemovesOneReadingFromARecord() {
+  @Test func emptiedPartsRemoveOneReadingFromARecord() {
     let original = GrowthMeasurement(
       weight: Weight(value: 4200, unit: .grams), length: Length(value: 53, unit: .centimeters))
     var draft = GrowthDraft(original, units: .imperial)
-    draft[.weight].clear()
+    for part in [GrowthField.Part.pounds, .ounces] {
+      draft[.weight].setText("", part, in: .imperial, locale: locale)
+    }
+    draft[.weight].finishTyping()
+    #expect(!draft[.weight].isSet)
     #expect(placeholders(draft[.weight], .imperial) == ["0", "0"])
     #expect(draft.measurement == GrowthMeasurement(length: original.length))
     #expect(draft.canSave(replacing: original))
-    draft[.length].clear()
+    draft[.length].setText("", .value, in: .imperial, locale: locale)
     #expect(!draft.canSave(replacing: original))
   }
 
@@ -212,18 +226,33 @@ struct GrowthFieldTests {
   @Test func fixedTimeStepsAcrossMidnightAndNeverPassesNow() {
     let now = Date(timeIntervalSinceReferenceDate: 800_000_000)
     let midnight = Calendar.current.startOfDay(for: now) - 5 * 86_400
-    let late = GrowthTime.choosing(midnight + 120, at: now)
+    let late = choose(midnight + 120, from: .now, openedWith: now, at: now)
     #expect(late.stepped(earlier: true, at: now) == .fixed(midnight - 180))
-    #expect(GrowthTime.choosing(now + 60, at: now) == .fixed(now))
+    #expect(choose(now + 60, from: .now, openedWith: now, at: now) == .fixed(now))
     let recent = GrowthTime.fixed(now - 120)
     #expect(recent.stepped(earlier: false, at: now) == .fixed(now))
     #expect(GrowthTime.fixed(now).stepped(earlier: false, at: now) == .fixed(now))
     #expect(late.date(at: now + 3600) == midnight + 120)
   }
 
-  @Test func untouchedRecordTimeKeepsItsSeconds() {
+  private func choose(
+    _ date: Date, from time: GrowthTime, openedWith original: Date, at now: Date
+  ) -> GrowthTime {
+    time.choosing(date, openedWith: original, at: now, calendar: .current)
+  }
+
+  @Test func calendarKeepsTheSecondsOfAnUnchangedMinute() {
+    let now = Date(timeIntervalSinceReferenceDate: 800_000_000)
     let recorded = Date(timeIntervalSinceReferenceDate: 700_000_012.345)
-    #expect(GrowthTime.fixed(recorded).date(at: .now) == recorded)
+    let minute = recorded - 5
+    #expect(
+      choose(minute, from: .fixed(recorded), openedWith: recorded, at: now) == .fixed(recorded))
+    #expect(choose(now, from: .now, openedWith: now, at: now) == .now)
+
+    // Away and back again.
+    let other = choose(recorded - 86_400, from: .fixed(recorded), openedWith: recorded, at: now)
+    #expect(other != .fixed(recorded))
+    #expect(choose(minute, from: other, openedWith: recorded, at: now) == .fixed(recorded))
   }
 
   @Test func relativeTimeStaysWithinADay() {

@@ -5,6 +5,7 @@
     "QuickLogScreenshotTests/testErasePhone"
   ],
   "paths": [
+    "App/BottleShortcutsSettings.swift",
     "App/DiagnosticsReport.swift",
     "App/ErasePhoneButton.swift",
     "App/LiveAccountService.swift",
@@ -20,6 +21,8 @@
     "App/SettingsPreferences.swift",
     "App/SettingsRows.swift",
     "App/SettingsView.swift",
+    "App/ShortcutDrafts.swift",
+    "App/TimeShortcutsSettings.swift",
     "Packages/Core/Sources/Core/PhoneEraseMessage.swift"
   ],
   "light": [

@@ -59,7 +59,7 @@ struct EntryEditor: View {
       return draft.note.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
         ? "Write a note before saving." : "Keep your note to \(NoteText.maxLength) characters."
     }
-    if draft.showsAmount, let hint = draft.amountValidation.hint { return hint }
+    if draft.showsAmount, let hint = draft.amount.validation.hint { return hint }
     if let entry {
       return store.validation(
         for: entry.id, replacement: draft.replacement,
@@ -87,7 +87,7 @@ struct EntryEditor: View {
         }
         switch draft.kind {
         case .bottle:
-          MilkTypeControl(milk: $draft.milk, showsClearButton: true)
+          MilkTypeControl(milk: $draft.milk)
           amountFields
         case .diaper:
           diaperFields
@@ -110,7 +110,7 @@ struct EntryEditor: View {
           NursingStretchSection(split: split.adjusting(start: draft.date, end: draft.end) ?? split)
         }
       }
-      if let validation, !draft.showsAmount || draft.amountValidation.hint == nil {
+      if let validation, !draft.showsAmount || draft.amount.validation.hint == nil {
         Label(validation, systemImage: "exclamationmark.circle")
           .font(.subheadline)
           .listRowBackground(Color.clear)
@@ -130,6 +130,7 @@ struct EntryEditor: View {
     .listStyle(.plain)
     .pickerStyle(.menu)
     .scrollDismissesKeyboard(.interactively)
+    .endsTypingOnTap()
     .scrollContentBackground(.hidden)
     .background(palette.background)
     .foregroundStyle(palette.textPrimary)
@@ -199,11 +200,8 @@ extension EntryEditor {
   }
 
   private var amountFields: some View {
-    AmountControl(
-      amount: $draft.amount, unit: $draft.unit, validation: draft.amountValidation,
-      caption: draft.kind == .pump ? "Total from both sides." : nil, fieldID: "entryAmount"
-    )
-    .buttonStyle(.borderless)
+    AmountControl(amount: $draft.amount, fieldID: "entryAmount")
+      .buttonStyle(.borderless)
   }
 
   @ViewBuilder private var pumpFields: some View {
@@ -258,7 +256,7 @@ extension EntryEditor {
 
   private func submit(_ replacement: Entry?) {
     let eventID = UUID()
-    endEditing()
+    endTyping()
     Task {
       let saved: Bool
       if replacement != nil, let pumpAmountChange {
@@ -282,12 +280,7 @@ extension EntryEditor {
   /// The keyboard goes before the sheet: the Timeline tab stayed unhittable after a note save closed
   /// the sheet with the note field still editing (#496 run 50653324884, #499 run 50665782862).
   private func close() {
-    endEditing()
+    endTyping()
     dismiss()
-  }
-
-  private func endEditing() {
-    _ = UIApplication.shared.sendAction(
-      #selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
   }
 }

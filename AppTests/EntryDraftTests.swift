@@ -22,7 +22,7 @@ struct EntryDraftTests {
     #expect(note.replacement == .note(date: Self.date, text: "Slept well after lunch"))
 
     var pump = EntryDraft(.pump(end: Self.date, amount: Self.amount, duration: 900))
-    pump.amount = "120"
+    pump.amount.setText("120", locale: .current)
     let more = Volume(value: 120, unit: .milliliters)
     #expect(pump.replacement == .pump(end: Self.date, amount: more, duration: 900))
     pump.date -= 60

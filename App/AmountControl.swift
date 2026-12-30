@@ -3,7 +3,6 @@ import SwiftUI
 
 struct MilkTypeControl: View {
   @Binding var milk: MilkType?
-  var showsClearButton = false
   @Environment(\.pebblePalette) private var palette
   @Environment(\.dynamicTypeSize) private var typeSize
 
@@ -17,7 +16,8 @@ struct MilkTypeControl: View {
       layout {
         ForEach(MilkType.allCases, id: \.self) { option in
           Button {
-            milk = option
+            endTyping()
+            milk = milk == option ? nil : option
           } label: {
             SheetChoiceLabel(title: option.displayName, selected: milk == option)
               .padding(.horizontal, 4)
@@ -26,55 +26,30 @@ struct MilkTypeControl: View {
               .contentShape(Rectangle())
           }
           .buttonStyle(.plain)
+          .accessibilityAddTraits(milk == option ? .isSelected : [])
         }
       }
       .pebbleRecessed(radius: Pebble.Radius.strip)
-      .accessibilityRepresentation {
-        Picker("Milk", selection: $milk) {
-          ForEach(MilkType.allCases, id: \.self) { option in
-            Text(option.displayName).tag(Optional(option))
-          }
-        }
-        .pickerStyle(.segmented)
-      }
-      if showsClearButton && milk != nil {
-        Button {
-          milk = nil
-        } label: {
-          Text("Clear milk type").font(Pebble.TypeStyle.pillLabel)
-            .foregroundStyle(palette.textSecondary)
-            .frame(minHeight: 44).contentShape(Rectangle())
-        }
-      }
+      .accessibilityElement(children: .contain)
+      .accessibilityLabel("Milk")
     }
   }
 }
 
 struct AmountControl: View {
-  @Binding var amount: String
-  @Binding var unit: VolumeUnit
-  let validation: SheetVolume.Validation
-  var caption: String?
+  @Binding var amount: AmountDraft
   let fieldID: String
-  var editing: Binding<Bool>?
-  var clearBottleDefaults: (() -> Void)?
 
   @Environment(\.pebblePalette) private var palette
   @Environment(\.dynamicTypeSize) private var typeSize
   @Environment(\.locale) private var locale
-  @ScaledMetric(relativeTo: .largeTitle) private var amountSize = Pebble.Size.AmountStepper.value
-  @ScaledMetric(relativeTo: .title3) private var unitSize = Pebble.Size.AmountStepper.unit
+  @Environment(\.sheetScroll) private var sheetScroll
   @ScaledMetric(relativeTo: .title2) private var emptySize = Pebble.Size.AmountStepper.empty
-  @State private var localEditing = false
-  @FocusState private var focused: Bool
+  /// The number is on screen as a field, also when it is not set.
+  @State private var typing = false
+  @FocusState private var focus: String?
 
-  private var isEditing: Binding<Bool> { editing ?? $localEditing }
-  private var volume: Volume? {
-    if case .tooLarge(let entered) = validation { return entered }
-    return validation.volume
-  }
-  private var maximum: Double { Double(SheetVolume.maximum(for: unit)) }
-  private var step: Double { SheetVolume.step(for: unit) }
+  private var hint: String? { amount.hint(typing: typing, locale: locale) }
 
   var body: some View {
     VStack(alignment: .leading, spacing: 8) {
@@ -83,50 +58,31 @@ struct AmountControl: View {
         if !typeSize.isAccessibilitySize { Spacer() }
         unitToggle
       }
-      if isEditing.wrappedValue {
-        detailLayout {
-          TextField("Amount", text: $amount)
-            .keyboardType(.decimalPad)
-            .frame(minHeight: 44)
-            .focused($focused)
-            .accessibilityLabel("Amount, optional")
-            .accessibilityIdentifier(fieldID)
-          Button {
-            finishEditing()
-            if let hint = validation.hint { AccessibilityNotification.Announcement(hint).post() }
-          } label: {
-            Text("Done").frame(minWidth: 44, minHeight: 44).contentShape(Rectangle())
-          }
-          .accessibilityIdentifier("amountDone")
-        }
-        .padding(.horizontal, Pebble.Size.AmountStepper.padding)
-        .frame(minHeight: Pebble.Size.AmountStepper.height)
-        .pebbleRecessed(radius: Pebble.Radius.strip)
-      } else {
+      VStack(alignment: .leading, spacing: 8) {
         stepper
-      }
-      if let caption {
-        detailLayout {
-          Text(caption).font(Pebble.TypeStyle.rowSubtitle)
-            .foregroundStyle(palette.textSecondary)
-          if let clearBottleDefaults {
-            if !typeSize.isAccessibilitySize { Spacer(minLength: 4) }
-            clearButton("Clear") {
-              clearBottleDefaults()
-            }
-            .accessibilityLabel("Clear bottle defaults")
-          }
+        if let hint {
+          Label(hint, systemImage: "exclamationmark.circle")
+            .font(Pebble.TypeStyle.rowSubtitle)
+            .fixedSize(horizontal: false, vertical: true)
+            .allowsHitTesting(false)
+            // Number and reason both fit above the keyboard at the largest text.
+            .dynamicTypeSize(...DynamicTypeSize.accessibility2)
         }
       }
-      if let hint = validation.hint {
-        Label(hint, systemImage: "exclamationmark.circle")
-          .font(Pebble.TypeStyle.rowSubtitle)
-          .fixedSize(horizontal: false, vertical: true)
-      }
-      if !amount.isEmpty && (caption == nil || clearBottleDefaults == nil) {
-        clearButton("Clear amount") { amount = "" }
+      .id(fieldID)
+    }
+    .onChange(of: focus) {
+      typing = focus != nil
+      if typing {
+        scroll()
+      } else {
+        amount.finishTyping()
+        if let hint = amount.validation.hint {
+          AccessibilityNotification.Announcement(hint).post()
+        }
       }
     }
+    .onChange(of: hint) { if typing, hint != nil { scroll() } }
   }
 
   private var detailLayout: AnyLayout {
@@ -134,129 +90,118 @@ struct AmountControl: View {
       ? AnyLayout(VStackLayout(alignment: .leading, spacing: 4)) : AnyLayout(HStackLayout())
   }
 
-  private func clearButton(_ title: String, action: @escaping () -> Void) -> some View {
-    Button {
-      action()
-      finishEditing()
-    } label: {
-      Text(title).font(Pebble.TypeStyle.pillLabel)
-        .foregroundStyle(palette.logButtonGlyph)
-        .frame(minWidth: 44, minHeight: 44).contentShape(Rectangle())
-    }
-  }
-
   private var unitToggle: some View {
     detailLayout {
       ForEach(VolumeUnit.allCases, id: \.self) { option in
         Button {
-          guard option != unit else { return }
-          if let volume { amount = SheetVolume.text(volume, in: option, locale: locale) }
-          unit = option
+          endTyping()
+          amount.switchUnit(to: option)
         } label: {
-          SheetChoiceLabel(title: option.displayName, selected: unit == option)
+          SheetChoiceLabel(title: option.displayName, selected: amount.unit == option)
             .padding(.horizontal, Pebble.Size.UnitToggle.padding)
             .frame(
               minWidth: Pebble.Size.UnitToggle.minOptionWidth,
               minHeight: Pebble.Size.UnitToggle.visualHeight
             )
-            .background { SheetSelection(selected: unit == option) }
+            .background { SheetSelection(selected: amount.unit == option) }
             .frame(minHeight: Pebble.Size.UnitToggle.hitHeight)
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
         .accessibilityLabel(option == .milliliters ? "Milliliters" : "Fluid ounces")
-        .accessibilityAddTraits(unit == option ? .isSelected : [])
+        .accessibilityAddTraits(amount.unit == option ? .isSelected : [])
       }
     }
+    .disabled(amount.isUnreadable)
+    .opacity(amount.isUnreadable ? Pebble.Size.SheetPrimary.disabledOpacity : 1)
   }
 
   private var stepper: some View {
     let layout =
       typeSize.isAccessibilitySize ? AnyLayout(VStackLayout()) : AnyLayout(HStackLayout())
     return layout {
-      stepButton(increase: false)
-      Button {
-        beginEditing()
-      } label: {
-        Group {
-          if let volume {
-            let valueLayout =
-              typeSize.isAccessibilitySize
-              ? AnyLayout(VStackLayout(spacing: 4))
-              : AnyLayout(HStackLayout(alignment: .firstTextBaseline, spacing: 4))
-            valueLayout {
-              Text(number(volume.value)).font(.system(size: amountSize, weight: .bold))
-                .monospacedDigit()
-                .foregroundStyle(palette.timer)
-              Text(unit.displayName).font(.system(size: unitSize, weight: .semibold))
-                .foregroundStyle(palette.textSecondary)
-            }
-          } else {
-            Text(amount.isEmpty ? "Not set" : amount)
-              .font(.system(size: emptySize, weight: .semibold))
-              .foregroundStyle(palette.textSecondary)
-          }
-        }
-        .frame(maxWidth: .infinity, minHeight: 44)
-      }
-      .buttonStyle(.plain)
-      stepButton(increase: true)
+      stepButton(increase: false).accessibilityHidden(!typing)
+      spokenElement
+      stepButton(increase: true).accessibilityHidden(!typing)
     }
     .padding(Pebble.Size.AmountStepper.padding)
     .frame(minHeight: Pebble.Size.AmountStepper.height)
     .pebbleRecessed(radius: Pebble.Radius.strip)
-    .accessibilityElement(children: .ignore)
-    .accessibilityLabel("Amount")
-    .accessibilityValue(volume.map { spoken($0.value) } ?? "Not set")
-    .accessibilityIdentifier("amountValue")
-    .accessibilityAdjustableAction { direction in
-      switch direction {
-      case .increment: adjust(increase: true)
-      case .decrement: adjust(increase: false)
-      @unknown default: break
+  }
+
+  /// The number alone: around the whole strip, a tap on this element in a list pressed minus.
+  private var spokenElement: some View {
+    value
+      .accessibilityElement(children: typing ? .contain : .ignore)
+      .accessibilityLabel("Amount")
+      .accessibilityValue(typing ? "" : spokenValue)
+      .accessibilityIdentifier("amountValue")
+      .accessibilityAdjustableAction { direction in
+        switch direction {
+        case .increment: amount.step(up: true)
+        case .decrement: amount.step(up: false)
+        @unknown default: break
+        }
       }
+      .accessibilityAction { beginTyping() }
+  }
+
+  @ViewBuilder private var value: some View {
+    let text = amount.text(locale: locale)
+    if typing || !text.isEmpty {
+      SheetNumberField(
+        name: "Amount",
+        text: Binding {
+          amount.text(locale: locale)
+        } set: {
+          amount.setText($0, locale: locale)
+        }, prompt: 0.formatted(.number.locale(locale)), unit: amount.unit.displayName,
+        color: palette.timer, stacksUnit: typeSize.isAccessibilitySize, focus: $focus,
+        target: fieldID, issue: hint, identifier: fieldID
+      )
+      .frame(maxWidth: .infinity)
+      .contentShape(Rectangle())
+      .onTapGesture { beginTyping() }
+    } else {
+      Button {
+        beginTyping()
+      } label: {
+        Text("Not set").font(.system(size: emptySize, weight: .semibold))
+          .foregroundStyle(palette.textSecondary)
+          .frame(maxWidth: .infinity, minHeight: Pebble.Size.AmountStepper.stepButton)
+          .contentShape(Rectangle())
+      }
+      .buttonStyle(.plain)
     }
-    .accessibilityAction { beginEditing() }
   }
 
   private func stepButton(increase: Bool) -> some View {
-    let disabled = increase ? (volume?.value ?? 0) >= maximum : volume == nil
-    return SheetStepButton(
+    SheetStepButton(
       symbol: increase ? "plus" : "minus", label: increase ? "Increase amount" : "Decrease amount",
-      size: Pebble.Size.AmountStepper.stepButton, disabled: disabled
-    ) { adjust(increase: increase) }
-  }
-
-  private func adjust(increase: Bool) {
-    let current = volume?.value ?? 0
-    guard increase ? current < maximum : current > 0 else { return }
-    let value = min(maximum, max(0, current + (increase ? step : -step)))
-    amount =
-      value > 0 ? SheetVolume.text(Volume(value: value, unit: unit), in: unit, locale: locale) : ""
+      size: Pebble.Size.AmountStepper.stepButton, disabled: !amount.canStep(up: increase)
+    ) { amount.step(up: increase) }
   }
 }
 
 extension AmountControl {
-  private func beginEditing() {
-    isEditing.wrappedValue = true
-    focused = true
+  private func beginTyping() {
+    typing = true
+    focus = fieldID
   }
 
-  private func finishEditing() {
-    focused = false
-    isEditing.wrappedValue = false
+  private func scroll() {
+    let anchor: UnitPoint = typeSize.isAccessibilitySize && hint != nil ? .bottom : .center
+    withAnimation { sheetScroll?.scrollTo(fieldID, anchor: anchor) }
   }
 
-  private func number(_ value: Double) -> String {
-    value.formatted(.number.locale(locale).grouping(.never).precision(.fractionLength(0...2)))
-  }
-
-  private func spoken(_ value: Double) -> String {
+  private var spokenValue: String {
+    let text = amount.text(locale: locale)
+    guard let volume = amount.volume else { return text.isEmpty ? "Not set" : text }
     let name =
-      unit == .milliliters
-      ? (value == 1 ? "milliliter" : "milliliters")
-      : (value == 1 ? "fluid ounce" : "fluid ounces")
-    return "\(number(value)) \(name)"
+      volume.unit == .milliliters
+      ? (volume.value == 1 ? "milliliter" : "milliliters")
+      : (volume.value == 1 ? "fluid ounce" : "fluid ounces")
+    return "\(text) \(name)"
   }
 }
 
@@ -270,5 +215,7 @@ struct SheetSectionLabel: View {
       .tracking(Pebble.TypeStyle.sectionHeaderTracking)
       .foregroundStyle(palette.textSecondary)
       .accessibilityAddTraits(.isHeader)
+      // Taps reach the empty space behind it.
+      .allowsHitTesting(false)
   }
 }

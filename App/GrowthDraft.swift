@@ -134,7 +134,7 @@ struct GrowthField {
     return Input(texts: Dictionary(uniqueKeysWithValues: texts))
   }
 
-  mutating func clear() {
+  private mutating func clear() {
     quantity = nil
     input = nil
     issue = nil
@@ -231,7 +231,7 @@ extension GrowthField.Issue {
     case .wholePounds: return "Use a whole number for pounds."
     case .ounces:
       return "Use 0 to \(GrowthField.maximumOunces.formatted(.number.locale(locale))) ounces."
-    case .number: return "Enter a number greater than zero, or clear it."
+    case .number: return "Enter a number greater than zero, or leave it blank."
     }
   }
 }
@@ -303,7 +303,16 @@ enum GrowthTime: Equatable {
 
   static let now = Self.recent(.now)
 
-  static func choosing(_ date: Date, at now: Date) -> Self { .fixed(min(date, now)) }
+  /// The calendar shows minutes. The one it opened with keeps its recorded seconds.
+  func choosing(
+    _ date: Date, openedWith original: Date, at now: Date, calendar: Calendar
+  ) -> Self {
+    let isOriginal = { calendar.isDate($0, equalTo: original, toGranularity: .minute) }
+    guard isOriginal(date) else {
+      return .fixed(min(calendar.dateInterval(of: .minute, for: date)?.start ?? date, now))
+    }
+    return isOriginal(self.date(at: now)) ? self : .fixed(min(original, now))
+  }
 
   func date(at now: Date) -> Date {
     switch self {

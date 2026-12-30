@@ -123,10 +123,10 @@ extension ShippedFlowsTests {
       try tour.check(shortcut.value as? String == "5 minutes ago", "Shortcut value was lost")
       try tour.press(shortcut)
       try tour.press(app.buttons["Custom…"])
-      let minutes = app.textFields["Minutes"]
+      let minutes = app.textFields["timeShortcutMinutes"]
       try tour.require(minutes)
-      app.replaceText(in: minutes, with: "7")
-      try tour.press(app.buttons["Save"])
+      app.typeOverSelection("7", in: minutes)
+      app.endTyping(at: "SHORTCUTS")
       try tour.check(shortcut.value as? String == "7 minutes ago", "Custom time did not save")
       tour.note = "With VoiceOver, check each shortcut value and the Time ring switch."
     }
@@ -141,9 +141,7 @@ extension ShippedFlowsTests {
       let middle = app.textFields["bottleShortcut2"]
       try tour.require(middle)
       app.replaceText(in: middle, with: "100")
-      let save = app.buttons["saveBottleShortcuts"]
-      for _ in 0..<4 where !save.isHittable { app.scrollViews.firstMatch.swipeUp() }
-      try tour.press(save)
+      try tour.press(app.navigationBars["Bottle amount shortcuts"].buttons.firstMatch)
       let bottle = app.buttons["settingsBottleShortcuts"]
       try tour.require(bottle)
       try tour.check(

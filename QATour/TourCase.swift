@@ -234,8 +234,29 @@ extension XCUIApplication {
     amount.tap()
     let field = textFields[id]
     XCTAssertTrue(field.waitForExistence(timeout: 5), "Amount field did not open")
-    replaceText(in: field, with: text)
-    buttons["Done"].tap()
+    typeOverSelection(text, in: field)
+    endTyping(at: "AMOUNT")
+  }
+
+  /// The tap that opened the field selected its number: another tap would place the caret.
+  @MainActor
+  func typeOverSelection(_ text: String, in field: XCUIElement) {
+    XCTAssertTrue(keyboards.firstMatch.waitForExistence(timeout: 5), "Keyboard did not open")
+    field.typeText(text)
+  }
+
+  @MainActor
+  func endTyping(at heading: String) {
+    staticTexts[heading].firstMatch.tap()
+    XCTAssertTrue(keyboards.firstMatch.waitForNonExistence(timeout: 5), "Keyboard stayed open")
+  }
+
+  /// A second tap on the chosen milk removes it.
+  @MainActor
+  func chooseMilk(_ name: String) {
+    let milk = buttons[name]
+    XCTAssertTrue(milk.waitForExistence(timeout: 10), "No \(name) button")
+    if !milk.isSelected { milk.tap() }
   }
 }
 

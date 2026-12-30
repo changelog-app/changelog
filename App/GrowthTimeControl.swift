@@ -1,51 +1,59 @@
 import Core
 import SwiftUI
 
-/// The Bottle time stepper, plus one button to a date and time further back.
+/// The Bottle time stepper, plus one button to a calendar for a date further back.
 struct GrowthTimeControl: View {
   let store: QuickLogStore
   @Binding var time: GrowthTime
   @State private var choosing = false
-  /// A drawer that opens from the Log picker with a sheet attached keeps the picker's height.
-  @State private var offersPicker = false
-  /// Kept here: the picker starts over when the appearance changes.
-  @State private var chosen = Date.distantPast
   @State private var original = Date.distantPast
+  @Environment(\.calendar) private var calendar
+  @Environment(\.sheetEmptyTaps) private var emptyTaps
+  @Environment(\.sheetScroll) private var sheetScroll
 
   var body: some View {
-    Group {
+    VStack(alignment: .leading, spacing: 8) {
       switch time {
       case .recent(let selection):
         LogTimeStepper(
           store: store, field: .when,
           selection: Binding(get: { selection }, set: { time = .recent($0) }),
-          headingAction: action("Earlier date"))
+          headingAction: action("Earlier date"), openedWheel: { choosing = false })
       case .fixed(let date):
         GrowthFixedTime(
           store: store, time: $time, date: date, heading: action("Change date"),
-          choose: choose)
+          choosing: choosing, choose: choose)
       }
+      // Outside the switch: the first choice makes the time a fixed one, and would start the calendar over.
+      if choosing { picker }
     }
-    .background {
-      if offersPicker { picker }
-    }
+    .onChange(of: emptyTaps) { choosing = false }
   }
 
   private var picker: some View {
-    Color.clear.sheet(
-      isPresented: $choosing, onDismiss: { offersPicker = false },
-      content: {
-        GrowthDatePicker(date: $chosen, original: original) {
-          time = .choosing($0, at: LogSheetClock.now)
-        }
-      })
+    let now = LogSheetClock.now
+    return DatePicker(
+      "Date and time",
+      selection: Binding {
+        time.date(at: now)
+      } set: {
+        time = time.choosing(
+          $0, openedWith: original, at: LogSheetClock.now, calendar: calendar)
+      }, in: ...max(original, now)
+    )
+    .datePickerStyle(.graphical)
+    .labelsHidden()
+    .accessibilityIdentifier("growthDatePicker")
+    .id("growthDatePicker")
+    .onAppear {
+      withAnimation { sheetScroll?.scrollTo("growthDatePicker", anchor: .bottom) }
+    }
   }
 
   private func choose() {
-    original = time.date(at: LogSheetClock.now)
-    chosen = original
-    offersPicker = true
-    choosing = true
+    endTyping()
+    if !choosing { original = time.date(at: LogSheetClock.now) }
+    choosing.toggle()
   }
 
   private func action(_ title: String) -> SheetHeading.Action {
@@ -58,6 +66,7 @@ private struct GrowthFixedTime: View {
   @Binding var time: GrowthTime
   let date: Date
   let heading: SheetHeading.Action
+  let choosing: Bool
   let choose: () -> Void
   @Environment(\.locale) private var locale
   @Environment(\.dynamicTypeSize) private var typeSize
@@ -103,12 +112,13 @@ private struct GrowthFixedTime: View {
       .multilineTextAlignment(.center)
       .padding(.vertical, 4)
       .frame(maxWidth: .infinity, minHeight: 44)
+      .background { SheetSelection(selected: choosing) }
       .contentShape(Rectangle())
     }
     .buttonStyle(.plain)
     .accessibilityLabel("When")
     .accessibilityValue(date.formatted(date: .long, time: .shortened))
-    .accessibilityHint("Choose a date and time")
+    .accessibilityHint(choosing ? "Hide calendar" : "Choose a date and time")
     .accessibilityAdjustableAction { direction in
       switch direction {
       case .increment: step(earlier: false)
@@ -121,44 +131,5 @@ private struct GrowthFixedTime: View {
 
   private func step(earlier: Bool) {
     time = time.stepped(earlier: earlier, at: LogSheetClock.now)
-  }
-}
-
-private struct GrowthDatePicker: View {
-  @Binding var date: Date
-  let original: Date
-  let choose: (Date) -> Void
-  @Environment(\.dismiss) private var dismiss
-  @Environment(\.calendar) private var calendar
-  @Environment(\.pebblePalette) private var palette
-
-  var body: some View {
-    NavigationStack {
-      ScrollView {
-        DatePicker("Date and time", selection: $date, in: ...max(original, LogSheetClock.now))
-          .datePickerStyle(.graphical)
-          .padding(.horizontal, Pebble.Spacing.screenMargin)
-          .accessibilityIdentifier("growthDatePicker")
-      }
-      .navigationTitle("Choose a date")
-      .navigationBarTitleDisplayMode(.inline)
-      .toolbar {
-        ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
-        ToolbarItem(placement: .confirmationAction) {
-          Button("Done") {
-            choose(chosen)
-            dismiss()
-          }
-        }
-      }
-    }
-    .presentationDetents([.large])
-    .presentationBackground(palette.sheetBackground)
-  }
-
-  /// The picker shows minutes: an unchanged one keeps the recorded seconds.
-  private var chosen: Date {
-    guard !calendar.isDate(date, equalTo: original, toGranularity: .minute) else { return original }
-    return calendar.dateInterval(of: .minute, for: date)?.start ?? date
   }
 }

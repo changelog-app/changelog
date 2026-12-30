@@ -9,7 +9,10 @@ struct SheetStepButton: View {
   let action: () -> Void
 
   var body: some View {
-    Button(action: action) {
+    Button {
+      endTyping()
+      action()
+    } label: {
       Image(systemName: symbol).font(.title3.weight(.semibold))
         .frame(width: size, height: size)
         .contentShape(Rectangle())
@@ -26,7 +29,6 @@ struct SheetStepButton: View {
 struct SheetHeading: View {
   struct Action {
     let title: String
-    var label: String?
     let run: () -> Void
   }
 
@@ -52,14 +54,16 @@ struct SheetHeading: View {
 
   @ViewBuilder private var button: some View {
     if let action {
-      Button(action: action.run) {
+      Button {
+        endTyping()
+        action.run()
+      } label: {
         Text(action.title).font(Pebble.TypeStyle.pillLabel)
           .foregroundStyle(palette.logButtonGlyph)
           .frame(minWidth: 44, minHeight: 44, alignment: .trailing)
           .contentShape(Rectangle())
       }
       .buttonStyle(.plain)
-      .accessibilityLabel(action.label ?? action.title)
     }
   }
 }
@@ -73,7 +77,10 @@ struct LogTimeStepButton: View {
   private typealias Size = Pebble.Size.LogTimeStepper
 
   var body: some View {
-    Button(action: action) {
+    Button {
+      endTyping()
+      action()
+    } label: {
       let minutes = LogTimeOffset.stepMinutes.formatted()
       Text(earlier ? "−\(minutes)" : "+\(minutes)")
         .font(Pebble.TypeStyle.pillLabel)
@@ -144,10 +151,12 @@ struct LogTimeStepper: View {
   var duration: Int?
   var issue: (Date, Date, Date?) -> String? = { _, _, _ in nil }
   var headingAction: SheetHeading.Action?
+  var openedWheel: () -> Void = {}
 
   @State private var picking = false
   @State private var wheelLimit: String?
   @Environment(\.calendar) private var calendar
+  @Environment(\.sheetEmptyTaps) private var emptyTaps
   @Environment(\.dynamicTypeSize) private var typeSize
   @Environment(\.pebblePalette) private var palette
   @ScaledMetric(relativeTo: .title) private var valueSize = Pebble.Size.LogTimeStepper.value
@@ -162,8 +171,14 @@ struct LogTimeStepper: View {
 
       VStack(alignment: .leading, spacing: 8) {
         if let headingAction {
-          SheetHeading(title: field.rawValue.uppercased(), action: headingAction)
-            .padding(.bottom, -8)
+          SheetHeading(
+            title: field.rawValue.uppercased(),
+            action: .init(title: headingAction.title) {
+              picking = false
+              headingAction.run()
+            }
+          )
+          .padding(.bottom, -8)
         } else {
           SheetSectionLabel(field.rawValue.uppercased())
         }
@@ -187,19 +202,23 @@ struct LogTimeStepper: View {
             .font(Pebble.TypeStyle.rowSubtitle)
             .foregroundStyle(palette.textSecondary)
             .fixedSize(horizontal: false, vertical: true)
+            .allowsHitTesting(false)
         }
         if picking {
           wheel(at: now)
         }
       }
     }
+    .onChange(of: emptyTaps) { picking = false }
   }
 
   private func value(at now: Date, reason: String?) -> some View {
     let detail = detail(at: selection.date(at: now))
     let offset = selection.offset(at: now)
     return Button {
+      endTyping()
       picking.toggle()
+      if picking { openedWheel() }
       wheelLimit = nil
     } label: {
       VStack(spacing: 4) {

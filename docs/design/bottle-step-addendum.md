@@ -49,11 +49,13 @@ Keep [Pebble](pebble-spec.md) §§3, 12–14 colors, motion, feedback and readou
 
 Under Time shortcuts in Customize, “Bottle amount shortcuts” opens three editable fields.
 Save three distinct positive amounts in whole mL or tenths of a fl oz, up to 500 mL or 16 fl oz.
+No Save button: leaving a field or the page stores three valid amounts. Otherwise the reason shows below the row
+and the last valid three stay.
 The ring sorts them smallest first. These take
 precedence over the history-based ring. “Use last bottle” restores the adaptive choices.
 Remember each unit's values separately on this device. Switching back restores them.
 Erase this iPhone resets both. The row stays available when Time ring is off.
-Time shortcuts also accept custom whole minutes from 1 through 120.
+Time shortcuts also accept custom whole minutes from 1 through 120, typed in the row.
 
 ## D. How does it work without dragging?
 
@@ -64,7 +66,7 @@ Follow [Pebble §15](pebble-spec.md#15-accessibility).
   Examples: “Log 120 milliliters, formula”, “Log 3.5 fluid ounces, formula, 15 minutes ago”.
   Omit unknown milk. Never offer disabled slots. Keep Voice Control “Show actions” and the tap path.
 - One Settings row, identifier `settingsBottleShortcuts`, with the current values or “Based on last bottle”.
-  Each field has a distinct label and states the unit.
+  Each field has a distinct label, states the unit and has its reason as hint.
 - AX5: wrapping title and value. Keep the whole row tappable.
   Scale the fan by 1.42 and open down from a high button. Check readout clearance on the smallest phone.
 - Build checks: cover the table, both bounds in each unit, unit changes and restoration.

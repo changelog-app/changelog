@@ -142,7 +142,7 @@ extension ShippedFlowsTests {
     tour.launch("light")
     tour.step("bottle-sheet") {
       try tour.press(app.buttons["logBottle"])
-      try tour.press(app.buttons["Formula"])
+      app.chooseMilk("Formula")
       app.enterAmount("120")
       try tour.require(app.buttons["saveBottle"])
     }

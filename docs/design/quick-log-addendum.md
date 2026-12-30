@@ -215,7 +215,7 @@ Same shell as the amount stepper (pump §9). Sheet mockups predate D21 and still
 | Value | "15min ago", 28 Bold rounded, `textPrimary`, `.monospacedDigit()`. "Now" at 0. Above an hour: "1h 5min ago" |
 | Detail | Under the value, `subheadline.weight(.semibold)`, `textSecondary`: "2:26 PM" / "Timer from 2:36 PM" / "2:11 to 2:26 PM" (pump: end − duration to end). Refresh each minute (`TimelineView(.everyMinute)`) |
 | Default | Now. + is off (opacity 0.38) at Now |
-| Any time | Tap the value: inline wheel `DatePicker(.hourAndMinute)` under the row, last 24 hours, not in the future. The value gets the selected-chip style (`chipFill`, 1.5 pt `chipGlyph`) while the wheel shows. Wheel times off the 5-minute grid are fine |
+| Any time | Tap the value: inline wheel `DatePicker(.hourAndMinute)` under the row, last 24 hours, not in the future. The value gets the selected-chip style (`chipFill`, 1.5 pt `chipGlyph`) while the wheel shows. Wheel times off the 5-minute grid are fine. Tap on value or empty space closes it |
 | Limits | − turns off when the next step would pass 24 h or a validation limit (section 3.10). The wheel stops before an overlap. Show the reason below the row with `exclamationmark.circle`: "Earlier overlaps the feed that ended 3:04 AM." |
 | Δ base | Stepper offsets use save time − Δ. Wheel picks keep the chosen clock time |
 | Step | Fixed 5 min (D14) |
@@ -225,7 +225,7 @@ Same shell as the amount stepper (pump §9). Sheet mockups predate D21 and still
 | Sheet | Content, top to bottom |
 |---|---|
 | Diaper (new) | KIND tiles (Wet, Dirty, Mixed; raised, 96 tall, radius 26, glyph 30), WHEN. Starts on Mixed |
-| Bottle (pump §8) | MILK, AMOUNT stepper, "Same as the last bottle" + "Clear" on one line, WHEN |
+| Bottle (pump §8) | MILK, AMOUNT stepper, WHEN |
 | Nursing (new) | Segmented "Start timer" / "Past feed". Start: SIDE tiles (Left, Right, Both; none = no side), STARTED. Starts on "Start timer" with the next side: opposite of the last one used, none after Both, no side or no feed. Past: SIDE, DURATION row (pump §7), ENDED |
 | Pump (pump §7; button, "+" and widget) | AMOUNT, DURATION row, ENDED |
 | Growth ([addendum](growth-entry-addendum.md)) | Metric / Imperial, WEIGHT, LENGTH, HEAD CIRCUMFERENCE, WHEN with Earlier date |
@@ -235,7 +235,7 @@ Same shell as the amount stepper (pump §9). Sheet mockups predate D21 and still
 
 - Detent: the measured content height. `.presentationDetents([.height(contentHeight)])`, measured with `onGeometryChange(for: CGFloat.self)` on the sheet's stack.
 - Layout: 76 header (close, title), sections, then the primary **20 below the last section**, then 16 above the bottom safe area. Replaces "pinned 40 above the safe area" (pump §7) for these sheets.
-- Sheet heights on iPhone 17 (default size, from the mockups): Diaper 478; Nursing start 518 (546 with a limit line). The wheel adds 194. From simulator pictures, sheet top to screen bottom: Bottle about 621, Pump about 658 with an amount (52 less at "Not set").
+- Sheet heights on iPhone 17 (default size, from the mockups): Diaper 478; Nursing start 518 (546 with a limit line). The wheel adds 194. From simulator pictures, sheet top to screen bottom: Bottle about 556, Pump about 568, with or without an amount.
 - **Grows:** the wheel opens (+194) or the content is taller than the screen allows (AX sizes): animate to the new height; at the cap use `.large`, scroll the content and pin the primary.
 - Motion: detent change `.spring(response: 0.35, dampingFraction: 0.9)`; Reduce Motion jump.
 
@@ -436,7 +436,7 @@ Add with the implementation: `tests/test_pebble_tokens.py` requires the `color` 
 | Ring | "Wet", "Dirty", "Mixed", "Left", "Both", "Right", "60", "90", "120", "150", "5min", "15min", "30min", "1h 30min". Volume units stay in the readout. |
 | Banner | "Wet diaper saved" / "At 2:26 PM, 15min ago"; "Bottle saved, formula" / "120 mL at 2:26 PM"; "Feed started" / "Left side, at 2:36 PM"; "Pump saved, 120 mL" / "Ended 2:26 PM"; "Feed saved" / "Ended 2:36 PM, 3min"; "Undo", "Edit" |
 | Stepper | "WHEN", "STARTED", "ENDED", "Now", "15min ago", "1h 5min ago", "2:26 PM", "Timer from 2:36 PM", "2:11 to 2:26 PM", "Earlier overlaps the feed that ended 3:04 AM.", "Earlier is before the 2:33 PM start." |
-| Sheets | "Diaper", "KIND", "Log diaper"; "Nursing", "Start timer", "Past feed", "SIDE", "Start nursing", "Log feed"; "Pump", "Log pump"; "Same as the last bottle", "Clear" |
+| Sheets | "Diaper", "KIND", "Log diaper"; "Nursing", "Start timer", "Past feed", "SIDE", "Start nursing", "Log feed"; "Pump", "Log pump" |
 | Picker | "Log", "Bottle", "Diaper", "Nursing", "Pump", "Growth", "Note" |
 | Today | No storage wording (#446). Idle card: "At 1:21 PM." |
 

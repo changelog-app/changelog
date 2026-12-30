@@ -64,7 +64,7 @@ extension ShippedFlowsTests {
     }
     tour.step("radial-bottle-edit", flow: "radial") {
       try tour.press(app.buttons["logBottle"])
-      try tour.press(app.buttons["Formula"])
+      app.chooseMilk("Formula")
       app.enterAmount("120")
       try tour.press(app.buttons["saveBottle"])
       try tour.require(tour.banner("Bottle saved, formula"))
