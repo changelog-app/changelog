@@ -36,9 +36,11 @@
     /// What the phones sent.
     var detailRequests: [WaitingBirthDetails] = []
     private var detailsFail = false
+    private var detailsReplyLost = false
     private var onDetailsRead: (@Sendable () async throws -> Void)?
 
     func failDetails(_ value: Bool) { detailsFail = value }
+    func loseDetailsReply() { detailsReplyLost = true }
     func setDetails(_ value: BirthDetailsRow) { details = value }
     func afterDetailsRead(_ action: @escaping @Sendable () async throws -> Void) {
       onDetailsRead = action
@@ -58,6 +60,10 @@
     ) throws -> BirthDetailsRow {
       detailRequests.append(waiting)
       details.take(waiting)
+      if detailsReplyLost {
+        detailsReplyLost = false
+        throw SyncFailure.unavailable
+      }
       return details
     }
 

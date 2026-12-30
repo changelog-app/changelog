@@ -17,12 +17,53 @@ private struct StoredBirthDetails: Codable {
     var waiting = BirthDetails()
     /// Set after "include": the server takes the changes only if its row is still this one.
     var agreedRevision: Int64?
+    /// Removals this phone had seen before its waiting changes, unsent ones of its own included.
+    var seenRemovals: Set<UUID> = []
 
     var details: BirthDetails { row.details.overlaid(with: waiting) }
 
     func belongs(to receipt: JoinReceipt) -> Bool {
       accountID == receipt.accountID && logID == receipt.logID
         && enrollmentID == receipt.enrollmentID
+    }
+
+    mutating func change(_ change: BirthDetailChange, now: Date) {
+      var details = details
+      switch change {
+      case .birthDate:
+        remember(details.birthDate, row.details.birthDate)
+        details.apply(change, now: now)
+        waiting.birthDate = details.birthDate
+      case .sex:
+        remember(details.sex, row.details.sex)
+        details.apply(change, now: now)
+        waiting.sex = details.sex
+      }
+    }
+
+    private mutating func remember<Value>(
+      _ shown: BirthDetail<Value>?, _ stored: BirthDetail<Value>?
+    ) {
+      if let removal = shown?.removal { seenRemovals.insert(removal) }
+      // A value still shown hides the log's removal: nobody here has seen that one.
+      if shown?.value == nil, let removal = stored?.removal { seenRemovals.insert(removal) }
+    }
+
+    /// The server compares a value with the one removal it holds, which may be older than the last
+    /// one on this phone.
+    var outgoing: BirthDetails {
+      BirthDetails(
+        birthDate: naming(row.details.birthDate, in: waiting.birthDate),
+        sex: naming(row.details.sex, in: waiting.sex))
+    }
+
+    private func naming<Value>(
+      _ stored: BirthDetail<Value>?, in change: BirthDetail<Value>?
+    ) -> BirthDetail<Value>? {
+      guard let change, let value = change.value, let stored, stored.value == nil,
+        seenRemovals.contains(stored.id)
+      else { return change }
+      return BirthDetail(id: change.id, value: value, stamp: change.stamp, seen: stored.id)
     }
   }
 }
@@ -92,12 +133,7 @@ extension Journal {
     var shared =
       stored.shared.flatMap { $0.belongs(to: receipt) ? $0 : nil }
       ?? .init(accountID: account, logID: receipt.logID, enrollmentID: enrollment)
-    var details = shared.details
-    details.apply(change, now: now())
-    switch change {
-    case .birthDate: shared.waiting.birthDate = details.birthDate
-    case .sex: shared.waiting.sex = details.sex
-    }
+    shared.change(change, now: now())
     stored.shared = shared
     try store(stored)
   }
@@ -181,7 +217,7 @@ extension Journal {
     guard let shared = try sharedBirthDetails(scope, author: author),
       !shared.waiting.isUntouched
     else { return nil }
-    return WaitingBirthDetails(changes: shared.waiting, agreedRevision: shared.agreedRevision)
+    return WaitingBirthDetails(changes: shared.outgoing, agreedRevision: shared.agreedRevision)
   }
 
   /// The server's answer. It decided about everything in `sent`; a change made meanwhile waits.
@@ -195,9 +231,10 @@ extension Journal {
     guard row.revision >= shared.row.revision else { return }
     shared.row = row
     if let sent {
-      if shared.waiting.birthDate == sent.birthDate { shared.waiting.birthDate = nil }
-      if shared.waiting.sex == sent.sex { shared.waiting.sex = nil }
+      if shared.waiting.birthDate?.id == sent.birthDate?.id { shared.waiting.birthDate = nil }
+      if shared.waiting.sex?.id == sent.sex?.id { shared.waiting.sex = nil }
       shared.agreedRevision = nil
+      if shared.waiting.isUntouched { shared.seenRemovals = [] }
     }
     guard
       before?.row != shared.row || before?.waiting != shared.waiting

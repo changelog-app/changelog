@@ -289,4 +289,85 @@
       }
     }
   }
+
+  /// Set, removed and set again before the log answered.
+  struct BirthDetailsRepeatedChangeTests {
+    private let store = RealStore()
+
+    /// A phone whose log holds a removal of both fields that it has seen.
+    private func afterRemoval(
+      _ body: (SharedPhone) async throws -> Void
+    ) async throws {
+      try await SyncPolicy.$realDataOverride.withValue(true) {
+        try await withJournalFile { url in
+          let phone = try await SharedPhone(
+            at: url, store: store, logID: UUID(), clock: Date(timeIntervalSince1970: 1_767_614_400)
+          )
+          for change in [set, removed] {
+            for one in change { try await phone.journal.changeBirthDetails(one) }
+            try await phone.live.synchronize()
+          }
+          #expect(await store.details.details.birthDate?.value == nil)
+          #expect(await store.details.details.birthDate != nil)
+          try await body(phone)
+        }
+      }
+    }
+
+    private let set: [BirthDetailChange] = [
+      .birthDate(BirthDate(text: "2025-11-06")!), .sex(.female),
+    ]
+    private let removed: [BirthDetailChange] = [.birthDate(nil), .sex(nil)]
+    private let again: [BirthDetailChange] = [
+      .birthDate(BirthDate(text: "2025-11-09")!), .sex(.male),
+    ]
+    private let expected = BirthDetailValues(birthDate: BirthDate(text: "2025-11-09")!, sex: .male)
+
+    private func expectSetAgain(_ phone: SharedPhone) async throws {
+      #expect(await store.details.details.values == expected)
+      #expect(try await phone.journal.birthDetails().details.values == expected)
+    }
+
+    @Test func unsentRemovalDoesNotHideTheSeenOne() async throws {
+      try await afterRemoval { phone in
+        await store.failDetails(true)
+        for change in set + removed + again {
+          try await phone.journal.changeBirthDetails(change)
+          try await phone.live.synchronize()
+        }
+        await store.failDetails(false)
+        try await phone.restarted(store).live.synchronize()
+        try await expectSetAgain(phone)
+      }
+    }
+
+    @Test func removalWithALostReplyCountsAsSeen() async throws {
+      try await afterRemoval { phone in
+        for change in set { try await phone.journal.changeBirthDetails(change) }
+        try await phone.live.synchronize()
+        for change in removed { try await phone.journal.changeBirthDetails(change) }
+        await store.loseDetailsReply()
+        try await phone.live.synchronize()
+        #expect(await store.details.details.values.isEmpty)
+        for change in again { try await phone.journal.changeBirthDetails(change) }
+        try await phone.live.synchronize()
+        try await expectSetAgain(phone)
+      }
+    }
+
+    @Test func someoneElsesUnseenRemovalStillWins() async throws {
+      try await afterRemoval { phone in
+        for change in set + removed + again { try await phone.journal.changeBirthDetails(change) }
+        let stamp = CareEvent.HLC(wall: 1, counter: 0)
+        await store.setDetails(
+          BirthDetailsRow(
+            details: BirthDetails(
+              birthDate: BirthDetail(value: nil, stamp: stamp),
+              sex: BirthDetail(value: nil, stamp: stamp)), revision: 9))
+        try await phone.live.synchronize()
+        #expect(await store.details.details.values.isEmpty)
+        #expect(try await phone.journal.birthDetails().details.values.isEmpty)
+      }
+    }
+  }
 #endif

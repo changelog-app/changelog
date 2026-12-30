@@ -258,6 +258,8 @@ exporting. They ignore the row.
 - Each field on its own: ID, value, `wall`, `counter`, `seen`. ID without value = removed.
 - Two values: higher `(wall, counter, id)` wins. A removal wins over every value whose phone hadn't seen that
   removal (`seen`), however late that phone comes online. The server caps `wall` at its own clock.
+- Set, removed, set again before the log answers: the phone remembers every removal it saw, its own unsent ones too.
+  Sending names the one the log holds now, if seen; else the last one before the value.
 - Create and Add ask first, only if this phone has a value and the log has none. “Include” covers exactly the shown
   values and the log's row at that time (`agreed_revision`). Either differs before joining finishes → ask again.
   A retry and `finishJoin` recheck the values a saved answer covers: changed → nothing sent, asked again; both removed → answer dropped.
