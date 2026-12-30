@@ -88,7 +88,7 @@ class CiPathsTests(unittest.TestCase):
         self.assertEqual(skip({"pulls/7/files": [[{"filename": "supabase/migrations/1.sql"}, {"filename": "docs/a.md"}]]}, **pr),
                          "skip=true")
         self.assertEqual(skip({"pulls/7/files": [[{"filename": "Packages/Core/Sources/Core/Feed.swift"}]]}, **pr), "skip=false")
-        test, screens = ci_paths.shares(ci_paths.areas(None))
+        test, screens = ci_paths.shares(ci_paths.areas(None), setup=ci_paths.SETUP + ci_paths.SUITES)
         self.assertEqual(self.run_mode("skip", {}, **pr),  # API error: every area, as on main.
                          ["skip=false", f"test_areas={test}", f"screens_areas={screens}", "planned=", "layout=true"])
         self.assertEqual({*test.split(","), *screens.split(",")} - {"none"}, ci_paths.areas(None) - {ci_paths.EVERY})
