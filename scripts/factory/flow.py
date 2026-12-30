@@ -53,6 +53,7 @@ BOT_HOLDS = {"factory:stalled", "factory:parked", "factory:blocked", "factory:pl
 IDEA_HOLDS = ("factory:halt", "factory:parked", "factory:rejected", "factory:blocked", "blocked")
 # The factory gave up on its own.
 STUCK = ("factory:stalled", "factory:plan-failed")
+NO_MAC = "Got no Mac, needs a restart by hand"
 OWNER_LABELS = {"factory:halt", "factory:blocked", "shelved", "design:approved", "decision:made"}
 # Starting a deploy, a Mac build or the feed timer by hand is planned work, unless the one before it failed. With each job's time limit.
 BY_HAND = {"supabase-deploy.yml": timedelta(minutes=15), "mac-builder.yml": timedelta(minutes=180),
@@ -198,10 +199,13 @@ class Flow:
                 out[idea["n"]].append(run)
         return out
 
-    def holds(self, n):
-        """Labels that stop the factory on this item. Until 2026-12-28 the builder's ideas carried `factory:parked` only so that
-        nothing else started them; since then it stops the first start, not a build or its pull request (ADR 0026)."""
-        return set(IDEA_HOLDS) - ({"factory:parked"} if self.builds.get(n) else set())
+    def holds(self, n, pr):
+        """{item: its labels that stop the factory}, of an idea and its open pull request, if any. Until 2026-12-28 the builder's ideas
+        carried `factory:parked` only so that nothing else started them; since then it stops the first start there, not a build or its
+        pull request (ADR 0026). On the pull request itself it does (`mac_builder.held`)."""
+        begun = {"factory:parked"} if pr and self.builds.get(n) else set()
+        found = {m: set(IDEA_HOLDS) & set(self.items[m]["labels"]) - (begun if m == n else set()) for m in {n, pr or n}}
+        return {m: names for m, names in found.items() if names}
 
     def in_hand(self, n):
         """A Mac build of this idea runs or its PR is open: `factory:parked` is no stall then."""
@@ -430,6 +434,7 @@ class Flow:
     def after_build(self, n, since=None):
         """`step` once every Mac build, started after `since`, is over and none left a pull request; None if there is none or the next
         one may still start by itself (`assignment.had_build`, controller job `builder-restart`)."""
+        refused = ""
         for run in reversed([r for r in self.builds.get(n, []) if not since or ts(r["created"]) > since]):
             when, own = ts(run["updated"]), self.events.get(n, [])
             if any(e.get("dropped") == run["id"] for e in own):
@@ -439,10 +444,12 @@ class Flow:
                     return "Mac build failed, being checked", when
                 macs = [j for j in self.jobs[run["id"]] if is_mac(j) and j["conclusion"] != "skipped"]
                 if not macs:
+                    refused = refused or run["created"]
                     continue  # Refused on Linux: it built nothing.
                 if not any(j["runner"] for j in macs):
-                    again = "newest version" in run["title"] and not any(e.get("no_mac") == run["id"] for e in own)
-                    return self.turn(n) or "Waits for a free Mac" if again else "Got no Mac, needs a restart by hand", when
+                    # As `builder-restart`: it doesn't look past a start refused since. One refused while this one still waited says nothing.
+                    again = "newest version" in run["title"] and refused < run["updated"] and not any(e.get("no_mac") == run["id"] for e in own)
+                    return self.turn(n) or "Waits for a free Mac" if again else NO_MAC, when
                 if not any(name.startswith("Agent") for j in macs for name, *_ in j.get("steps", [])):
                     return "Mac build failed early, being checked", when
             return "Stopped, needs a restart by hand", when
@@ -463,27 +470,28 @@ class Flow:
             return max((ts(e["t"]) for m in where for e in self.events.get(m, []) if e["e"] == kind and all(
                 e.get(k) == v for k, v in match.items())), default=None)
 
-        def labeled(names):
+        def labeled(names, where=rows):
             """Start of the oldest of these labels still on: a label taken off again says nothing about now."""
-            return min((a for m in rows for a, b, _ in label_spans(self.events.get(m, []), names, self.now) if b == self.now),
+            return min((a for m in where for a, b, _ in label_spans(self.events.get(m, []), names, self.now) if b == self.now),
                        default=None)
 
-        def said(fact):
+        def said(fact, where=rows):
             """(when, value) of the factory's newest comment with this fact (`flow_fetch.FACTS`)."""
-            return max(((ts(e["t"]), e[fact]) for m in rows for e in self.events.get(m, []) if e.get(fact)),
+            return max(((ts(e["t"]), e[fact]) for m in where for e in self.events.get(m, []) if e.get(fact)),
                        key=lambda row: row[0], default=(None, None))
         if ASK in item["labels"] or ASK in labels and not live:
             return "Waits for your answer", labeled([ASK])
         if live:
             return self.on_mac(n, pr, live[-1])
-        if held := labels & (self.holds(n) if pr else set(IDEA_HOLDS)):
-            since, (told, needs) = labeled(held), said("parked")
+        if on := self.holds(n, pr):
+            held, (told, needs) = set().union(*on.values()), said("parked", on)
+            since = min((when for m in on if (when := labeled(on[m], [m]))), default=None)
             if "factory:halt" in held:
                 return "Stopped until you lift it", since
             if held == {"factory:parked"} and not said("final")[0]:
                 if told and since and told >= since:
                     return (f"On hold until #{needs} is done" if needs != "answer" else "Waits for your answer"), since
-                newest = max((e for m in rows for e in self.events.get(m, []) if e["e"] == "labeled" and e["label"] in held),
+                newest = max((e for m in on for e in self.events.get(m, []) if e["e"] == "labeled" and e["label"] in held),
                              key=lambda e: e["t"], default={"human": False})
                 return "On hold until someone lifts it" if newest["human"] else "On hold, being checked", since
             return f"Stopped, needs a {'look' if pr == n else 'restart'} by hand", since
@@ -514,8 +522,11 @@ class Flow:
             whole = part and part >= merged and state == "complete"
             return self.after_build(n, merged) or (
                 "Merged, close it by hand if nothing is missing" if whole else "A part is missing, needs a start by hand", merged)
-        if over := self.after_build(n):
+        over = self.after_build(n)
+        if over and over[0] != NO_MAC:
             return over
+        if over:  # A start by hand is refused as well while something is in its way: that comes first, as before a first build.
+            planned = over[1]
         told, why = said("repair")
         if told and (under := re.fullmatch(r"under(\d+)_(\w+)", why)):  # `assignment.start_on`: about this version of that pull request.
             below = self.items.get(int(under[1]), {})
@@ -525,7 +536,7 @@ class Flow:
         elif told and why != "moved" and not self.builds.get(n):  # Moved: the next run of that job settles it.
             return "Stopped, needs a look by hand", told
         waits, begun = self.blockers(n), latest("reopened") or ts(item["created"])
-        if stage == "Idea" and not any(self.items.get(m, {}).get("design_for") == n for m in waits):
+        if stage == "Idea" and not over and not any(self.items.get(m, {}).get("design_for") == n for m in waits):
             return "Being planned", begun
         if None in waits:
             return "Waits for other work, being checked", planned
@@ -533,7 +544,9 @@ class Flow:
             drawn = len(waits) == 1 and self.items[min(waits)].get("design_for") == n
             return ("Waits for its design, " if drawn else "Waits for ") + refs(waits), max(
                 (t for t in (planned, *(latest("blocked_by_added", blocker=m) for m in waits)) if t), default=None)
-        return self.same_files(n) or self.turn(n) or "Planned, the factory checks when it can start", planned
+        if same := self.same_files(n):
+            return same, planned
+        return over or (self.turn(n) or "Planned, the factory checks when it can start", planned)
 
     def in_review(self, pr, stage, latest, said):
         """`step` for an open PR, an idea's or its own, with nothing stopping it."""

@@ -549,6 +549,36 @@ class BuilderTests(unittest.TestCase):
                          {} if jobs is None else {900: jobs})
                 self.assertEqual(flow.Flow(s, NOW).step(1)[0], says)
 
+    def test_a_parked_pull_request_of_a_build_stops_its_idea(self):
+        # 2026-12-30, #884: "the factory checks if it can merge" while a review hold had stopped its pull request #909 for good.
+        s = built_on_a_mac(state="open")
+        s["items"][2] |= {"state": "open", "merged": None, "closed": None, "labels": ["factory:parked"]}
+        s["events"][2].append(ev("labeled", t(10, 1), label="factory:parked"))
+        self.assertEqual(flow.Flow(s, NOW).step(1), ("On hold until someone lifts it", flow.ts(t(10, 1))))
+        s["events"][2][-1]["human"] = False
+        self.assertEqual(flow.Flow(s, NOW).step(1), ("On hold, being checked", flow.ts(t(10, 1))))
+        s["events"][2].append(said(t(10), f"Held: this pull request needs a clean factory review.\n\n<!-- factory-review-hold:v1:{'a' * 40} -->"))
+        self.assertEqual(flow.Flow(s, NOW).step(1), ("Stopped, needs a restart by hand", flow.ts(t(10, 1))))
+        s["items"][2] |= {"state": "closed", "closed": t(11)}  # Replaced: only the idea is still parked, which stops no build.
+        s["items"][3] = item(3, pr=True, head="mac-builder/1-902", created=t(11))
+        self.assertEqual(flow.Flow(s, NOW).step(1), ("Waits for its tests to start", flow.ts(t(11))))
+
+    def test_a_start_refused_after_a_build_without_a_mac_ends_the_wait_for_one(self):
+        # 2026-12-30, #885: no Mac at 15:30, started again at 15:53 and refused because of #909. Nothing starts it a third time.
+        mac = lambda rid, conclusion: job(rid, "build", conclusion, created=t(5), started=t(5), completed=t(5), labels=["xcode-27"], runner=False)
+        start = lambda rid, **kw: run(rid, "main", "workflow_dispatch", flow.BUILDER, conclusion="failure", title="Mac builder pilot, idea 1, newest version", **kw)
+        same, blocked = {"same": {1: [[9], True]}}, [ev("blocked_by_added", t(1), blocker=7)]
+        hand, waits = "Got no Mac, needs a restart by hand", "Waits for #9, it changes the same files"
+        for again, more, events, want in (
+                (t(5, 23), same, [], waits), (t(5, 23), same, blocked, "Waits for #7"), (t(5, 23), {}, [], hand),
+                (t(5, 23), {"first": ["#9's tests", []]}, [], hand),
+                (t(5, 10), same, [], "Waits for a free Mac")):  # Refused because the first still waited: that one starts again.
+            s = snap([item(1, labels=["plan:posted"]), item(7)], {1: [ev("labeled", t(2), label="plan:posted"), *events]},
+                     [start(900, created=t(5), updated=t(5, 16)), start(901, created=again)],
+                     {900: [mac(1, "cancelled")], 901: [job(2, "start", "failure"), mac(3, "skipped")]}) | more
+            with self.subTest(again=again, want=want):
+                self.assertEqual(flow.Flow(s, NOW).step(1), (want, flow.ts(t(5, 16))))
+
     def test_a_fix_keeps_its_round_until_it_has_run(self):
         def says(*starts, note="Fix round 1 of 2 for failed required checks: starting the Mac builder."):
             s = built_on_a_mac(state="open")
