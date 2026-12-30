@@ -117,6 +117,7 @@ protocol MembershipClient: MembershipTransport {
   func leftoverLogs() async throws -> [LeftoverLog]
   func deleteLeftoverLog(logID: UUID) async throws
   func fetchLines(logID: UUID) async throws -> [String]
+  func birthDetails(logID: UUID) async throws -> BirthDetailsRow
 }
 
 extension MembershipClient {

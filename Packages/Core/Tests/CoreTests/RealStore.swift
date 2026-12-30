@@ -32,6 +32,35 @@
       publish(summary, through: summary.through)
     }
 
+    var details = BirthDetailsRow()
+    /// What the phones sent.
+    var detailRequests: [WaitingBirthDetails] = []
+    private var detailsFail = false
+    private var onDetailsRead: (@Sendable () async throws -> Void)?
+
+    func failDetails(_ value: Bool) { detailsFail = value }
+    func setDetails(_ value: BirthDetailsRow) { details = value }
+    func afterDetailsRead(_ action: @escaping @Sendable () async throws -> Void) {
+      onDetailsRead = action
+    }
+
+    func birthDetails(scope: SyncScope) async throws -> BirthDetailsRow {
+      if detailsFail { throw SyncFailure.unavailable }
+      let row = details
+      let action = onDetailsRead
+      onDetailsRead = nil
+      try await action?()
+      return row
+    }
+
+    func putBirthDetails(
+      _ waiting: WaitingBirthDetails, scope: SyncScope
+    ) throws -> BirthDetailsRow {
+      detailRequests.append(waiting)
+      details.take(waiting)
+      return details
+    }
+
     private func publish(_ summary: SyncSummary, through: UUID?) {
       summaries.append(summary)
       let newest = rows.last?.cursor.id

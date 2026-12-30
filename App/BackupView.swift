@@ -137,7 +137,7 @@ struct BackupContent: View {
     switch page {
     case .export(let preview):
       summary(preview)
-      Text("Anyone with this file can read your journal, including notes and entries you removed.")
+      Text(BackupMessages.exportNotice)
         .accessibilityIdentifier("backupExportNotice")
       SettingsAction("Share backup", symbol: "square.and.arrow.up") {
         run(.prepareShare) { try await prepareShare(preview.backup) }
@@ -147,6 +147,9 @@ struct BackupContent: View {
       summary(preview)
       Text("Existing events stay on this iPhone. Matching events won’t be added twice.")
         .accessibilityIdentifier("backupMergeNotice")
+      if let notice = BackupMessages.includes(preview.backup.birthDetails.values) {
+        Text(notice).accessibilityIdentifier("backupBirthDetails")
+      }
       if unitsWillChange(preview.backup) {
         Text("Restoring also changes your display units to the ones shown above.")
       }
@@ -228,6 +231,7 @@ extension BackupContent {
     guard !store.syncEnabled else { return }
     run(.restore, refusal: .restore(store.sharingSourceJournal)) {
       let changedUnits = unitsWillChange(backup)
+      let old = store.birth.values
       let count = try await store.restore(backup)
       page = nil
       var result: String
@@ -235,6 +239,9 @@ extension BackupContent {
       case 0: result = changedUnits ? "All events were already here." : "Already up to date."
       case 1: result = "Restored 1 event."
       default: result = "Restored \(count.formatted()) events."
+      }
+      if store.birth.values != old, let names = store.birth.values.names {
+        result = (count == 0 ? "" : result + " ") + "Restored \(names)."
       }
       if changedUnits { result += " Display units updated." }
       if store.phase == .unavailable { result += " Reopen the journal to see your entries." }

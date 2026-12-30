@@ -176,7 +176,8 @@
           CareEvent(id: diaperID, date: start, kind: .diaper(.wet)),
           CareEvent(
             id: noteID, date: start.addingTimeInterval(86_400), kind: .note("Sample journal note")),
-        ], volumeUnit: .fluidOunces, growthUnits: .imperial)
+        ], volumeUnit: .fluidOunces, growthUnits: .imperial,
+        birthDetails: QAPercentilesFixture.logDetails?.details ?? BirthDetails())
     }
 
     static func makeStore() -> QuickLogStore {
@@ -192,6 +193,8 @@
           try? seedFixture(in: directory, events: QALongLogFixture.events(now: fixedDate))
         } else if defaults.bool(forKey: "qaGrowthFixture") {
           try? seedFixture(in: directory, events: QAGrowthFixture.events)
+        } else if let fixture = QAPercentilesFixture.chosen {
+          try? seedFixture(in: directory, events: fixture.events, details: fixture.details())
         } else if defaults.bool(forKey: QAAmountPreview.fixtureKey) {
           try? seedFixture(in: directory, events: QAAmountPreview.events(now: fixedDate))
         } else if defaults.bool(forKey: "qaEntryEditFixture") {
@@ -215,7 +218,7 @@
     }
 
     private static func seedFixture(
-      in directory: URL, events: [CareEvent], extra: Data = Data()
+      in directory: URL, events: [CareEvent], extra: Data = Data(), details: Data? = nil
     ) throws {
       let folder = directory.appending(path: "CareJournal")
       let url = folder.appending(path: "events.jsonl")
@@ -228,8 +231,11 @@
       }
       data.append(extra)
       try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-      try data.write(
-        to: url, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
+      let options: Data.WritingOptions = [
+        .atomic, .completeFileProtectionUntilFirstUserAuthentication,
+      ]
+      try details?.write(to: folder.appending(path: "birth-details.json"), options: options)
+      try data.write(to: url, options: options)
     }
 
     private static func dayLineEvents(now: Date) -> [CareEvent] {

@@ -147,11 +147,11 @@ final class TabTitlesTour: XCTestCase {
       try tour.check(bottle.frame.minY >= bar.maxY, "Log strip overlaps title.")
       return
     } else if tab == .trends {
-      let picker = tour.app.segmentedControls["trendsSpan"]
+      let picker = tour.element("trendsSpan")
       try tour.require(picker)
       let frame = picker.frame
       try tour.check(
-        frame.minY >= bar.maxY && frame.maxY <= first.minY, "Week and Month overlap content.")
+        frame.minY >= bar.maxY && frame.maxY <= first.minY, "Period picker overlaps content.")
     }
     try tour.require(rows.next)
     let next = rows.next.frame

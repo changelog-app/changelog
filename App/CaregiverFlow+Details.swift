@@ -1,0 +1,97 @@
+import Core
+import Foundation
+
+/// Asks before a birth date or a sex saved on this phone goes to a shared log.
+struct BirthDetailsQuestion: Equatable {
+  /// Creating a log under this name. Nil: adding entries to a joined one.
+  let name: String?
+  let values: BirthDetailValues
+  /// The log's details at that time.
+  let log: BirthDetailValues
+  /// The answer came too late: something differs from what the last question showed.
+  var changed = false
+}
+
+struct BirthDetailsAnswer {
+  let question: BirthDetailsQuestion
+  let includes: Bool
+}
+
+enum BirthDetailsDecision {
+  case skip
+  case include(BirthDetailValues, seeing: BirthDetailsRow)
+}
+
+extension CaregiverFlow {
+  func answerDetails(including includes: Bool) async {
+    guard !busy, let question = detailsQuestion else { return }
+    let answer = BirthDetailsAnswer(question: question, includes: includes)
+    if let name = question.name {
+      await submit(name: name, details: answer)
+    } else {
+      await choose(.add, details: answer)
+    }
+    if detailsQuestion == question { detailsQuestion = nil }
+  }
+
+  /// - Returns: Nil if the question shows now.
+  func decideDetails(
+    _ answer: BirthDetailsAnswer?, name: String? = nil, _ scope: Scope, logID: UUID? = nil
+  ) async throws -> BirthDetailsDecision? {
+    guard SyncPolicy.realDataEnabled else { return .skip }
+    if let answer, !answer.includes { return .skip }
+    let values = try await selectedJournal().birthDetails().details.values
+    try check(scope)
+    guard !values.isEmpty else { return .skip }
+    var row = BirthDetailsRow()
+    if let logID {
+      row = try await scope.client.birthDetails(logID: logID)
+      try check(scope)
+    }
+    let question = answer?.question
+    if question?.values == values, row.details.values.isEmpty, question?.log.isEmpty == true {
+      return .include(values, seeing: row)
+    }
+    detailsQuestion = BirthDetailsQuestion(
+      name: name, values: values, log: row.details.values, changed: answer != nil)
+    return nil
+  }
+
+  /// - Returns: Nil if the question shows now. An archive never sends either detail.
+  func details(
+    for choice: JoinChoice, _ answer: BirthDetailsAnswer?, _ record: CaregiverMembershipRecord,
+    _ scope: Scope
+  ) async throws -> BirthDetailsDecision? {
+    guard choice == .add else { return .skip }
+    return try await decideDetails(answer, scope, logID: record.logID)
+  }
+
+  /// - Returns: False if the question shows now. A choice made earlier already has its answer.
+  func settleDetails(
+    _ choice: JoinChoice, _ answer: BirthDetailsAnswer?, _ record: CaregiverMembershipRecord,
+    _ scope: Scope
+  ) async throws -> Bool {
+    guard record.choice == nil else { return true }
+    guard let decision = try await details(for: choice, answer, record, scope) else { return false }
+    try await keepDetails(decision, record, scope)
+    return true
+  }
+
+  /// Call before `finishJoin`: from then on the log takes what is kept here.
+  func keepDetails(
+    _ decision: BirthDetailsDecision, _ record: CaregiverMembershipRecord, _ scope: Scope
+  ) async throws {
+    guard SyncPolicy.realDataEnabled else { return }
+    let journal = try selectedJournal()
+    let syncScope = binding(scope, record).scope
+    switch decision {
+    case .skip: try await journal.skipBirthDetails(joinID: record.joinID, scope: syncScope)
+    case .include(let values, let row):
+      guard
+        try await journal.includeBirthDetails(
+          values, seeing: row, joinID: record.joinID, scope: syncScope)
+      else { throw MembershipError.unavailable }
+    }
+    try check(scope)
+  }
+}

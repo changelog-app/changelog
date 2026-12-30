@@ -217,8 +217,11 @@ extension QATourTests {
 
   @MainActor
   private func row(_ id: String, labeled label: String) -> XCUIElement {
-    app.buttons.matching(identifier: id)
-      .matching(NSPredicate(format: "label == %@", label)).firstMatch
+    // Trends rows begin with their date and end each measurement with a period.
+    let trends = id == "trendsRow"
+    let text = trends ? " \(label.replacingOccurrences(of: ", ", with: ". "))." : label
+    return app.buttons.matching(identifier: id)
+      .matching(NSPredicate(format: trends ? "label ENDSWITH %@" : "label == %@", text)).firstMatch
   }
 
   @MainActor

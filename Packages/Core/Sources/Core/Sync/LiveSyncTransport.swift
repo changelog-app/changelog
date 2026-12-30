@@ -109,6 +109,11 @@ public protocol LiveSyncTransport: SyncTransport {
   ) async throws -> SyncUploadReceipt
   func read(scope: SyncScope, after: SyncCursor?) async throws -> SyncPage
   func putSummary(_ summary: SyncSummary, scope: SyncScope) async throws
+  func birthDetails(scope: SyncScope) async throws -> BirthDetailsRow
+  /// - Returns: The row afterwards. The server decides which changes it takes.
+  func putBirthDetails(
+    _ waiting: WaitingBirthDetails, scope: SyncScope
+  ) async throws -> BirthDetailsRow
 }
 
 extension LiveSyncTransport {

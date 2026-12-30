@@ -36,6 +36,8 @@ struct TrendsText {
   struct Row: Equatable {
     let title: String
     var detail: String?
+    /// Growth only: one line each.
+    var measurements: [TrendsMeasurement] = []
     let spoken: String
   }
 
@@ -43,17 +45,21 @@ struct TrendsText {
   var locale = Locale.autoupdatingCurrent
   let volumeUnit: VolumeUnit
   let growthUnits: GrowthUnits
+  /// Nil without a birth date or a sex.
+  var percentiles: GrowthPercentiles?
 
   // MARK: Dates
 
-  private var dateStyle: Date.FormatStyle {
+  var dateStyle: Date.FormatStyle {
     Date.FormatStyle(locale: locale, calendar: calendar, timeZone: calendar.timeZone)
   }
 
-  func range(_ period: TrendsPeriod, now: Date) -> String {
+  /// `narrow` shortens the month of another year.
+  func range(_ period: TrendsPeriod, now: Date, narrow: Bool = false) -> String {
+    guard period.span != .allTime else { return allTime(period, now: now) }
     let sameYear = calendar.isDate(period.start, equalTo: now, toGranularity: .year)
     guard period.span == .week else {
-      let month = dateStyle.month(.wide)
+      let month = dateStyle.month(narrow && !sameYear ? .abbreviated : .wide)
       return period.start.formatted(sameYear ? month : month.year())
     }
     let last = period.days[period.days.count - 1]
@@ -216,7 +222,8 @@ struct TrendsText {
     _ category: TrendsCategory, values: TrendsValues, logStart start: Date?, period: TrendsPeriod
   ) -> String? {
     let missing = missing(category, values: values)
-    guard let start, start > period.start, period.contains(start) else { return missing }
+    guard let start, period.span != .allTime, start > period.start, period.contains(start)
+    else { return missing }
     guard let missing else { return logStart(start) }
     return joined(["Log starts \(shortDate(start))", missing])
   }
@@ -225,7 +232,8 @@ struct TrendsText {
 
   func spokenDay(
     _ day: Date, category: TrendsCategory, values: TrendsValues,
-    growth: (field: TrendsGrowthField, readings: [TrendsReading]), beforeFirstEntry: Bool
+    growth: (field: TrendsGrowthField, entries: [TimelineEntry]) = (.weight, []),
+    beforeFirstEntry: Bool
   ) -> String {
     var parts = [fullDay(day), "Selected"]
     if beforeFirstEntry {
@@ -235,10 +243,11 @@ struct TrendsText {
     } else {
       parts += spokenValues(category, values: values)
       if category == .growth {
-        parts +=
-          growth.readings.isEmpty
-          ? ["No \(growth.field.title.lowercased()) reading"]
-          : growth.readings.map { "\(growth.field.title) \(reading($0.quantity, spoken: true))" }
+        let lines = growth.entries.reversed().flatMap(spokenMeasurements)
+        if !lines.contains(where: { $0.hasPrefix(growth.field.title) }) {
+          parts.append("No \(growth.field.title.lowercased()) reading")
+        }
+        parts += lines
       }
       if let missing = missing(category, values: values) { parts.append(missing) }
     }
@@ -296,9 +305,11 @@ struct TrendsText {
         title: joined([name ?? "Nursing", split?.duration ?? length]), detail: detail,
         spoken: joined([spoken, side == nil ? detail : nil], by: ". "))
     case .diaper(_, let kind): return Row(title: kind.rawValue.capitalized, spoken: spoken)
-    case .growth:
+    case .growth(let date, _):
+      let lines = measurements(entry)
       return Row(
-        title: entry.shownLogTitle(in: volumeUnit, growthUnits: growthUnits), spoken: spoken)
+        title: lines.map(\.title).joined(separator: ", "), measurements: lines,
+        spoken: ([longDate(date)] + spokenMeasurements(entry)).joined(separator: ". ") + ".")
     case .note, .pumping: return Row(title: spoken, spoken: spoken)
     }
   }

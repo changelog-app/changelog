@@ -39,7 +39,7 @@ proof of enforcement.
   Gallery previews use synthetic data.
   The extension cannot read the private journal. Its local App Group file holds only
   the [approved fields](decisions/0002-storage.md#widget-snapshot). It excludes notes,
-  growth, names, milk type and all pump data.
+  growth, birth date, sex, names, milk type and all pump data.
   Care times never displays pumps. Beside it, `phone.json` holds the running nursing start, two
   settings and one ID computed from all entry IDs. The files stay unreadable until first unlock
   after restart and are excluded from backups. The remote widget answer has its own
@@ -224,6 +224,12 @@ proof of enforcement.
   and backups only. Sign-out clears checkpoints and the receipt, before the account goes; exclusions stay.
   Someone else can use the phone in between: anything new needs a new Add or Archive answer
   before upload ([sync design §5](sync-design.md#5-deletion-semantics)).
+- Birth date and sex ([#884](https://github.com/changelog-app/changelog/issues/884)): linked to the account through the log, used only for growth
+  percentiles, computed on the phone. No tracking. They leave a phone after “include” on Create or Add, or after a
+  change in a log already shared; the drawer says so above the picker. Every active member reads and changes them;
+  strangers, former members and ended logs can't. The server stores one row per log, not who set it, and deletes
+  it with the log. Never in entries, widgets, Siri, pushes, diagnostics or logs. In a backup file: yes, the export
+  screen says so. Sign-out, Leave and End keep them on the phone; Erase removes them there.
 - Add and Create can upload entries, notes included, that other people logged in an earlier shared log.
   Members of the new log can then read them. The screen says that this can happen first.
 - `events.by` = claimed author, `created_by` = verified uploader. A member can upload an
@@ -288,7 +294,7 @@ proof of enforcement.
   marks of the last 12 hours, since 2026-12-26 with each bottle's amount and each diaper's kind
   ([choice A, #743](https://github.com/changelog-app/changelog/issues/743#issuecomment-8090149134)),
   one day's totals, kind, side and amount of the last feed, kind of the last diaper, the automatic next-feed time. It cannot read or write journal entries. Never in
-  the answer: notes, names, milk type, growth, pumps, entry IDs, authors. Database and function
+  the answer: notes, names, milk type, growth, birth date, sex, pumps, entry IDs, authors. Database and function
   each rebuild it from the field list, whatever a phone sends. Stale content reveals no amount or
   diaper kind from more than 12 hours ago, except the last feed and diaper
   and one day's totals for builds through 2836.

@@ -341,7 +341,10 @@ extension QuickLogStore {
       phase = previousPhase
       throw error
     }
-    if eraseThisIPhone { resetAfterErase() }
+    if eraseThisIPhone {
+      resetAfterErase()
+      birth = BirthDetailsState()
+    }
     phase = eraseThisIPhone ? .ready : previousPhase
   }
 

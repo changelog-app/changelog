@@ -6,6 +6,8 @@ struct TrendsSummary: View {
   @Binding var navigation: TrendsNavigation
   let trends: Trends
   let period: TrendsPeriod
+  /// Where all time starts.
+  let since: Date?
   let day: Date?
   let now: Date
   let text: TrendsText
@@ -29,6 +31,10 @@ struct TrendsSummary: View {
         .accessibilityLabel(spoken.value)
       Text(headline.detail).font(Pebble.TypeStyle.trendsLabel)
         .foregroundStyle(palette.textSecondary)
+      if let latest = readings.last, let percentile = text.percentile(latest.id, field) {
+        Text(percentile).font(Pebble.TypeStyle.trendsLabel)
+          .foregroundStyle(palette.textSecondary)
+      }
     }
     .multilineTextAlignment(.center)
     .padding(.horizontal, Pebble.Spacing.readingInset)
@@ -43,8 +49,11 @@ struct TrendsSummary: View {
           maxWidth: .infinity, minHeight: Size.keyHeight, alignment: stacked ? .leading : .center)
       if category == .growth ? readings.isEmpty : values.entryCount(category) == 0 {
         empty
+        standards(lines: false)
       } else {
-        chart(readings, headline: spoken.value)
+        let curves = curves(readings)
+        chart(readings, curves: curves, headline: spoken.value)
+        standards(lines: !curves.isEmpty)
         footnote(values)
       }
     }
@@ -90,14 +99,59 @@ struct TrendsSummary: View {
     return category == .diapers ? [parts[0], parts[2], parts[1]] : parts
   }
 
-  private func footnote(_ values: TrendsValues) -> some View {
+  @ViewBuilder private func footnote(_ values: TrendsValues) -> some View {
     let note = text.footnote(category, values: values, logStart: trends.logStart, period: period)
-    return Text(note ?? " ")
+    if note != nil || (period.span != .allTime && !showsStandards) {
+      Text(note ?? " ")
+        .font(Pebble.TypeStyle.meta)
+        .foregroundStyle(palette.textSecondary)
+        .frame(minHeight: Size.footnoteHeight, alignment: .top)
+        .accessibilityHidden(note == nil)
+        .accessibilityIdentifier("trendsFootnote")
+    }
+  }
+
+  private var showsStandards: Bool {
+    category == .growth
+      && period.days.contains { text.hasPercentiles(trends.entries(.growth, on: $0)) }
+  }
+
+  /// The one place that names the source of the percentiles.
+  @ViewBuilder private func standards(lines: Bool) -> some View {
+    if showsStandards {
+      Text(
+        [PercentileText.source, lines ? PercentileText.lines : nil].compactMap(\.self)
+          .joined(separator: stacked ? "\n" : " · ")
+      )
       .font(Pebble.TypeStyle.meta)
       .foregroundStyle(palette.textSecondary)
-      .frame(minHeight: Size.footnoteHeight, alignment: .top)
-      .accessibilityHidden(note == nil)
-      .accessibilityIdentifier("trendsFootnote")
+      .multilineTextAlignment(.center)
+      .frame(maxWidth: .infinity, minHeight: Size.footnoteHeight, alignment: .top)
+      .padding(.bottom, 4)
+      .accessibilityLabel(PercentileText.spokenKey(field, lines: lines))
+      .accessibilityIdentifier("trendsStandards")
+    }
+  }
+
+  /// The 25th, 50th and 75th percentile for the age on each day, if a reading here has one.
+  private func curves(_ readings: [TrendsReading]) -> [TrendsChart.Curve] {
+    guard let percentiles = text.percentiles,
+      readings.contains(where: { percentiles.percentile(field, of: $0.id) != nil })
+    else { return [] }
+    let days = period.days.enumerated().compactMap { index, day in
+      percentiles.lines(field, on: day).map { (index, $0) }
+    }
+    return (0..<3).map { line in
+      days.enumerated().map { offset, day in
+        // Each day's value stands at noon. The ends reach the edges of their day.
+        let shift = offset == 0 ? 0 : offset == days.count - 1 ? 1 : 0.5
+        let quantity: TrendsReading.Quantity =
+          field == .weight
+          ? .weight(Weight(value: day.1[line], unit: .kilograms))
+          : .length(Length(value: day.1[line], unit: .centimeters))
+        return CGPoint(x: Double(day.0) + shift, y: text.value(quantity))
+      }
+    }
   }
 
   private var empty: some View {
@@ -120,20 +174,26 @@ struct TrendsSummary: View {
       minHeight: Size.plotHeight + Size.dayLabelHeight + Size.footnoteHeight, alignment: .top)
   }
 
-  private func chart(_ readings: [TrendsReading], headline: String) -> some View {
-    let columns = period.days.enumerated().map { index, day in
-      TrendsColumn(
-        id: index,
-        parts: TrendsColumn.parts(category, values: trends.values(on: day), text: text))
-    }
+  private func chart(
+    _ readings: [TrendsReading], curves: [TrendsChart.Curve], headline: String
+  ) -> some View {
+    let columns =
+      category == .growth
+      ? []
+      : period.days.enumerated().map { index, day in
+        TrendsColumn(
+          id: index,
+          parts: TrendsColumn.parts(category, values: trends.values(on: day), text: text))
+      }
     let points = readings.compactMap(point)
     let scale =
       category == .growth
-      ? (showsPounds ? TrendsScale.pounds : TrendsScale.line)(points.map(\.value))
+      ? growthScale(points, curves)
       : TrendsScale.columns(columns.map(\.total).max() ?? 0, whole: category == .diapers)
     return TrendsChart(
-      period: period, columns: category == .growth ? [] : columns, points: points, scale: scale,
-      showsPounds: showsPounds, selected: day.flatMap(period.days.firstIndex(of:)), text: text
+      period: period, columns: columns, points: points, curves: curves, scale: scale,
+      showsPounds: showsPounds, unit: unit, selected: day.flatMap(period.days.firstIndex(of:)),
+      text: text
     ) { index in
       let tapped = period.days[index]
       navigation.select(tapped == day ? nil : tapped, now: now, calendar: text.calendar)
@@ -155,6 +215,22 @@ struct TrendsSummary: View {
     .accessibilityIdentifier("trendsPlot")
   }
 
+  private func growthScale(
+    _ points: [TrendsChart.Point], _ curves: [TrendsChart.Curve]
+  ) -> TrendsScale {
+    let values = points.map(\.value) + curves.joined().map { Double($0.y) }
+    if showsPounds { return .pounds(values) }
+    return curves.isEmpty ? .line(values) : .fitted(values)
+  }
+
+  private var unit: String {
+    switch (text.growthUnits, field) {
+    case (.metric, .weight): "kg"
+    case (.metric, _): "cm"
+    case (.imperial, _): "in"
+    }
+  }
+
   private var showsPounds: Bool {
     category == .growth && field == .weight && text.growthUnits == .imperial
   }
@@ -174,11 +250,11 @@ struct TrendsSummary: View {
   private func spoken(_ day: Date) -> String {
     text.spokenDay(
       day, category: category, values: trends.values(on: day),
-      growth: (field, category == .growth ? trends.readings(field, on: day) : []),
+      growth: (field, trends.entries(.growth, on: day)),
       beforeFirstEntry: trends.isBeforeLog(day))
   }
 
   private func step(_ count: Int) {
-    navigation.step(by: count, now: now, calendar: text.calendar)
+    navigation.step(by: count, now: now, calendar: text.calendar, since: since)
   }
 }

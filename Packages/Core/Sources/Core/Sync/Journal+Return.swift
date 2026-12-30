@@ -61,6 +61,7 @@ extension Journal {
         let scope = SyncScope(accountID: account, logID: receipt.logID, practice: false)
         try staged.replace(stoppedURL(scope), with: JSONEncoder().encode(stopped))
       }
+      try keepSharedBirthDetails(receipt)
       try FileManager.default.removeItem(at: file)
       guard try verifiedSidecar(file) == nil else { throw JournalError.verificationFailed }
     }

@@ -2,7 +2,7 @@
 
 Input files for growth percentiles ([#884](https://github.com/changelog-app/changelog/issues/884)). The values are the WHO growth standards as published by the CDC. The app does not read this folder.
 
-- `who-by-day.csv`: L, M and S for weight, length and head circumference, one row per day from day 0 to 730. The build of #884 checks its SHA-256 and moves it to the app unchanged.
+- `who-by-day.csv`: L, M and S for weight, length and head circumference, one row per day from day 0 to 730. In the app: [`App/WHOGrowth/`](../../App/WHOGrowth/NOTICE.md). `GrowthPercentileTests` checks its SHA-256.
 - `<sex>-<measure>.csv`: birth to 24 months, one row per month, with printed percentiles. For unit tests only. The CDC's files byte for byte, including byte order mark and CRLF line endings.
 
 Weight in kilograms, length and head circumference in centimeters. Value at a z-score: `M * (1 + L * S * z)^(1 / L)`, or `M * exp(S * z)` if L is 0. A month has 30.4375 days.
@@ -38,7 +38,7 @@ Pages that describe them: [daily file](https://www.cdc.gov/growth-chart-training
 5af6d648fb119568016fcdc7c53a61687a9cd9093ba100fe44bc0ddf7f5bf8fb  boys-head.csv
 ```
 
-Original download, not in this folder:
+Original download, not in the repository:
 
 ```text
 709d04e07de554b6e379aa21ede29b14e41946943f62b9fadea9f80c56f1c4d3  WHOref_d.csv

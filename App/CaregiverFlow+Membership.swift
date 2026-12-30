@@ -54,8 +54,8 @@ extension CaregiverFlow {
     return value
   }
 
-  func choose(_ choice: JoinChoice) async {
-    if let pendingReturn { return await chooseAfterReturn(choice, pendingReturn) }
+  func choose(_ choice: JoinChoice, details answer: BirthDetailsAnswer? = nil) async {
+    if let pendingReturn { return await chooseAfterReturn(choice, pendingReturn, answer) }
     await run("Couldn’t finish joining. Your entries are safe on this iPhone.") {
       let scope = try self.scope()
       let journal = try self.selectedJournal()
@@ -64,7 +64,8 @@ extension CaregiverFlow {
         !record.completed, record.choice == nil || record.choice == choice
       else { throw MembershipError.forbidden }
       switch self.page {
-      case .choice(let shown): record.summary = shown
+      case .choice(let shown):
+        record.summary = shown
       case .resuming(let saved) where saved == choice: break
       default: throw MembershipError.forbidden
       }
@@ -78,6 +79,7 @@ extension CaregiverFlow {
         guard status == .active || status == .owner else { throw MembershipError.forbidden }
         try self.check(scope)
         self.isOwner = status == .owner
+        guard try await self.settleDetails(choice, answer, record, scope) else { return }
         try self.saveChoice(choice, record: &record, scope: scope)
         let lines = try await self.joinLines(scope, record, journal)
         self.invalidateUndo()

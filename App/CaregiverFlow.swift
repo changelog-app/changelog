@@ -57,7 +57,11 @@ final class CaregiverFlow {
   var sharingEnded = false
   var logReturn = LogReturn()
   var enrollment: UUID? { record?.joinID }
-  var page = Page.opening
+  /// Belongs to the page it was asked on.
+  var detailsQuestion: BirthDetailsQuestion?
+  /// The answer for the log being created now.
+  var createdDetails = BirthDetailsDecision.skip
+  var page = Page.opening { didSet { detailsQuestion = nil } }
   private(set) var busy = false
   var message: String?
   @ObservationIgnored var invalidateUndo: () -> Void = {}
@@ -137,7 +141,7 @@ final class CaregiverFlow {
     }
   }
 
-  func submit(name: String) async {
+  func submit(name: String, details answer: BirthDetailsAnswer? = nil) async {
     if membershipFailure != nil {
       await refresh()
       return
@@ -164,8 +168,10 @@ final class CaregiverFlow {
       switch self.page {
       case .create:
         created = true
-        id = try await scope.client.createLog(
-          displayName: scope.client.checkedName(name), caregiverID: caregiverID)
+        let displayName = try scope.client.checkedName(name)
+        guard let details = try await self.decideDetails(answer, name: name, scope) else { return }
+        self.createdDetails = details
+        id = try await scope.client.createLog(displayName: displayName, caregiverID: caregiverID)
       case .join(let existing):
         created = false
         guard let code = self.scannedCode else { throw MembershipError.invalidInvite }

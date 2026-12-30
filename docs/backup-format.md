@@ -15,7 +15,7 @@ A backup is one UTF-8 JSON object. Synthetic example:
 }
 ```
 
-All six fields are required. `exportedAt` counts seconds since 2001-01-01 00:00 UTC
+All six fields are required. Version 3 adds `birthDetails`, see below. `exportedAt` counts seconds since 2001-01-01 00:00 UTC
 (Foundation `Date`). Event `at` counts **milliseconds since 1970**. Volume display
 units are `milliliters` or `fluidOunces`; growth display units are `metric` or
 `imperial`. Neither preference changes the units recorded in an event.
@@ -24,7 +24,7 @@ Version 2 supports gram weights, for example `{"value":4200,"unit":"grams"}`.
 Export each quantity in its stored unit, including correction replacements.
 New measurements use grams and centimeters. A backup can also contain
 `kilograms`, `pounds` or `inches`. Restore preserves those units from both
-v1 and v2 backups. The local growth upgrade is separate from restore.
+v1, v2 and v3 backups. The local growth upgrade is separate from restore.
 
 `events` holds journal history in replay order, not visible Timeline rows. IDs are
 unique. An empty array is valid. See the [event field table](sync-design.md#2-event-format-v2)
@@ -32,6 +32,20 @@ for bottles, diapers, nursing, pumping, stop undos, growth, notes and correction
 Keep correction targets, replacements, deletions, caregiver IDs and clocks.
 Legacy events whose timestamps cannot round-trip through Unix milliseconds use
 their original event shape: `id`, `date` (Foundation seconds) and tagged `kind`.
+
+Version 3 is version 2 plus the birth date and sex saved on this phone or in its shared log:
+
+```json
+"birthDetails": {
+  "birthDate": {"id":"00000000-0000-4000-8000-000000000002","value":"2026-08-06","stamp":{"wall":1785974400000,"counter":0}},
+  "sex": {"id":"00000000-0000-4000-8000-000000000003","stamp":{"wall":1785974400000,"counter":0}}
+}
+```
+
+Each field is optional. No `value`: removed; the removal travels too, so an old backup can't undo it.
+`sex` is `female` or `male`. `seen`, if present, is the removal this value came after. Export writes version 3 only
+if a field was ever set, else version 2: older builds then still read the file. Restore takes both fields as a set,
+only on a phone that never had either and shares no log. Otherwise its own values and removals stay.
 
 The preview counts events, including hidden history. Its range spans event dates,
 not the time the backup was shared. Shared IDs must match in content and clock,

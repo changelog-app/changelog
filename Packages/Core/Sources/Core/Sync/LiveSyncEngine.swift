@@ -23,6 +23,7 @@ actor LiveSyncEngine {
   private var catchUpFailed = false
   private var lastError: SyncFailure?
   private var skew = ClockSkewMonitor()
+  private var detailsFailed = false
 
   init(journal: Journal, scope: SyncScope, transport: any LiveSyncTransport, author: UUID) {
     self.journal = journal
@@ -85,6 +86,7 @@ actor LiveSyncEngine {
       try $0.scopedSnapshot(scope, author: author, failed: failed, catchUpFailed: catchUpFailed)
     }
     if lastError != nil { snapshot.passStatus = .failed }
+    if detailsFailed { snapshot.summaryPending = true }
     return snapshot
   }
 
@@ -166,10 +168,36 @@ actor LiveSyncEngine {
       // Every entry is through by now. A summary that isn't stays pending for the next pass.
       do { try await putSummaryIfDirty() } catch { try checkActive() }
     }
+    try await exchangeBirthDetails()
     try checkActive()
     lastError = errorCode
     if errorCode == nil { try await withJournal { [scope] in try $0.recordSync(scope) } }
     return try await snapshot()
+  }
+
+  /// Entries never wait for this. The next pass tries again.
+  private func exchangeBirthDetails() async throws {
+    guard !scope.practice else { return }
+    do {
+      try await receive(try await transport.birthDetails(scope: scope))
+      let waiting = try await withJournal { [scope, author] in
+        try $0.waitingBirthDetails(scope, author: author)
+      }
+      if let waiting {
+        let row = try await transport.putBirthDetails(waiting, scope: scope)
+        try await receive(row, sent: waiting.changes)
+      }
+      detailsFailed = false
+    } catch {
+      try checkActive()
+      detailsFailed = true
+    }
+  }
+
+  private func receive(_ row: BirthDetailsRow, sent: BirthDetails? = nil) async throws {
+    try await withJournal { [scope, author] in
+      try $0.receiveBirthDetails(row, sent: sent, scope: scope, author: author)
+    }
   }
 
   private func waiting(

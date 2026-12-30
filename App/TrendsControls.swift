@@ -1,9 +1,10 @@
 import Core
 import SwiftUI
 
-/// Category, dates and week or month.
+/// Category, dates and week or month. Growth also has all time.
 struct TrendsControls: View {
   @Binding var navigation: TrendsNavigation
+  let since: Date?
   let now: Date
   let text: TrendsText
   let chooseDate: () -> Void
@@ -24,44 +25,89 @@ struct TrendsControls: View {
       stacked ? AnyLayout(VStackLayout(spacing: 8)) : AnyLayout(HStackLayout(spacing: 0))
     layout {
       dates(stacked: stacked)
-      Picker("Period", selection: span) {
-        Text("Week").tag(TrendsPeriod.Span.week)
-        Text("Month").tag(TrendsPeriod.Span.month)
+      if stacked, spans.count > 2 {
+        choices
+      } else {
+        Picker("Period", selection: span) {
+          ForEach(spans, id: \.self) { Text($0.title).tag($0) }
+        }
+        .pickerStyle(.segmented)
+        .frame(width: stacked ? nil : switchWidth)
+        .accessibilityIdentifier("trendsSpan")
       }
-      .pickerStyle(.segmented)
-      .frame(width: stacked ? nil : Pebble.Size.Trends.switchWidth)
-      .accessibilityIdentifier("trendsSpan")
     }
     .padding(.horizontal, Pebble.Spacing.readingInset)
     .padding(.vertical, stacked ? 8 : 0)
     .frame(minHeight: Pebble.Size.Trends.bandHeight)
   }
 
+  private var spans: [TrendsPeriod.Span] {
+    navigation.category == .growth ? TrendsPeriod.Span.allCases : [.week, .month]
+  }
+
+  private var switchWidth: CGFloat {
+    spans.count > 2 ? Pebble.Size.Trends.growthSwitchWidth : Pebble.Size.Trends.switchWidth
+  }
+
+  /// A segmented control can't stack, and three choices don't fit side by side at these sizes.
+  private var choices: some View {
+    VStack(spacing: 0) {
+      ForEach(spans, id: \.self) { choice in
+        let active = choice == navigation.span
+        Button {
+          span.wrappedValue = choice
+        } label: {
+          Text(choice.title)
+            .font(Pebble.TypeStyle.trendsLabel.weight(active ? .bold : .medium))
+            .frame(maxWidth: .infinity, minHeight: Pebble.Size.minTapTarget)
+            .background(active ? palette.surfaceRaised : .clear, in: choiceShape)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityAddTraits(active ? .isSelected : [])
+      }
+    }
+    .padding(3)
+    .background(palette.surfaceRecessed, in: choiceShape)
+    .accessibilityElement(children: .contain)
+    .accessibilityIdentifier("trendsSpan")
+  }
+
+  private var choiceShape: RoundedRectangle { RoundedRectangle(cornerRadius: 16) }
+
   private func dates(stacked: Bool) -> some View {
-    HStack(spacing: 0) {
-      arrow("chevron.left", "Previous", by: -1)
+    let period = navigation.period(now: now, calendar: text.calendar, since: since)
+    let allTime = period.span == .allTime
+    let spoken =
+      allTime ? text.allTime(period, now: now, spoken: true) : text.range(period, now: now)
+    return HStack(spacing: 0) {
+      if !allTime { arrow("chevron.left", "Previous", by: -1) }
       Button(action: chooseDate) {
-        Text(text.range(navigation.period(now: now, calendar: text.calendar), now: now))
+        Text(stacked ? spoken : text.range(period, now: now, narrow: spans.count > 2))
           .font(Pebble.TypeStyle.trendsRange)
-          .multilineTextAlignment(.center)
-          .lineLimit(stacked ? nil : 2)
-          .minimumScaleFactor(0.8)
-          .frame(maxWidth: .infinity, minHeight: Pebble.Size.minTapTarget)
+          .multilineTextAlignment(allTime ? .leading : .center)
+          .lineLimit(stacked ? nil : spans.count > 2 && period.span == .month ? 1 : 2)
+          .minimumScaleFactor(0.7)
+          .frame(
+            maxWidth: .infinity, minHeight: Pebble.Size.minTapTarget,
+            alignment: allTime ? .leading : .center
+          )
           .contentShape(Rectangle())
       }
       .buttonStyle(.plain)
+      .accessibilityLabel(spoken)
       .accessibilityHint("Chooses a day")
       .accessibilityIdentifier("trendsRange")
-      arrow("chevron.right", "Next", by: 1)
+      if !allTime { arrow("chevron.right", "Next", by: 1) }
     }
     // The arrow, not its touch area, lines up with the text.
-    .padding(.leading, -14)
+    .padding(.leading, allTime ? 0 : -14)
   }
 
   private var span: Binding<TrendsPeriod.Span> {
     Binding(
       get: { navigation.span },
-      set: { navigation.show($0, now: now, calendar: text.calendar) })
+      set: { navigation.show($0, now: now, calendar: text.calendar, since: since) })
   }
 
   private func arrow(_ symbol: String, _ word: String, by count: Int) -> some View {
@@ -79,6 +125,16 @@ struct TrendsControls: View {
     .buttonStyle(.borderless)
     .disabled(!enabled)
     .accessibilityLabel("\(word) \(navigation.span.rawValue)")
+  }
+}
+
+extension TrendsPeriod.Span {
+  fileprivate var title: String {
+    switch self {
+    case .week: "Week"
+    case .month: "Month"
+    case .allTime: "All time"
+    }
   }
 }
 

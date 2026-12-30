@@ -97,22 +97,26 @@ struct BackupEvent: Codable {
 
 public struct Backup: Sendable {
   private static let format = "changelog-backup"
-  private static let version = 2
+  private static let version = 3
 
   public let exportedAt: Date
   public let events: [CareEvent]
   public let volumeUnit: VolumeUnit
   public let growthUnits: GrowthUnits
+  /// With the removals, so that an older backup can't bring a removed value back.
+  public let birthDetails: BirthDetails
 
   public var firstDate: Date? { events.lazy.map(\.date).min() }
   public var lastDate: Date? { events.lazy.map(\.date).max() }
 
   public init(
-    events: [CareEvent], volumeUnit: VolumeUnit, growthUnits: GrowthUnits, exportedAt: Date = Date()
+    events: [CareEvent], volumeUnit: VolumeUnit, growthUnits: GrowthUnits,
+    birthDetails: BirthDetails = BirthDetails(), exportedAt: Date = Date()
   ) {
     self.events = events
     self.volumeUnit = volumeUnit
     self.growthUnits = growthUnits
+    self.birthDetails = birthDetails
     self.exportedAt = exportedAt
   }
 
@@ -128,6 +132,7 @@ public struct Backup: Sendable {
     let events: [BackupEvent]
     let volumeUnit: VolumeUnit
     let growthUnits: GrowthUnits
+    let birthDetails: BirthDetails?
   }
 
   public func encoded() throws -> Data {
@@ -136,9 +141,10 @@ public struct Backup: Sendable {
     encoder.outputFormatting = .sortedKeys
     return try encoder.encode(
       Document(
-        format: Self.format, version: Self.version, exportedAt: exportedAt,
+        // Older apps ask for an update instead of dropping details they don't know.
+        format: Self.format, version: birthDetails.isUntouched ? 2 : 3, exportedAt: exportedAt,
         events: events.map(BackupEvent.init(event:)), volumeUnit: volumeUnit,
-        growthUnits: growthUnits))
+        growthUnits: growthUnits, birthDetails: birthDetails.isUntouched ? nil : birthDetails))
   }
 
   public static func decode(_ data: Data) throws -> Backup {
@@ -157,6 +163,8 @@ public struct Backup: Sendable {
       guard Set(events.map(\.id)).count == events.count else { throw BackupError.invalidFile }
       return Backup(
         events: events, volumeUnit: document.volumeUnit, growthUnits: document.growthUnits,
+        birthDetails: header.version >= 3
+          ? document.birthDetails ?? BirthDetails() : BirthDetails(),
         exportedAt: document.exportedAt)
     } catch let error as BackupError {
       throw error

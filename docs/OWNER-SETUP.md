@@ -534,9 +534,10 @@ Completed December 15, 2026. Use these steps if you replace a project or App ID.
    the app. The widget doesn't sign anyone in.
 
 For the sync release, open **App Store Connect > Apps > Changelog > App
-Privacy**. Declare Health & Fitness data and Identifiers > User ID. Both are
-linked to the user and used only for App Functionality. Neither is used for
-tracking. Adding the signing capabilities alone doesn't send journal entries.
+Privacy**. Declare Health & Fitness data and Identifiers > User ID. From the
+version with growth percentiles on, also declare the baby's birth date and sex:
+**Other Data > Other Data Types**. All of them are linked to the user and used
+only for App Functionality. None is used for tracking. Adding the signing capabilities alone doesn't send journal entries.
 
 ### O3. Before idea 8: sign-in settings in Supabase
 
@@ -556,11 +557,14 @@ only join devices you want in the log.
 1. On the first device, open Settings > Caregivers and tap **Create a shared log**.
    Everything already in its journal uploads, except entries you've deleted and a
    timer that's still running. If it has entries other people logged in an earlier
-   shared log, those go up too.
+   shared log, those go up too. If you saved a birth date or sex, the app asks
+   whether to include it before it creates the log.
 2. Tap **Invite partner**, then **Show code**. On the second device, open Caregivers,
    tap **Join a partner's log** and scan the code.
 3. Choose **Add to the log** or **Archive on this iPhone** for the entries already on
    the second device. Archived entries stay there and you can export them later.
+   With **Add to the log** the app also asks about a birth date or sex saved on that
+   device, and never replaces the ones the log already has.
    Either way, that device shows the shared log from then on. If you leave or sign
    out and come back to the same log, you're asked again only when the device has
    something the log doesn't.

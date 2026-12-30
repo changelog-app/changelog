@@ -18,6 +18,7 @@
       var startedAt = Date(timeIntervalSince1970: 1_767_441_600)
       var members: [UUID: Member]
       var lines: [String]
+      var details = BirthDetailsRow()
     }
 
     private let now: () -> Date
@@ -61,6 +62,8 @@
       logs[logID] = Log(practice: practice, members: [ownerID: owner], lines: lines)
       if let startedAt { logs[logID]?.startedAt = startedAt }
     }
+
+    func seedDetails(_ details: BirthDetailsRow, logID: UUID) { logs[logID]?.details = details }
 
     func seedInvite(code: String, expiresAt: Date, logID: UUID) {
       invites[code] = (logID, expiresAt)
@@ -149,6 +152,14 @@
         let id = UUID()
         hub.logs[id] = try Log(practice: practice, members: [caller(): owner], lines: [])
         return id
+      }
+
+      func birthDetails(logID: UUID) throws -> BirthDetailsRow {
+        let status = try membership(logID: logID)
+        guard status == .owner || status == .active, let log = hub.logs[logID] else {
+          throw MembershipError.forbidden
+        }
+        return log.details
       }
 
       func createInvite(logID: UUID) throws -> MembershipInvite {

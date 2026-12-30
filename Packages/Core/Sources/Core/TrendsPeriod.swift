@@ -1,7 +1,7 @@
 import Foundation
 
 public struct TrendsPeriod: Equatable, Sendable {
-  public enum Span: String, CaseIterable, Sendable { case week, month }
+  public enum Span: String, CaseIterable, Sendable { case week, month, allTime }
 
   public let span: Span
   /// The start of each day, oldest first.
@@ -10,11 +10,28 @@ public struct TrendsPeriod: Equatable, Sendable {
 
   public var start: Date { days[0] }
 
+  /// All time holds only this day here. Its start depends on the log: `init(since:through:)`.
   public init(_ span: Span, containing date: Date, calendar: Calendar) {
-    let unit: Calendar.Component = span == .week ? .weekOfYear : .month
+    let unit: Calendar.Component =
+      switch span {
+      case .week: .weekOfYear
+      case .month: .month
+      case .allTime: .day
+      }
     let start = calendar.startOfDay(for: date)
     let interval =
       calendar.dateInterval(of: unit, for: date) ?? DateInterval(start: start, duration: 86_400)
+    self.init(span, interval, calendar: calendar)
+  }
+
+  /// All time, from the day of `start` through today. Only today if `start` is nil or later.
+  public init(since start: Date?, through now: Date, calendar: Calendar) {
+    let today = TrendsPeriod(.allTime, containing: now, calendar: calendar)
+    let start = min(start ?? now, now)
+    self.init(.allTime, DateInterval(start: start, end: today.end), calendar: calendar)
+  }
+
+  private init(_ span: Span, _ interval: DateInterval, calendar: Calendar) {
     var days = [calendar.startOfDay(for: interval.start)]
     while let next = calendar.date(byAdding: .day, value: 1, to: days[days.count - 1]) {
       let day = calendar.startOfDay(for: next)
@@ -48,10 +65,13 @@ struct TrendsDate: Equatable, Sendable {
   }
 }
 
-/// What Trends shows: a category, a week or month, and maybe one day of it.
+/// What Trends shows: a category, a week or month, for growth also all time, and maybe one day of it.
+/// `since` is where all time starts.
 public struct TrendsNavigation: Equatable, Sendable {
   public private(set) var category = TrendsCategory.feeding
   public private(set) var span = TrendsPeriod.Span.week
+  /// The last week or month choice. The other categories go back to it.
+  private var calendarSpan = TrendsPeriod.Span.week
   public var growthField = TrendsGrowthField.weight
   /// Nil follows today into a new week or month.
   private var anchor: TrendsDate?
@@ -59,13 +79,16 @@ public struct TrendsNavigation: Equatable, Sendable {
 
   public init() {}
 
-  public func period(now: Date, calendar: Calendar) -> TrendsPeriod {
-    TrendsPeriod(span, containing: anchor?.start(in: calendar) ?? now, calendar: calendar)
+  public func period(now: Date, calendar: Calendar, since: Date? = nil) -> TrendsPeriod {
+    guard span != .allTime else {
+      return TrendsPeriod(since: since, through: now, calendar: calendar)
+    }
+    return TrendsPeriod(span, containing: anchor?.start(in: calendar) ?? now, calendar: calendar)
   }
 
-  public func selectedDay(now: Date, calendar: Calendar) -> Date? {
+  public func selectedDay(now: Date, calendar: Calendar, since: Date? = nil) -> Date? {
     guard let day = chosen?.start(in: calendar),
-      period(now: now, calendar: calendar).contains(day)
+      period(now: now, calendar: calendar, since: since).contains(day)
     else { return nil }
     return day
   }
@@ -77,19 +100,28 @@ public struct TrendsNavigation: Equatable, Sendable {
   public mutating func show(_ category: TrendsCategory) {
     guard category != self.category else { return }
     self.category = category
+    span = calendarSpan
     chosen = nil
   }
 
-  public mutating func show(_ span: TrendsPeriod.Span, now: Date, calendar: Calendar) {
-    guard span != self.span else { return }
-    let period = period(now: now, calendar: calendar)
-    let target =
-      selectedDay(now: now, calendar: calendar) ?? (period.contains(now) ? now : period.start)
+  public mutating func show(
+    _ span: TrendsPeriod.Span, now: Date, calendar: Calendar, since: Date? = nil
+  ) {
+    guard span != self.span, span != .allTime || category == .growth else { return }
+    let selected = selectedDay(now: now, calendar: calendar, since: since)
+    let period = period(now: now, calendar: calendar, since: since)
     self.span = span
-    show(target, now: now, calendar: calendar)
+    guard span != .allTime else {
+      chosen = nil
+      return
+    }
+    calendarSpan = span
+    show(
+      selected ?? (period.contains(now) ? now : period.start), now: now, calendar: calendar)
   }
 
   public mutating func move(by count: Int, now: Date, calendar: Calendar) {
+    guard span != .allTime else { return }
     let start = period(now: now, calendar: calendar).start
     let unit: Calendar.Component = span == .week ? .weekOfYear : .month
     guard let target = calendar.date(byAdding: unit, value: count, to: start), target <= now
@@ -111,14 +143,15 @@ public struct TrendsNavigation: Equatable, Sendable {
       return
     }
     guard day <= now else { return }
-    show(day, now: now, calendar: calendar)
+    if span != .allTime { show(day, now: now, calendar: calendar) }
     chosen = TrendsDate(day, calendar: calendar)
   }
 
-  public mutating func step(by count: Int, now: Date, calendar: Calendar) {
-    let days = period(now: now, calendar: calendar).days.filter { $0 <= now }
+  public mutating func step(by count: Int, now: Date, calendar: Calendar, since: Date? = nil) {
+    let days = period(now: now, calendar: calendar, since: since).days.filter { $0 <= now }
     guard !days.isEmpty else { return }
-    let current = selectedDay(now: now, calendar: calendar).flatMap(days.firstIndex(of:))
+    let current = selectedDay(now: now, calendar: calendar, since: since).flatMap(
+      days.firstIndex(of:))
     let index = current.map { $0 + count } ?? (count > 0 ? 0 : days.count - 1)
     select(days[min(max(index, 0), days.count - 1)], now: now, calendar: calendar)
   }

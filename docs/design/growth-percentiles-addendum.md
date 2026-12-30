@@ -37,7 +37,8 @@ Once after the entries:
 
 Growth alone gets “Week”, “Month” and “All time” beside the period name.
 Keep arrows for Week and Month. All time shows a start date through “Today” without arrows. Tap the range to select a day.
-Show every measurement from birth through today, including readings after 24 months.
+Show every measurement from birth through today, including readings after 24 months. A measurement dated before
+birth moves the start back to it.
 Without a birth date start at the first measurement across all fields. With no measurements keep the empty state and period choices.
 Use calendar spacing. One reading gets one dot. Connect multiple readings in time order. Never thin the list.
 Switching to another category restores the last Week or Month. Keep the field picker and plot height.
@@ -52,8 +53,10 @@ Use one key below the chart, in bottom-to-top order: “WHO growth standards · 
 Keep the day outline. No zones, grades, targets, alerts or advice.
 
 Either setting missing: keep all three periods, the close scale and recorded values only. No setup prompt.
-Before birth, beyond the first two years, outside a table or for an impossible value like 590 cm:
-keep the editable reading and omit its percentile, even in the headline and speech. Never clamp or substitute an older reading.
+First weeks: a number from the day of birth on, by whole days. Both ends: “1st percentile” and “99th percentile”,
+also for a value further out ([owner on #884](https://github.com/changelog-app/changelog/issues/884)).
+Before birth, beyond the first two years (day 730) or for an impossible value like 590 cm:
+keep the editable reading and omit its percentile, even in the headline and speech. Never substitute an older reading.
 Other valid fields keep theirs. Stop curves at table boundaries, even in All time.
 With no eligible readings for the plotted field, omit curves and leave only the source in the key if other fields have percentiles.
 Without any percentiles, omit the key and explanatory copy too.
@@ -141,11 +144,12 @@ Check both palettes with Increase Contrast, VoiceOver, Switch Control and AX5 on
 
 [Factory decision on #884](https://github.com/changelog-app/changelog/issues/884#issuecomment-8204256689):
 use the [CDC data files](https://www.cdc.gov/growthcharts/who-data-files.htm) under the [CDC terms](https://www.cdc.gov/other/agencymaterials.html).
-Ship the files unchanged. Put this notice in About and beside the files in the repository:
+Ship one file, [`who-by-day.csv`](../growth-tables/README.md), one row per day, values unchanged. Put this notice in About,
+in body size, and beside the file in the repository:
 
-> Source: Centers for Disease Control and Prevention (CDC). WHO growth standards for weight, length and head circumference by age, birth to 24 months.
-> The [original files](https://www.cdc.gov/growthcharts/who-data-files.htm) are available free from CDC and appear here unchanged.
-> Use of these files does not imply CDC endorsement of Changelog.
+> Growth percentiles use the WHO growth standards for weight, length and head circumference by age, birth to 24 months. Source: Centers for Disease Control and Prevention (CDC).
+> The values appear here unchanged. The [original file](https://www.cdc.gov/growth-chart-training/hcp/computer-programs/sas-who.html) is available free of charge on the CDC website.
+> Using it here does not imply endorsement by CDC, ATSDR, HHS or the United States Government.
 
 ## Rejected
 

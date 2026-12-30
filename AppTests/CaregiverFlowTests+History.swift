@@ -254,6 +254,10 @@
       return self
     }
 
+    func birthDetails(logID: UUID) async throws -> BirthDetailsRow {
+      try await base.birthDetails(logID: logID)
+    }
+
     func fetchLines(logID: UUID) async throws -> [String] {
       try await beforeFetch()
       return try await base.fetchLines(logID: logID)

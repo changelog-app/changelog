@@ -104,6 +104,8 @@ public struct Trends: Sendable {
 
   /// The day of the first record of any kind.
   public let logStart: Date?
+  /// The day of the first measurement, whichever fields it has.
+  public let firstMeasurement: Date?
   private let days: [Date: Day]
 
   /// `entries` as `Timeline` sorts them, newest first.
@@ -123,6 +125,7 @@ public struct Trends: Sendable {
     }
     self.days = days
     logStart = days.keys.min()
+    firstMeasurement = days.filter { $0.value.values.measurements > 0 }.keys.min()
   }
 
   public func isBeforeLog(_ day: Date) -> Bool { logStart.map { day < $0 } ?? false }

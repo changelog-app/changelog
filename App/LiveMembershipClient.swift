@@ -189,6 +189,14 @@ struct LiveMembershipClient: MembershipClient {
     try await request { try await endpoint($0).deleteLeftoverLog(logID: logID) }
   }
 
+  func birthDetails(logID: UUID) async throws -> BirthDetailsRow {
+    try await request { database in
+      let status = try await status(database, logID)
+      guard status == .active || status == .owner else { throw MembershipError.forbidden }
+      return try await database.birthDetails(in: logID)
+    }
+  }
+
   func fetchLines(logID: UUID) async throws -> [String] {
     try await request { try await fetchLines(logID: logID, using: $0) }
   }

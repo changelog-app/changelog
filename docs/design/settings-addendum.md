@@ -44,11 +44,12 @@ Settings stays a sheet opened by Today's gear: inline title "Settings", Done (`s
 | Section header | Rows | Footnote |
 |---|---|---|
 | ACCOUNT AND SHARING | Account, Caregivers, Sync with caregivers | none |
+| GROWTH PERCENTILES | Birth date, Sex ([addendum](growth-percentiles-addendum.md#c-what-goes-in-settings--8-10-14)) | Optional, used for the first two years, age starts at birth; in a shared log also who sees them |
 | NEXT FEED ESTIMATE (`settingsEstimate`) | Show next feed estimate; Feed interval (only while on) | Only while Feed interval is Automatic |
 | CUSTOMIZE | Log buttons, Time shortcuts, Bottle amount shortcuts, [Live Activity](live-activity-addendum.md#a-settings) | none |
 | UNITS | Bottle volume, Growth units | none |
 | DATA | Export backup; Restore backup and Import from Huckleberry (only while sync is off); Erase this iPhone | Erase busy and result text, when present |
-| ABOUT | Version, Account, Sync (problems only), Last backup (when known), Copy diagnostics | "Diagnostics copied." after copying |
+| ABOUT | Version, Account, Sync (problems only), Last backup (when known), Copy diagnostics | "Diagnostics copied." after copying; source and terms of the growth standards |
 
 Spacing, on a 4 pt grid:
 
@@ -143,6 +144,8 @@ A raised capsule, height 44 (`pillHeight`), padding 16 leading, 12 trailing, `pi
 | Account | `settingsAccount` | Disclosure | Account status text | Unchanged |
 | Caregivers | `settingsCaregivers` | Disclosure | “Shared with Sage” or “Just you” when healthy | Mirror [Caregivers status](sharing-addendum.md#what-this-iphone-shares), including pending and ended states |
 | Sync with caregivers | `settingsSyncSwitch` | Switch | “This iPhone only” when off, “Turning off ends sharing” when on | See below |
+| Birth date | `birthDetails-birthDate` | Drawer | Date or “Not set” | Saves when the drawer closes. Removal asks once |
+| Sex | `birthDetails-sex` | Drawer | Female, Male or “Not set” | Same |
 | Show next feed estimate | `estimateEnabled` | Switch | none | Today's "Turn it on in Settings" still scrolls to `settingsEstimate` and focuses this switch |
 | Feed interval | `feedInterval` | Value menu | Automatic, 2 h, 2 h 30 min, 3 h, 3 h 30 min, 4 h | Default Automatic (#453). Shown only while the estimate is on. Footnote only while Automatic |
 | Log buttons | `settingsLogButtons` (new) | Disclosure | Shown buttons in order: "Bottle, Diaper, Nursing, Pump" | Section 7 |
@@ -300,6 +303,7 @@ Test at AX5 on the smallest supported iPhone.
 | `settingsDone`, `settingsScroll` | Done, the sheet's scroll view | Unchanged |
 | `settingsAccount`, `settingsCaregivers` | Account and Caregivers rows | Unchanged |
 | `settingsEstimate` | Next feed estimate section (scroll target) | Unchanged |
+| `birthDetails-birthDate`, `birthDetails-sex` | Birth date and sex rows | New (#884) |
 | `estimateEnabled`, `feedInterval` | Estimate switch, interval menu | Unchanged. `feedInterval` gains Automatic |
 | `bottleVolumeUnit`, `growthUnits` | Units controls | Each ID sits on its two-option toggle container |
 | `settingsExport`, `settingsRestore`, `huckleberryImport` | Data rows | Unchanged |
@@ -339,7 +343,7 @@ No new colors. The switch reuses existing tokens (section 5). The implementation
 
 | Where | String |
 |---|---|
-| Headers | "Account and sharing", "Next feed estimate", "Customize", "Units", "Data", "About" (rendered uppercase) |
+| Headers | "Account and sharing", "Growth percentiles", "Next feed estimate", "Customize", "Units", "Data", "About" (rendered uppercase) |
 | Sync | “Sync with caregivers” |
 | Caregivers, no enrollment | “This iPhone only” |
 | Estimate | "Show next feed estimate", "Feed interval", "Automatic", "Estimates the next feed from the last 72 hours of feed logs." |

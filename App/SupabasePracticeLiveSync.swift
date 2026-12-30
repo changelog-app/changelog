@@ -71,6 +71,17 @@ extension PracticeLiveSync {
         for await _ in stream { try await onInsert(scope) }
       }
 
+      private var details = BirthDetailsRow()
+
+      func birthDetails(scope: SyncScope) -> BirthDetailsRow { details }
+
+      func putBirthDetails(
+        _ waiting: WaitingBirthDetails, scope: SyncScope
+      ) -> BirthDetailsRow {
+        details.take(waiting)
+        return details
+      }
+
       func putSummary(_ summary: SyncSummary, scope: SyncScope) throws {
         guard self.scope == scope else { throw SyncFailure.unauthorized }
       }

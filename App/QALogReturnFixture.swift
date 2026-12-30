@@ -162,6 +162,9 @@
       try await phone.membership(logID: logID)
     }
 
+    func birthDetails(logID: UUID) async throws -> BirthDetailsRow {
+      try await phone.birthDetails(logID: logID)
+    }
     func fetchLines(logID: UUID) async throws -> [String] {
       try await phone.fetchLines(logID: logID)
     }

@@ -95,6 +95,7 @@ struct SettingsView: View {
     ScrollView {
       VStack(alignment: .leading, spacing: Size.sectionGap) {
         accountAndSharing
+        BirthDetailsSettings(store: store)
         estimate
         QuickLogCustomize()
         units
@@ -242,6 +243,7 @@ extension SettingsView {
         .accessibilityIdentifier("copyDiagnostics")
       }
       if copied { SettingsFootnote { Text("Diagnostics copied.") } }
+      GrowthStandardsCredit()
     }
   }
 

@@ -63,6 +63,15 @@ actor LiveStore: LiveSyncTransport {
         .sorted { $0.cursor < $1.cursor })
   }
 
+  var details = BirthDetailsRow()
+  func birthDetails(scope: SyncScope) -> BirthDetailsRow { details }
+  func putBirthDetails(
+    _ waiting: WaitingBirthDetails, scope: SyncScope
+  ) -> BirthDetailsRow {
+    details.take(waiting)
+    return details
+  }
+
   func putSummary(_ summary: SyncSummary, scope: SyncScope) throws {
     guard offline != scope else { throw SyncFailure.unavailable }
     summaries.append(summary)

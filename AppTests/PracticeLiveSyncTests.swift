@@ -257,6 +257,14 @@ import Testing
       throw SyncFailure.unauthorized
     }
     func deleteLog(logID: UUID) async throws { throw SyncFailure.unauthorized }
+    var details = BirthDetailsRow()
+    func birthDetails(scope: SyncScope) async throws -> BirthDetailsRow { details }
+    func putBirthDetails(
+      _ waiting: WaitingBirthDetails, scope: SyncScope
+    ) async throws -> BirthDetailsRow {
+      details.take(waiting)
+      return details
+    }
 
     func listen(
       onSubscribed: @escaping @Sendable (SyncScope) async throws -> Void,

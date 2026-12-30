@@ -186,47 +186,6 @@ extension QuickLogStore {
     guard !Task.isCancelled, let events = try? journal.load() else { return }
     publisher.publishTimers(events, realAuthor: author)
   }
-
-  func applyLive(_ history: JournalRead, state: SyncStateSnapshot) async {
-    let merged = history.events
-    newerNotice.entries = history.newerEntries
-    syncState = state
-    catchUpFailed = state.catchUpFailed
-    verifiedForSync.subtract(merged.map(\.id))
-    pruneSyncSaves(state)
-    let previous = events
-    guard previous != merged || !publisher.shows(history),
-      var snapshot = await Self.publishMerge(
-        merged, over: previous, journal: journal, publisher: publisher),
-      events == previous
-    else { return }
-    snapshot.history = history
-    project(snapshot)
-  }
-
-  private static func publishMerge(
-    _ merged: [CareEvent], over previous: [CareEvent], journal: isolated Journal,
-    publisher: SnapshotPublisher
-  ) -> RestoredSnapshot? {
-    // An intervening shortcut already published a newer snapshot on this actor.
-    guard let read = try? journal.loadWithNewerEntries(), read.events == merged
-    else { return nil }
-    let snapshot = RestoredSnapshot(read, journal: journal)
-    publisher.publish(snapshot)
-    if journal === CareJournal.shared {
-      // A partner deleted the feed that runs here: it goes on as a new entry, so it needs a new
-      // activity. Every other start that arrives is already stopped.
-      let known = Set(previous.map(\.id))
-      let moved = merged.last { event in
-        switch event.kind {
-        case .nursingStart: !known.contains(event.id)
-        default: false
-        }
-      }
-      publisher.publishTimers(merged, localWrite: moved, merged: true)
-    }
-    return snapshot
-  }
 }
 
 extension QuickLogStore {
@@ -370,6 +329,7 @@ extension QuickLogStore {
         pairedStops: pastFeedStops, removalWrite: removalWrite(scope))
       guard isCurrent(scope) else { return false }
       project(snapshot)
+      await loadBirthDetails()
       return true
     } catch {
       // Keep the last known summary (including the timer) behind disabled controls.
