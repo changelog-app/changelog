@@ -75,7 +75,7 @@ struct CareDayLine: View {
   let marks: [WidgetSnapshot.Mark]
   let running: Date?
   let side: Side?
-  let estimate: Date?
+  let estimate: EstimateMarker?
   let timesOnly: Bool
   let axisOnly: Bool
   let summary: String
@@ -108,8 +108,16 @@ struct CareDayLine: View {
         .accessibilityElement(children: .ignore)
         .accessibilityIdentifier("widgetDayLine")
         .accessibilityLabel("Last 12 hours")
-        .accessibilityValue(summary)
+        .accessibilityValue(speech)
     }
+  }
+
+  static let aroundNowSpeech = "Next feed estimate: around now."
+
+  /// Small shows the ring without words. Larger faces speak the estimate with their foot.
+  var speech: String {
+    guard family == .systemSmall, estimate == .now else { return summary }
+    return summary.isEmpty ? Self.aroundNowSpeech : "\(summary) \(Self.aroundNowSpeech)"
   }
 
   private var drawing: some View {
@@ -121,12 +129,14 @@ struct CareDayLine: View {
         if line.labelHeight > 0 { labels }
         if !hidden && !axisOnly {
           Group {
+            // Below the chips, so it never covers an entry close to now.
+            if estimate == .now, showsDetails { aroundNow.position(x: current, y: lanes / 2) }
             lane(above: true, width: width)
             lane(above: false, width: width)
             if let running, running <= now {
               session(start: running, width: width, current: current)
                 .widgetAccentable()
-            } else if let estimate, showsDetails {
+            } else if case .time(let estimate) = estimate, showsDetails {
               marker(at: width * window.fraction(for: estimate))
             }
             let radius = max(LineStyle.nowDotMin, feed * LineStyle.nowDotRatio)
@@ -293,6 +303,15 @@ extension CareDayLine {
       .background(ring)
       .position(x: pos, y: lanes / 2 - offset)
     }
+  }
+
+  private var aroundNow: some View {
+    Circle().strokeBorder(
+      palette.estimateDash(for: contrast),
+      style: StrokeStyle(lineWidth: LineStyle.chipRing, dash: LineStyle.estimateDash)
+    )
+    .frame(width: line.aroundNowRing, height: line.aroundNowRing)
+    .widgetLayoutMark(.mark, "around now")
   }
 
   @ViewBuilder private func marker(at position: CGFloat) -> some View {

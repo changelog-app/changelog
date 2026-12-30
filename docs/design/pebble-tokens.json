@@ -11,11 +11,11 @@
     "runBarRatio": 0.3, "runBarMin": 4, "nowDotRatio": 0.18, "nowDotMin": 3,
     "estimateMarkerInset": 1.5, "estimateDash": [2.6, 2], "labelEveryHours": { "widget": 3, "timeline": 6 }, "labelNowClearance": 50,
     "sizes": {
-      "small": { "width": 132, "height": 40, "feedChip": 14, "diaperChip": 13, "lift": 3, "marks": "silhouette" },
-      "medium": { "width": 318, "height": 54, "feedChip": 18, "diaperChip": 16, "lift": 4, "labelHeight": 13 },
-      "large": { "width": 294, "height": 104, "feedChip": 22, "diaperChip": 20, "lift": 6, "labelHeight": 13 },
-      "timeline": { "height": 78, "feedChip": 20, "diaperChip": 18, "lift": 6, "hitSlop": 22 },
-      "timelineAX": { "rowHeight": 92, "feedChip": 28, "diaperChip": 26, "rowLabelWidth": 44, "labelMax": 20 }
+      "small": { "width": 132, "height": 40, "feedChip": 14, "diaperChip": 13, "aroundNowRing": 12, "lift": 3, "marks": "silhouette" },
+      "medium": { "width": 318, "height": 54, "feedChip": 18, "diaperChip": 16, "aroundNowRing": 17, "lift": 4, "labelHeight": 13 },
+      "large": { "width": 294, "height": 104, "feedChip": 22, "diaperChip": 20, "aroundNowRing": 21, "lift": 6, "labelHeight": 13 },
+      "timeline": { "height": 78, "feedChip": 20, "diaperChip": 18, "aroundNowRing": 20, "lift": 6, "hitSlop": 22 },
+      "timelineAX": { "rowHeight": 92, "feedChip": 28, "diaperChip": 26, "aroundNowRing": 20, "rowLabelWidth": 44, "labelMax": 20 }
     }
   },
   "widget": {
@@ -113,7 +113,7 @@
       "pastWidth": 1.6, "futureWidth": 1.1, "futureDash": [2, 3], "tickHeight": 5,
       "stemWidth": 1, "lift": 3.2, "feedRadius": 3.3, "diaperRadius": 2.9,
       "runningWidth": 4, "runningRadius": 4.4, "estimateRadius": 3.6,
-      "estimateWidth": 1.1, "estimateDash": [2, 1.6], "nowRadius": 2.7
+      "estimateWidth": 1.1, "estimateDash": [2, 1.6], "nowRadius": 2.7, "aroundNowRing": 10
     },
     "dynamicTypeCap": "xxLarge"
   },

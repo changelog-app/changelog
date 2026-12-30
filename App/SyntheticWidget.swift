@@ -5,7 +5,9 @@
   enum SyntheticWidget: String {
     case idle, running, right, dense, long, lateEstimate, careLong
 
-    func snapshot(now: Date, practice: Bool = false) -> WidgetSnapshot {
+    func snapshot(
+      now: Date, practice: Bool = false, intervalMinutes: Int = 180
+    ) -> WidgetSnapshot {
       func ago(_ minutes: Int) -> Date { now - TimeInterval(minutes * 60) }
       func bottle(_ minutes: Int, _ amount: Double) -> CareEvent {
         CareEvent(
@@ -46,7 +48,7 @@
         }
       }
       return WidgetSnapshot(
-        summary: Summary(events: events), generatedAt: now, intervalMinutes: 180,
+        summary: Summary(events: events), generatedAt: now, intervalMinutes: intervalMinutes,
         practice: practice)
     }
   }

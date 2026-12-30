@@ -100,7 +100,7 @@ extension ShippedFlowsTests {
       try tour.require(second)
     }
     tour.step("estimate-details-stable", flow: "estimate") {
-      let list = app.staticTexts["Oldest to newest · 48 hours"]
+      let list = app.staticTexts["Oldest to newest · 72 hours"]
       notify_post("com.kivarsha.changelog.qa-text-size.accessibility1")
       try tour.require(list)
       try tour.require(app.navigationBars["Next feed estimate"])
@@ -117,7 +117,7 @@ extension ShippedFlowsTests {
     try tour.require(picker)
     try tour.check(
       picker.value as? String
-        == "Automatic. Estimates the next feed from the last 48 hours of feed logs.",
+        == "Automatic. Estimates the next feed from the last 72 hours of feed logs.",
       "Expected Automatic interval and its explanation")
     let scroll = app.scrollViews["settingsScroll"]
     for _ in 0..<4 where !picker.isHittable || !scroll.frame.contains(picker.frame) {
@@ -214,7 +214,7 @@ extension ShippedFlowsTests {
         ])
       tour.step("estimate-details-sparse", flow: "estimate") {
         try openEstimateDetails(tour)
-        try tour.require(app.staticTexts["4 feeds in 48 hours"])
+        try tour.require(app.staticTexts["4 feeds in 72 hours"])
         try tour.require(app.staticTexts[mode == "ax5" ? "Feed starts" : "Feed starts today"])
         let starts = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'Feed start,'"))
         try tour.check(starts.count == 4, "Expected four counted starts")

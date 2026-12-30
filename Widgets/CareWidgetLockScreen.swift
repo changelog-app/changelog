@@ -16,6 +16,9 @@ struct CareWidgetLockScreen: View {
   private var running: Date? { content.snapshot?.runningFeedStart }
   private var feed: Date? { running ?? content.snapshot?.lastFeedStart }
   private var diaper: Date? { content.snapshot?.lastDiaper }
+  private var estimate: EstimateMarker? {
+    content.practice ? nil : content.snapshot?.estimateMarker(now: now)
+  }
   private var marks: [WidgetSnapshot.Mark] {
     content.practice ? [] : content.snapshot?.visibleMarks(now: now) ?? []
   }
@@ -97,7 +100,7 @@ struct CareWidgetLockScreen: View {
       }
       CareLockDayLine(
         now: now, marks: marks, running: content.practice ? nil : running,
-        estimate: content.practice ? nil : content.snapshot?.nextFeedAround,
+        estimate: estimate,
         axisOnly: content.practice, ticks: dynamicTypeSize < .xLarge
       )
       .widgetLayoutMark(.region, "day line")
@@ -140,7 +143,10 @@ struct CareWidgetLockScreen: View {
     "\(count) \(unit)\(count == 1 ? "" : "s")"
   }
 
-  private var speech: String {
+  /// The ring has no words, so the estimate is spoken once it follows now.
+  private var aroundNow: String { estimate == .now ? " " + CareDayLine.aroundNowSpeech : "" }
+
+  var speech: String {
     if content.isDemoSession { return content.modeLabel }
     let prefix = content.practice ? "Practice. " : ""
     if content.unavailable { return prefix + "Unavailable." }
@@ -152,12 +158,12 @@ struct CareWidgetLockScreen: View {
       }
     let times = "\(feedSpeech). Last diaper, \(elapsed(diaper))."
     guard !content.practice, content.snapshot?.countsAreCurrent == true else {
-      return prefix + times
+      return prefix + times + aroundNow
     }
     let lanes = DayLineWindow.lanes(marks)
     let past = DayLineWindow(now: now).start...now
     let feeds = lanes.feeds.count + (running.map(past.contains) == true ? 1 : 0)
     let counts = "\(quantity(feeds, "feed")) and \(quantity(lanes.diapers.count, "diaper"))"
-    return "\(times) Last 12 hours: \(counts)."
+    return "\(times) Last 12 hours: \(counts).\(aroundNow)"
   }
 }

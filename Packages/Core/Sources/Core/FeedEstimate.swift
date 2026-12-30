@@ -15,7 +15,7 @@ public enum EstimatePreference: Codable, Equatable, Sendable {
 
 public struct FeedEstimate: Equatable, Sendable {
   public typealias Explanation = FeedEstimateExplanation
-  public static let windowHours = 48
+  public static let windowHours = 72
   public static let minimumFeedCount = 6
 
   public enum Basis: Sendable { case learning, learned, fixed }
@@ -141,6 +141,17 @@ private func automaticEvidence(
   return explanation
 }
 
+extension FeedEstimate.Explanation {
+  /// Fewer feeds than three a day hint at missed logs. Long gaps ask for five a day.
+  fileprivate func neededFeeds(longGaps: Bool) -> Int {
+    guard let first = countedStarts.first, let last = countedStarts.last else { return 0 }
+    let days = last.timeIntervalSince(first) / 86400
+    return longGaps
+      ? max(10, Int((5 * days).rounded(.up)))
+      : max(FeedEstimate.minimumFeedCount, Int((3 * days).rounded(.up)))
+  }
+}
+
 private func explainAutomatic(
   _ evidence: FeedEstimate.Explanation, fallbackMinutes: Int, calendar: Calendar
 ) -> FeedEstimate {
@@ -160,7 +171,8 @@ private func explainAutomatic(
       estimate: .around(latest + fallback), basis: .learning, explanation: evidence)
   }
   let count = evidence.countedStarts.count
-  guard count >= FeedEstimate.minimumFeedCount else { return learning(.tooFewFeeds(count: count)) }
+  let need = evidence.neededFeeds(longGaps: false)
+  guard count >= need else { return learning(.tooFewFeeds(count: count, need: need)) }
 
   let target = band(anchor, calendar: calendar)
   var gaps: [FeedEstimate.Explanation.Gap] = []
@@ -176,8 +188,9 @@ private func explainAutomatic(
   let overall = median(gaps.map(\.duration))
   explanation.overallMedian = overall
   if overall > cutoff {
-    // Discount long nights only with two days' worth of five feeds and a daytime sample.
-    if count < 10 { return learning(.longGapsTooFewFeeds(count: count, need: 10)) }
+    // Discount long nights only with five feeds a day and a daytime sample.
+    let need = evidence.neededFeeds(longGaps: true)
+    if count < need { return learning(.longGapsTooFewFeeds(count: count, need: need)) }
     if nonOvernight.count < 3 {
       return learning(.longGapsTooFewDaytimeGaps(count: nonOvernight.count, need: 3))
     }

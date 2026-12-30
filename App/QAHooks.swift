@@ -31,6 +31,8 @@
           QALockWidgetFaces(now: updated, light: appearance == "light")
         } else if let page = UserDefaults.standard.string(forKey: "qaQuickLogBoard") {
           QAQuickLogBoard(now: updated, light: appearance == "light", page: page)
+        } else if UserDefaults.standard.bool(forKey: "qaAroundNowBoard") {
+          QAAroundNowBoard(now: updated, light: appearance == "light")
         } else if UserDefaults.standard.bool(forKey: "qaLockCareTimes") {
           lockTour(updated)
         } else if let content = SyntheticSaveScenario.current?.widgetContent(now: updated) {
@@ -184,11 +186,8 @@
           let fixture = newerFixture(state, now: fixedDate)
           try? seedFixture(in: directory, events: fixture.events, extra: fixture.lines)
         } else if let state = defaults.string(forKey: "qaEstimateFixture") {
-          let starts = estimateFixtureOffsets(state)
-          let events = starts.map {
-            CareEvent(date: fixedDate - Double($0 * 60), kind: .bottle(amount: nil))
-          }
-          try? seedFixture(in: directory, events: events)
+          try? seedFixture(
+            in: directory, events: estimateFixtureEvents(state, now: fixedDate))
         } else if defaults.bool(forKey: "qaLongLogFixture") {
           try? seedFixture(in: directory, events: QALongLogFixture.events(now: fixedDate))
         } else if defaults.bool(forKey: "qaGrowthFixture") {

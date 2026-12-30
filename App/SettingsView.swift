@@ -18,7 +18,7 @@ struct SettingsView: View {
   private typealias Size = Pebble.Size.SettingsGroup
   private static let intervals = [120, 150, 180, 210, 240]
   private static let estimateExplanation =
-    "Estimates the next feed from the last 48 hours of feed logs."
+    "Estimates the next feed from the last \(FeedEstimate.windowHours) hours of feed logs."
 
   let store: QuickLogStore
   let account: AccountHolder

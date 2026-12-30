@@ -1,4 +1,12 @@
 import Core
+import Foundation
+
+enum CareEstimateText {
+  static func around(_ estimate: Date, now: Date, format: Date.FormatStyle) -> String {
+    EstimateStage.hasPassed(estimate, now: now)
+      ? "around now" : "around \(estimate.formatted(format))"
+  }
+}
 
 enum CareWidgetContent {
   case empty, emptyDemo, unavailable, practiceUnavailable, demoMode

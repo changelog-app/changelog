@@ -20,6 +20,12 @@ struct CareWidgetEntry: WidgetKit.TimelineEntry {
     }
   }
 
+  private var estimateMinute: TimeInterval? {
+    guard !content.practice, let snapshot = content.snapshot, snapshot.runningFeedStart == nil
+    else { return nil }
+    return snapshot.nextFeedAround.map(EstimateStage.minute)
+  }
+
   var timeline: WidgetKit.Timeline<Self> {
     guard case .ready = content, !isEmptyPractice else {
       return .init(entries: [self], policy: retryDate.map { .after($0) } ?? .never)
@@ -30,9 +36,15 @@ struct CareWidgetEntry: WidgetKit.TimelineEntry {
     // show only when its refresh is late.
     let late = stride(
       from: (floor((minute + 60 * 60) / 600) + 1) * 600, through: minute + 180 * 60, by: 600)
+    var steps = exact + late
+    // One more where “around now” begins between two of the late steps.
+    if let passing = estimateMinute, !steps.contains(passing) {
+      steps += [passing].filter { $0 > exact[59] && $0 <= minute + 180 * 60 }
+      steps.sort()
+    }
     let entries =
       [self]
-      + (exact + late).map {
+      + steps.map {
         Self(date: Date(timeIntervalSinceReferenceDate: $0), content: content)
       }
     return .init(entries: entries, policy: .after(date.addingTimeInterval(60 * 60)))

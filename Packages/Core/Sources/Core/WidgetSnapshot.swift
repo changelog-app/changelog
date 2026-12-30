@@ -204,10 +204,4 @@ public struct WidgetSnapshot: Codable, Equatable, Sendable {
       return Mark(date: row.date, kind: row.kind, side: nil)
     }
   }
-
-  public func visibleEstimate(now: Date) -> Date? {
-    guard let nextFeedAround else { return nil }
-    let window = DayLineWindow(now: now)
-    return window.showsEstimate(nextFeedAround, running: runningFeedStart) ? nextFeedAround : nil
-  }
 }

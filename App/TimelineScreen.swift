@@ -45,8 +45,7 @@ struct TimelineScreen<Header: View>: View {
           if let summary = store.summary {
             if !store.entries.isEmpty {
               let prediction = summary.nextFeedEstimate(
-                preference: preferences.estimatePreference, now: store.estimateNow,
-                calendar: calendar)
+                preference: preferences.estimatePreference, now: now, calendar: calendar)
               let loaded = window.loaded(from: store.entries)
               let days = TimelineDays.group(loaded.entries, now: now, calendar: calendar)
               if !typeSize.isAccessibilitySize {

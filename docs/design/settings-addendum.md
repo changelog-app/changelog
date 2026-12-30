@@ -27,7 +27,7 @@ put the practice switch in the redesign, before real-entry sharing.
 | Sync | Switch "Sync with caregivers". On: entries sync through Supabase. Off: this iPhone only. Fully local mode stays supported and needs no account | owner, chat 2026-12-19 |
 | Sync off while sharing | **A, works like Leave:** a confirmation, then both phones keep everything logged so far and nothing new syncs. Reuse the Leave flow from #408 | owner, chat 2026-12-19 |
 | Storage wording | Stated once, by the Sync row. Logging and Today stop repeating it ([#446](https://github.com/changelog-app/changelog/issues/446)) | owner, chat 2026-12-19 |
-| Feed interval | Automatic, 2 h, 2 h 30 min, 3 h, 3 h 30 min, 4 h. Under Automatic: "Estimates the next feed from the last 48 hours of feed logs." | owner, [#453](https://github.com/changelog-app/changelog/issues/453) |
+| Feed interval | Automatic, 2 h, 2 h 30 min, 3 h, 3 h 30 min, 4 h. Under Automatic: "Estimates the next feed from the last 72 hours of feed logs." | owner, [#453](https://github.com/changelog-app/changelog/issues/453) |
 | Estimate default | New installs: on, Automatic. A fixed interval someone already picked stays. Turning the switch on from Off selects Automatic | owner, #453 |
 | Log buttons | People choose which buttons show and their order. Hiding a button removes it from Today's log buttons and the Quick log widget only | owner, chat 2026-12-19 |
 | Time shortcuts | Three "ago" values, default 5, 15 and 30 min, for the radial time ring only. Log sheets use a WHEN stepper ([quick-log addendum](quick-log-addendum.md) D8, D14). Time ring switch for long-press time picking, default on | owner, chat 2026-12-19 |
@@ -283,7 +283,7 @@ Test at AX5 on the smallest supported iPhone.
 | Disclosure row | Title | Subtitle | Button. Account keeps hint "Opens account settings" |
 | Sync | “Sync with caregivers” | System on/off | While off: “This iPhone only” |
 | Show next feed estimate | Title | System on/off | |
-| Feed interval | "Feed interval" | "Automatic. Estimates the next feed from the last 48 hours of feed logs." or "3 hours" | Hide the footnote element so it isn't read twice |
+| Feed interval | "Feed interval" | "Automatic. Estimates the next feed from the last 72 hours of feed logs." or "3 hours" | Hide the footnote element so it isn't read twice |
 | Two-option toggle | Row title | | Container; each option is a button with `.isSelected` when selected. Values read "Milliliters", "Fluid ounces", "Kilograms and centimeters", "Pounds and inches" |
 | Info row | Title | Value | One element (`.combine`). Last backup label: "Last backup shared" |
 | Erase this iPhone | Title | | Button, hint "Asks before erasing" |
@@ -341,7 +341,7 @@ No new colors. The switch reuses existing tokens (section 5). The implementation
 | Headers | "Account and sharing", "Next feed estimate", "Customize", "Units", "Data", "About" (rendered uppercase) |
 | Sync | “Sync with caregivers” |
 | Caregivers, no enrollment | “This iPhone only” |
-| Estimate | "Show next feed estimate", "Feed interval", "Automatic", "Estimates the next feed from the last 48 hours of feed logs." |
+| Estimate | "Show next feed estimate", "Feed interval", "Automatic", "Estimates the next feed from the last 72 hours of feed logs." |
 | Customize | "Log buttons", "Time shortcuts", "5, 15, 30 min ago. Ring on." |
 | Log buttons page | "Preview", "Shown on Today", "Hidden", "Growth never appears on the Quick log widget. Other buttons you hide leave it too. You can still log everything with +." |
 | Time shortcuts page | "Shortcuts", "Shortcut 1", "5 min ago", "Used by the time ring. Sorted shortest first.", "Long-press", "Time ring", "Hold a log button to pick a time" |

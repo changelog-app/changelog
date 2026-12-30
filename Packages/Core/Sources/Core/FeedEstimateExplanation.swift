@@ -4,7 +4,7 @@ public struct FeedEstimateExplanation: Equatable, Sendable {
   public enum Band: Equatable, Sendable { case day, evening, overnight }
 
   public enum LearningReason: Equatable, Sendable {
-    case tooFewFeeds(count: Int)
+    case tooFewFeeds(count: Int, need: Int)
     case longGapsTooFewFeeds(count: Int, need: Int)
     case longGapsTooFewDaytimeGaps(count: Int, need: Int)
     case longGapsDaytimeTooLong(cutoff: TimeInterval)
@@ -29,4 +29,9 @@ public struct FeedEstimateExplanation: Equatable, Sendable {
   public internal(set) var fallbackMinutes: Int?
   public internal(set) var fixedMinutes: Int?
   public internal(set) var learningReason: LearningReason?
+
+  /// The gap the estimate adds to its anchor, whichever source it came from.
+  public var gap: TimeInterval? {
+    interval ?? (fixedMinutes ?? fallbackMinutes).map { Double($0) * 60 }
+  }
 }

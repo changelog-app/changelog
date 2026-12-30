@@ -48,8 +48,9 @@ The original clock belongs only here after the switch.
 
 For [Pebble §16](pebble-spec.md#16-behavior-rules-that-affect-the-design), use **72 elapsed hours** back from the newest group’s first start, inclusive.
 Use the whole journal, independent of [#840’s loaded days](https://github.com/changelog-app/changelog/issues/840#issuecomment-8177778952).
-Keep grouping under 30 minutes, six groups minimum, local bands and weighting from three matching gaps.
-Keep the long-gap checks: ten groups and three day/evening gaps with combined median at or below the existing cutoff.
+Keep grouping under 30 minutes, local bands and weighting from three matching gaps.
+Learn from three groups a day, at least six ([owner, 2026-12-29](feed-estimate-addendum.md#c-which-numbers)).
+Keep the long-gap checks: five groups a day, at least ten, and three day/evening gaps with combined median at or below the existing cutoff.
 Keep fallback and fixed anchors. Publish the same estimate to widgets.
 
 Use “72 hours” everywhere the period appears, including spoken copy, chart keys, counts,

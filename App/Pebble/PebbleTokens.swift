@@ -261,6 +261,7 @@ extension Pebble {
     static let lift: CGFloat = 6
     static let hitSlop: CGFloat = 22
     static let ring: CGFloat = 1.5
+    static let aroundNowRing: CGFloat = 20
   }
 
   enum TimelineDayHeader {

@@ -64,8 +64,8 @@ extension WidgetFaceLayoutTests {
       if start >= DayLineWindow(now: now).start {
         expected.formUnion(["session entry", "session stem"])
       }
-    } else if !standby && snapshot.visibleEstimate(now: now) != nil {
-      expected.formUnion(["estimate", "estimate stem"])
+    } else if !standby, let marker = snapshot.estimateMarker(now: now) {
+      expected.formUnion(marker == .now ? ["around now"] : ["estimate", "estimate stem"])
     }
     return expected
   }

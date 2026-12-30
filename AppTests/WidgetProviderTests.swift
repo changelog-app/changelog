@@ -301,6 +301,11 @@ extension WidgetProviderTests {
       let face = NextFeedAccessoryFace(content: item.content, now: item.date)
       let time = estimate.formatted(.dateTime.hour().minute())
       #expect(face.rows.last?.glyph == .estimate)
+      guard minute < estimate else {
+        #expect(face.rows.last?.value == .words("around now"))
+        #expect(face.rows.last?.speech == "Estimated feed around now")
+        continue
+      }
       guard case .clock? = face.rows.last?.value else {
         Issue.record("Missing estimate clock")
         continue
