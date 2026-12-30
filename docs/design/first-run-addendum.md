@@ -1,33 +1,34 @@
 # Pebble addendum: first run
 
-**Approved design: pending owner choice.** Draft, round 3 for
-[#885](https://github.com/changelog-app/changelog/issues/885#issuecomment-8204739594).
+**Approved design: pending owner choice.** Draft, round 4 for
+[#885](https://github.com/changelog-app/changelog/issues/885#issuecomment-8205144129).
 Apple only. Bring back a shared log on a new phone.
 
 ## A. What should the first minute feel like?
 
-**Recommend 1.** Join and Bring have as much room as Start.
-Paired examples make units easy to compare. Continue stays on the right.
+**Recommend one seven-page flow.** Start a new log spans the width above Join and Bring.
+Both measurement questions fit on one page. Continue stays on the right.
 
 | Start | Light | Dark |
 |---|---|---|
-| Shared Welcome: bottle lit, diaper lit, rest, Reduce Motion | [Light](mockups/first-run/r3/welcome-light.png) | [Dark](mockups/first-run/r3/welcome-dark.png) |
-| 1. Continue right, three equal choices, paired examples | [Light](mockups/first-run/r3/side-light.png) | [Dark](mockups/first-run/r3/side-dark.png) |
-| 2. Continue centered, Start above Join and Bring, stacked examples | [Light](mockups/first-run/r3/center-light.png) | [Dark](mockups/first-run/r3/center-dark.png) |
+| Welcome: bottle lit, diaper lit, rest, Reduce Motion | [Light](mockups/first-run/r4/welcome-light.png) | [Dark](mockups/first-run/r4/welcome-dark.png) |
+| Practice through Open Today | [Light](mockups/first-run/r4/story-light.png) | [Dark](mockups/first-run/r4/story-dark.png) |
 
-Read across, then down. Both variants use the same first four pages except for navigation.
+Read across, then down on the second board:
 
 1. Practice: demonstration sliding to an amount, finger down, release.
 2. Shared timeline, widgets, Begin.
-3. Bottle units, weight and length, optional details.
+3. Two regional presets for the same units page, then optional details.
 
 Label all samples “Example” or “Practice”. Use synthetic data only, including during replay.
 Use the [cached captures](https://github.com/changelog-app/changelog/actions/runs/52388083307) for controls and widget faces.
 Practice shows Bottle, Diaper, Nursing and Pump only. No Growth button anywhere in the introduction.
 Show the timeline from [Today](main-screen-addendum.md) without log buttons or tabs.
-Keep a full day in reverse order, 10 PM through 3 AM, with “by you” and “by Partner” under entries.
-Show Home Screen Care times and Quick log, then [Lock Screen Care times and Next feed estimate](lock-screen-addendum.md)
-side by side. Home and Lock Screen samples have independent clocks.
+Above the eight entries, plot that day’s four bottles, one nursing and three diapers.
+Keep reverse order, 10 PM through 3 AM, with “by you” and “by Partner” under entries.
+Align all three widget rows to the same margins. Medium Care times spans the first row.
+Pair small Quick log with small Care times, then [Lock Screen Care times and Next feed estimate](lock-screen-addendum.md)
+in equal columns. Home and Lock Screen samples have independent clocks.
 Keep “around now” and “No feed logged since” per [#859](https://github.com/changelog-app/changelog/issues/859#issuecomment-8187121409).
 Never extrapolate another feed. The widget shows an upcoming estimate.
 
@@ -76,13 +77,13 @@ Never promise recovery for a local-only log.
 Use [flat bands](flat-addendum.md) and [Pebble §§6–11, 14](pebble-spec.md).
 Back returns one page before commitment. Put all three pills in one row, equal height, above the safe area.
 Continue gets the widest, filled pill. Back and Skip use quieter fills. Follow visual order for VoiceOver.
-Variant 1: Back, Skip, Continue. Variant 2: Back, Continue, Skip.
+Order: Back, Skip, Continue. On the last page, replace Continue with “Open Today”.
 On one-tap choice pages, show only Back and Skip. Welcome keeps the two account actions instead.
-Target under a minute: eight taps from Welcome to Today with defaults.
+Target under a minute: seven taps from Welcome to Today with defaults.
 
-Show eight equal segments below the status bar. Fill through the current page, never by elapsed time.
-Welcome is 1, practice 2, Today 3, widgets 4, Begin 5, bottle 6, weight and length 7, optional details 8.
-When a log already has both details, omit page 8 and shorten the indicator once that log is known.
+Show seven equal segments below the status bar. Fill through the current page, never by elapsed time.
+Welcome is 1, practice 2, Today 3, widgets 4, Begin 5, units 6, optional details 7.
+When a log already has both details, omit page 7 and shorten the indicator once that log is known.
 Recovery belongs to 1. Bring, Join and their results belong to 5. Returning restores the matching segment.
 Swipe forward or tap Continue through features. Swipe back mirrors Back. Skip stays visible.
 Never infer sign-in, account choice, file access or consent from a swipe. Keep explicit actions at these boundaries.
@@ -90,9 +91,9 @@ Never infer sign-in, account choice, file access or consent from a swipe. Keep e
 | Page | Main action | Skip |
 |---|---|---|
 | Practice, Today, widgets | Next page | Begin |
-| Begin | Tap Start, Join or Bring directly. Start opens bottle units. | New log on this phone |
+| Begin | Tap Start, Join or Bring directly. Start opens units. | New log on this phone |
 | Bring | Tap Huckleberry CSV or backup to open the picker | New-log path without import |
-| Units | Keep the visible selection and advance | Keep this regional preset and advance |
+| Units | Keep both visible selections and advance | Use both regional presets and advance |
 | Optional details | Apply choices and open Today | Open Today without adding details |
 
 Join opens the existing [scanner](sharing-addendum.md) in one tap.
@@ -121,9 +122,9 @@ No journal, Practice mode switch, timer, permission, sync or widget change. Cont
 ## E. What to ask
 
 **Recommend units first.** Preset bottle volume and growth independently from iPhone region.
-Ask one question per page. Show “120 mL” beside “4 fl oz”, then “5 kg, 60 cm” beside “11 lb, 24 in”.
-These are examples, not exact conversions or entries. Tap to change selection. Continue accepts it.
-Mark the selection by outline and fill in variant 1, solid fill and contrasting text in variant 2.
+Show “120 mL” beside “4 fl oz” above “5 kg, 60 cm” beside “11 lb, 24 in” on the same page.
+These are examples, not exact conversions or entries. Tap to change either selection independently.
+Use a light fill and outline on each selected choice. Explain the iPhone region once below both pairs.
 Announce the selected value. Keep the regional explanation accurate after changes. No other preferences or name.
 Birth date and sex start unset. Either can stay unset. Allow clearing each.
 
@@ -144,7 +145,7 @@ Stack examples, wrap freely, drop decorative art first. Let the pills grow equal
 If the row cannot fit full labels at AX5, wrap the actions rather than truncate. Scroll the whole page if needed.
 Keep every target at least 44 × 44 pt. Reduce Motion uses a fade instead of sliding.
 
-VoiceOver focuses the heading with position (“Log with one hand, page 2 of 8”), then content, then actions.
+VoiceOver focuses the heading with position (“Log with one hand, page 2 of 7”), then content, then actions.
 Hide individual segments and the animated marker. Describe each example once:
 “Bottle shortcut at 120 milliliters”, “A day of feeds and diapers logged by you and Partner”,
 “Last feed and next estimate”, “Quick log shortcuts”, “Lock Screen feed and diaper times” or “Estimated feed at 5:10 PM”.
