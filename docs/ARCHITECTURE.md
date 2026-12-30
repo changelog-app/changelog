@@ -886,9 +886,10 @@ annotation text), `flow.py` derives; both consumers share them.
   in Mac usage.
 - "Right now" (`Flow.step`, in the record as `now`; open ideas, and open PRs with a card of their own: `flow.OWN`, off-factory and
   Dependabot): what it waits for + who moves it on, same words on Project and dashboard (ideas only there). First match: owner's answer, Mac build going on (its Mac job says if one is free; `Fix round k of 2` from the
-  factory's comment), hold, stuck, open PR (merge queue, Copilot, tests waiting for a Mac or on one, review asked and not answered, red, other tests), build
+  factory's comment), hold (`factory:parked` on a built idea with an open PR: none; on that PR: always), stuck, open PR (merge queue, Copilot, tests waiting for a Mac or on one, review asked and not answered, red, other tests), build
   waiting for the PR underneath (`Stands on` line of its commit), design, merged part (`flow_fetch.FACTS` `part`: what its review said), build over without a PR, open `blocked by`, same app
-  files as current work (`flow_fetch.same_files`: `assignment.start_on`'s own reason, as in the controller log), line. The factory repairs no `OWN` PR: red, `must-fix` or a conflict there → "needs a … by hand". Inputs
+  files as current work (`flow_fetch.same_files`: `assignment.start_on`'s own reason, as in the controller log), build that got no Mac and doesn't start
+  again by itself (given up, or next start refused: `builder-restart` stops there), line. The factory repairs no `OWN` PR: red, `must-fix` or a conflict there → "needs a … by hand". Inputs
   beyond the stage: `flow_fetch.FACTS`, markers of factory comments. Unsettled → "being checked" / "the factory checks". Display only. Known
   gap: no event says when a CI job gets a Mac, so "Tests wait for a free Mac" and "Waits: the next Mac goes to …" can stay until the next update.
   TestFlight upload and test runs on `main` have no row; that last line names the upload while it waits.
