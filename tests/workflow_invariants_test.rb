@@ -243,6 +243,14 @@ class WorkflowInvariantsTest < Minitest::Test
                      "steps" => test["steps"].map { |s| s["run"] == "bash scripts/require-xcode.sh 27.2" ? s.merge("run" => "bash scripts/require-xcode.sh 26.6") : s })
     refute_empty check.call("ci-ios-test", old)  # Only `build` may use the iOS 26 SDK.
     refute_empty check.call("ci-ios-test", test.merge("runs-on" => "${{ vars.IOS_RUNNER || 'xcode-27' }}"))
+    # Linux has the Swift of that Xcode (`xcrun swift --version`): 6.2.3 refused code the Macs had compiled (#892).
+    xcode = I::XCODE["xcode-27"]
+    swift = { "27.2" => "6.4.2" }.fetch(xcode) { flunk "Name the Swift of Xcode #{xcode} here and set it in the three places below" }
+    setup = I.parse(File.read(File.expand_path("../.github/workflows/copilot-setup-steps.yml", __dir__)))
+    pins = [ci["jobs"]["ci-core"], setup["jobs"]["copilot-setup-steps"]].map do |linux|
+      linux["steps"].find { |s| s["uses"].to_s.start_with?("swift-actions/setup-swift@") }.dig("with", "swift-version")
+    end
+    assert_equal [swift] * 3, [File.read(File.expand_path("../.swift-version", __dir__)).strip, *pins]
   end
 
   def test_codeql_cache_keeps_every_repo_target_under_the_tracer

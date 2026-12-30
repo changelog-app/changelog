@@ -68,7 +68,7 @@ jobs:
         run: gpg --batch --keyserver hkps://keyserver.ubuntu.com --recv-keys E813C892820A6FA13755B268F167DF1ACF9CE069
       - uses: swift-actions/setup-swift@364295d9c23900ce04d4e5cc708387921b4e50f9
         with:
-          swift-version: "6.2.3"
+          swift-version: "6.4.2"
       - name: Install pinned tools
         run: |
           bash scripts/install-ci-tools.sh "$RUNNER_TEMP/ci-tools"
@@ -174,7 +174,7 @@ jobs:
         if: ${{ always() }}
         run: |
           bin="$(swift build --package-path Packages/Core --show-bin-path)"
-          if ! llvm-cov report "$bin/CorePackageTests.xctest" \
+          if ! llvm-cov report "$bin/CoreTests.so" \
             -instr-profile "$bin/codecov/default.profdata" Packages/Core/Sources/Core; then
             echo "::warning::Coverage report was unavailable"
           fi
