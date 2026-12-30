@@ -75,7 +75,26 @@ made mergeable by one agent on a free Mac. Planning, review and release stay.
   of two in each other's way the one that started later stops and says why. A run waiting for a Mac counts (GitHub lists it as `queued`).
 - Natural limit: 5 Mac jobs at once on GitHub's Free plan ([limits](https://docs.github.com/en/actions/reference/limits)). Jobs over it wait: 2026-12-19 to 12-21, 101 of 478 waited
   15 to 81 min with mostly 5 running, then ran. Builds and iPhone rounds share the five, first come first served: several long builds can hold up
-  rounds, TestFlight and `main`'s full suite. No own limit for that yet.
+  rounds, TestFlight and `main`'s full suite. No limit on running builds. New ones: next point.
+- Finished work gets the next free Mac (decided by factory 2026-12-29; owner wants more throughput, little Mac time). GitHub drops a request without a
+  Mac after 15 min. 2026-12-29, 7:40 to 11:40 PT: 12 of 15 builder requests got none, #868's unit tests (18 min, last step before merge) asked six times
+  in 90 min, meanwhile two new builds got the two Macs that came free. One rule, `assignment.finishing`:
+
+  | Waits for a Mac | Effect |
+  |---|---|
+  | Test round or fix round of an open PR, TestFlight upload, repair of a red `main` | Factory starts no first build, new (`select`) or again after a drop (`builder-restart`). Fix rounds, repairs and a run that only opens a PR start as before |
+  | Same, dropped by GitHub under 30 min ago | Still waits: asked again within a pass. Longer = something else holds it |
+  | Got its Mac, failed, cancelled, PR has a stop label, `needs:decision` or `factory:stalled`, fork, older version, Linux part not done | Doesn't count |
+  | Over 3 h without a Mac, all tries in a row together, also as separate runs | Doesn't count: builds start again |
+  | GitHub's lists unreadable | Nothing held back, as before |
+
+  Running builds and requests already made stay. Dropped build held back: five tries still end it, its 24 h don't as long as it is held. Start by hand: never refused, run page names what it competes with. Board: "Waits: the next Mac goes to
+  #868's tests". Main's full suite and nightly aren't finishing work.
+  Replay with that day's real runs, 10:12 to 11:46 PT: all 11 requests of #803, #839 and #859 held back; #868's own fix round, asked four times from 7:42, never. First
+  one held by 16 s: #868's tests asked 10:12:43, choice read 10:12:59. #868 alone in line when the Mac came free at 10:48. Not proven: that GitHub
+  gives it to the only one waiting.
+  Weak spot: a job that gets its Mac wakes nobody. Builds start with the controller's next pass (time to it, 2026-12-27 to 12-29: median 4 min, 75% within
+  12, 90% within 34), at the latest when that job ends.
 - Before building it runs that check and stops, naming the PR or idea and the files. Until its run ends, its open idea
   counts as current work for assignment, with or without app files. After the
   run its PR counts, once open. The idea's own open PR stops it too, parked or idle as well: merge or close that first. Exception: the
@@ -109,17 +128,21 @@ made mergeable by one agent on a free Mac. Planning, review and release stay.
      screen: light only, a switch there leaves the simulator light).
      Fail fast: standard means can't do what the plan promises, or third attempt failed → `builder stuck`, report in the
      job summary. No workaround.
-  3. `builder done` needs lint, unit test classes the agent names and, for a changed app file, the idea's own screen test on the
-     same code. Then the Mac is free. Which screen tests is the agent's choice, told to take every screen it visibly changes: the PR round runs none ([ADR 0025](0025-ui-test-budget.md)). Stops mistakes,
-     not a hostile agent: it could write the marks itself.
+  3. `builder done` needs lint, unit test classes the agent names and each screen test the idea adds, the widget boards too if a widget file changed, on the same code. App file changed, no such
+     test (nobody sees the change) → one `look`. Then the Mac is free. Agent is told to take every screen it visibly changes: the PR round
+     takes none ([ADR 0025](0025-ui-test-budget.md)). Stops mistakes, not a hostile agent: it could write the marks itself.
+- Builder runs no old screen test (Owner, 2026-12-29, from chat: "798 also spent a lot of time clicking around [...] any way to reduce this?"). Rule,
+  price and numbers: [ADR 0025](0025-ui-test-budget.md). In code: `may_run`. New test (`added`) = in `QuickLogUITests/`, and neither the start commit
+  has it nor, for a fix, `main` or the point where the branch left it. Names, not diffs: moves and edits by a fix stay its own. Does more than half of
+  what a gone test did → renamed, old (closest pair of the 39 tests today: 0.31). No old test found → refused, not allowed. A new test or a look
+  that calls an old one: refused too. Repair = names from the failed jobs' annotations (`assignment.failing`), no boards. Runs that started before keep the rules they started with.
 - Only necessary tests, each once (owner 2026-12-28, from chat). `builder unit CLASS...`: classes for this change, every changed or
   new one among them, or `builder done` refuses. Rest: `ci-ios-test` runs all of `CoreAppTests` in each PR round that touches the
   app, before merge; the two widget drawing suites when what they draw changed (`ci_paths.LAYOUT`). Tests outside a class (three Core
-  files) can't be named: `ci-core` runs them, no Mac. `unit` and `ui` lint first and stop if it fails. `ui` refuses all of `QATour/` but the widget
-  redaction test (1.2 min): 30 min until the limit in runs 52399815783 (`testTour`) and 52475191646 (`testShippedFlows`), proves nothing for the PR.
-  Edited tour → `builder done` wants one full `builder build`, no `ui`: it has to compile. Widget boards get their own `ui` when other
-  screens need proof too (2026-12-29): run [52456589792](https://github.com/changelog-app/changelog/actions/runs/52456589792) hit the limit in them, a stopped command keeps
-  no pictures, so three passed tests ran again. After a limit only that command's tests repeat. Why: run
+  files) can't be named: `ci-core` runs them, no Mac. `unit` and `ui` lint first and stop if it fails.
+  Edited UI test or tour → it has to compile: `ui` builds every test, else one full `builder build`. Widget boards get their own `ui`
+  (2026-12-29): run [52456589792](https://github.com/changelog-app/changelog/actions/runs/52456589792) hit the limit in them, a stopped command keeps
+  no pictures, so three passed tests ran again. Why: run
   [52320446090](https://github.com/changelog-app/changelog/actions/runs/52320446090) (69 min) ran all unit tests three times, 28 min
   without builds; its two changed classes take about a second. One lint error voided 18 min of passed tests.
 - One pass, little Mac time (owner 2026-12-28, from chat). #823, #835 and #836 needed four fix rounds, each about 2 h with the wait for a Mac. So, details
@@ -127,7 +150,7 @@ made mergeable by one agent on a free Mac. Planning, review and release stay.
   Python test that reads files a builder changes and passes on macOS; `builder done` wants it for the docs' last version too (#836: a ticked
   `docs/PRODUCT.md` item without its QA area, red only on Linux; that check went with [ADR 0018](0018-agent-qa.md)). Agent names pictures for every place that looks different (#823, #835: entry editor).
   No check for that in `builder done`: by the picture lists' `paths` it would have asked for 3 of 4 areas in #823 and 7 of 11 in #835; the review
-  wanted one in each. An edit voids only the proofs that read the file: a UI test's `ui`, a unit test's `unit`, texts, mockups and picture lists
+  wanted one in each. An edit voids only the proofs that read the file: a UI test's `ui` (in a file of its own: only that test), a unit test's `unit`, texts, mockups and picture lists
   neither, `lint` always. A fix that only takes a picture needs no unit test. In #836 a new `minutes` value cost a second 14 min proof.
 - Two PRs, each with a passed iPhone round, can break `main` together without a text conflict: merge queue has no Mac job. Its `ci-core` tests
   Core on the merged result; the TestFlight job compiles the app after each app merge; the rest (app unit tests, screens) shows in `main`'s full
@@ -207,7 +230,7 @@ made mergeable by one agent on a free Mac. Planning, review and release stay.
   reproduced on the builder's Mac. Compiler crash without an error line (#736's first run) → `unclear`. Brief has the error lines, because the Mac
   can't open GitHub; they come from `main`'s own run. Planner gets the same lines and the owner's comments from before the plan (2026-12-29:
   #857's plan named no cause, though line and cause were known; `upcoming.own`).
-  Screen proof = exactly the test that failed on `main`, last, also `testQuickLogEditor`, which the builder otherwise never runs.
+  Screen proof = exactly the tests that failed on `main`, all of them, `testQuickLogEditor` last; `builder done` asks for each ([ADR 0025](0025-ui-test-budget.md)).
 - Text: agent writes title and description (`pull-request.md`); code puts `Fixes #N` on top, `Part of #N` if a line starts with
   `Missing` or an earlier part of the idea is merged. Text goes into one code block: GitHub resolves nothing there, so what checks and scans read is what people see. Fence is
   longer than any in the text; more than 9 backticks in a row are refused, because past 255 GitHub closes a fence from inside.

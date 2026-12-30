@@ -18,6 +18,15 @@ feature (#509, #531, #549, #557, #585, #631). Main's full suite: 14 runs, none.
   the builder's own run (`review.builder_pictures`). Other PRs keep every area they touch: Copilot on Linux can't compile or run the app.
   Accepted risk: a screen its builder didn't test breaks → main's full suite finds it ≤12 h later (18 h while PRs wait), maybe after TestFlight. Same
   for a commit someone, Copilot too, pushes to such a branch.
+- Old screen tests run only on `main`, twice a day; the Mac builder runs none (Owner, 2026-12-29, from chat). His question: "798 also spent a lot
+  of time clicking around [...] any way to reduce this? it took like 3h 29m to do this, which, even though the feature requires some tests,
+  seems excessive". Price he knows: `main` red more often for some hours; a bug only an old test catches reaches TestFlight first.
+  - Build, fix round, merge round: quick looks, the test the idea adds, for a widget change `testWidgetBoards` (the widget's pictures). `builder ui` and
+    `builder look` refuse any other. New = neither `main` nor the branch's start has it; one that does most of what a gone test did = that one, renamed.
+  - Old test the change makes wrong: adapted, compiled, named in the PR as not run.
+  - Repair of a red `main`: exactly the tests that failed there, all in one repair, `testQuickLogEditor` too.
+  - Review can't ask for an old test to run. Changed screen without a picture → the idea's own test takes it.
+  - Unchanged: unit tests, lint, review, required checks, privacy scan, full suite's rhythm. Other PRs keep their areas.
 - PR rounds run touched areas only, light and dark, plus one test every round:
   the nursing timer keeps working after a failed save, and its retry saves. Unclaimed UI file → Today pictures, never none.
 - A PR runs only its own areas (owner 2026-12-25, changed files only): a screen's file runs the area it belongs to, not
@@ -41,6 +50,9 @@ feature (#509, #531, #549, #557, #585, #631). Main's full suite: 14 runs, none.
     before. An old version's run started again: every area, its file list would be the newest version's. A round
     started again never counts itself as the passed one.
   - Accepted risk: a late change breaks a screen `paths` don't connect to it. Main's full suite shows it hours later.
+- One repair for all that fails on `main` (decided by factory, 2026-12-29; since old screen tests run only there, several can). A Mac of the
+  full suite stops only after 20 failed tests (was 5: the rest never ran and showed 12 h later, as the next repair), or with a failure
+  95 min after its first test call: past the job's 120 min no list would be left. The repair reads every name, not only the seven with a line of their own.
 - Deleted: dark AX5, contrast and repeated AX5 tours, the AX1-AX4 switch-side labels, repeated
   sharing status and estimate states, stale 3 AM palette settings, the installed Care times walk (add, remove, units, deep links), three
   narrow tests, 7 of 12 Care times text-fit probes, the idle state of the Large totals check. Main only: text size change over open sheets, note edit, leave and return.
@@ -55,7 +67,7 @@ feature (#509, #531, #549, #557, #585, #631). Main's full suite: 14 runs, none.
 - An idea's pictures: a short test of their own, own launch, own list in `scripts/screenshot-sets/`, ≤4 min; needs no serious failure named.
   Decided by factory (2026-12-28). Before: new screen joined the test that opens its area, which saved Mac time while every PR round ran
   screen tests. The builder runs its own now: in #836 `testTimeline` took 12 min twice, about 2.5 of each about the idea. Copilot's PRs still run
-  their areas: a new area with its own `paths` runs instead of the long one. An older test runs in a build only if the idea had to edit it.
+  their areas: a new area with its own `paths` runs instead of the long one.
   Price: main's full suite grows. Planned 62 of 75 min per Mac: room for 6 lists of 4 min, then merge or drop some.
 
 ## Numbers for "own areas only"
@@ -95,6 +107,11 @@ One Mac takes longer than two: median 20 min per round that had two.
 Timer job 12-19 to 12-27: 46 finished runs, 23 red, none for a fault of the app: 19 the capture script or its reader, 2 Homebrew, 2 compile errors the
 required jobs showed too. A picture it took while green (#598) shows the one fault known from there: time not bold, not at the right edge (#754);
 it measures both since.
+
+## Numbers for "no old screen test in the Mac builder"
+#798, minutes on the simulator: first build 229 = 68 quick looks + 16 own test + 145 old tests (19, 7 failed first: they expected the old screen).
+Merge round: 59 more of old ones. By this rule: 84 and the own test again. #831, #838, #798 together: about 4.5 h of old tests, one
+real bug, a rare one. Quick looks found those that mattered.
 
 ## Consequences
 Found late or by hand: an installed widget that doesn't refresh or keeps another

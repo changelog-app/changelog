@@ -22,9 +22,13 @@ struct TimelineScreen<Header: View>: View {
   @State private var undoFocusRequest: UUID?
   @State private var height: CGFloat?
   @State private var highlight: (entryID: UUID, stamp: UUID)?
+  @State private var amountSlide = TimelineAmountSlide()
+  /// The days in the list. It keeps them until the app starts again or the log is erased.
+  @State private var loadedWindow: TimelineWindow?
 
   var body: some View {
     let gap = Pebble.Spacing.sectionGapTimeline
+    let window = window
     return ScrollViewReader { scroll in
       List {
         Group {
@@ -36,12 +40,17 @@ struct TimelineScreen<Header: View>: View {
             if !store.entries.isEmpty {
               let prediction = summary.nextFeedEstimate(
                 preference: preferences.estimatePreference, now: now, calendar: calendar)
-              let days = TimelineDays.group(store.entries, now: now, calendar: calendar)
+              let loaded = window.loaded(from: store.entries)
+              let days = TimelineDays.group(loaded.entries, now: now, calendar: calendar)
               ForEach(days) { day in
+                let older = day.id == days.last?.id ? loaded.older : nil
                 dayHeader(
                   day, runningIDs: openIDs, estimate: prediction.estimate, scroll: scroll
                 )
                 .padding(.top, day.id == days.first?.id ? 0 : gap)
+                .task(id: older?.id) {
+                  if let older { loadedWindow?.add(older, calendar: calendar) }
+                }
                 dayRows(day, runningIDs: openIDs, scroll: scroll)
               }
             }
@@ -64,6 +73,7 @@ struct TimelineScreen<Header: View>: View {
       } action: {
         clearance.show($0)
       }
+      .modifier(AmountSlideFeedback(slide: amountSlide))
       .revealNewestFailure(store, using: scroll, row: Self.top)
       .onChange(of: routing.topRequests) {
         withAnimation(routing.animatesTop && !reduceMotion ? .default : nil) {
@@ -83,6 +93,7 @@ struct TimelineScreen<Header: View>: View {
       height = $0
     }
     .foregroundStyle(palette.textPrimary)
+    .onChange(of: window, initial: true) { loadedWindow = window }
     .task(id: highlight?.stamp) {
       guard let stamp = highlight?.stamp else { return }
       do {
@@ -93,6 +104,11 @@ struct TimelineScreen<Header: View>: View {
       guard highlight?.stamp == stamp else { return }
       withAnimation(reduceMotion ? nil : .easeOut(duration: 0.2)) { highlight = nil }
     }
+  }
+
+  private var window: TimelineWindow {
+    (loadedWindow ?? TimelineWindow(now: now, calendar: calendar))
+      .filled(from: store.entries, calendar: calendar)
   }
 
   private var runningIDs: Set<UUID> {
@@ -120,10 +136,13 @@ extension TimelineScreen {
         .background(palette.surfaceRecessed)
         .accessibilityAddTraits(.isHeader)
       ForEach(section.entries) { entry in
-        entryButton(entry)
-          .swipeToDelete(store.canDeleteFromTimeline(entry.id)) {
-            remove(entry, scroll: scroll)
-          }
+        TimelineAmountRow(
+          entry: entry, store: store, slide: amountSlide, open: { sheet = .edit(entry) },
+          row: { entryButton(entry) }
+        )
+        .swipeToDelete(store.canDeleteFromTimeline(entry.id)) {
+          remove(entry, scroll: scroll)
+        }
       }
     }
   }
@@ -131,7 +150,7 @@ extension TimelineScreen {
   private func remove(_ entry: TimelineEntry, scroll: ScrollViewProxy) {
     let running = runningIDs
     let shown =
-      TimelineDays.group(store.entries, now: now, calendar: calendar)
+      TimelineDays.group(window.loaded(from: store.entries).entries, now: now, calendar: calendar)
       .flatMap(\.rows).map(\.id).filter { !running.contains($0) }
     Task {
       guard
@@ -193,6 +212,19 @@ extension TimelineScreen {
   }
 
   private func jump(to id: UUID, scroll: ScrollViewProxy, focus: Bool) {
+    if let entry = store.entries.first(where: { $0.id == id }), entry.value.date < window.start {
+      loadedWindow?.reach(entry, calendar: calendar)
+      Task {
+        // The list needs the new rows before it can scroll to one.
+        await Task.yield()
+        show(id, scroll: scroll, focus: focus)
+      }
+    } else {
+      show(id, scroll: scroll, focus: focus)
+    }
+  }
+
+  private func show(_ id: UUID, scroll: ScrollViewProxy, focus: Bool) {
     highlight = (id, UUID())
     withAnimation(reduceMotion || focus ? nil : .easeInOut(duration: 0.3)) {
       scroll.scrollTo(id, anchor: .center)
@@ -204,6 +236,7 @@ extension TimelineScreen {
     let highlighted = highlight?.entryID == entry.id
     let requestsFocus = focusRequest == entry.id
     return Button {
+      guard !amountSlide.ownsTouch else { return }
       sheet = .edit(entry)
     } label: {
       TimelineRow(

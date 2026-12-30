@@ -1,0 +1,25 @@
+{
+  "area": "TimelineAmount",
+  "minutes": 4,
+  "tests": [
+    "QuickLogScreenshotTests/testTimelineAmount"
+  ],
+  "paths": [
+    "App/QAAmountPreview.swift",
+    "App/TimelineAmountSlide.swift"
+  ],
+  "light": [
+    "timeline-amount-up-light",
+    "timeline-amount-down-light",
+    "timeline-amount-limit-light",
+    "timeline-amount-ax5-light",
+    "timeline-amount-undo-light"
+  ],
+  "dark": [
+    "timeline-amount-up-dark",
+    "timeline-amount-down-dark",
+    "timeline-amount-limit-dark",
+    "timeline-amount-ax5-dark",
+    "timeline-amount-undo-dark"
+  ]
+}

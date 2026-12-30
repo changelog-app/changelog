@@ -13,6 +13,10 @@ FIELDS["Shipped week"]["configuration"] = {"iterations": [{"id": "it2", "startDa
                                            "completedIterations": []}
 
 
+def setUpModule():
+    unittest.enterModuleContext(patch.object(flow_fetch, "first", return_value=("", [])))
+
+
 def issue(n, state="open", reason=None, labels=(), assignees=(), pr=False, idea=True, closed=None):
     row = {"number": n, "node_id": f"N{n}", "title": f"Item {n}", "html_url": f"https://example.test/{n}",
            "user": {"login": "owner", "type": "User"}, "created_at": "2026-12-22T08:00:00Z",

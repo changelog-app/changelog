@@ -48,14 +48,14 @@ extension QuickLogStore {
   static func scopedSnapshot(
     journal: isolated Journal, pending: [CareEvent], publisher: SnapshotPublisher?,
     pairedStops: [UUID: CareEvent] = [:], removalWrite: RemovalGeneration.Write?
-  ) throws -> JournalRead {
-    func read() throws -> JournalRead {
+  ) throws -> RestoredSnapshot {
+    func read() throws -> RestoredSnapshot {
       try snapshot(
         journal: journal, pending: pending, publisher: publisher, pairedStops: pairedStops)
     }
     guard let removalWrite else { return try read() }
-    guard let history = try removalWrite.perform(read) else { throw StaleRemoval.logChanged }
-    return history
+    guard let snapshot = try removalWrite.perform(read) else { throw StaleRemoval.logChanged }
+    return snapshot
   }
 
   static func commitScoped(
@@ -67,7 +67,9 @@ extension QuickLogStore {
     }
     do {
       return try removalWrite.perform {
-        guard try canApplyUndo(event, observations: removalWrite.undoObservations, journal: journal)
+        guard
+          try canApplyUndo(
+            event, expecting: value, observations: removalWrite.undoObservations, journal: journal)
         else {
           return .invalidEntry(.entryChanged)
         }
@@ -82,18 +84,21 @@ extension QuickLogStore {
   }
 
   private static func canApplyUndo(
-    _ event: CareEvent, observations: Set<UUID>?, journal: isolated Journal
+    _ event: CareEvent, expecting value: Entry?, observations: Set<UUID>?,
+    journal: isolated Journal
   ) throws -> Bool {
     guard let observations, case .correction(let target, .some, _) = event.kind else { return true }
     let events = try journal.load()
     let observed = Set(Timeline.observedIDs(for: target, in: events))
-    let visible = Timeline(events: events).entries.contains { $0.id == target }
-    return observed == observations && !visible
+    let current = journal.timeline(of: events).entries.first { $0.id == target }?.value
+    return observed == observations && current == value
   }
 
   struct UndoOffer {
     let id: UUID
     let entry: TimelineEntry
+    /// The entry as saved with its new amount. Nil after a removal.
+    let edited: Entry?
     let deadline: Duration
     let scope: RemovalScope
     let observations: Set<UUID>
@@ -244,7 +249,8 @@ extension QuickLogStore {
     undoOffer?.pendingID = id
     removalScopes[id] = offer.scope
     undoObservations[id] = offer.observations
-    return await correct(offer.entry.id, replacement: offer.entry.value, eventID: id)
+    return await correct(
+      offer.entry.id, replacement: offer.entry.value, expecting: offer.edited, eventID: id)
   }
 
   func updateUndoPresentation(visible: Bool, assistiveTechnology: Bool) {
@@ -279,27 +285,37 @@ extension QuickLogStore {
   }
 
   func reconcileUndo() {
-    guard let offer = undoOffer, offer.pendingID == nil,
-      entries.contains(where: { $0.id == offer.entry.id })
-    else { return }
-    clearUndo()
+    guard let offer = undoOffer, offer.pendingID == nil else { return }
+    let current = entries.first { $0.id == offer.entry.id }?.value
+    let unseen =
+      offer.edited != nil
+      && Set(observedIDs[offer.entry.id] ?? []) != offer.observations
+    if current != offer.edited || unseen { clearUndo() }
   }
 
   func updateUndo(for event: CareEvent) {
     if case .correction(let id, let replacement, let observed) = event.kind {
-      let entryIsGone = phase == .unavailable || !entries.contains { $0.id == id }
+      let landed =
+        phase == .unavailable || entries.first { $0.id == id }?.value == replacement
       let removal = pendingRemovals[event.id]
       let scope = removalScopes[event.id]
-      if replacement == nil, entryIsGone, let removal, let scope, isCurrent(scope) {
+      if landed, let removal, let scope, isCurrent(scope) {
         guard removal.sequence > lastOfferedRemoval else { return }
         lastOfferedRemoval = removal.sequence
-        offerUndo(removal.entry, removalID: event.id, scope: scope, observations: Set(observed))
-      } else if undoOffer?.entry.id == id {
+        offerUndo(
+          removal.entry, edited: replacement, eventID: event.id, scope: scope,
+          observations: Set(observed))
+      } else if undoOffer?.entry.id == id || offersAmountUndo {
         clearUndo()
       }
-    } else if holdsRemovalUndo, undoOffer?.pendingID == nil {
+    } else if offersAmountUndo || (holdsRemovalUndo && undoOffer?.pendingID == nil) {
       clearUndo()
     }
+  }
+
+  /// Any later save replaces it: that save's own Undo would have the same name.
+  private var offersAmountUndo: Bool {
+    undoOffer?.edited != nil && undoOffer?.pendingID == nil
   }
 
   func cleanUpAccount(eraseThisIPhone: Bool) async throws {
@@ -330,46 +346,19 @@ extension QuickLogStore {
   }
 
   private func offerUndo(
-    _ entry: TimelineEntry, removalID: UUID, scope: RemovalScope, observations: Set<UUID>
+    _ entry: TimelineEntry, edited: Entry?, eventID: UUID, scope: RemovalScope,
+    observations: Set<UUID>
   ) {
     clearUndo()
     let offer = UndoOffer(
-      id: removalID, entry: entry, deadline: undoClock.now() + Pebble.undoAutoDismiss, scope: scope,
-      observations: observations.union([removalID]), canHold: undoTabVisible)
+      id: eventID, entry: entry, edited: edited,
+      deadline: undoClock.now() + Pebble.undoAutoDismiss, scope: scope,
+      observations: observations.union([eventID]), canHold: undoTabVisible)
     undoOffer = offer
     undoExpiry = Task { [weak self, undoClock] in
       do { try await undoClock.sleep(offer.deadline) } catch { return }
       guard let self, undoOffer?.id == offer.id, activeUndo == nil else { return }
       clearUndo()
     }
-  }
-
-  func correct(
-    _ id: UUID, replacement: Entry?, expecting value: Entry? = nil, eventID: UUID = UUID(),
-    replacingNursingSplit: Bool = false
-  ) async -> Bool {
-    guard phase == .ready, !failures.contains(where: { $0.id == eventID }),
-      value != nil
-        || validation(
-          for: id, replacement: replacement, replacingNursingSplit: replacingNursingSplit
-        ) == nil
-    else {
-      return false
-    }
-    if replacement == nil {
-      guard let original = value ?? entries.first(where: { $0.id == id })?.value else {
-        return false
-      }
-      removalSequence += 1
-      pendingRemovals[eventID] = .init(
-        entry: TimelineEntry(id: id, value: original), sequence: removalSequence)
-      removalScopes[eventID] = removalScope
-    }
-    expectedEntries[eventID] = value
-    let observed = correctionObservations(
-      for: id, replacement: replacement, replacingNursingSplit: replacingNursingSplit)
-    return await save(
-      CareEvent(
-        id: eventID, kind: .correction(entryID: id, replacement: replacement, observed: observed)))
   }
 }

@@ -46,7 +46,7 @@ UPLOAD_WAIT = timedelta(hours=48)
 BUILDS_BACK = timedelta(days=60)
 DAY = re.compile(r"\A\d{4}-\d{2}-\d{2}\Z")
 # Text the sync writes: a build number, or `Flow.step`'s own words with numbers. No title, link or comment text.
-WORDS = re.compile(r"\d{1,9}|[A-Z][A-Za-z,' ]*(?:#?\d{1,9}[A-Za-z,' ]*){0,20}")
+WORDS = re.compile(r"\d{1,9}|[A-Z][A-Za-z,:' ]*(?:#?\d{1,9}[A-Za-z,' ]*){0,20}")
 BATCH = 20
 # Seconds between write batches: stays clear of secondary rate limits during backfill.
 PAUSE = 1
@@ -404,7 +404,7 @@ def sync(repo, now, cap, budget):
     prs = [n for n in set().union(*linked.values()) if known[n]["pr"]]
     # Not only with PRs: an idea has none while a Mac builds it.
     snap = {"items": known, "events": {}, "runs": flow_fetch.runs(source, now - BUILDS_BACK, now, "mac-builder.yml"), "jobs": {},
-            "attempts": {}, "pushed": flow_fetch.pushed(source.get, repo)}
+            "attempts": {}, "pushed": flow_fetch.pushed(source.get, repo), "first": flow_fetch.first(source)}
     since = max(min((flow.ts(known[n]["created"]) for n in prs), default=now) - timedelta(hours=1),
                 now - timedelta(days=60))
     if prs:

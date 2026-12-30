@@ -106,10 +106,16 @@ that never occurred when the clock moved forward.
 Journal stamps each local event with its HLC. Core supports sync:
 merge remote lines, one-time v1 → v2 upgrade (staged swap, old copy kept 7 days),
 confirmed IDs. State files sit beside the journal.
+Journal keeps decoded lines and last fold in memory. Each read still reads the file, compares
+known bytes, then decodes only added lines; any difference → full decode. Added events refold
+only their entries (`Timeline.adding`); held events or a changed past → full fold. Disk sync and
+read-back stay. Erase drops both.
 Timeline folds the event set in any arrival order: sessions by start ID,
 earliest stop, held follow-ups, causal corrections
 ([§3.3](sync-design.md#33-projection)). `append` checks sessions by ID; a stop
 on a closed session writes nothing and returns `alreadyStopped`.
+Journal actor builds log, summary and entry-to-event ID index (`RestoredSnapshot`); main thread
+only assigns them.
 Timeline groups projected rows into day trays. Each header plots entry times
 from the same projection. From 8 PM to 6 AM the top tray is
 Tonight; its line spans 8 PM to 8 AM. Marks link to existing entry IDs. The line
@@ -189,6 +195,9 @@ provider JWT through `apns_token_cache` (`supabase/migrations/`).
 Today and Trends are the only tabs ([main screen](design/main-screen-addendum.md)). Today's gear opens Settings, its + the six-kind picker.
 Today is one lazy `List` (`TimelineScreen`): banner, diaper band, estimate and log strip are its
 first rows with fixed IDs, then day lines and entries.
+List gets only loaded days (`TimelineWindow`): today and 13 days before, then 14 more ending at
+the newest unloaded entry each time the oldest loaded day appears. Loaded days stay until relaunch
+or erase; nothing stored. Totals, estimate, Trends, widgets, sync and export read the whole log.
 `StopPlacement` picks the grid or the bottom accessory for Stop nursing. Scrolling publishes only
 that choice and whether the list is at the top, so no scroll frame or timer tick regroups entries.
 `MainScreenRouting` is the one route in: widget links, timer and Siri intents and Live Activity taps select
@@ -609,6 +618,11 @@ Guide: [`docs/design/designer.md`](design/designer.md).
   `round.json`, receipt `d<round comment id>` with its reason (coordinator
   2026-12-24); missing or broken → one ask. `d` undoes like `j`. Owner feedback after a factory pick, PR open →
   drops `design:approved`, relays, next round judged again.
+- `design:owner` on the idea (owner 2026-12-29): no judge, no `recommend`
+  fallback. Round comment itself = the ask (`question`: columns, light above
+  dark; `factory-design-ask:v1` + `needs:decision`, put back while he hasn't
+  answered). Labeled late: `j`/`d` receipt is void (`void`) → `design:approved`
+  dropped, ask posted, admission `design_open` until his own receipt.
 - `design-relay` (checkout-free, `factory-assign`, owner PAT): re-reads
   every input, then assigns Copilot (designer model, brief) or posts
   `@copilot` feedback/finalize/fix with a dedupe marker.
@@ -658,6 +672,8 @@ message, tells `builder-restart` which are dropped. The verifier refuses all oth
 `assignment.failing` proves it: App's own unedited text, plan, job still red on an error in an app or test file. `brief` asks it again. Else
 `builder-restart` says why on the idea, once per reason, and it waits for a person. Same for a planned idea no builder takes
 (`assignment.left`): an idea of another allowlisted author.
+Finished work gets the next Mac (`assignment.finishing`, ADR 0026): while a PR's tests, its fix round, the TestFlight upload or a repair of `main` waits for
+one, up to 3 h, no first build starts, neither from `select` nor again from `builder-restart`. `brief` names it on the page of a start by hand, the board on the idea.
 No overlap (owner 2026-12-27, [ADR 0013](decisions/0013-factory-watchdog.md); `assignment.held`): plan names every file it
 changes, full path in backticks. First ready idea that shares at most two app source files (`assignment.SOURCE`) with each piece of current work starts;
 none clear → nothing starts, log names each blocker (code can't see a file the plan forgot). Current work = open PR (its files plus its ideas' plans; local
@@ -875,7 +891,7 @@ annotation text), `flow.py` derives; both consumers share them.
   factory's comment), hold, stuck, open PR (merge queue, Copilot, review asked and not answered, red, tests), build
   waiting for the PR underneath (`Stands on` line of its commit), design, merged part (`flow_fetch.FACTS` `part`: what its review said), build over without a PR, open `blocked by`, line. Inputs
   beyond the stage: `flow_fetch.FACTS`, markers of factory comments. Unsettled → "being checked" / "the factory checks". Display only. Known
-  gap: PR tests waiting for a Mac read "Being tested"; no event says when a CI job gets one.
+  gap: PR tests waiting for a Mac read "Being tested"; no event says when a CI job gets one, so "Waits: the next Mac goes to …" can stay until the next update.
 - Private org Project, pinned (`project_sync.NUMBER`; title or visibility wrong → stop): `factory-project.yml`, one
   concurrency group, never on push. Every run reads changes since the last successful run started, never its trigger:
   a replaced pending run loses nothing.
@@ -1024,8 +1040,8 @@ only until a PR's first red iOS round: stops (SIGINT; partial xcresult kept) at 
 retry, else 1) or once the sibling shard failed (`actions: read`), annotates `Fast fail: <test>`. Earlier red round = a
 failure artifact from another run (or attempt) of the branch (7 days). After it, and on main: every test and later test
 call runs, shard ends red, `xcfail.py report` annotates once per shard: `Tests failed: <all names>` + the first 7
-assertions (GitHub keeps 10 per step). Stops only at 5 failed tests per call (app crashing at launch) or a crashed
-xcodebuild, and says so.
+assertions (GitHub keeps 10 per step). Stops only at 5 failed tests per call (app crashing at launch; on main 20, or one and 95 min since the first call:
+one repair gets all, [ADR 0025](decisions/0025-ui-test-budget.md)) or a crashed xcodebuild, and says so.
 Lookup doubt → every test. Why (coordinator 2026-12-25, #679: four failures, one per 2–3 h round; Copilot can't run the
 app). 55 red rounds 12-20 to 12-25: fast fail saved ~2,640 Mac-min; ≤8 later rounds (680 Mac-min) failed on a test the
 round before never reached; first rounds saved 1,147 of it.
@@ -1104,7 +1120,7 @@ CodeQL) uses `macos-26` + Xcode 26.6. Simulator picks require an iOS 27 runtime.
 
 Mac builder pilot ([ADR 0026](decisions/0026-mac-builder-pilot.md)): `mac-builder.yml`, owner's account only, by hand or by the controller with his token. One agent
 builds a planned idea on a free Mac: first build while it writes, quick looks at the spot in question, then lint, the
-unit test classes it names and the idea's own screen test once at the end, Mac free. Can't be built as planned: stops with a report. Work saved every
+unit test classes it names and the idea's own screen test once at the end, Mac free. Old screen tests: adapted, compiled, run first on `main` ([ADR 0025](decisions/0025-ui-test-budget.md)). Can't be built as planned: stops with a report. Work saved every
 10 min, load and memory every minute. Linux jobs: `push` scans change and PR text, pushes `mac-builder/<issue>-<run>`, also
 in conflict with `main` (then with `main`'s workflow files, or GitHub refuses it); `open` opens the PR as the factory App. Started again with an open PR of its own: `start` (Linux) collects must-fix, failed checks, owner's
 comments; the Mac fixes only those, a conflict with `main` in app files too; same branch, `open` closes and reopens for the checks. With variable `MAC_BUILDER_FIXES` = `on`, controller job `repair` starts such a run itself, twice

@@ -1,6 +1,6 @@
 # Factory designer
 
-Status: Accepted (owner request 2026-12-21, coordinator relay; amended 2026-12-22)
+Status: Accepted (owner request 2026-12-21, coordinator relay; amended 2026-12-22, 2026-12-24, 2026-12-29)
 
 ## Context
 Design rounds ran on owner's laptop: local session wrote HTML mockups,
@@ -46,6 +46,13 @@ SwiftUI previews need Mac minutes; HTML + headless Chrome runs on Linux.
   question): failed run, no pick in 30 min or a pick outside the round →
   the designer's `recommend` from `round.json` → receipt `d<round comment
   id>` with its reason (FYI) → finalize; owner reply still wins.
+- Owner, 2026-12-29, from chat: "for the first run, let me decide on the
+  designs, don't decide for me". Label `design:owner` on an idea → he picks.
+  No judge run, no pick, no `recommend` fallback, no timeout. Every round,
+  until he picks, is his question: variants in columns, light above dark,
+  designer's recommendation with reason, how to answer, `needs:decision`.
+  Labeled after a factory pick (`j`, `d`), PR unmerged → pick void,
+  admission holds (`design_open`), he is asked. Other ideas unchanged.
 - Owner always wins. Exact owner comment `approved`, `this is good`,
   `looks good`, `lgtm`, `go` or `ship it`, plus the variant number when a
   round has several, or owner adds `design:approved` → receipt. Any other
@@ -77,8 +84,8 @@ SwiftUI previews need Mac minutes; HTML + headless Chrome runs on Linux.
   and flags newer screens. No hand-kept chrome to go stale.
 
 ## Consequences
-Owner hears about a design only for a new visual direction or a reversal:
-one ask on the idea with `needs:decision` (owner 2026-12-22, 2026-12-24;
+Owner hears about a design only for a new visual direction, a reversal or
+an idea labeled `design:owner`: one ask on the idea with `needs:decision` (owner 2026-12-22, 2026-12-24;
 were #79 pings, ADR 0014); replies go on the idea. Each round costs one
 build-critic run (≤10 min); the design job gains `actions: write` to
 dispatch it. Guardrails: new `design-relay` job holds `GH_AW_AGENT_TOKEN`

@@ -9,7 +9,7 @@ extension Journal {
   /// Nursing only. Older logs can still hold an unfinished pump, which is no timer.
   public func openTimers() throws -> [Timeline.Session] {
     do {
-      let events = try Self.replay(Data(contentsOf: url)).events
+      let events = try replayed(Data(contentsOf: url)).events
       return Timeline(events: events, now: now()).openSessions.filter { $0.kind == .nursing }
     } catch CocoaError.fileReadNoSuchFile {
       return []

@@ -8,6 +8,7 @@ job accepts a grant from an event, dispatch input, PR branch or artifact.
 import hashlib
 from datetime import datetime, timedelta, timezone
 from functools import cache
+from itertools import takewhile
 import json
 import os
 import re
@@ -43,6 +44,9 @@ SOURCE, SHARED = ("App/", "Packages/*/Sources/*", "Packages/*[/]", "Shared/", "W
 # text for its own (`mac_builder.push`). A closed one has REPLACED to come back from the same branch: #835 did as #843, 4 s later.
 BUILDS, REPLACED, TRIES = "git/matching-refs/heads/mac-builder/", timedelta(hours=1), 5
 STANDS = re.compile(r"(?s)(.+)\n\nRefs #\d+\nStands on (mac-builder/[1-9]\d*-\d+)")
+# ADR 0026 (2026-12-29): how long a request GitHub gave no Mac still counts as waiting, a sweep asks again until then, and how long
+# finished work may hold new builds back.
+AGAIN, ENOUGH = timedelta(minutes=30), timedelta(hours=3)
 # Owner 2026-12-29 (ADR 0026): the Mac builder also repairs a red `main`, if the error is in CODE and its plan names nothing of BY_HAND:
 # what the builder never changes (`mac_builder.refused`), signing and the upload.
 CODE = ("App/", "Packages/", "Shared/", "Widgets/", "AppTests/", "QuickLogUITests/", "QATour/")
@@ -268,6 +272,38 @@ def ideas(runs):
     return {int(m[1]) for r in runs if (m := BUILDER_RUN.fullmatch(r["display_title"]))}
 
 
+def finishing(get, repo, but=0):
+    """(what finishes something and waits longest for a Mac, or "", the ideas whose own build does: a fix round, a repair of `main`).
+    While there is one, the factory starts no other build, new or again. Decided here alone: `select`, `builder-restart`, the page of a
+    start by hand and the board ask (ADR 0026). Stopped, failed, or waiting for ENOUGH: doesn't count. Nor does idea `but`."""
+    now, over, found = datetime.now(timezone.utc), set(), {}
+    pulls = [p for p in get("pulls?state=open&per_page=100") if (p["head"]["repo"] or {}).get("full_name") == repo
+             and not labels(p) & (STOP | {"needs:decision", "factory:stalled"})]
+    own = {i["number"]: "the repair of main" for i in get(f"issues?state=open&labels={UNBLOCKER}&per_page=100") if red_idea(i) and not labels(i) & STOP}
+    own |= {int(m[1]): f"#{p['number']}'s fix round" for p in pulls if (m := re.fullmatch(r"mac-builder/([1-9]\d*)-\d+", p["head"]["ref"]))}
+    tests = {p["head"]["sha"]: f"#{p['number']}'s tests" for p in pulls}
+    rows = [(r, ("build",), own.get(n)) for r in get(BUILDER_RUNS)["workflow_runs"] if r["head_branch"] == "main" for n in ideas([r]) - {but}]
+    for r in get("actions/workflows/ci.yml/runs?per_page=100")["workflow_runs"]:
+        if r["event"] == "pull_request":
+            rows.append((r, ("ci-ios-test", "ci-ios-screens"), tests.get(r["head_sha"])))
+        elif (r["event"], r["head_branch"]) == ("push", "main"):
+            rows.append((r, ("testflight",), "the TestFlight upload"))
+    for run, names, what in rows:  # Newest first. A run before that asked for the same, up to AGAIN earlier, belongs to one wait.
+        asked = d.timestamp(found[what]) if what in found else now
+        if not what or what in over or run["status"] == "completed" and asked - d.timestamp(run["updated_at"]) > AGAIN:
+            continue
+        jobs = sorted((j for page in range(1, run["run_attempt"] // 4 + 2) for j in get(
+            f"actions/runs/{run['id']}/jobs?filter=all&per_page=100&page={page}")["jobs"] if j["name"] in names), key=lambda j: -j["run_attempt"])
+        last = [j for j in jobs if j["run_attempt"] == jobs[0]["run_attempt"] and j["conclusion"] != "skipped" and j["status"] != "pending"]
+        none = [j["name"] for j in last if not j["runner_name"] and (j["status"] == "queued" or j["conclusion"] == "cancelled" and not j["steps"]
+                                                                     and (what in found or run["conclusion"] != "cancelled"))]
+        if none and all(j["conclusion"] in (None, "success", "cancelled") for j in last):
+            found[what] = min(list(takewhile(lambda j: not j["runner_name"], (j for j in jobs if j["name"] == name)))[-1]["created_at"] for name in none)
+        if last and (not none or any(j["runner_name"] for j in jobs)):
+            over.add(what)
+    return min(((since, what) for what, since in found.items() if now - d.timestamp(since) < ENOUGH), default=("", ""))[1], sorted(own)
+
+
 def had_build(read, issue, after=0):
     """A Mac builder run names this idea, however it ended: failed, stuck (a `success` without a pull request), cancelled, no Mac.
     `select` never starts the next one (owner 2026-12-28, ADR 0026). A run that job `start` refused on Linux, or the same check on its
@@ -407,6 +443,17 @@ def builder_base(repo, number, allowed, given=""):
     return start_on(read, issue, None, issues, pulls, unrecorded(read, in_flight, read, issues, pulls, taken, allowed, stands), stands, given)
 
 
+def errors(repo, name, job):
+    """What failed in this job: ([file, line, text] of each error in an app or test file, the same as lines for a brief)."""
+    notes = [note for note in autonomy.api(f"repos/{repo}/check-runs/{job['id']}/annotations?per_page=50") if note["annotation_level"] == "failure"]
+    own = [(note["path"], note["start_line"], f"{note['title'] or ''} {note['message']}") for note in notes if hit(note["path"] or "", CODE)]
+    if not own:  # A failed test has an annotation (scripts/xcfail.py), a compiler error only its line in the log.
+        own = BROKEN.findall(autonomy.read("--allow-escape-sequences", f"repos/{repo}/actions/jobs/{job['id']}/logs"))
+    # Every name first: only the first seven have a line of their own (scripts/xcfail.py `report`).
+    lines = [f"- {name}: {note['message']}"[:4000] for note in notes if str(note["message"]).startswith("Tests failed: ")]
+    return own, lines + list(dict.fromkeys(f"- {name}, {path}:{line}: {' '.join(text.split())}"[:1500] for path, line, text in own))
+
+
 def failing(read, issue, allowed, base="main", fix=False):
     """(why no Mac may repair a red `main` for this idea (`red_idea`): a key of WAITS or "", what fails there). The one rule for a
     start by itself, by hand, both looks of the build and its fix rounds. Real = the App's own words, a plan, and the newest result
@@ -426,19 +473,21 @@ def failing(read, issue, allowed, base="main", fix=False):
     found = autonomy.newest(read.repo, jobs)
     if len(found) == len(jobs) and all(red is False for *_, red in found.values()):
         return "gone", ""
+    silent = {name for name in jobs if name not in found or found[name][2] is not False}
     for name, (run, job, red) in found.items():
         if red is False:
             continue
-        own = [(note["path"], note["start_line"], f"{note['title'] or ''} {note['message']}") for note in
-               autonomy.api(f"repos/{read.repo}/check-runs/{job['id']}/annotations?per_page=50")
-               if note["annotation_level"] == "failure" and hit(note["path"] or "", CODE)]
-        if not own:  # A failed test has an annotation (scripts/xcfail.py), a compiler error only its line in the log.
-            own = BROKEN.findall(autonomy.read("--allow-escape-sequences", f"repos/{read.repo}/actions/jobs/{job['id']}/logs"))
+        own, said = errors(read.repo, name, job)
         if not fix and (not red or job["conclusion"] != "failure" or not own):
             return "unclear", ""
         where |= {path for path, *_ in own}
         heads.add(run["head_sha"])
-        lines += dict.fromkeys(f"- {name}, {path}:{line}: {' '.join(text.split())}"[:1500] for path, line, text in own)
+        lines += said
+        silent -= {name} if re.search(r"\.test\w", "\n".join(said)) else set()
+    if fix and silent:  # Its newest run names no test, like one that hit its time limit or didn't compile: those the idea was filed for still count.
+        for job in autonomy.api(f"repos/{read.repo}/actions/runs/{main_red(issue)[1]}/jobs?per_page=100")["jobs"]:
+            if job["name"] in silent and job["conclusion"] == "failure":
+                lines += errors(read.repo, job["name"], job)[1]
     if not fix:
         named = plan_paths(read, n, plan)
         if not heads:
@@ -471,6 +520,7 @@ def select(repo, allowed):
     shared = read.checks.copy()
     stands = unrecorded(read, standing, read, issues)  # None: unknown, so nothing with app files starts.
     busy = cache(lambda: unrecorded(read, in_flight, read, issues, pulls, taken, allowed, stands))
+    first, free = unrecorded(read, finishing, lambda path: api(f"repos/{repo}/{path}"), repo) or ("", [])  # Unknown: nothing is held back.
     starts = os.environ.get("BUILDER_STARTS") == "on" and not any("factory:halt" in labels(i) for i in issues)
     # Until its first build. No answer: it waits, and nobody is told.
     repairs = {i["number"]: (unrecorded(read, failing, read, i, allowed) or ("unknown",))[0] for i in issues
@@ -478,10 +528,10 @@ def select(repo, allowed):
     told = [[n, why, WAITS[why]] for n, why in repairs.items() if WAITS.get(why) and why != "plan"] + (
         unrecorded(read, left, issues, pulls, allowed, repo) or [])
 
-    def tell(**said):  # `builder-restart` says both on the ideas.
+    def tell(**said):  # `builder-restart` says the first two on the ideas, and starts none again that waits for `first`.
         with open(os.environ.get("GITHUB_OUTPUT", os.devnull), "a") as out:
             print(*(f"{name}={json.dumps(rows)}" for name, rows in said.items()), sep="\n", file=out)
-    tell(dropped=[[n, own["run"], own["on"]["number"]] for n, own in (stands or {}).items() if own["dropped"]], waits=told)
+    tell(dropped=[[n, own["run"], own["on"]["number"]] for n, own in (stands or {}).items() if own["dropped"]], waits=told, first=[first, free])
     # FIFO; an unblocker jumps the line.
     for issue in sorted(issues, key=lambda i: (UNBLOCKER not in labels(i), i["created_at"], i["number"])):
         n, sha = issue["number"], majors.get(issue["number"])
@@ -511,6 +561,8 @@ def select(repo, allowed):
                         why = "a part of it is merged, or nobody can tell. The rest starts by hand"
                     elif red_idea(issue) and (key := repairs.get(n, "unknown")):
                         why = WAITS.get(key, "nobody can tell what fails on `main`")
+                    elif first and n not in free and "run" not in (on or {}):  # That one only opens its pull request, without a Mac.
+                        why = f"the next Mac goes to {first}"
                 if why:
                     print(f"#{n} waits: {why}.")
                     continue

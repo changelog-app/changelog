@@ -53,6 +53,88 @@ struct TimelineDayTests {
     #expect(current.marks.isEmpty)
   }
 
+  private func daily(_ count: Int) throws -> [TimelineEntry] {
+    try (0..<count).map {
+      bottle(try #require(calendar.date(byAdding: .day, value: -$0, to: date(15, 9))))
+    }
+  }
+
+  @Test func firstWindowReadsTheSameForAMonthAndTwoYears() throws {
+    let window = TimelineWindow(now: date(15, 10), calendar: calendar)
+    #expect(window.start == date(2, 0))
+    for count in [30, 730] {
+      let entries = try daily(count)
+      let loaded = window.loaded(from: entries)
+      #expect(loaded.entries == Array(entries.prefix(14)))
+      #expect(loaded.older == entries[14])
+      #expect(loaded.readCount == 15)
+    }
+  }
+
+  @Test func addingDaysSkipsGapsAndEndsWithTheLog() throws {
+    let entries = [bottle(date(15, 9)), bottle(date(2, 0)), bottle(date(-60, 9))]
+    var window = TimelineWindow(now: date(15, 10), calendar: calendar)
+    let older = try #require(window.loaded(from: entries).older)
+    #expect(older == entries[2])
+    window.add(older, calendar: calendar)
+    #expect(window.start == date(-73, 0))
+    #expect(window.loaded(from: entries).entries == entries)
+    #expect(window.loaded(from: entries).older == nil)
+  }
+
+  @Test func quietFortnightLoadsTheLastEntriesAtOnce() {
+    let running = TimelineEntry(
+      id: UUID(), value: .nursing(start: date(15, 9), end: nil, side: .left))
+    let last = bottle(date(-10, 9))
+    let window = TimelineWindow(now: date(15, 10), calendar: calendar)
+    for entries in [[last], [running, last]] {
+      let filled = window.filled(from: entries, calendar: calendar)
+      #expect(filled.start == date(-23, 0))
+      #expect(filled.loaded(from: entries).entries == entries)
+    }
+    #expect(window.filled(from: [running], calendar: calendar) == window)
+    #expect(window.filled(from: [], calendar: calendar) == window)
+  }
+
+  @Test func runningSessionWaitsForItsDayAndHidesNoOtherEntry() throws {
+    let running = TimelineEntry(
+      id: UUID(), value: .nursing(start: date(1, 9), end: nil, side: .left))
+    let entries = [running, bottle(date(15, 9)), bottle(date(1, 8))]
+    var window = TimelineWindow(now: date(15, 10), calendar: calendar)
+    #expect(window.loaded(from: entries).entries == [entries[1]])
+    window.add(try #require(window.loaded(from: entries).older), calendar: calendar)
+    #expect(window.loaded(from: entries).entries == entries)
+  }
+
+  @Test func midnightAndTonightKeepTheLoadedDays() throws {
+    let entries = try daily(30)
+    let window = TimelineWindow(now: date(15, 23), calendar: calendar)
+    let loaded = window.loaded(from: entries).entries
+    for now in [date(15, 23), date(16, 1), date(16, 7)] {
+      #expect(window.filled(from: entries, calendar: calendar) == window)
+      let days = TimelineDays.group(loaded, now: now, calendar: calendar)
+      #expect(days.first?.isTonight == (now < date(16, 6)))
+      #expect(days.flatMap(\.rows) == loaded)
+      #expect(days.last?.window.lowerBound == window.start)
+    }
+  }
+
+  @Test func entryMovedToAnUnloadedDayReturnsWithThatDay() throws {
+    var entries = try daily(30)
+    var window = TimelineWindow(now: date(15, 10), calendar: calendar)
+    let moved = TimelineEntry(
+      id: entries[3].id, value: .bottle(date: entries[20].value.date + 60, amount: nil))
+    entries.remove(at: 3)
+    entries.insert(moved, at: 19)
+    #expect(!window.loaded(from: entries).entries.contains(moved))
+    #expect(window.loaded(from: entries).entries.count == 13)
+    var reached = window
+    reached.reach(moved, calendar: calendar)
+    #expect(reached.loaded(from: entries).entries.suffix(2).first == moved)
+    window.add(try #require(window.loaded(from: entries).older), calendar: calendar)
+    #expect(window.loaded(from: entries).entries.contains(moved))
+  }
+
   @Test func daylightSavingUsesCalendarDayBounds() throws {
     let pacific = calendar.withTimeZone(try #require(TimeZone(identifier: "America/Los_Angeles")))
     for (month, day, hours) in [(3, 8, 23), (11, 1, 25)] {

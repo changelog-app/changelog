@@ -260,6 +260,9 @@ an entry, leaves the tab, or removes another entry. Keep running and failed
 Undo visible with its status or reason; disable the button while it runs.
 Retry the same correction after a failed write. A failed removal that saves on
 retry counts as a new removal. Another save never hides a failed Undo's reason.
+An [amount slide](timeline-amount-addendum.md) gets the same Undo and window.
+Any later save ends that offer, also while held. So does a change to the entry from another phone.
+Edits in the editor offer no Undo.
 Leave enough scroll space
 for the last row above Undo, including at the largest text size.
 
@@ -499,7 +502,7 @@ Voice: plain, short and calm. No exclamation marks. Never cute about the baby, a
 - "Next feed estimate: after the first feed"
 
 **Entries**
-- Saved edit: "Changes saved". Saved deletion: "Entry removed from Timeline", with "Undo removal" for 8 seconds.
+- Saved edit: "Changes saved". After an amount slide it stays 8 seconds with "Undo". Saved deletion: "Entry removed from Timeline", with "Undo removal" for 8 seconds.
 - While Undo runs, show "Saving" and disable the button. On failure, keep the button and show why it failed. Retry the same correction.
 - Clear the previous Undo when a new deletion saves, the phone changes logs or accounts, or the phone erases its data.
 - Show the validation message beside the fields before saving: future time, end before start, or overlapping feeds.
@@ -577,7 +580,7 @@ All text uses text styles. At accessibility sizes (`dynamicTypeSize.isAccessibil
 - Offline button label: "Offline, newer entries may be missing". Hint: "Opens Caregivers".
 - Add "Not synced yet" to the unsent Timeline row's spoken text. Do not make the row icon a separate focus stop.
 - Announce save results once with `AccessibilityNotification.Announcement`. Say nothing about healthy sync.
-- VoiceOver and Switch Control hold Undo of a removal on Today and Trends. A stop's Undo on Today still expires after 8 seconds.
+- VoiceOver and Switch Control hold Undo of a removal or amount change on Today and Trends. A stop's Undo on Today still expires after 8 seconds.
 - Release the hold when the person logs an entry, leaves the tab, or removes another entry. Running and failed Undo keep their status and reason.
 
 ### Other settings
