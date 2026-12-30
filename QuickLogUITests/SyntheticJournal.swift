@@ -97,7 +97,17 @@ extension XCTestCase {
     return false
   }
 
-  /// Replaces what the sheet filled in.
+  /// Its own tap opened the keyboard: another one would place the caret.
+  @MainActor
+  func assertTyping(in field: XCUIElement, file: StaticString = #filePath, line: UInt = #line) {
+    let focused = XCTNSPredicateExpectation(
+      predicate: NSPredicate(format: "exists == true AND hasKeyboardFocus == true"), object: field)
+    XCTAssertEqual(
+      XCTWaiter.wait(for: [focused], timeout: Self.busyTimeout), .completed, "No keyboard focus",
+      file: file, line: line)
+  }
+
+  /// Replaces what the sheet filled in. The keyboard stays open: the next tap ends typing.
   @MainActor
   func enterAmount(
     _ text: String, in app: XCUIApplication, field id: String = "bottleAmount"
@@ -105,9 +115,16 @@ extension XCTestCase {
     tapWhenEnabled(element("amountValue", in: app))
     let field = app.textFields[id]
     XCTAssertTrue(field.waitForExistence(timeout: 10), "Amount field did not open")
-    let old = (field.value as? String ?? "").count
-    typeFocused(String(repeating: XCUIKeyboardKey.delete.rawValue, count: old) + text, into: field)
-    tapWhenEnabled(app.buttons["amountDone"])
+    // The number is selected: what is typed replaces it.
+    assertTyping(in: field)
+    field.typeText(text)
+  }
+
+  /// A tap on the heading reaches the empty space behind it.
+  @MainActor
+  func endTyping(at heading: String = "AMOUNT", in app: XCUIApplication) {
+    app.staticTexts[heading].firstMatch.tap()
+    XCTAssertTrue(app.keyboards.firstMatch.waitForNonExistence(timeout: 10), "Keyboard stayed")
   }
 
   @MainActor

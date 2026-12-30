@@ -19,7 +19,7 @@ These rules extend [Pebble](pebble-spec.md) and [Flat D](flat-addendum.md#decisi
 ### A. Separate strips (§§3, 6–8, 11)
 
 Use a separate Bottle strip for each measurement, both when logging and editing.
-Put “Last reading” or Clear in the heading. Leave the space between − and + for the numbers and units.
+Put “Last reading” in the heading. Leave the space between − and + for the numbers and units.
 
 Open Growth from Log or Trends +. Show Metric / Imperial, Weight, Length, Head circumference, WHEN, then Log growth.
 Follow [Bottle](pump-addendum.md#9-amount-control-bottle-and-pump): 13 pt headings, 84 pt flat recessed strips,
@@ -34,17 +34,17 @@ Focus, dismissal, date changes and unit changes never select a reading.
 
 - First − or + steps from the last reading. Without history + starts at one step. Disable steps to zero or below.
 - [Steps](https://github.com/changelog-app/changelog/issues/838#issuecomment-8173083780): weight 1 oz or 50 g; both lengths 0.25 in or 0.5 cm. Preserve off-step fractions.
-- Typing or stepping sets that row alone. Switch to `textPrimary` and show Clear. Clear removes the whole reading, including both weight parts. Restore the hint on creation.
+- Typing or stepping sets that row alone. Switch to `textPrimary`. Emptying the number, for weight both parts, removes the reading. Restore the hint on creation.
 - Enable Log growth only with at least one set reading and no errors. Save only set readings.
-- Edit measurement starts with the record’s exact time and values. Missing fields say “Not set”. Clear removes that field on Save changes. Never fill gaps from other records. Keep existing correction and deletion behavior.
+- Edit measurement starts with the record’s exact time and values. Missing fields say “Not set”. An emptied number removes that field on Save changes. Never fill gaps from other records. Keep existing correction and deletion behavior.
 
 ### C. Typing and units (§§6, 14–16)
 
 Give pounds and ounces separate inline targets. Tap either number to edit it with its unit still visible.
 From “Not set”, open pounds first. Use whole pounds and ounces from 0 to 15.9 with one decimal place.
-Offer the other field and Done above the system keypad. Show focus with a caret and underline.
+Offer the other weight part above the system keypad. No Done: [Bottle](pump-addendum.md#9-amount-control-bottle-and-pump) says what ends typing. Show focus with a caret and underline.
 Treat a blank part as zero when its partner has input. Both blank means unset. Require a positive, finite total.
-Accept the locale decimal separator. Keep malformed text visible, explain the correction below the row and disable saving and unit changes until corrected or cleared.
+Accept the locale decimal separator. Keep malformed text visible, explain the correction below the row and disable saving and unit changes until corrected or emptied.
 
 Start in Settings units. Change input only in this drawer. Show grams and centimeters for metric entry; keep metric summaries in kilograms and centimeters.
 Reformat from the unrounded quantity on every switch. For example, 4200 g shows 9 lb 4.2 oz and returns to 4200 g.
@@ -56,7 +56,7 @@ grams and centimeters, no rounding on save, no changes to storage, sync, export 
 Place [Bottle WHEN](quick-log-addendum.md#41-when-stepper-d8) below the three readings.
 Start at Now, step five minutes, tap for precise time. Keep the rolling 24-hour limit for relative entry.
 For Growth only, replace Quick log D1 with [Earlier date](https://github.com/changelog-app/changelog/issues/838#issuecomment-8175610704).
-Open the native date and time picker through now. After selection show month and day over year and local time.
+Open the native graphical date and time picker through now in place, under WHEN. Each choice counts at once: no Done, no sheet of its own. Second tap on the heading or a tap on empty space closes it; wheel and calendar never show together. After selection show month and day over year and local time.
 Change date reopens it. Step from the selected instant across day boundaries. Never advance past now or move a fixed time at save.
 
 ### E. Imperial display (§§6, 10, 14)
@@ -76,14 +76,14 @@ Expose one adjustable VoiceOver element per measurement, including the paired we
 Announce “Weight, last reading, 9 pounds 3 point 2 ounces, not set” before interaction.
 After one increment: “Weight, 9 pounds 4 point 2 ounces”. Use the same steps as touch.
 Activation opens typing. Expose Pounds and Ounces separately while editing. Associate errors with the field.
-Name Clear actions by measurement. Speak full units in Trends, including the adjustable plot and dated rows.
+Speak full units in Trends, including the adjustable plot and dated rows.
 
 Keep 44 pt minimum targets. At AX5 stack the switch, pound and ounce lines, then the two controls below.
-Wrap headings and move Clear to its own line when needed. Scroll focused fields and errors above the keyboard.
-Keep the action reachable without shrinking type. Check both palettes, Increase Contrast and VoiceOver on device:
-adjust only Weight, switch units twice, clear it, then verify Log growth disables again.
+Wrap headings. Scroll focused fields and errors above the keyboard.
+Keep the action reachable without shrinking type; only the error stops at accessibility2. Check both palettes, Increase Contrast and VoiceOver on device:
+adjust only Weight, switch units twice, empty it, then verify Log growth disables again.
 
 ## Rejected
 
 - Round 1, variant 2: One continuous band loses the separate control strips required by Flat D.
-- Round 1, variant 3: Labels inside the stepper compete with the two weight fields and Clear.
+- Round 1, variant 3: Labels inside the stepper compete with the two weight fields.

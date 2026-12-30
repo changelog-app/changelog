@@ -116,8 +116,7 @@ Shared: [quick-log §4.3](quick-log-addendum.md#43-sized-to-content-d13) governs
 **Log mode**, title "Pump". Same sheet from Today, "+" and widget:
 - **Close:** a leading 44 pt glass circle with `xmark` (label "Cancel").
 - **Amount control:** see section 9. Starts at last pumped amount, shown in the selected unit. None yet, or over the unit's limit: "Not set".
-  - Fill once, when the journal is ready. Refresh, sync, or unit switch never refills a changed or cleared amount.
-  - Caption: "Total from both sides."
+  - Fill once, when the journal is ready. Refresh, sync, or unit switch never refills a changed or emptied amount.
 - **DURATION:** Recessed row, radius 30, min height 68. Starts at "Not set". The first + sets 10 min. Step 1 min, range 1 to 90, with repeating 44 pt buttons.
 - **ENDED:** Use the [time stepper and inline wheel](quick-log-addendum.md#41-when-stepper-d8). Start time is end time minus duration.
 - **Primary:** "Log pump" (`stopFill` capsule, height 60, label `logButtonLabel` in `stopLabel`). It's enabled with or without an amount.
@@ -134,11 +133,10 @@ Extends the existing `BottleEntrySheet`. Title "Bottle", same sheet shell as sec
 - **Section label** "MILK", then a two-option control "Breast milk" / "Formula":
   - Recessed capsule, height 56, inner padding 4, gap 4.
   - The selected option is a raised capsule with `checkmark` 18 and `textPrimary`. Unselected options are `textSecondary`.
-  - Build it custom. Wrap it in `.accessibilityRepresentation { Picker("Milk", selection: $milk) { ... }.pickerStyle(.segmented) }`.
-  - Selection is optional: none on first use. Read the last bottle's milk type from the protected journal ([owner choice B](https://github.com/changelog-app/changelog/issues/243#issuecomment-7734191079)). Do not copy it to `UserDefaults`.
+  - Build it custom: two buttons with `.isSelected` in a container labeled "Milk".
+  - Selection is optional: none on first use. Second tap on the selected option removes it. Read the last bottle's milk type from the protected journal ([owner choice B](https://github.com/changelog-app/changelog/issues/243#issuecomment-7734191079)). Do not copy it to `UserDefaults`.
 - **Amount control** (section 9):
   - Prefill with the last bottle amount only if valid in the selected unit. Otherwise leave the amount blank.
-  - Caption "Same as the last bottle" when either value came from memory.
 - Disable "Log bottle" for malformed, nonpositive or over-limit input. Show the matching inline hint from section 10. Blank is valid.
 - **Saved banner:** "Bottle saved".
 
@@ -148,10 +146,10 @@ Extends the existing `BottleEntrySheet`. Title "Bottle", same sheet shell as sec
 |---|---|
 | Label row | "AMOUNT" (`sectionHeader` style, 13 pt) leading. Unit toggle mL / fl oz trailing: recessed capsule, 36 visual height, each option `.frame(minHeight: 44)` with `.contentShape(Rectangle())` so the hit area is 44. Bound to the existing `@AppStorage("bottleVolumeUnit")`; Pump uses the same setting |
 | Stepper | Recessed, radius 34, height 84, padding 14. Raised 56 pt circles with `minus` / `plus` (`.buttonRepeatBehavior(.enabled)`). Step 10 mL or 0.5 fl oz. Range 0 to 500 mL / 0 to 16 fl oz. Minus is disabled (opacity 0.38) when empty |
-| Value | `amountValue`: `.system(size: amountSize, weight: .bold)` with `.monospacedDigit()`, `@ScaledMetric(relativeTo: .largeTitle) var amountSize = 44`. Unit at 20 pt Semibold in `textSecondary`. Empty: "Not set" at 26 pt Semibold in `textSecondary`. Tapping the value opens a decimal-pad `TextField` (repo parsing) |
-| Caption | `rowSubtitle` in `textSecondary`, 8 below the stepper |
-| Clear | "Clear amount", 44 pt tall, `textSecondary`. Hidden when empty. Bottle defaults use [the inline Clear button](quick-log-addendum.md#42-where-it-goes) |
-| VoiceOver | Stepper and value form one adjustable element: label "Amount", value "120 milliliters" or "Not set", with `.accessibilityAdjustableAction` stepping by one step |
+| Value | `amountValue`: `.system(size: amountSize, weight: .bold)` with `.monospacedDigit()`, `@ScaledMetric(relativeTo: .largeTitle) var amountSize = 44`. Unit at 20 pt Semibold in `textSecondary`. Empty: "Not set" at 26 pt Semibold in `textSecondary`. Tapping number or unit types in place: decimal pad (repo parsing), number selected, 3 pt `runBar` underline. Size, color, unit, − and + stay put |
+| Typing | No Done, no Clear. Value counts while typed. Tap on empty space, scroll or any control ends typing; that control acts at once, Log included. Emptied and left: "Not set" |
+| Reason | `rowSubtitle` with `exclamationmark.circle`, 8 below the stepper, at most accessibility2 so number and reason both fit above the keyboard. Shows at once; lone "0" waits until left |
+| VoiceOver | Number is one adjustable element: label "Amount", value "120 milliliters" or "Not set", with `.accessibilityAdjustableAction` stepping by one step. Activating starts typing in field "Amount", reason as hint. Escape ends typing, drawer stays |
 
 Typed amounts must be positive and at most 500 mL or 16 fl oz, depending on the selected unit. Apply this limit in bottle and pump sheets and the entry editor. If a unit change puts the amount over the limit, show the hint and disable saving; do not clamp.
 
@@ -166,10 +164,10 @@ The editor accepts an unchanged legacy amount, even above the limit, so other fi
 | Pump title | "Pump, 110 mL, 15min" / "Pump, 110 mL" / "Pump, 15min" / "Pump" |
 | Timeline row time | Start time, as for nursing |
 | Summary | "Sunday, 14 December. 3 feeds, 2 pumps, 2 diapers, 1 in progress." / "Since 8 PM: 3 feeds, 1 pump, 3 diapers, 2 in progress." |
-| Bottle sheet | "Bottle", "MILK", "Breast milk", "Formula", "AMOUNT", "Same as the last bottle", "Clear", "WHEN", "Log bottle" |
+| Bottle sheet | "Bottle", "MILK", "Breast milk", "Formula", "AMOUNT", "WHEN", "Log bottle" |
 | Malformed or nonpositive amount | "Enter an amount greater than zero, or leave it blank." |
 | Over-limit amount, selected unit | "Enter up to 500 mL, or leave it blank." / "Enter up to 16 fl oz, or leave it blank." |
-| Pump sheet, log | "Pump", "Total from both sides.", "Clear amount", "DURATION", "Duration", "Not set", "ENDED", "Now", "Log pump" |
+| Pump sheet, log | "Pump", "DURATION", "Duration", "Not set", "ENDED", "Now", "Log pump" |
 | Pump sheet, add amount | "Pump", "Add amount" |
 | Banners | "Pump saved", "Pump amount saved", "Already stopped by Partner at 3:10 AM", "Undo", "Couldn't save the pump" / "Your entry is kept on this screen." / "Retry" / "Discard" |
 | Announcements | "Nursing resumed" |

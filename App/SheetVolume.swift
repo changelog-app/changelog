@@ -26,27 +26,23 @@ enum SheetVolume {
 
   static func step(for unit: VolumeUnit) -> Double { unit == .milliliters ? 10 : 0.5 }
 
-  static func parse(_ text: String, unit: VolumeUnit, locale: Locale) -> Validation {
-    guard !text.isEmpty else { return .empty }
+  /// A number as far as it is typed: "3," counts as 3. Only the region's own decimal separator:
+  /// "1.500" could mean two things.
+  static func number(_ text: String, locale: Locale) -> Double? {
     let parts = text.components(separatedBy: locale.decimalSeparator ?? ".")
     guard parts.count <= 2,
       parts.allSatisfy({ $0.unicodeScalars.allSatisfy(CharacterSet.decimalDigits.contains) }),
-      let value = try? Double(text, format: .number.locale(locale), lenient: false),
-      value.isFinite, value > 0
-    else { return .invalid }
-    let volume = Volume(value: value, unit: unit)
-    return value <= Double(maximum(for: unit)) ? .valid(volume) : .tooLarge(volume)
+      let value = try? Double(
+        parts.last == "" ? parts[0] : text, format: .number.locale(locale), lenient: false),
+      value.isFinite
+    else { return nil }
+    return value
   }
 
-  /// Keeps what is already typed. Empty without a last amount, or when it is over the limit.
-  static func startingText(
-    _ last: Volume?, in unit: VolumeUnit, locale: Locale, typed: String = ""
-  ) -> String {
-    guard typed.isEmpty else { return typed }
-    guard let last, last.value > 0, last.value <= Double(maximum(for: last.unit)),
-      last.value(in: unit) <= Double(maximum(for: unit))
-    else { return "" }
-    return text(last, in: unit, locale: locale)
+  /// "0", "0," or "," on the way to "0,5".
+  static func startsNumber(_ text: String, locale: Locale) -> Bool {
+    let separator = locale.decimalSeparator ?? "."
+    return !text.isEmpty && (text == separator || number(text, locale: locale) == 0)
   }
 
   static func text(_ volume: Volume, in unit: VolumeUnit, locale: Locale) -> String {

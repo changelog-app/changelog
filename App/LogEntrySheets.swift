@@ -4,27 +4,17 @@ import SwiftUI
 struct BottleEntrySheet: View {
   let store: QuickLogStore
   @AppStorage("bottleVolumeUnit") private var unit = VolumeUnit.milliliters
-  @Environment(\.locale) private var locale
   @Environment(\.dismiss) private var dismiss
   @State private var initialized = false
-  @State private var previousAmount: Volume?
-  @State private var previousMilk: MilkType?
-  @State private var amount = ""
+  @State private var amount = AmountDraft(unit: .milliliters)
   @State private var milk: MilkType?
-  @State private var editingAmount = false
   @State private var selection = LogTimeSelection.now
 
   var body: some View {
     LogSheet(title: "Bottle", store: store, canCancel: true) {
       if initialized {
         MilkTypeControl(milk: $milk)
-        AmountControl(
-          amount: $amount, unit: $unit, validation: validation, caption: caption,
-          fieldID: "bottleAmount", editing: $editingAmount,
-          clearBottleDefaults: {
-            amount = ""
-            milk = nil
-          })
+        AmountControl(amount: $amount, fieldID: "bottleAmount")
         LogTimeStepper(store: store, field: .when, selection: $selection)
       } else if store.phase != .unavailable {
         ProgressView("Opening journal")
@@ -32,12 +22,13 @@ struct BottleEntrySheet: View {
     } actions: {
       SheetPrimaryButton(
         title: "Log bottle", id: "saveBottle",
-        enabled: initialized && store.phase == .ready && validation.hint == nil
+        enabled: initialized && store.phase == .ready && amount.validation.hint == nil
       ) {
         let id = UUID()
         let date = selection.date(at: LogSheetClock.now)
-        let volume = validation.volume
+        let volume = amount.validation.volume
         let milk = milk
+        endTyping()
         Task {
           let saved = await store.saveBottle(amount: volume, milk: milk, at: date, id: id)
           if saved || store.failures.contains(where: { $0.id == id }) {
@@ -52,54 +43,31 @@ struct BottleEntrySheet: View {
       loadDraftIfReady()
     }
     .onChange(of: store.phase) { loadDraftIfReady() }
+    .onChange(of: amount.unit) { unit = amount.unit }
   }
 
   private func loadDraftIfReady() {
     guard !initialized, store.phase == .ready else { return }
-    if case .bottle(let last, _) = store.summary?.lastBottle?.kind {
-      amount = SheetVolume.startingText(last, in: unit, locale: locale)
-      previousAmount = amount.isEmpty ? nil : last
-    }
-    previousMilk = store.lastMilkType
-    milk = previousMilk
+    var last: Volume?
+    if case .bottle(let amount, _) = store.summary?.lastBottle?.kind { last = amount }
+    amount = AmountDraft(last: last, unit: unit)
+    milk = store.lastMilkType
     initialized = true
-  }
-
-  private var validation: SheetVolume.Validation {
-    if let previousAmount, previousAmount.unit == unit, matchesPreviousAmount {
-      return .valid(previousAmount)
-    }
-    return SheetVolume.parse(amount, unit: unit, locale: locale)
-  }
-
-  private var matchesPreviousAmount: Bool {
-    previousAmount.map { amount == SheetVolume.text($0, in: unit, locale: locale) } ?? false
-  }
-
-  private var caption: String? {
-    let matchesMilk = previousMilk != nil && previousMilk == milk
-    return matchesPreviousAmount || matchesMilk ? "Same as the last bottle" : nil
   }
 }
 
 struct PumpEntrySheet: View {
   let store: QuickLogStore
   @AppStorage("bottleVolumeUnit") private var unit = VolumeUnit.milliliters
-  @Environment(\.locale) private var locale
-  @Environment(\.pebblePalette) private var palette
   @Environment(\.dismiss) private var dismiss
   @State private var initialized = false
-  @State private var amount = ""
+  @State private var amount = AmountDraft(unit: SettingsPreferences().volumeUnit)
   @State private var minutes: Int?
   @State private var endTime = LogTimeSelection.now
-  @State private var editingAmount = false
 
   var body: some View {
     LogSheet(title: "Pump", store: store, canCancel: true) {
-      AmountControl(
-        amount: $amount, unit: $unit, validation: validation,
-        caption: "Total from both sides.", fieldID: "pumpAmount",
-        editing: $editingAmount)
+      AmountControl(amount: $amount, fieldID: "pumpAmount")
       LogTimeStepper.LogDurationControl(minutes: $minutes)
       LogTimeStepper(
         store: store, field: .ended, selection: $endTime, duration: minutes, issue: timeIssue)
@@ -108,35 +76,32 @@ struct PumpEntrySheet: View {
         let now = LogSheetClock.shown(store)
         SheetPrimaryButton(
           title: "Log pump", id: "savePump",
-          enabled: store.phase == .ready && (validation == .empty || validation.volume != nil)
+          enabled: store.phase == .ready && amount.validation.hint == nil
             && timeIssue(endTime.date(at: now), now, nil) == nil
         ) { submit() }
       }
     }
     .onChange(of: store.phase, initial: true) {
       guard !initialized, store.phase == .ready else { return }
-      amount = SheetVolume.startingText(
-        store.summary?.lastPumpAmount, in: unit, locale: locale, typed: amount)
+      amount = AmountDraft(last: store.summary?.lastPumpAmount, unit: unit)
       initialized = true
     }
+    .onChange(of: amount.unit) { unit = amount.unit }
   }
 
   private var duration: TimeInterval? { minutes.map { TimeInterval($0 * 60) } }
 
   private func timeIssue(_ date: Date, _ now: Date, _ through: Date?) -> String? {
-    let entry = Entry.pump(end: date, amount: validation.volume, duration: duration)
+    let entry = Entry.pump(end: date, amount: amount.validation.volume, duration: duration)
     return store.logSessionIssue(for: entry, through: through, now: now)?.logSheetMessage
-  }
-
-  private var validation: SheetVolume.Validation {
-    SheetVolume.parse(amount, unit: unit, locale: locale)
   }
 
   private func submit() {
     let now = LogSheetClock.now
     let date = endTime.date(at: now)
     guard timeIssue(date, now, nil) == nil else { return }
-    save(.pump(amount: validation.volume, duration: duration), at: date)
+    save(.pump(amount: amount.validation.volume, duration: duration), at: date)
+    endTyping()
   }
 
   private func save(_ kind: CareEvent.Kind, at date: Date = Date()) {
@@ -152,6 +117,8 @@ struct PumpEntrySheet: View {
 extension EnvironmentValues {
   /// Scrolls the content of a `LogSheet`.
   @Entry var sheetScroll: ScrollViewProxy?
+  /// Counts taps on an empty place in a `LogSheet`: each one closes an open wheel or calendar.
+  @Entry var sheetEmptyTaps = 0
 }
 
 struct LogSheet<Content: View, Actions: View>: View {
@@ -169,6 +136,7 @@ struct LogSheet<Content: View, Actions: View>: View {
   @State private var contentHeight: CGFloat = 0
   @State private var footerHeight: CGFloat = 0
   @State private var capacity: CGSize = .zero
+  @State private var emptyTaps = 0
   private typealias Size = Pebble.Size.LogSheet
 
   private var requestedHeight: CGFloat {
@@ -191,6 +159,8 @@ struct LogSheet<Content: View, Actions: View>: View {
               .padding(.top, 12)
               .disabled(store.phase != .ready)
               .environment(\.sheetScroll, scroll)
+              .environment(\.sheetEmptyTaps, emptyTaps)
+              .background { emptySpace }
               .onGeometryChange(
                 for: CGFloat.self, of: { $0.size.height }, action: { contentHeight = $0 })
           }
@@ -206,7 +176,7 @@ struct LogSheet<Content: View, Actions: View>: View {
       }
       .padding(.bottom, Size.bottomAboveSafeArea)
       .frame(maxHeight: .infinity, alignment: .top)
-      .background(palette.sheetBackground)
+      .background { emptySpace }
       .foregroundStyle(palette.textPrimary)
       .navigationTitle(title)
       .navigationBarTitleDisplayMode(.inline)
@@ -233,6 +203,15 @@ struct LogSheet<Content: View, Actions: View>: View {
     .presentationBackground(palette.sheetBackground)
     .interactiveDismissDisabled(store.phase == .working)
     .animation(sheetAnimation, value: fits ? requestedHeight : nil)
+  }
+
+  /// Behind the controls: a tap on one of them, or in a picker, never gets here.
+  private var emptySpace: some View {
+    palette.sheetBackground.gesture(
+      TapWatch {
+        endTyping()
+        emptyTaps += 1
+      })
   }
 
   private var sheetAnimation: Animation? {

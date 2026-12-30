@@ -50,11 +50,12 @@ extension QuickLogScreenshotTests {
   @MainActor
   private func logFromButtons(_ app: XCUIApplication) throws {
     tapWhenEnabled(app.buttons["logBottle"])
-    // The one control without an identifier: milk is a segmented picker for assistive technology.
+    // Without an identifier. A second tap on the chosen milk removes it.
     let formula = app.buttons["Formula"]
     XCTAssertTrue(formula.waitForExistence(timeout: Self.busyTimeout))
     if !formula.isSelected { tapWhenEnabled(formula) }
     enterAmount("120", in: app)
+    endTyping(in: app)
     tapWhenEnabled(app.buttons["whenEarlier"])
     try shoot(app, named: "log-sheets-light-bottle")
     let before = fiveMinutesAgo()
@@ -74,6 +75,7 @@ extension QuickLogScreenshotTests {
 
     tapWhenEnabled(app.buttons["logPump"])
     enterAmount("90", in: app, field: "pumpAmount")
+    endTyping(in: app)
     try shoot(app, named: "log-sheets-light-pump")
     save(with: "savePump", in: app)
   }

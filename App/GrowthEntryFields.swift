@@ -6,35 +6,34 @@ struct GrowthFocus: Hashable {
   let part: GrowthField.Part
 }
 
-/// Pounds or Ounces, and Done. Sits above the keypad as part of the sheet: a keyboard toolbar
+/// Pounds or Ounces. Sits above the keypad as part of the sheet: a keyboard toolbar
 /// covers the save button the first time it shows.
 struct GrowthTypingBar: View {
   let draft: GrowthDraft
   @FocusState.Binding var focus: GrowthFocus?
   @Environment(\.pebblePalette) private var palette
 
-  var body: some View {
-    if let focus {
-      HStack {
-        let other = draft[focus.kind].parts(in: draft.units).first { $0 != focus.part }
-        if let other, let title = other.title {
-          button(title) { self.focus = GrowthFocus(kind: focus.kind, part: other) }
-        }
-        Spacer()
-        button("Done") { self.focus = nil }
-      }
-      .padding(.horizontal, Pebble.Spacing.readingInset - Pebble.Spacing.screenMargin)
-    }
+  /// The other field of the same row.
+  private var other: GrowthFocus? {
+    guard let focus else { return nil }
+    return draft[focus.kind].parts(in: draft.units).first { $0 != focus.part }
+      .map { GrowthFocus(kind: focus.kind, part: $0) }
   }
 
-  private func button(_ title: String, action: @escaping () -> Void) -> some View {
-    Button(action: action) {
-      Text(title).font(Pebble.TypeStyle.pillLabel)
-        .foregroundStyle(palette.logButtonGlyph)
-        .frame(minWidth: Pebble.Size.minTapTarget, minHeight: Pebble.Size.minTapTarget)
-        .contentShape(Rectangle())
+  var body: some View {
+    if let other, let title = other.part.title {
+      Button {
+        focus = other
+      } label: {
+        Text(title).font(Pebble.TypeStyle.pillLabel)
+          .foregroundStyle(palette.logButtonGlyph)
+          .frame(minWidth: Pebble.Size.minTapTarget, minHeight: Pebble.Size.minTapTarget)
+          .contentShape(Rectangle())
+      }
+      .buttonStyle(.plain)
+      .frame(maxWidth: .infinity, alignment: .leading)
+      .padding(.horizontal, Pebble.Spacing.readingInset - Pebble.Spacing.screenMargin)
     }
-    .buttonStyle(.plain)
   }
 }
 
@@ -55,7 +54,7 @@ struct GrowthEntryFields: View {
       ForEach(TrendsGrowthField.allCases, id: \.self) { kind in
         GrowthEntryRow(
           field: $draft[kind], units: draft.units, typing: typing == kind, focus: $focus,
-          open: { open(kind, $0) }, clear: { clear(kind) }
+          open: { open(kind, $0) }
         )
         .id(kind)
       }
@@ -71,7 +70,8 @@ struct GrowthEntryFields: View {
   }
 
   private func scroll(_ kind: TrendsGrowthField) {
-    withAnimation { sheetScroll?.scrollTo(kind, anchor: .center) }
+    let atEnd = typeSize.isAccessibilitySize && draft[kind].issue != nil
+    withAnimation { sheetScroll?.scrollTo(kind, anchor: atEnd ? .bottom : .center) }
   }
 
   private var unitSwitch: some View {
@@ -109,7 +109,7 @@ struct GrowthEntryFields: View {
     Binding {
       draft.units
     } set: { option in
-      focus = nil
+      endTyping()
       draft.switchUnits(to: option)
     }
   }
@@ -117,11 +117,6 @@ struct GrowthEntryFields: View {
   private func open(_ kind: TrendsGrowthField, _ part: GrowthField.Part) {
     typing = kind
     focus = GrowthFocus(kind: kind, part: part)
-  }
-
-  private func clear(_ kind: TrendsGrowthField) {
-    if focus?.kind == kind { focus = nil }
-    draft[kind].clear()
   }
 
   private func finish(_ kind: TrendsGrowthField) {
@@ -141,7 +136,6 @@ private struct GrowthEntryRow: View {
   let typing: Bool
   let focus: FocusState<GrowthFocus?>.Binding
   let open: (GrowthField.Part) -> Void
-  let clear: () -> Void
 
   @Environment(\.locale) private var locale
   @Environment(\.pebblePalette) private var palette
@@ -159,15 +153,15 @@ private struct GrowthEntryRow: View {
   var body: some View {
     VStack(alignment: .leading, spacing: 0) {
       SheetHeading(
-        title: (showsHint ? "\(title) · last reading" : title).uppercased(),
-        action: field.isSet
-          ? .init(title: "Clear", label: "Clear \(title.lowercased())", run: clear) : nil)
+        title: (showsHint ? "\(title) · last reading" : title).uppercased(), action: nil)
       strip
       if let message {
         Text(message).font(Pebble.TypeStyle.rowSubtitle)
           .foregroundStyle(palette.destructiveText)
           .fixedSize(horizontal: false, vertical: true)
           .padding(.top, 8)
+          .allowsHitTesting(false)
+          .dynamicTypeSize(...DynamicTypeSize.accessibility2)
           .accessibilityIdentifier("growthIssue")
       }
     }

@@ -83,6 +83,8 @@ final class QATourTests: TourCase {
     step("bottle-invalid", flow: "bottle", restore: { self.cancelSheet() }, {
       openBottle()
       typeAmount("0")
+      // A lone zero can still become 0.5: its reason waits.
+      app.endTyping(at: "AMOUNT")
       let hint = app.staticTexts["Enter an amount greater than zero, or leave it blank."]
       XCTAssertTrue(hint.waitForExistence(timeout: 5), "Invalid amount hint missing")
       XCTAssertFalse(saveButton.isEnabled, "Save enabled for zero amount")
@@ -243,14 +245,12 @@ extension QATourTests {
     XCTAssertTrue(saveButton.waitForExistence(timeout: 10), "Bottle sheet did not open")
   }
 
-  /// The sheet shows a stepper; tapping its value opens the text field (prefilled from the last bottle).
+  /// Tapping the number selects it (prefilled from the last bottle).
   @MainActor
   private func typeAmount(_ text: String) {
-    let clear = app.buttons["Clear amount"]
-    if clear.exists { clear.tap() }
-    if !amount.exists { element("amountValue").tap() }
+    element("amountValue").tap()
     XCTAssertTrue(amount.waitForExistence(timeout: 5), "Amount field did not open")
-    replace(amount, with: text)
+    app.typeOverSelection(text, in: amount)
   }
 
   @MainActor
@@ -284,7 +284,7 @@ extension QATourTests {
     step("milk-type", flow: "bottle", restore: { self.cancelSheet() }, {
       openBottle()
       app.buttons["Milliliters"].tap()
-      app.buttons["Breast milk"].tap()
+      app.chooseMilk("Breast milk")
       XCTAssertTrue(app.buttons["Breast milk"].isSelected, "Breast milk not selected")
       typeAmount("90")
       saveBottle()

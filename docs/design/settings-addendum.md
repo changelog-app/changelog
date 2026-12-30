@@ -226,7 +226,8 @@ Pushed from Customize. Inline title "Time shortcuts", system back button. Mockup
 3. **LONG-PRESS:** one row: chip `circle.dashed`, title "Time ring", subtitle "Hold a log button to pick a time", switch (`timeRingEnabled`), default on.
 
 These values feed the radial time ring only ([quick-log addendum](quick-log-addendum.md) §3.2, D14). Log sheets use the WHEN stepper with a fixed 5 min step (§4.1 there). While Time ring is off, the SHORTCUTS rows are disabled (opacity 0.42) and keep their values.
-Pick a preset or choose “Custom…” to enter a distinct whole number from 1 through 120.
+Pick a preset or choose “Custom…” to type a distinct whole number from 1 through 120 in the row (`timeShortcutMinutes`), no sheet.
+Stored on leaving the field or page. Not valid: reason below the row, old value stays stored. Left empty: old value returns.
 
 Menu values: 1, 2, 5, 10, 15, 20, 30, 45 min, 1 h, 1 h 30 min, 2 h. No duplicates: a value already used by another shortcut is disabled in the menu. After a change, re-sort shortest first.
 
@@ -308,7 +309,7 @@ Test at AX5 on the smallest supported iPhone.
 | `settingsLogButtons`, `settingsTimeShortcuts` | Customize rows | New |
 | `logButtonBottle`, `logButtonDiaper`, `logButtonNursing`, `logButtonPump`, `logButtonGrowth` | Log buttons page rows | New |
 | `timeShortcut1`, `timeShortcut2`, `timeShortcut3`, `timeRingEnabled` | Time shortcuts page | New |
-| `settingsBottleShortcuts`, `bottleShortcut1` … `bottleShortcut3`, `saveBottleShortcuts` | Bottle amount shortcuts row and editor | New |
+| `settingsBottleShortcuts`, `bottleShortcut1` … `bottleShortcut3` | Bottle amount shortcuts row and editor | New |
 
 ### Other settings
 

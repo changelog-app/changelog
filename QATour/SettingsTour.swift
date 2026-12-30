@@ -60,8 +60,7 @@ extension ShippedFlowsTests {
       app.activate()
       try selectWidgetVolume("Milliliters", tour)
       try tour.press(app.buttons["logBottle"])
-      let formula = app.buttons["Formula"]
-      if !formula.isSelected { try tour.press(formula) }
+      app.chooseMilk("Formula")
       app.enterAmount("120")
       let savedAfter = Date()
       try tour.press(app.buttons["saveBottle"])
@@ -221,7 +220,7 @@ extension ShippedFlowsTests {
       try tour.press(app.buttons["settingsDone"])
       try tour.require(tour.labeled("Next feed estimate: after the first feed"))
       try tour.press(app.buttons["logBottle"])
-      try tour.press(app.buttons["Formula"])
+      app.chooseMilk("Formula")
       app.enterAmount("120")
       try tour.press(app.buttons["saveBottle"])
       try tour.require(tour.banner("Bottle saved, formula"))
@@ -263,13 +262,7 @@ extension ShippedFlowsTests {
       if app.navigationBars["Settings"].exists { try tour.press(app.buttons["settingsDone"]) }
       try changeTextSize("large", in: tour)
       try tour.press(app.buttons["logBottle"])
-      let clear = app.buttons["Clear amount"]
-      if clear.exists { try tour.press(clear) }
-      try tour.press(tour.element("amountValue"))
-      let field = app.textFields["bottleAmount"]
-      try tour.press(field)
-      field.typeText("75")
-      try tour.press(app.buttons["Done"])
+      app.enterAmount("75")
       let amount = tour.element("amountValue")
       try tour.require(amount)
       try tour.check(amount.value as? String == "75 milliliters", "Bottle draft wasn't entered")

@@ -1,0 +1,33 @@
+{
+  "area": "DrawerTyping",
+  "minutes": 5.6,
+  "tests": [
+    "QuickLogScreenshotTests/testDrawerTyping"
+  ],
+  "paths": [
+    "App/AmountDraft.swift",
+    "App/SheetNumberField.swift"
+  ],
+  "light": [
+    "drawer-typing-bottle-light",
+    "drawer-typing-wrong-light",
+    "drawer-typing-pump-light",
+    "drawer-typing-growth-light",
+    "drawer-typing-calendar-light",
+    "drawer-typing-editor-light",
+    "drawer-typing-amounts-light",
+    "drawer-typing-minutes-light",
+    "drawer-typing-ax5-light"
+  ],
+  "dark": [
+    "drawer-typing-bottle-dark",
+    "drawer-typing-wrong-dark",
+    "drawer-typing-pump-dark",
+    "drawer-typing-growth-dark",
+    "drawer-typing-calendar-dark",
+    "drawer-typing-editor-dark",
+    "drawer-typing-amounts-dark",
+    "drawer-typing-minutes-dark",
+    "drawer-typing-ax5-dark"
+  ]
+}
