@@ -1,0 +1,18 @@
+{
+  "round": 2,
+  "changes": "Six segments, no timer. Choose the lighthouse. Both share one board, read across then down: demo, touch, slide, release, Reduce Motion, Today, widgets, start and units. Practice stays on page two. New captures were unavailable, so the approved single Today layout uses cached controls with optional Growth on.",
+  "variants": [
+    {"title": "Lighthouse alone", "images": ["beacon-light.png", "story-light.png", "beacon-dark.png", "story-dark.png"]},
+    {"title": "Lighthouse with bottle, diaper and waves", "images": ["shore-light.png", "story-light.png", "shore-dark.png", "story-dark.png"]}
+  ],
+  "baseline": {
+    "run": 52388083307,
+    "sha": "a680e883c3c6f2e2352cc00f6664b56d3acdcd08",
+    "created_at": "2026-12-28T21:20:58Z",
+    "images": 343
+  },
+  "recommend": {
+    "variant": 2,
+    "why": "The bottle and diaper show what you can log before you read a word. The outlines leave the lighthouse and both sign-in choices easy to see."
+  }
+}

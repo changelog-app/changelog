@@ -1,31 +1,31 @@
 # Pebble addendum: first run
 
-**Approved design: pending owner choice.** Draft, round 1 for
-[#885](https://github.com/changelog-app/changelog/issues/885#issuecomment-8203265282).
+**Approved design: pending owner choice.** Draft, round 2 for
+[#885](https://github.com/changelog-app/changelog/issues/885#issuecomment-8204156833).
 Apple only. Bring back a shared log on a new phone.
 
 ## A. What should the first minute feel like?
 
-**Recommend 1.** The lighthouse leaves both sign-in choices easy to find.
-No sample entry looks like a real one. The next two pages answer one question each.
+**Recommend 2.** The bottle and diaper give the lighthouse context before anyone reads the first line.
+Only the Welcome drawing changes. Both use the same six pages.
 
 | Start | Light | Dark |
 |---|---|---|
-| 1. One thought at a time. Welcome, how to log, when the last feed was. | [Light](mockups/first-run/r1/quiet-light.png) | [Dark](mockups/first-run/r1/quiet-dark.png) |
-| 2. Start with Today. See a shared day before learning the controls. | [Light](mockups/first-run/r1/picture-light.png) | [Dark](mockups/first-run/r1/picture-dark.png) |
-| 3. Try a bottle. Learn the gesture without making an entry. | [Light](mockups/first-run/r1/try-light.png) | [Dark](mockups/first-run/r1/try-dark.png) |
-| All three. Setup, largest text, sign-in states, recovery and replay. | [Light](mockups/first-run/r1/setup-light.png) | [Dark](mockups/first-run/r1/setup-dark.png) |
+| 1. Lighthouse alone | [Light](mockups/first-run/r2/beacon-light.png) | [Dark](mockups/first-run/r2/beacon-dark.png) |
+| 2. Lighthouse with bottle, diaper and waves | [Light](mockups/first-run/r2/shore-light.png) | [Dark](mockups/first-run/r2/shore-dark.png) |
+| Shared story | [Light](mockups/first-run/r2/story-light.png) | [Dark](mockups/first-run/r2/story-dark.png) |
 
-Read across, then down. Fourth panel of each start: largest text. Shared board:
+Read across, then down. The first five panels show **one page**:
 
-1. Begin, bring, metric with empty fields, US units with filled fields.
-2. Back after joining, Settings, largest text for features and Begin.
-3. Largest text for units, signing in, failure, shared log found.
-4. Loading, offline, lost access, replay ending.
+1. Gesture demonstration, touch down, slide.
+2. Release, Reduce Motion still, shared timeline on Today.
+3. Home and Lock Screen widgets, Begin, setup.
 
-Use the chosen start’s art and captions throughout, including replay. Shared panels illustrate the controls.
-Synthetic examples from [main](https://github.com/changelog-app/changelog/actions/runs/52388083307)
-and [approved Today](around-now-addendum.md). Independent sample clocks.
+Label all samples “Example” or “Practice”. Use synthetic data only, including during replay.
+The [cached captures](https://github.com/changelog-app/changelog/actions/runs/52388083307) predate
+[one continuous Today](main-screen-addendum.md). The board places real controls above the day line and entries.
+Show [Growth enabled](quick-log-addendum.md#51-rule-d9) in the full-width fifth slot without changing anyone’s settings.
+Example clock: 4:30 AM, 70 minutes after the 3:20 AM bottle. The widget examples have independent clocks.
 Keep “around now” and “No feed logged since” per [#859](https://github.com/changelog-app/changelog/issues/859#issuecomment-8187121409).
 Never extrapolate another feed. The widget shows an upcoming estimate.
 
@@ -54,7 +54,7 @@ Never repeat sign-in just to advance.
 | Accepted | Show #883 loading. Success opens Today directly. No setup. Offline keeps the pending operation and offers Continue. |
 | Access lost | Explain that entries on this iPhone stay. Continue to features. Joining needs a code. |
 
-Use #883’s final offer, sync disclosure and recovery states unchanged. Board shows its planner proposal, not a second design.
+Use #883’s final offer, sync disclosure and recovery states unchanged.
 Never promise recovery for a local-only log.
 
 ## D. Moving through the introduction
@@ -62,11 +62,17 @@ Never promise recovery for a local-only log.
 **Recommend one thumb-reachable action per page.** Full screen, real status bar, no tabs.
 Use [flat bands](flat-addendum.md) and [Pebble §§6–11, 14](pebble-spec.md).
 Back returns one page before commitment. Keep Skip next to Back, below the main action.
-Target under a minute: five taps from Welcome to Today with defaults. No timed advance.
+Target under a minute: six taps from Welcome to Today with defaults.
+
+Show six equal segments below the status bar on every page. Fill through the current page, never by elapsed time.
+Welcome is 1, practice 2, Today 3, widgets 4, Begin 5 and setup 6.
+Recovery belongs to 1. Bring, Join and their results belong to 5. Returning restores the matching segment.
+Swipe forward or tap Continue through features. Swipe back mirrors Back. Skip stays visible.
+Never infer sign-in, account choice, file access or consent from a swipe. Keep explicit actions at these boundaries.
 
 | Page | Main action | Skip |
 |---|---|---|
-| Feature 1 or 2 | Next feature, then Begin | Begin |
+| Practice, Today, widgets | Next page | Begin |
 | Begin | Start on this phone, then setup | Same new-log path |
 | Bring | Choose Huckleberry CSV | New-log path without import |
 | Setup | Apply choices and open Today | Open Today with regional presets, discard unsaved edits |
@@ -80,9 +86,17 @@ After join, import or backup restore, show setup. Back now shows only the result
 Use “You joined the shared log”, “You imported your entries” or “You restored your backup”.
 Never offer to start over or undo a completed operation. Open Today with its real log controls ready for the first feed.
 
-For 3, show “Practice only. Nothing is saved.” before enabling Bottle.
-Tap previews the [bottle sheet](quick-log-addendum.md); hold previews the pictured ring.
-Release or finish shows “120 mL · Practice only” for the sample amount, then allows another try.
+### How does the demonstration become practice?
+
+**Recommend one silent pass.** A touch marker presses Bottle for 0.35 s, slides to 120 mL and lifts.
+Show the amount, then rest on Bottle. Animation never advances the page.
+Reduce Motion starts with the still ring and instructions. No moving marker.
+
+Touching Bottle at any point stops the demo immediately. Use that same touch as the practice origin.
+Keep Bottle fixed. Give practice the whole gesture until lift or cancellation, even across the page edge.
+Tap previews the [bottle sheet](quick-log-addendum.md). Hold opens the real ring with its normal thresholds.
+Release over a choice shows “You chose 120 mL” for the example amount and “Practice · Nothing was saved”.
+Release in the hub or interrupt to reset. Allow unlimited retries. Never restart the animation over a touch.
 No journal, Practice mode switch, timer, permission, sync or widget change. Continue works without trying.
 
 ## E. What to ask
@@ -100,15 +114,17 @@ Use #884’s explicit confirmation naming the values before sending. Declining l
 ## F. Replay and access
 
 **Recommend Settings, About, Show introduction again.** Show Welcome with Continue instead of account actions,
-then just the chosen features. Done or Skip returns to the row. No recovery lookup, setup, writes or checkpoint changes.
+then practice, Today and widgets. Use four segments. Done or Skip returns to the row.
+No recovery lookup, setup, writes or checkpoint changes.
 
 Follow [Pebble §§12, 15](pebble-spec.md). At 375 × 667 pt and AX5, scroll the body above the safe-area actions.
 Stack values under labels, wrap freely, drop decorative art first. If actions crowd out content, scroll the whole page.
 Keep every target at least 44 × 44 pt. Reduce Motion uses a fade instead of sliding.
 
-VoiceOver focuses the heading, then content, then actions. Describe each picture once:
-“Bottle, diaper, nursing and pump controls”, “Bottle shortcut at 120 milliliters”,
-“Partner logged a bottle. Next feed estimated around now” or “Widget with last feed, diaper and next estimate”.
+VoiceOver focuses the heading with position (“Log with one hand, page 2 of 6”), then content, then actions.
+Hide individual segments and the animated marker. Describe each example once:
+“Bottle shortcut at 120 milliliters”, “Today with Growth and your partner’s entries”,
+“Last feed and next estimate”, “Quick log shortcuts” or “Lock Screen feed and diaper times”.
 Hide decorative pixels. Read selected units in full. Announce recovery progress and result once each.
 Offer “Try a tap” and “Try a hold” as buttons with the same outcomes for VoiceOver, Switch Control and large text.
 Verify the short-phone path with VoiceOver and Reduce Motion, including Back after joining and focus after replay.
