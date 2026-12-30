@@ -374,6 +374,11 @@ class RepairTests(unittest.TestCase):
         # Owner 2026-12-29 (ADR 0026): Copilot repairs no app change. No round → held, once per version, with the way on.
         copilots, edited = {"assignees": [{"id": 198982749}]}, spent("d" * 40)
         by_hand = mine | copilots | {"head": mine["head"] | {"ref": "copilot/fix-1"}}
+        stuck, answer = f"<!-- factory-builder-stuck:v1:{HEAD} -->", reviewed(HEAD)
+        disputed = [spent(HEAD), *answer, bot(f"Wrong: https://x/7#issuecomment-{answer[0]['id']}\n\n{stuck}", 2, html_url="https://x/1")]
+        just_ended = twin | {"status": "completed", "updated_at": fresh["created_at"]}
+        for more in ([], [lost]):  # Admission asks for the next review, and once more if that fails.
+            self.assertEqual(rounds([*disputed, *more], builds=[just_ended]), ("", []))
         for pr in (mine | copilots, clean | copilots):  # Copilot may stay assigned after a merge it did.
             self.assertEqual(rounds(reviewed(HEAD), pr=pr)[1], build)
         for code, words, options in (
@@ -385,6 +390,12 @@ class RepairTests(unittest.TestCase):
                 ("fixes_used", "it conflicts", {"comments": [spent(old), spent("d" * 40)], "pr": dirty}),
                 ("fix_failed", "ended without a new one. Start", {"comments": [spent(HEAD), *reviewed(HEAD)]}),
                 ("fix_failed", "ended without a new one. Mention", {"comments": [spent(HEAD)], "pr": dirty}),
+                # #892: its Mac said why, so at once. Only a review that alone is in the way gets that as an answer (below).
+                ("fix_failed", "ended without a new one: [why](https://x/1). Start", {"comments": [*disputed, bot("Third try.\n\n" + stuck, 1, html_url="https://x/1")], "builds": [just_ended]}),
+                ("fix_failed", "[why](https://x/1)", {"comments": disputed, "builds": [just_ended], "check": red}),
+                ("fix_failed", "[why](https://x/1)", {"comments": disputed, "pr": dirty}),
+                ("fix_failed", "[why](https://x/1)", {"comments": [*disputed, *reviewed(HEAD)]}),  # The next review sees it the same way.
+                ("fix_failed", "[why](https://x/1)", {"comments": [*disputed, lost, lost]}),
                 ("idea_stopped", "its idea #70 is closed or rejected", {"comments": reviewed(HEAD), "idea": {"labels": [{"name": "factory:rejected"}]}}),
                 ("session_failed", "Copilot's last session here failed", {"pr": mine | copilots, "timeline": FAILED_SESSION}),
                 ("session_failed", "Take Copilot off the assignees", {"pr": by_hand, "timeline": FAILED_SESSION}),

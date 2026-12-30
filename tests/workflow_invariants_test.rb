@@ -337,6 +337,9 @@ class WorkflowInvariantsTest < Minitest::Test
     result = flow["jobs"]["push"]["steps"].find { |step| step["uses"]&.include?("download-artifact") }
     other = result.merge("with" => result["with"].merge("run-id" => "1"))
     refute_empty check.call("push", "steps" => [other])
+    # Its words on a fix round that gave up: the factory's bot, this one write, no other job for them.
+    [["permissions", { "contents" => "write", "issues" => "read", "pull-requests" => "write" }], ["needs", "build"],
+     ["runs-on", "xcode-27"], ["environment", "factory-write"]].each { |key, value| refute_empty check.call("say", key => value) }
     # The App's token opens pull requests and does nothing else.
     steps = flow["jobs"]["open"]["steps"]
     token = steps.find { |step| step["uses"]&.start_with?(I::APP_TOKEN) }

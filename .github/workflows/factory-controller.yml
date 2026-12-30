@@ -929,6 +929,13 @@ jobs:
                          and now - stamp(c["created_at"]) < CRITIC_WAIT for c in ours)
 
 
+          def gave_up(comments, head):
+              """Why this version's last fix round ended without a new one (`mac_builder.say`), and the reviews asked since."""
+              ours = [c for c in comments if c["user"]["id"] == 41898282 and c["created_at"] == c["updated_at"]]
+              told = [i for i, c in enumerate(ours) if c["body"].endswith(f"<!-- factory-builder-stuck:v1:{head} -->")]
+              return (ours[told[-1]], sum("review-requested:v1:" in c["body"] for c in ours[told[-1] + 1:])) if told else (None, 0)
+
+
           def hold(issue, comments, head, code, text):
               """Once per version: why no fix round starts and who moves it on. The board reads the marker (`flow_fetch.FACTS`)."""
               marker = f"<!-- factory-held:v1:{head}:{code} -->"
@@ -992,7 +999,8 @@ jobs:
               source = api(f"{root}/issues/{idea}")
               own = [r for r in api(f"{root}/{BUILDS}/runs?per_page=100")["workflow_runs"] if re.search(rf"\bidea\W*0*{idea}\b", r["display_title"])]
               # Under way: a start GitHub doesn't list yet, or a build that got no Mac and starts again within minutes (builder-restart).
-              fresh = head in dict(spent) and now - max(t for t in (dict(spent)[head], *(stamp(r["updated_at"]) for r in own)) if t) < timedelta(hours=1)
+              ended, asked = gave_up(comments, head)
+              fresh = head in dict(spent) and not ended and now - max(t for t in (dict(spent)[head], *(stamp(r["updated_at"]) for r in own)) if t) < timedelta(hours=1)
               working = any(r["status"] != "completed" for r in own)
               if reason == CONFLICT:  # Decided for exactly these two commits. One of them has moved since: next pass.
                   main = api(f"{root}/commits/main")["sha"]
@@ -1013,7 +1021,12 @@ jobs:
               elif os.environ.get("BUILDER_FIXES") != "on":
                   code, text = "fixes_off", f"{what}, and automatic fix rounds are switched off. {by_hand}"
               elif head in dict(spent):
-                  code, text = "fix_failed", f"{what}, and the fix round for this version ended without a new one. {by_hand}"
+                  # Its Mac says the review is wrong, and nothing else is: admission asks for the next one with that, once more if it fails.
+                  if (ended and verdict and re.search(rf"#issuecomment-{verdict['id']}\b", ended["body"]) and asked < 2
+                          and not red and pr["mergeable_state"] != "dirty"):
+                      return
+                  why = f": [why]({ended['html_url']})" if ended else ""
+                  code, text = "fix_failed", f"{what}, and the fix round for this version ended without a new one{why}. {by_hand}"
               elif len(spent) >= 2:
                   code, text = "fixes_used", f"{what}, and both automatic fix rounds are used. {by_hand}"
               if code:

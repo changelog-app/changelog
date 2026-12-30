@@ -404,6 +404,9 @@ class ReviewTests(unittest.TestCase):
             who["id"] = 49215128
         pr |= {"user": {"id": 368122559}, "head": pr["head"] | {"ref": "mac-builder/1-900"}, "base": pr["base"] | {"repo": {"full_name": "o/r"}}}
         self.assertIn(replies, collect("review"))
+        rows.append(row("Its own words.\n\n<!-- factory-builder-stuck:v1:" + HEAD + " -->"))  # That Mac builder's fix round gave up (#892).
+        rows.append(row("Held: no.\n\n<!-- factory-held:v1:" + HEAD + ":fix_failed -->"))
+        self.assertIn(replies + "\n\n> Its own words.\n> \n> <!-- factory-builder-stuck:v1:" + HEAD + " -->\n\n", collect("review"))
         files.append(files[0] | {"filename": "App/Sync/F.swift", "patch": "F" * 90_000})  # 540 KB: never a blind last verdict.
         pr["changed_files"] = 6
         with self.assertRaisesRegex(ValueError, "every sensitive file"):

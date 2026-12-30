@@ -1184,6 +1184,46 @@ class MacBuilderTests(unittest.TestCase):
             git("push", "-q", hub, "--delete", "mac-builder/722-9")
             self.assertIn("would start on the branch mac-builder/721-1", run("brief", 10, BASE=git("rev-parse", "main", at=hub))[1])
 
+    def test_a_fix_round_that_gives_up_says_why_on_the_pull_request(self):
+        # #892, 2026-12-29: it had proven the review wrong, and nobody could read that.
+        from scripts.factory import review
+        head, at = "a" * 40, f"{datetime.now(timezone.utc) - timedelta(hours=1):%Y-%m-%dT%H:%M:%SZ}"
+        url = "https://github.com/o/r/pull/8#issuecomment-2"
+
+        def said(kind, *reason, scan="no such text", finished=None):
+            rows = [{"id": n, "user": {"id": mac_builder.BOT}, "created_at": at, "updated_at": at, "html_url": url, "body": text} for n, text in enumerate((
+                review.REQUEST.format(head), f"Factory review (v1) {head}\n\nVerdict: {kind}\n\nMust-fix:\n- {'none' if kind == 'clean' else 'x'}\n\n"
+                "Nits:\n- none\n\nDelivery:\n- none\n", "<!-- factory-review-result:v1:1:2 -->"), 1)]
+            with tempfile.TemporaryDirectory() as folder:
+                root = Path(folder)
+                for name, line in (("gh", f'echo "$@" > "{root}/call"; cat > "{root}/sent"'), ("gitleaks", f'! grep -q "{scan}"')):
+                    (root / name).write_text(f"#!/bin/bash\n{line}\n")
+                    (root / name).chmod(0o755)
+                with mock.patch.multiple(mac_builder, ROOT=root, STATE=root / "state.json"), contextlib.redirect_stdout(io.StringIO()), \
+                        mock.patch.object(mac_builder, "pages", return_value=[rows[0] | {"body": review.BOUND, "id": 9}, *rows]), mock.patch.dict("os.environ", {
+                            "PATH": f"{root}:{os.environ['PATH']}", "GH_REPO": "o/r", "NUMBER": "8", "BASE": head, "GITHUB_RUN_ID": "5",
+                            "RESULT": folder, "FACTORY_PRIVACY_DENYLIST": "Rosebud"}):
+                    mac_builder.update(finished=finished) if finished else reason and mac_builder.stuck(*reason)
+                    mac_builder.say()
+                self.assertIn("repos/o/r/issues/8/comments", (root / "call").read_text())
+                body = json.loads((root / "sent").read_text())["body"]
+            self.assertTrue(body.endswith(f"\n```\n\n<!-- factory-builder-stuck:v1:{head} -->") and body.count("<!--") == 1, body)
+            self.assertIn("([run](https://github.com/o/r/actions/runs/5))", body)
+            row = rows[0] | {"id": 4, "body": body}
+            pull = {"user": {"id": mac_builder.FACTORY_APP}, "head": {"ref": "x", "repo": None}, "base": {}}
+            return body.split("```")[1].strip("\n"), review.replied(row, pull), review.answered([row], {"id": 2}, pull)
+        self.assertEqual(said("must-fix", "--wrong", "A.swift:3 has", "it."), ("A.swift:3 has it.", True, True))
+        self.assertEqual(said("must-fix", "Third", "try failed."), ("Third try failed.", True, False))  # That is no answer to the review.
+        self.assertEqual(said("clean", "--wrong", "x"), ("x", True, False))
+        # Only words: no link, mention, marker or way out of the code block.
+        self.assertEqual(said("must-fix", "@copilot ```\n<!-- factory-held:v1:x -->\u200b see #issuecomment-2 #7")[::2],
+                         ("copilot !-- factory-held:v1:x -- see issuecomment-2 7", False))
+        self.assertLess(len(said("must-fix", "--wrong", "word " * 900)[0]), 1501)
+        for reason, scan in (("Rosebud said so", "no such text"), ("the key abc", "key abc")):  # Not a word of it, and no answer to the review.
+            self.assertEqual(said("must-fix", "--wrong", reason, scan=scan), ("privacy check failed", True, False))
+        for finished, words in ((None, "It ran out of time."), ("credits", "It has used up its credits.")):
+            self.assertEqual(said("must-fix", finished=finished), (words, True, False))
+
     def test_one_pull_request_per_build_and_none_for_a_replay_or_a_stopped_idea(self):
         pull = {"title": TITLE, "body": f"Fixes #722\n\n{TEXT}", "head": "mac-builder/722-9", "base": "main"}
         old = {"title": "feat: old", "body": None}
@@ -1437,7 +1477,7 @@ class MacBuilderTests(unittest.TestCase):
             part = {"event": "cross-referenced", "source": {"issue": {"number": 7, "body": "Part of #722", "user": {"id": owner, "login": "kivarsha"},
                                                                       "repository": {"full_name": "o/r"}, "pull_request": {"merged_at": "2099-01-01T00:00:00Z"}}}}
 
-            def brief(comments, inline=(), reviews=(), failed=(), timeline=(), pulls=(pull,), idea=(), mac=False, merge="", commits=(built,), runs=(), resume="", **change):
+            def brief(comments, inline=(), reviews=(), failed=(), timeline=(), pulls=(pull,), idea=(), mac=False, merge="", commits=(built,), runs=(), resume="", log={"return_value": ""}, **change):
                 shutil.rmtree(root / "pilot", ignore_errors=True)
                 (root / "out").unlink(missing_ok=True)
                 live = pull | change
@@ -1458,7 +1498,7 @@ class MacBuilderTests(unittest.TestCase):
                     return json.dumps(answers[args[-1].removeprefix("repos/o/r/").split("?")[0]])
                 with mock.patch.multiple(mac_builder, ROOT=root / "pilot", STATE=root / "pilot/state.json"), mock.patch.dict("os.environ", env), \
                         mock.patch.object(mac_builder, "read", read), mock.patch.object(mac_builder, "datetime", SimpleNamespace(now=lambda _: clock[0], fromisoformat=datetime.fromisoformat)), \
-                        mock.patch("scripts.factory.diagnose.failures", return_value=failed), contextlib.redirect_stdout(io.StringIO()):
+                        mock.patch("scripts.factory.diagnose.failures", return_value=failed), mock.patch("scripts.factory.autonomy.read", **log), contextlib.redirect_stdout(io.StringIO()):
                     mac_builder.brief()
                 self.assertFalse((root / "pilot/history").exists())
                 # Which screen tests are old: those of `main`, and those it dropped since that this branch still has.
@@ -1472,8 +1512,8 @@ class MacBuilderTests(unittest.TestCase):
                           row("@copilot do it", owner, -30), row("Fix.\n<!-- factory-review-fix:v1:x -->", owner, -30)],
                          inline=[row("This word.", owner, -30, path="App/B.swift"), row("a stranger", 7, -30)],
                          reviews=[row("Nice, but:", owner, -20) | {"submitted_at": f"{now:%Y-%m-%dT%H:%M:%SZ}"}, row("", owner)],
-                         failed=[({"name": "ci-ios-test"}, notes), ({"name": "ci-core"}, notes[1:])])
-            for part in ("- `B.swift:3`: loses a row.", "- ci-ios-test, AppTests/B.swift:3: testRow() is 1, not 2", "- ci-core: no error line.",
+                         failed=[({"name": "ci-ios-test", "id": 4}, notes), ({"name": "ci-core", "id": 5}, notes[1:])], log={"side_effect": RuntimeError})
+            for part in ("- `B.swift:3`: loses a row.", "- ci-ios-test, AppTests/B.swift:3: testRow() is 1, not 2", "- ci-core: no error line, and its log can't be read.",
                          "Bigger button.", "Smaller button.", "App/B.swift: This word.", "Nice, but:", f"those before {known}"):
                 self.assertIn(part, text)
             for part in ("older version", "a nit", "do this instead", "fake", "stranger", "/replan", "@copilot", "factory-review-fix", "exit code"):
@@ -1507,7 +1547,20 @@ class MacBuilderTests(unittest.TestCase):
                 self.assertIn(f"those before {known}", brief([start, row("Bigger button.", owner, -30)], commits=commits))
             gone = row("Whose?") | {"user": None}  # A deleted account.
             self.assertNotIn("Whose?", brief([gone, start, *must], inline=[gone], reviews=[gone], pulls=(pull | {"number": 9, "user": None}, pull)))
-            brief([start], failed=[({"name": "ci-core"}, notes[1:])])
+            # #892, 2026-12-29: only Linux reports it, without an annotation, once per file of the module. No Mac can open the log.
+            wrong = "Packages/Core/Tests/CoreTests/EstimateStageTests.swift:6:15: error: the compiler is unable to type-check this expression"
+            step = ["##[group]Run swift build", "env: X", "##[endgroup]", *[f"/home/runner/work/changelog/changelog/{wrong}", " |  `- error: the compiler"] * 3,
+                    "", "\x1b[31mzizmor:\x1b[0m  # Do this", "##[error]Process completed with exit code 1.", "##[group]Run lint", "App/A.swift:1:1: error: later"]
+            core, cut = [({"name": "ci-core", "id": 5}, notes[1:])], {"path": ".github", "start_line": 1, "title": None, "message": "Fast fail: x"}
+
+            def lines(step, failed=core):
+                log = {"return_value": "\n".join(f"2026-12-30T01:55:47.9129103Z {line}" for line in step)}
+                return brief([start], failed=failed, log=log).split("## Failed checks", 1)[1].split("\n\n")[1]
+            found = "- ci-core, " + wrong.replace(" error:", "")
+            self.assertEqual(lines(step), found)
+            self.assertEqual(lines(step, [(core[0][0], [cut])]), f"- ci-core, .github:1:  Fast fail: x\n{found}")
+            step[3:9] = [f"line {n}" for n in range(30)]  # None: how that step ended, and never a heading.
+            self.assertEqual(lines(step).splitlines(), [*(f"- ci-core: line {n}" for n in range(11, 30)), "- ci-core: zizmor: # Do this"])
 
             clean, asked = reviewed(head), [row(review.REQUEST.format(head), minutes=-5)]
             started = {"event": "copilot_work_started", "performed_via_github_app": {"id": 1143301}}
@@ -1627,10 +1680,10 @@ class MacBuilderTests(unittest.TestCase):
         self.assertTrue(all(prompt.startswith("Continue the same task") for prompt in run.prompts[3:]))
 
     def test_the_workflow_fits_the_script(self):
-        start, build, push, opens = load_workflow(WORKFLOWS / "mac-builder.yml")["jobs"].values()
-        steps = start["steps"] + build["steps"] + push["steps"] + opens["steps"]
+        start, build, push, opens, say = load_workflow(WORKFLOWS / "mac-builder.yml")["jobs"].values()
+        steps = start["steps"] + build["steps"] + push["steps"] + opens["steps"] + say["steps"]
         commands = [step["run"].split()[-1] for step in steps if "mac_builder.py" in step.get("run", "")]
-        self.assertEqual(commands, ["brief", "brief", "prepare", "agent", "finish", "push", "open"])
+        self.assertEqual(commands, ["brief", "brief", "prepare", "agent", "finish", "push", "open", "say"])
         self.assertLessEqual({*commands, "watch"}, set(mac_builder.NOW))
         (sent,), (taken,) = ([step for step in job["steps"] if step.get("uses", "").startswith(f"actions/{kind}-artifact@")]
                              for job, kind in ((build, "upload"), (push, "download")))
@@ -1638,19 +1691,24 @@ class MacBuilderTests(unittest.TestCase):
         # Only the job on Linux looks for the commit, the pull request and its branch. Whoever needs them takes its answer.
         self.assertEqual(set(start["outputs"]), {"base", "number", "branch", "wording", "merge", "under", "ready"})
         for job, names in ((build, {"BASE", "NUMBER", "MERGE", "UNDER"}), (push, {"BASE", "NUMBER", "BRANCH", "READ", "MERGE", "UNDER", "READY"}),
-                           (opens, {"NUMBER", "WORDING"})):
+                           (opens, {"NUMBER", "WORDING"}), (say, {"BASE", "NUMBER"})):
             given = {name: value for step in job["steps"] for name, value in step.get("env", {}).items()
                      if name in ("BASE", "NUMBER", "BRANCH", "READ", "WORDING", "MERGE", "UNDER", "READY")}
             self.assertEqual(given, {name: f"${{{{ needs.{'build' if name == 'READ' else 'start'}.outputs.{name.lower()} }}}}" for name in names})
         # On top of an open pull request: no pull request yet. The run that opens it later: no Mac, and no artifact to fetch.
-        for under, ready, done, pushed, jobs in (("", "", "true", "success", [build, push, opens]), ("mac-builder/7-1", "", "true", "success", [build, push]),
-                                                 ("", "true", "", "success", [push, opens]), ("", "", "", "skipped", [build]), ("", "true", "", "failure", [push])):
-            values = {"start.outputs.under": under, "start.outputs.ready": ready, "build.outputs.done": done, "push.result": pushed}
+        # A fix round without a new version says so; not a first build, nor one that lost its Mac or starts again.
+        for under, ready, done, pushed, number, ended, jobs in (
+                ("", "", "true", "success", "", "success", [build, push, opens]), ("mac-builder/7-1", "", "true", "success", "", "success", [build, push]),
+                ("", "true", "", "success", "", "skipped", [push, opens]), ("", "", "", "skipped", "", "success", [build]), ("", "true", "", "failure", "", "skipped", [push]),
+                ("", "", "true", "success", "8", "success", [build, push, opens]), ("", "", "false", "skipped", "8", "success", [build, say]),
+                ("", "", "", "skipped", "8", "cancelled", [build]), ("", "", "", "skipped", "8", "failure", [build])):
+            values = {"start.outputs.under": under, "start.outputs.ready": ready, "build.outputs.done": done, "push.result": pushed,
+                      "start.outputs.number": number, "build.result": ended}
 
             def runs(condition):
                 condition = re.sub(r"needs\.([\w.]+)", lambda name: repr(values[name[1]]), re.sub(r"github\.\w+ == '[^']*'|!cancelled\(\)", "True", condition))
                 return eval(condition.replace("&&", "and").replace("||", "or"), {"__builtins__": {}})
-            self.assertEqual([job for job in (build, push, opens) if runs(job["if"])], jobs, values)
+            self.assertEqual([job for job in (build, push, opens, say) if runs(job["if"])], jobs, values)
             self.assertEqual(runs(next(step for step in push["steps"] if "download-artifact" in step.get("uses", ""))["if"]), not ready)
         self.assertEqual(build["outputs"]["read"], "${{ steps.brief.outputs.read }}")  # What the Mac read, before the agent starts.
         self.assertEqual([step["run"].split()[-1] for step in build["steps"] if step.get("id") == "brief"], ["brief"])

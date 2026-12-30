@@ -725,7 +725,7 @@ def third_round(n, head, p, comments, reviewed, answer):
     given = review.timestamp(answer["created_at"])
     age = datetime.now(timezone.utc) - given
     if (age >= health_cards.STALL and age - parked_for(n, given) >= health_cards.STALL
-            or review.answered(comments, answer, author(p)["id"])):
+            or review.answered(comments, answer, p)):
         return False
     seen = reviewed if reviewed == head else version_at(p, given, reviewed)
     if seen != head and changed_since(seen, head, lambda path: True):
@@ -767,7 +767,8 @@ def review_gate(n, head, p, settled=lambda: EPOCH, core=lambda: False):
     a changed clean PR, admit with a label after two failures. Sensitive PRs: only a clean verdict on this version admits,
     see review.py; three verdicts without one (a must-fix in the third gets its fix round first) or two failures in a row go
     to the last review, a clean verdict that missed a sensitive file is held. Reviews after the first verdict and the last
-    review wait for green CI, so pushes that only fix CI spend none; before_tests is the one exception."""
+    review wait for green CI, so pushes that only fix CI spend none. Two exceptions: before_tests, and a must-fix the Mac
+    builder calls wrong instead of pushing (`mac_builder.say`), once nothing is red."""
     comments = api(f"issues/{n}/comments?per_page=100", pages=True)
     if any(review.bot(c) and review.HELD.search(c["body"]) for c in comments):
         if "factory:parked" not in labels(p):  # The label write failed after the note.
@@ -806,9 +807,12 @@ def review_gate(n, head, p, settled=lambda: EPOCH, core=lambda: False):
         if strict and review.spent(comments):
             return last_review(n, head, files, comments, settled)
         return "review_waiting" if tests_first() else ask_review(n, head)
-    if twice and tries[-1][0] == head:
-        return last_review(n, head, files, comments, settled) if strict else skip_critic(n, p)
     given, heads = review.verdicts(asked), {r[0] for r in asked}
+    if twice and tries[-1][0] == head:
+        if strict:
+            return last_review(n, head, files, comments, settled)
+        # A must-fix the Mac builder disputes stays one when nobody could judge that: `app_round` asks for a person.
+        return "review_fix" if given and given[-1][:2] == [head, "must-fix"] else skip_critic(n, p)
     if strict:  # An older must-fix had its own rules and fix round; an older clean verdict still stands.
         given = review.verdicts(recent) or [v for v in given[-1:] if v[1] == "clean"]
     if not strict and any(review.is_owner(c.get("user") or {}) and review.FIX in c["body"] for c in comments):
@@ -819,6 +823,8 @@ def review_gate(n, head, p, settled=lambda: EPOCH, core=lambda: False):
         return last_review(n, head, files, comments, settled) if missed else None
     used = strict and review.spent(comments)
     if last == "must-fix" and not used:
+        if reviewed == head and review.answered(filter(review.bot, comments), answer, p) and core():
+            return ask_review(n, head)  # The Mac builder says it is wrong, and nothing else is (#892).
         # The next head after the verdict is the fix. A design waits for its Copilot round first.
         if reviewed == head or drawn(p) and not strict:
             return "review_fix"
