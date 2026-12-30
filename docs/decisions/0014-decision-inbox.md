@@ -79,3 +79,8 @@ open with no owner comment 24 h after its `needs:decision` label event gets one 
 (`factory-ask-reminder:v1:<event id>`, never repeated; `decisions.remind`). Applies to idea cards, Dependabot-major
 and privacy-revert cards, design-judge asks and the token renewal issue. Owner 2026-12-22 23:50Z (coordinator relay): an Authentication or authorization box alone no longer asks; the factory decides and records "Decided by factory"; that build keeps the sensitive builder model, no batching, same critics and checks. Privacy
 revert and Firebase-major cards move to their PR; Agent QA redesigns become ideas (#147 retired the same day; Agent QA itself 2026-12-29).
+
+Decided by factory 2026-12-30 (#884: his answer was over 1000 chars, refused; a factory note 19 s later became the receipt): replies that start with
+`Decided by factory` or `Summary for the build` answer nothing. Too-long reply that starts with one clear letter → that letter (his comment stays,
+builder and critic read it). Else the question stays open, and own words count again only after the note that says so. `assign` takes own words
+given on the idea (`source`), not only from the hub (`inbox`).

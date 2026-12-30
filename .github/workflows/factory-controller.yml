@@ -159,8 +159,9 @@ jobs:
     timeout-minutes: 5
     environment: factory-assign
     outputs:
-      # An idea for the Mac builder: `builder-restart` starts it.
+      # An idea for the Mac builder: `builder-restart` starts it, or says on it that this check refused it.
       build: ${{ steps.verify.outputs.build }}
+      refused: ${{ steps.verify.outputs.refused }}
     permissions:
       issues: read
       pull-requests: read
@@ -191,6 +192,12 @@ jobs:
           repo = os.environ["GITHUB_REPOSITORY"]
           n, checks, major, decided = grant["number"], grant["checks"], "head" in grant, "receipt" in grant
           positive = lambda v: type(v) is int and v > 0
+          def refuse(why):
+              """The selector took this idea and will take it again: no later wake gets past this."""
+              with open(os.environ["GITHUB_OUTPUT"], "a") as out:
+                  print("refused=" + json.dumps([[n, "refused", f"the last check before the start refused it ({why}). "
+                                                  "The mistake is in the factory, not in this idea"]]), file=out)
+              raise ValueError(why)
           inventory, pulls = (f"{r}?state=open&per_page=100" for r in ("issues", "pulls"))
           prefix = f"issues/{n}"
           comments = prefix + "/comments?per_page=100"
@@ -253,7 +260,7 @@ jobs:
                   # The factory App's repair of a red `main` too (owner 2026-12-29). What makes it real: `assignment.failing`.
                   repair = data["user"]["id"] == 368122559 and "<!-- factory-main-red:" in (data["body"] or "")
                   if not major and not repair and data["user"]["login"].lower() != os.environ["OWNER"].lower():
-                      raise ValueError("the Mac builder takes only his ideas and repairs of `main`")
+                      refuse("the Mac builder takes only his ideas and repairs of `main`")
                   updated, blocked = data["updated_at"], (data.get("issue_dependencies_summary") or {}).get("blocked_by") or 0
               if path == f"pulls/{n}" and (data["number"] != n or data["head"]["sha"] != grant["head"]):
                   raise ValueError("misbound major head")
@@ -266,19 +273,19 @@ jobs:
                   else:
                       plans = [c for c in rows if c["id"] == grant["plan"] and c["body"].startswith("Factory plan (v1)")]
                       if len(plans) != 1:
-                          raise ValueError("missing selected plan")
+                          refuse("missing selected plan")
                       blocks = re.findall(r"```json\s*\n(.*?)\n```", plans[0]["body"], re.S)
                       if len(blocks) != 1 or json.loads(blocks[0])["decision_needed"] is not decided:
-                          raise ValueError("misbound plan decision")
+                          refuse("misbound plan decision")
                       if decided:
-                          choice = grant["choice"]
+                          choice = grant["choice"]  # The same kinds of answer as `decisions.RECEIPT` and `CUSTOM`.
                           receipt = (rf"Recorded your choice: {choice} \(\d{{4}}-\d\d-\d\dT\d\d:\d\d:\d\dZ\)\.\n\n"
-                                     rf"<!-- factory-answer:v1:{grant['plan']}:{grant['card']}:\w+:[1-9]\d*:{choice} -->")
+                                     rf"<!-- factory-answer:v1:{grant['plan']}:{grant['card']}:(?:reaction|source|inbox):[1-9]\d*:{choice} -->")
                           if choice == "custom":
                               receipt = (r"Recorded your answer \(\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ\):\n\n(?:> [^\n]*\n)+\n"
-                                         rf"<!-- factory-answer:v1:{grant['plan']}:{grant['card']}:inbox:[1-9]\d*:custom -->")
+                                         rf"<!-- factory-answer:v1:{grant['plan']}:{grant['card']}:(?:inbox|source):[1-9]\d*:custom -->")
                           if not any(c["id"] == grant["receipt"] and re.fullmatch(receipt, c["body"]) for c in rows):
-                              raise ValueError("misbound decision authority")
+                              refuse("misbound decision authority")
           else:
               if not required <= checks.keys():
                   raise ValueError("incomplete evidence")
@@ -1216,7 +1223,7 @@ jobs:
     if: >-
       !cancelled() && needs.wake.result == 'success' && needs.wake.outputs.proceed == 'true' && github.ref == 'refs/heads/main' && github.run_attempt == 1 &&
       github.event_name != 'pull_request' && vars.FACTORY_ASSIGN_ENABLED == 'true' && needs.repair.outputs.started != 'true' &&
-      (needs.wake.outputs.sweep == 'true' || github.event_name == 'workflow_run' || needs.assign.outputs.build != '')
+      (needs.wake.outputs.sweep == 'true' || github.event_name == 'workflow_run' || needs.assign.outputs.refused != '' || needs.assign.outputs.build != '')
     environment: factory-assign
     concurrency: {group: factory-builder-restart, cancel-in-progress: false}
     runs-on: ubuntu-24.04
@@ -1229,6 +1236,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           START_TOKEN: ${{ secrets.GH_AW_AGENT_TOKEN }}
           BUILD: ${{ needs.assign.outputs.build }}
+          REFUSED: ${{ needs.assign.outputs.refused }}
           DROPPED: ${{ needs.assignment-plan.outputs.dropped }}
           WAITS: ${{ needs.assignment-plan.outputs.waits }}
           FIRST: ${{ needs.assignment-plan.outputs.first }}
@@ -1321,8 +1329,8 @@ jobs:
 
 
           def tell(idea, key, why):
-              """A repair of a red `main` no Mac may start on (`assignment.failing`): once per reason, for a person. Or a build on
-              top of a pull request in conflict (`assignment.start_on`): that one starts later by itself."""
+              """A repair of a red `main` no Mac may start on (`assignment.failing`), or an idea `assign` refused: once per reason, for
+              a person. Or a build on top of a pull request in conflict (`assignment.start_on`): that one starts later by itself."""
               said_so = (f"This idea waits: {why}. It starts by itself once that one has merged." if key.startswith("under")
                          else f"No Mac starts on this by itself: {why}.")
               if (mark := f"<!-- factory-repair-waits:v1:{key} -->") not in said(idea):
@@ -1344,7 +1352,7 @@ jobs:
                   return  # Any open halt, as for everything else that starts work on its own (autonomy.py).
               for build in json.loads(os.environ["DROPPED"] or "[]"):
                   drop(*build)
-              for idea in json.loads(os.environ["WAITS"] or "[]"):
+              for idea in json.loads(os.environ["WAITS"] or "[]") + json.loads(os.environ["REFUSED"] or "[]"):
                   tell(*idea)
               ahead, free = json.loads(os.environ["FIRST"] or '["", []]')  # `assignment.finishing`: finished work gets the next Mac.
               for run in runs:

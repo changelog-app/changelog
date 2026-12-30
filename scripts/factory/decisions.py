@@ -22,6 +22,11 @@ EMOJI = {"rocket": "A", "hooray": "B", "heart": "C", "+1": "recommendation"}
 HOLDS = {"factory:halt", "factory:rejected"}
 # Any other owner reply on the idea after the card is a written answer (#228): plain text, at most CUSTOM_MAX.
 CUSTOM_MAX = 1000
+# The factory's own notes for the build, posted with his account (#884): never an answer.
+NOTES = ("Decided by factory", "Summary for the build")
+# The letter a longer answer starts with: `B. ...`, `**B.** ...`, also after "Owner, 2026-12-29 (from chat):". `A longer ...` is a word.
+LED = re.compile(r"(?:Owner, \d{4}-\d\d-\d\d \(from chat\):\s*)?(?:\*\*)?([A-E])(?:(?:[.:)]|[.:)]?\*\*[.:)]?)(?=\s)|\r?\n)")
+LETTERS = re.compile(r"\b(?:[B-E]\b|A(?=[.:)*\r\n]|$))")
 ANSWER = re.compile(r"([a-e]|ok|yes|no|\?|👍[\U0001F3FB-\U0001F3FF]?|👎[\U0001F3FB-\U0001F3FF]?)[.!]?", re.I)
 # `inbox` receipts come from the retired #79 hub, `source` ones from replies on the idea itself.
 RECEIPT = re.compile(r"Recorded your choice: ([ABC]) \((\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ)\)\.\n\n"
@@ -119,8 +124,11 @@ def receipt(entries, plan_id):
 
 
 def parse_answer(body):
-    """Kind of an owner reply: letter, `ok`/`yes`/👍 recommendation, `no`/👎 hold, `?` question, else custom."""
+    """Kind of an owner reply: letter, `ok`/`yes`/👍 recommendation, `no`/👎 hold, `?` question, else custom.
+    None: empty, or one of the factory's NOTES."""
     text = answer_text(body)
+    if text.startswith(NOTES):
+        return None
     match = ANSWER.fullmatch(text)
     if not match:
         return "custom" if text else None
@@ -135,17 +143,33 @@ def custom_text(body):
     return text if text and len(text) <= CUSTOM_MAX and "<!--" not in text and "-->" not in text else None
 
 
+def led(body):
+    """The letter an answer too long to record starts with, if it names no other. His comment stays, and the builder reads it."""
+    text = (body or "").strip()
+    match = LED.match(text)
+    return match[1] if match and set(LETTERS.findall(text)) == {match[1]} else None
+
+
+def note_mark(comment_id, kind):
+    return f"<!-- factory-note:v1:{comment_id}:{kind} -->"
+
+
 def replies(entries, card):
     """Owner replies on the idea after the card as ([(when, kind, comment id)], [(comment id, note kind, text)])."""
-    since, answers, notes = timestamp(card["created_at"]), [], []
+    since, answers, notes, untold = timestamp(card["created_at"]), [], [], None
     for c in entries:
+        if bot(c) and c["body"].endswith(note_mark(untold, "long")):
+            untold = None
         kind = owner(c) and timestamp(c["created_at"]) >= since and parse_answer(c.get("body"))
         if not kind:
             continue
-        if kind == "custom" and custom_text(c.get("body")) is None:
+        if kind == "custom" and custom_text(c.get("body")) is None and not (kind := led(c.get("body"))):
+            untold = c["id"]
             notes.append((c["id"], "long", f"I couldn't record that as your answer: keep it under {CUSTOM_MAX} "
                                            "characters of plain text, or reply with a letter."))
             continue
+        if kind == "custom" and untold:
+            continue  # He goes on writing and doesn't know yet that the answer before it wasn't recorded.
         answers.append((timestamp(c["created_at"]), kind, positive(c.get("id"))))
         if kind == "hold":
             notes.append((c["id"], kind, "On hold. This stays paused until you reply with a letter."))
@@ -156,7 +180,7 @@ def replies(entries, card):
 
 def note(repo, number, entries, comment_id, kind, text):
     """One short bot reply per owner comment; Actions-token comments wake nothing."""
-    mark = f"<!-- factory-note:v1:{comment_id}:{kind} -->"
+    mark = note_mark(comment_id, kind)
     if not any(bot(c) and c["body"].endswith(mark) for c in entries):
         write_json(f"repos/{repo}/issues/{number}/comments", "POST", {"body": f"{text}\n\n{mark}"})
 
@@ -283,7 +307,7 @@ def remind(repo, now):
         mark = REMINDER.format(int(asked["id"]))
         rows = api(f"repos/{repo}/issues/{n}/comments?per_page=100", paginate=True)
         if any(bot(c) and mark in c["body"] for c in rows) or any(
-                is_owner(c.get("user") or {}) and c["created_at"] > asked["created_at"] for c in rows):
+                is_owner(c.get("user") or {}) and c["created_at"] > asked["created_at"] and parse_answer(c["body"]) for c in rows):
             continue
         write_json(f"repos/{repo}/issues/{n}/comments", "POST", {"body": (
             f"@{owner_login()} This has waited a day for your decision. The question and options are above; "
