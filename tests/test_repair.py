@@ -1231,6 +1231,38 @@ class StopTests(unittest.TestCase):
         self.run_stop(lambda path, method, body: posts.append((path, body)), runs=[again], jobs=died)
         self.assertFalse([p for p in posts if p[0].endswith("/rerun-failed-jobs")])
 
+    def test_a_run_without_a_job_is_never_a_round_and_a_green_head_never_stalls(self):
+        # #909 2026-12-30: the builder's push of 4b8b54e8 left an empty red run (52763452961, 13:49:51Z), the App's reopen
+        # started the real one (52763491871, 13:50:05Z): no Mac on attempts 1 to 3, green on the 4th at 15:20Z. A diagnosis
+        # was asked at 13:50Z, 14:27Z and 15:11Z, and at 15:46Z the pull request stalled.
+        from scripts.factory import diagnose
+        def note(body):
+            return {"user": {"id": 41898282}, "created_at": "2026-12-30T13:50:36Z", "updated_at": "2026-12-30T13:50:36Z", "body": body}
+        first = self.RED | {"id": 3, "head_sha": "c" * 40, "run_started_at": "2026-12-30T12:53:24Z"}
+        empty = self.RED | {"id": 4, "run_started_at": "2026-12-30T13:49:51Z"}
+        real = self.RED | {"run_started_at": "2026-12-30T13:50:05Z"}
+        green = real | {"run_attempt": 4, "run_started_at": "2026-12-30T14:42:58Z", "conclusion": "success"}
+        asked = [note(f"<!-- factory-ci-round:v1:7:{'c' * 40}:1 -->"), *[note(diagnose.REQUEST.format(HEAD))] * 3]
+        ROUND, STALL = f"<!-- factory-ci-round:v1:7:{HEAD}:", "stopped after two red CI rounds"
+        def stop(*runs, jobs=self.STARVED, comments=asked):
+            self.existing, posts = comments, []
+            out, _ = self.run_stop(lambda path, method, body: posts.append(str(body)), runs=[*runs, first], jobs={3: self.FAILED, 4: [], 5: jobs})
+            return json.loads(out.removeprefix("checked="))[0][2:], posts
+        self.assertEqual(stop(real | {"status": "in_progress", "conclusion": None}, empty, comments=asked[:1]), (["running"], []))
+        _, posts = stop(real, empty, comments=asked[:1])
+        self.assertEqual((posts[0], len(posts)), ("{}", 2))  # Re-run and its note only.
+        self.assertIn("CI never got a runner. Re-ran failed jobs (retry 1).", posts[1])
+        self.assertEqual(stop(green, empty), ([], []))
+        self.assertEqual(stop(empty), ([], []))
+        # A real red run beside the empty one, or an older run that went red again after the green one, stops as before.
+        for runs in ((real, empty), (self.RED | {"id": 6, "conclusion": "success", "run_started_at": "2026-12-30T13:50:00Z"}, real)):
+            _, posts = stop(*runs, jobs=self.FAILED)
+            self.assertIn(ROUND, posts[0])
+            self.assertIn("factory:stalled", posts[1])
+            self.assertIn(STALL, posts[2])
+        # A test failed on the first try and passed on the second: nothing to stop.
+        self.assertEqual(stop(green | {"run_attempt": 2}, jobs=self.FAILED), ([], []))
+
     def test_starved_optional_timer_alone_is_neither_a_rerun_nor_a_round(self):
         # Coordinator 2026-12-22: #580's ci-ios-timer never got an xcode-27 runner 3× (13:26-15:25Z) while the
         # required shards passed; each re-run took a Mac request from required shards.
