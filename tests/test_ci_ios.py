@@ -214,9 +214,9 @@ case " $* " in *QuickLog.xcresult*) [ -z "$UI_FAILS" ] || { red Today; exit 65; 
         self.assertIn("::error::A test run ended early (exit 70), so later tests did not run; this shard stopped.", log)
 
     def test_screens_job_runs_only_its_areas_and_the_widget_editor_last_and_once(self):
-        common, args = self.capture_args("screens", AREAS="DayLine,LockWidgets,WidgetEditor,Widgets")
+        common, args = self.capture_args("screens", AREAS="Radial,WidgetEditor,Widgets")
         editor = "QuickLogUITests/WidgetScreenshotTests/testQuickLogEditor"
-        others = [test for test in self.listed("DayLine", "LockWidgets", "WidgetEditor", "Widgets") if test != editor]
+        others = [test for test in self.listed("Radial", "WidgetEditor", "Widgets") if test != editor]
         self.assertEqual(args, [
             "appearance light", "redaction 1 in ci-ios-failure/widget-redaction",
             *self.one(common, "QuickLog", *others),
@@ -327,7 +327,7 @@ case " $* " in *QuickLog.xcresult*) [ -z "$UI_FAILS" ] || { red Today; exit 65; 
 
 
 class ScreenshotExportTests(unittest.TestCase):
-    AREAS = "Account,DayLine,EveryRound,FailedSave,Today,WidgetEditor,Widgets"
+    AREAS = "Account,EveryRound,FailedSave,Timeline,WidgetEditor,Widgets"
 
     def named(self, wanted):
         return [n for p in (SCRIPT.parent / "screenshot-sets").glob("*.json") if (own := json.loads(p.read_text()))["area"]
@@ -366,37 +366,37 @@ class ScreenshotExportTests(unittest.TestCase):
         names = self.named(self.AREAS)
         self.assertGreater(len(names), 25)
         # Another area's picture and XCTest's own attachments stay behind; further pages of a named page 1 come along.
-        extra = ["quick-log-light-3", "settings-dark", "trends-dark-2", "Screenshot", "quick-log-light-12"]
-        self.assertEqual(self.export([*names, *extra]), (0, "", sorted([*names, "quick-log-light-3"])))
+        extra = ["timeline-light-2", "settings-dark", "radial-dark-2", "Screenshot", "timeline-light-12"]
+        self.assertEqual(self.export([*names, *extra]), (0, "", sorted([*names, "timeline-light-2"])))
         # XCTest retry: only the last repetition counts (#401 run 50265498398).
         self.assertEqual(self.export(names, stale=names[:4]), (0, "", sorted(names)))
         self.assertEqual(self.export([], AREAS="none"), (0, "", []))
 
     def test_a_missing_or_repeated_picture_stops_the_job(self):
         names = self.named(self.AREAS)
-        for lost in ("account-ax-delete", "quick-log-dark-1", "widget-quick-log-edit-light", "timeline-light-near-hour"):
+        for lost in ("account-light-delete-erase", "timeline-dark-1", "widget-quick-log-edit-light", "save-failed-today-light-ax5-1"):
             with self.subTest(lost=lost):
                 code, log, copied = self.export([n for n in names if n != lost])
                 self.assertEqual((code, copied), (1, []))
                 self.assertIn(f"::error::Screenshots (scripts/screenshot-sets): {lost} is missing.", log)
-        code, log, _ = self.export([*names, "account-light-signin", "quick-log-dark-2"])
+        code, log, _ = self.export([*names, "account-light-signin", "timeline-dark-1"])
         self.assertEqual(code, 1)
-        self.assertIn("account-light-signin came twice, quick-log-dark-2 came twice.", log)
-        # A picture another test took is no proof: another area's, or the editor's from the widget boards.
-        by = {"timeline-dark-near-hour": "QuickLogScreenshotTests/testTimeline",
-              "quick-log-dark-3": "QuickLogScreenshotTests/testTimers",
+        self.assertIn("account-light-signin came twice, timeline-dark-1 came twice.", log)
+        # A picture another test took is no proof: another area's, or the editor's from the widget faces.
+        by = {"save-failed-today-dark-ax5-1": "QuickLogScreenshotTests/testBackup",
+              "timeline-dark-2": "QuickLogScreenshotTests/testMainScreen",
               "widget-quick-log-edit-light": "WidgetScreenshotTests/testWidgetBoards"}
-        code, log, _ = self.export([*names, "quick-log-dark-3"], by=by)
+        code, log, _ = self.export([*names, "timeline-dark-2"], by=by)
         self.assertEqual(code, 1)
         for name, test in by.items():
             self.assertIn(f"{name} came from {test}, not ", log)
-        # A gap; a page the plan names, `timeline` being another job's; a gap below one.
-        for more, planned in ((["quick-log-light-4"], ""), ([], "quick-log-light-3,timeline-dark-2"),
-                              (["quick-log-light-4"], "quick-log-light-4,save-failed-today-light-ax5-1")):
+        # A gap; a page the plan names, `radial` being another job's; a gap below one.
+        for more, planned in ((["timeline-light-3"], ""), ([], "timeline-light-2,radial-dark-2"),
+                              (["timeline-light-3"], "timeline-light-3,save-failed-today-light-ax5-1")):
             code, log, _ = self.export([*names, *more], PLANNED=planned)
             self.assertEqual(code, 1)
-            self.assertIn("(scripts/screenshot-sets): quick-log-light-3 is missing.", log)
-        self.assertEqual(self.export([*names, "quick-log-light-3"], PLANNED="quick-log-light-3")[0], 0)
+            self.assertIn("(scripts/screenshot-sets): timeline-light-2 is missing.", log)
+        self.assertEqual(self.export([*names, "timeline-light-2"], PLANNED="timeline-light-2")[0], 0)
 
     def test_workflow_extracts_with_the_same_areas_it_ran(self):
         jobs = load_workflow(WORKFLOWS / "ci.yml")["jobs"]

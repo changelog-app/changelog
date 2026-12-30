@@ -78,7 +78,7 @@ struct QuickLogView: View {
   /// On the smallest iPhone the last feed, diaper, estimate and four buttons just fit with tighter gaps.
   private static var shortHeight: CGFloat { 640 }
 
-  /// The list's first rows. At the largest sizes the log buttons come before the bands.
+  /// The list's first row. At the largest sizes the log buttons come before the bands.
   @ViewBuilder private var header: some View {
     if typeSize.isAccessibilitySize {
       if !store.failures.isEmpty {
@@ -97,6 +97,7 @@ struct QuickLogView: View {
       if let diaper = diaperCopy(summary) {
         LastDiaperBand(copy: diaper).padding(.top, Pebble.Spacing.sectionGapToday)
       }
+      if !typeSize.isAccessibilitySize { Spacer(minLength: 0) }
       if summary.openNursing == nil {
         estimateBox(summary)
           .padding(.horizontal, Pebble.Spacing.readingInset)

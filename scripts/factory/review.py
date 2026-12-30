@@ -54,6 +54,8 @@ BINDING_DOCS = ("docs/decisions/*", "docs/sync-design.md", "docs/threat-model.md
 # Route posts this when the run ends without a usable verdict: admission acts now, not after WAIT (#223).
 FAILED = re.compile(r"<!-- factory-review-failed:v1:([a-f0-9]{40}) -->\Z")
 FIX = "<!-- factory-review-fix:v1:"
+# Why a Mac builder's fix round ended without a new version (`mac_builder.say`).
+STUCK = re.compile(r"<!-- factory-builder-stuck:v1:[a-f0-9]{40} -->\Z")
 # gh-aw strips HTML comments from agent output and appends a footer: the verdict is a visible, line-anchored line.
 VERDICT = re.compile(r"(?m)^Verdict: (clean|must-fix)$")
 HEADER = re.compile(r"Factory (?:last )?review \(v1\) ([a-f0-9]{40})\n")
@@ -546,19 +548,23 @@ def history(thread, pr, last):
         if not verdicts(found):
             return ""
         since = since[since.index(verdicts(found)[-1][2]) + 1:]
-    mine, earlier = author(pr)["id"], [f"> {key} {text}" for key, text in claims(found).items()]
-    # Copilot's replies quote the request they answer, marker included; the author's account also posts such requests.
-    replies = [c["body"] for c in since if (user := (c.get("user") or {}).get("id")) == COPILOT_ID or user == mine
-               and "<!-- factory-" not in c["body"] and not c["body"].lstrip().startswith("@copilot")]
+    earlier = [f"> {key} {text}" for key, text in claims(found).items()]
+    # Copilot's replies quote the request they answer, marker included.
+    said = [c["body"] for c in since if (c.get("user") or {}).get("id") == COPILOT_ID or replied(c, pr)
+            and not c["body"].lstrip().startswith("@copilot")]
     return (("Must-fix items from the earlier factory reviews, oldest first:\n\n" + ("\n".join(earlier) or "none") + "\n\n"
              if last else "") + "The author's replies (claims to check, not decisions):\n\n"
-            + ("\n\n".join(map(quoted, replies[-10:])) or "none") + "\n\n")
+            + ("\n\n".join(map(quoted, said[-10:])) or "none") + "\n\n")
 
 
-def answered(comments, answer, author):
+def replied(c, pr):
+    """The author's own words. His account posts the factory's requests too; the Mac builder speaks for him through the factory's bot."""
+    return (c.get("user") or {}).get("id") == author(pr)["id"] and "<!-- factory-" not in c["body"] or bot(c) and bool(STUCK.search(c["body"]))
+
+
+def answered(comments, answer, pr):
     """The author answered this verdict with its link (#699) instead of a push. A progress note links none and ends no round."""
-    link = re.compile(rf"#issuecomment-{answer['id']}\b")
-    return any((c.get("user") or {}).get("id") == author and link.search(c["body"]) and "<!-- factory-" not in c["body"] for c in comments)
+    return any(replied(c, pr) and re.search(rf"#issuecomment-{answer['id']}\b", c["body"]) for c in comments)
 
 
 def quoted(body):

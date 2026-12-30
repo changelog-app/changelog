@@ -97,6 +97,7 @@ struct AmountControl: View {
           } label: {
             Text("Done").frame(minWidth: 44, minHeight: 44).contentShape(Rectangle())
           }
+          .accessibilityIdentifier("amountDone")
         }
         .padding(.horizontal, Pebble.Size.AmountStepper.padding)
         .frame(minHeight: Pebble.Size.AmountStepper.height)

@@ -15,7 +15,7 @@ import re
 import subprocess
 
 from scripts.ci_paths import APP, COMPARE_CAP, built, hit, names, touches
-from scripts.factory import autonomy, decisions as d, parts
+from scripts.factory import autonomy, decisions as d, diagnose, parts
 from scripts.factory.canary import RED, main_red, red_idea
 from scripts.factory.owner_identity import APP_ID, author, is_owner
 from scripts.factory.watchdog import FIXES, LINKS
@@ -51,7 +51,7 @@ AGAIN, ENOUGH = timedelta(minutes=30), timedelta(hours=3)
 # what the builder never changes (`mac_builder.refused`), signing and the upload.
 CODE = ("App/", "Packages/", "Shared/", "Widgets/", "AppTests/", "QuickLogUITests/", "QATour/")
 BY_HAND = (".github/", "scripts/factory/", "scripts/testflight*", "scripts/app-group.sh", "scripts/build-unsigned-device.sh", "*.entitlements", "*.plist")
-BROKEN = re.compile(r"(?:^|[\s/])((?:%s)[\w+./-]+\.swift):(\d+)(?::\d+)?: error: (.*)" % "|".join(CODE))
+BROKEN = re.compile(r"(?:^|[\s/])((?:%s)[\w+./-]+\.swift):(\d+(?::\d+)?): error: (.*)" % "|".join(CODE))
 WAITS = {
     "changed": "its text is not the one the factory filed",
     "plan": "it is closed, or has no valid plan, an open question or a label that holds it",
@@ -443,15 +443,32 @@ def builder_base(repo, number, allowed, given=""):
     return start_on(read, issue, None, issues, pulls, unrecorded(read, in_flight, read, issues, pulls, taken, allowed, stands), stands, given)
 
 
+def log(repo, job):
+    return diagnose.ANSI.sub("", autonomy.read("--allow-escape-sequences", f"repos/{repo}/actions/jobs/{job['id']}/logs"))
+
+
+def listed(name, own):
+    """[file, line, text] of errors as lines for a brief, each once."""
+    return list(dict.fromkeys(f"- {name}, {path}:{line}: {' '.join(text.split())}"[:1500] for path, line, text in own))
+
+
 def errors(repo, name, job):
     """What failed in this job: ([file, line, text] of each error in an app or test file, the same as lines for a brief)."""
     notes = [note for note in autonomy.api(f"repos/{repo}/check-runs/{job['id']}/annotations?per_page=50") if note["annotation_level"] == "failure"]
     own = [(note["path"], note["start_line"], f"{note['title'] or ''} {note['message']}") for note in notes if hit(note["path"] or "", CODE)]
     if not own:  # A failed test has an annotation (scripts/xcfail.py), a compiler error only its line in the log.
-        own = BROKEN.findall(autonomy.read("--allow-escape-sequences", f"repos/{repo}/actions/jobs/{job['id']}/logs"))
+        own = BROKEN.findall(log(repo, job))
     # Every name first: only the first seven have a line of their own (scripts/xcfail.py `report`).
     lines = [f"- {name}: {note['message']}"[:4000] for note in notes if str(note["message"]).startswith("Tests failed: ")]
-    return own, lines + list(dict.fromkeys(f"- {name}, {path}:{line}: {' '.join(text.split())}"[:1500] for path, line, text in own))
+    return own, lines + listed(name, own)
+
+
+def unnoted(repo, name, job, end=True):
+    """For a failed check without an annotation that names a file: its first compiler errors, Linux ones too (#892), else, with `end`,
+    how the step that failed ended. From the log, so data for a brief: one list item per line, like `errors`."""
+    step = log(repo, job).partition("##[error]")[0].rpartition("##[group]Run ")[2].partition("##[endgroup]")[2]
+    ends = [" ".join(line.partition(" ")[2].split()) for line in step.splitlines()]  # Without GitHub's time.
+    return listed(name, BROKEN.findall(step))[:20] or [f"- {name}: {line}"[:1500] for line in ends if line and end][-20:]
 
 
 def failing(read, issue, allowed, base="main", fix=False):

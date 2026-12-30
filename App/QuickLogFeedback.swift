@@ -163,6 +163,7 @@ private struct FailedSaveMessage: View {
     .buttonStyle(PebbleButtonStyle())
     .accessibilityLabel("Retry saving \(event.failureSubject)")
     .accessibilityValue(detail)
+    .accessibilityIdentifier("failureRetry")
     if let discard {
       Button(action: discard) {
         Text("Discard").font(Pebble.TypeStyle.pillLabel)
@@ -174,6 +175,7 @@ private struct FailedSaveMessage: View {
       .foregroundStyle(palette.textSecondary)
       .accessibilityLabel("Discard \(event.failureSubject)")
       .accessibilityValue(detail)
+      .accessibilityIdentifier("failureDiscard")
     }
   }
 }

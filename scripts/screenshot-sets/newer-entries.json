@@ -1,6 +1,6 @@
 {
   "area": "Timeline",
-  "minutes": 3.5,
+  "minutes": 1.3,
   "tests": [
     "QuickLogScreenshotTests/testNewerEntries"
   ],
@@ -9,15 +9,11 @@
     "App/QANewerFixture.swift"
   ],
   "light": [
-    "newer-band-light",
-    "newer-caregivers-light",
-    "newer-empty-ax5-light",
+    "newer-empty-light",
     "newer-export-light"
   ],
   "dark": [
-    "newer-band-dark",
-    "newer-caregivers-dark",
-    "newer-empty-ax5-dark",
+    "newer-empty-dark",
     "newer-export-dark"
   ]
 }

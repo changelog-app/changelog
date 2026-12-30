@@ -35,7 +35,10 @@ final class RadialInteraction {
     var hit = RadialLayout.Hit()
 
     var choice: RadialSlot.Choice? { hit.primary.map { choices[$0] } }
-    var minutes: Int { hit.secondary.map { times[$0] } ?? choice?.minutes ?? 0 }
+    var minutes: Int {
+      let outer = hit.secondary.map { times[$0] }
+      return choice?.minutes(outer: outer) ?? outer ?? 0
+    }
     var rejection: String? {
       guard let primary = hit.primary else { return nil }
       if let reason = primaryRejections[primary] { return reason }
@@ -91,12 +94,7 @@ final class RadialInteraction {
       #if DEBUG && targetEnvironment(simulator)
         // XCTest returns after release. Preview keeps a render copy, not a live gesture.
         if previews {
-          let previewsAmounts = UserDefaults.standard.bool(forKey: "qaBottleHistoryPreview")
           qaPreview = presentation
-          if previewsAmounts, anchor.slot.offersAmounts {
-            qaPreview?.hit = RadialLayout.Hit()
-            qaPreview?.hit.primary = 1
-          }
           if UserDefaults.standard.bool(forKey: "qaRadialTimePreview"), var preview = qaPreview {
             preview.hit = RadialLayout.Hit()
             preview.hit.primary = 1

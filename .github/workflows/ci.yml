@@ -182,11 +182,11 @@ jobs:
             echo "::warning::Complexity report was unavailable"
           fi
 
-  # A PR round is one Mac (ADR 0025) unless one could run into its time limit (scripts/ci_paths.py `shares`); then
+  # A round is one Mac, main's full suite too (ADR 0025), unless one could run into its time limit (scripts/ci_paths.py `shares`); then
   # ci-ios-screens takes half. Required `ci-ios` passes only when every job with selected areas did.
   ci-ios-test:
     name: ci-ios-test
-    # PR rounds: unit tests and the touched areas (a Mac builder's: unit tests alone). Main full suite: half of every area. Never on merge groups (owner
+    # PR rounds: unit tests and the touched areas (a Mac builder's: unit tests alone). Main full suite: every area. Never on merge groups (owner
     # 2026-12-26: 115 compiles there since 12-20, 47 lost their Mac, none found a failure): the PR's round is the proof.
     # Owner 2026-12-15: no TRIGGERS path → skip.
     needs: [paths]
@@ -197,7 +197,7 @@ jobs:
     runs-on: xcode-27
     env:
       DEVELOPER_DIR: /Applications/Xcode_27.2.app/Contents/Developer
-    # A full-suite half plans about 75 min. Slow runner: run 50679067605 hit 90 with three retries.
+    # One Mac plans at most 75 min. Slow runner: run 50679067605 hit 90 with three retries.
     timeout-minutes: 120
     permissions:
       # Fast fail (coordinator 2026-12-19): read the sibling shard's state and earlier rounds' failure artifacts.
@@ -219,7 +219,7 @@ jobs:
       - name: Build and test simulator
         env:
           GH_TOKEN: ${{ github.token }}
-          AREAS: ${{ needs.paths.outputs.test_areas }}  # Empty (main, or no answer): this job's half of every area.
+          AREAS: ${{ needs.paths.outputs.test_areas }}  # Empty (no answer): this job's share of every area.
           LAYOUT: ${{ needs.paths.outputs.layout }}  # `false` skips the suites that draw every widget state.
         run: bash scripts/ci-ios.sh test
       - name: Extract synthetic screenshots
@@ -255,9 +255,9 @@ jobs:
 
   ci-ios-screens:
     name: ci-ios-screens
-    # The second half of a PR round too long for one Mac, and of the main full suite. Never on merge groups.
+    # The second half of a round too long for one Mac, on a PR or of the main full suite. Never on merge groups.
     needs: [paths]
-    if: ${{ !cancelled() && ((github.event_name == 'pull_request' && needs.paths.outputs.skip != 'true' && needs.paths.outputs.core != 'failed' && needs.paths.outputs.screens_areas != 'none') || (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.suite == 'full')) }}
+    if: ${{ !cancelled() && ((github.event_name == 'pull_request' && needs.paths.outputs.skip != 'true' && needs.paths.outputs.core != 'failed' && needs.paths.outputs.screens_areas != 'none') || (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.suite == 'full' && needs.paths.outputs.screens_areas != 'none')) }}
     concurrency:
       group: ${{ github.event_name == 'workflow_dispatch' && 'main-ci-ios-screens' || format('ci-ios-screens-{0}', github.run_id) }}
       cancel-in-progress: false
@@ -369,8 +369,8 @@ jobs:
   paths:
     # Owner 2026-12-15: factory/docs-only PRs skip ci-ios. Any doubt or failure → ci-ios runs.
     # Retro 2026-12-17: PR shards wait here (4 min, then while Copilot still works, ≤60 min) so a newer push
-    # cancels the run before it takes a Mac.
-    if: github.event_name == 'pull_request'
+    # cancels the run before it takes a Mac. Main's full suite: every area, on as many Macs as the lists need.
+    if: github.event_name == 'pull_request' || (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.suite == 'full')
     runs-on: ubuntu-24.04
     # ≤ quiet 4 + session 60 + ci-core 20 + critic/fix hold 75 min (scripts/ci_flow.py), then fail open.
     timeout-minutes: 170
@@ -401,7 +401,7 @@ jobs:
       # Owner 2026-12-18 Mac budget: then this run's ci-core; red → `core=failed`, the shards skip.
       - name: Wait for the last push, Copilot's session and ci-core
         id: debounce
-        if: steps.paths.outputs.skip != 'true'
+        if: github.event_name == 'pull_request' && steps.paths.outputs.skip != 'true'
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}

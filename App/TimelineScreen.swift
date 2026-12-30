@@ -21,6 +21,7 @@ struct TimelineScreen<Header: View>: View {
   @State private var focusRequest: UUID?
   @State private var undoFocusRequest: UUID?
   @State private var height: CGFloat?
+  @State private var space = FirstScreenSpace()
   @State private var highlight: (entryID: UUID, stamp: UUID)?
   @State private var amountSlide = TimelineAmountSlide()
   /// The days in the list. It keeps them until the app starts again or the log is erased.
@@ -32,21 +33,37 @@ struct TimelineScreen<Header: View>: View {
     return ScrollViewReader { scroll in
       List {
         Group {
-          Color.clear.frame(height: Self.topInset).id(Self.top).accessibilityHidden(true)
-          header
+          Color.clear.frame(height: FirstScreenSpace.topInset).id(Self.top)
+            .accessibilityHidden(true)
+          if typeSize.isAccessibilitySize {
+            firstRows(gap: gap)
+          } else {
+            VStack(alignment: .leading, spacing: 0) { firstRows(gap: gap) }
+              .frame(minHeight: space.rowHeight(accessibilitySize: false), alignment: .top)
+          }
           let openIDs = runningIDs
           if let summary = store.summary {
-            NewerEntriesNotice(store: store, timeline: true).padding(.bottom, gap)
             if !store.entries.isEmpty {
               let prediction = summary.nextFeedEstimate(
                 preference: preferences.estimatePreference, now: now, calendar: calendar)
               let loaded = window.loaded(from: store.entries)
               let days = TimelineDays.group(loaded.entries, now: now, calendar: calendar)
+              if !typeSize.isAccessibilitySize {
+                palette.surfaceRecessed.frame(height: FirstScreenSpace.peek)
+                  .accessibilityHidden(true)
+              }
               ForEach(days) { day in
                 let older = day.id == days.last?.id ? loaded.older : nil
                 dayHeader(
                   day, runningIDs: openIDs, estimate: prediction.estimate, scroll: scroll
                 )
+                .overlay {
+                  // Else its title shows cut in half beside the tab bar. VoiceOver keeps it.
+                  if day.id == days.first?.id, !typeSize.isAccessibilitySize {
+                    palette.background.opacity(space.atTop ? 1 : 0).allowsHitTesting(false)
+                      .accessibilityHidden(true)
+                  }
+                }
                 .padding(.top, day.id == days.first?.id ? 0 : gap)
                 .task(id: older?.id) {
                   if let older { loadedWindow?.add(older, calendar: calendar) }
@@ -72,6 +89,14 @@ struct TimelineScreen<Header: View>: View {
         $0.frame(in: .global)
       } action: {
         clearance.show($0)
+        let height = $0.height
+        updateSpace { $0.show(height: height) }
+      }
+      .onScrollGeometryChange(for: Bool.self) {
+        $0.contentOffset.y + $0.contentInsets.top <= 1
+      } action: { _, atTop in
+        clearance.scroll(atTop: atTop)
+        updateSpace { $0.scroll(atTop: atTop) }
       }
       .modifier(AmountSlideFeedback(slide: amountSlide))
       .revealNewestFailure(store, using: scroll, row: Self.top)
@@ -116,10 +141,21 @@ struct TimelineScreen<Header: View>: View {
   }
 
   private static var top: String { "top" }
-  private static var topInset: CGFloat { 8 }
 }
 
 extension TimelineScreen {
+  @ViewBuilder private func firstRows(gap: CGFloat) -> some View {
+    header
+    if store.summary != nil {
+      NewerEntriesNotice(store: store, timeline: true).padding(.bottom, gap)
+    }
+  }
+
+  private func updateSpace(_ change: (inout FirstScreenSpace) -> Void) {
+    let still = reduceMotion || space.visible == nil
+    withAnimation(still ? nil : .spring(response: 0.4, dampingFraction: 0.9)) { change(&space) }
+  }
+
   private func dayRows(
     _ day: TimelineDay, runningIDs: Set<UUID>, scroll: ScrollViewProxy
   ) -> some View {

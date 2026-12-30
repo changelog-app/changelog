@@ -50,6 +50,7 @@ struct DiaperEntrySheet: View {
             title: option.rawValue.capitalized, glyph: QuickLogGlyph.diaper(option).image,
             selected: kind == option
           ) { kind = option }
+          .accessibilityIdentifier("diaperKind.\(option.rawValue)")
         }
       }
       LogTimeStepper(store: store, field: .when, selection: $selection)
@@ -92,6 +93,7 @@ struct NursingEntrySheet: View {
             glyph: QuickLogGlyph.nursing(option).image,
             selected: side == option
           ) { side = side == option ? nil : option }
+          .accessibilityIdentifier("nursingSide.\(option.rawValue)")
         }
       }
       if past {
@@ -173,6 +175,7 @@ private struct NursingLogMode: View {
     .buttonStyle(.plain)
     .background { SheetSelection(selected: past == isPast) }
     .accessibilityAddTraits(past == isPast ? .isSelected : [])
+    .accessibilityIdentifier(isPast ? "nursingPast" : "nursingTimer")
   }
 }
 

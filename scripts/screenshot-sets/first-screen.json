@@ -1,0 +1,32 @@
+{
+  "area": "FirstScreen",
+  "minutes": 4,
+  "tests": [
+    "QuickLogScreenshotTests/testFirstScreen"
+  ],
+  "paths": [
+    "App/FirstScreenSpace.swift"
+  ],
+  "light": [
+    "first-screen-idle-light",
+    "first-screen-nursing-light",
+    "first-screen-message-light",
+    "first-screen-scrolled-light",
+    "first-screen-five-light",
+    "first-screen-notice-light",
+    "first-screen-small-light",
+    "first-screen-small-nursing-light",
+    "first-screen-ax5-light"
+  ],
+  "dark": [
+    "first-screen-idle-dark",
+    "first-screen-nursing-dark",
+    "first-screen-message-dark",
+    "first-screen-scrolled-dark",
+    "first-screen-five-dark",
+    "first-screen-notice-dark",
+    "first-screen-small-dark",
+    "first-screen-small-nursing-dark",
+    "first-screen-ax5-dark"
+  ]
+}

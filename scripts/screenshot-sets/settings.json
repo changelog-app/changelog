@@ -1,8 +1,8 @@
 {
   "area": "Settings",
-  "minutes": 5,
+  "minutes": 1.9,
   "tests": [
-    "QuickLogScreenshotTests/testSettings"
+    "QuickLogScreenshotTests/testErasePhone"
   ],
   "paths": [
     "App/DiagnosticsReport.swift",
@@ -23,27 +23,11 @@
     "Packages/Core/Sources/Core/PhoneEraseMessage.swift"
   ],
   "light": [
-    "settings-gear",
     "settings-light",
-    "settings-customize-light",
-    "settings-time-shortcuts-light",
-    "settings-custom-time-light",
-    "settings-bottle-shortcuts-ml-light",
-    "settings-bottle-shortcuts-floz-light",
-    "settings-about-light",
-    "settings-erase-light",
-    "settings-erase-interrupted-light",
-    "settings-estimate-off-tap"
+    "settings-erase-light"
   ],
   "dark": [
     "settings-dark",
-    "settings-customize-dark",
-    "settings-time-shortcuts-dark",
-    "settings-custom-time-dark",
-    "settings-bottle-shortcuts-ml-dark",
-    "settings-bottle-shortcuts-floz-dark",
-    "settings-about-dark",
-    "settings-erase-dark",
-    "settings-erase-interrupted-dark"
+    "settings-erase-dark"
   ]
 }

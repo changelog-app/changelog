@@ -1,19 +1,6 @@
 import XCTest
 
 extension XCTestCase {
-  @MainActor
-  func assertBuiltCameraPrompt(in probe: XCUIElement) {
-    guard probe.waitForExistence(timeout: 10), let value = probe.value as? String else {
-      return XCTFail("Built camera prompt probe missing")
-    }
-    let prompt = value.components(separatedBy: ";").first { $0.hasPrefix("camera=") }
-    let description = prompt.map { String($0.dropFirst("camera=".count)) }
-    let activity = "Built NSCameraUsageDescription: \(description ?? "missing")"
-    XCTContext.runActivity(named: activity) { _ in
-      XCTAssertEqual(description, "Scan your partner’s invite code to join their log.")
-    }
-  }
-
   enum Palette { case light, dark }
 
   @MainActor
@@ -57,19 +44,6 @@ extension XCTestCase {
       if XCTWaiter.wait(for: [wait], timeout: 5) == .completed { break }
     }
     field.typeText(text)
-  }
-
-  /// A tap on an enabled, settled menu button can still leave its menu shut (full run 50679067605:
-  /// `logPump`, then no menu item for 30 s; the button's hold recognizer runs first and may take
-  /// it). Tap again until the item shows, then tap the item.
-  @MainActor
-  func choose(_ item: XCUIElement, from trigger: XCUIElement) {
-    for _ in 0..<3 {
-      if item.exists { break }
-      tapWhenEnabled(trigger)
-      if item.waitForExistence(timeout: 5) { break }
-    }
-    tapWhenEnabled(item)
   }
 
   @MainActor
@@ -123,21 +97,6 @@ extension XCTestCase {
     return false
   }
 
-  /// Fails with the label actually shown and a screenshot, so a missed tap stays visible.
-  @MainActor
-  func waitForLabel(
-    _ element: XCUIElement, _ expected: String, in app: XCUIApplication, context: String = "",
-    file: StaticString = #filePath, line: UInt = #line
-  ) {
-    guard !element.wait(for: \.label, toEqual: expected, timeout: Self.busyTimeout) else { return }
-    let shot = XCTAttachment(screenshot: app.screenshot())
-    shot.name = "label-miss"
-    shot.lifetime = .keepAlways
-    add(shot)
-    XCTFail(
-      "Expected \"\(expected)\", saw \"\(element.label)\" \(context)", file: file, line: line)
-  }
-
   /// Replaces what the sheet filled in.
   @MainActor
   func enterAmount(
@@ -148,7 +107,7 @@ extension XCTestCase {
     XCTAssertTrue(field.waitForExistence(timeout: 10), "Amount field did not open")
     let old = (field.value as? String ?? "").count
     typeFocused(String(repeating: XCUIKeyboardKey.delete.rawValue, count: old) + text, into: field)
-    tapWhenEnabled(app.buttons["Done"])
+    tapWhenEnabled(app.buttons["amountDone"])
   }
 
   @MainActor
@@ -165,45 +124,6 @@ extension XCTestCase {
     let banner = app.staticTexts.matching(identifier: "savedBanner")
       .matching(NSPredicate(format: "label == %@", title)).firstMatch
     XCTAssertTrue(banner.waitForExistence(timeout: 10), title)
-  }
-
-  @MainActor
-  func assertSavedRow(_ id: String, prefix: String, in app: XCUIApplication) {
-    let row = app.descendants(matching: .any).matching(identifier: id)
-      .matching(NSPredicate(format: "label BEGINSWITH %@", prefix)).firstMatch
-    XCTAssertTrue(row.waitForExistence(timeout: 10), "Missing saved row: \(prefix)")
-  }
-
-  @MainActor
-  func seedJournal(_ app: XCUIApplication) {
-    let bottle = app.buttons["logBottle"]
-    XCTAssertTrue(bottle.waitForExistence(timeout: 10))
-    // Each save shows its rows before it confirms; controls stay disabled until then
-    // (#499 run 50665782862: a plain logDiaper tap in that window was dropped). Every seed tap waits for enabled.
-    tapWhenEnabled(bottle)
-    let formula = app.buttons["Formula"]
-    XCTAssertTrue(formula.waitForExistence(timeout: 10), "Bottle sheet did not finish loading")
-    if !formula.isSelected { formula.tap() }
-    enterAmount("120", in: app)
-    let saveBottle = app.buttons["saveBottle"]
-    XCTAssertTrue(saveBottle.wait(for: \.isEnabled, toEqual: true, timeout: 10))
-    saveBottle.tap()
-    XCTAssertTrue(saveBottle.waitForNonExistence(timeout: 10), "Bottle sheet did not dismiss")
-    assertSavedRow(
-      "lastFeed", prefix: "Last feed, Logged just now, Bottle, 120 milliliters, formula", in: app)
-
-    let stop = app.buttons["stopNursing"]
-    let start = app.buttons["logNursing"]
-    XCTAssertTrue(start.waitForExistence(timeout: 10))
-    startNursing("Left", in: app)
-    XCTAssertTrue(stop.waitForExistence(timeout: Self.busyTimeout))
-    let feed = element("runningFeed", in: app)
-    waitForLabel(feed, "Nursing, left side", in: app)
-    tapWhenEnabled(app.buttons["switchSide"])
-    waitForLabel(feed, "Nursing, right side", in: app)
-
-    logDiaper("Wet", in: app)
-    assertSavedRow("lastDiaper", prefix: "Diaper, wet", in: app)
   }
 
   @MainActor

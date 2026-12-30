@@ -942,6 +942,37 @@ class AdmissionTests(unittest.TestCase):
                 self.assertEqual((asked, self.writes), ([early], []))
             asked.clear()
 
+    def test_a_must_fix_the_mac_builder_calls_wrong_gets_the_next_review_instead_of_silence(self):
+        # #892, 2026-12-29: proven wrong in the run's log, both fix rounds used, nobody asked for another review.
+        self.p["head"]["ref"], self.p["base"]["repo"] = "mac-builder/7-900", {"full_name": self.repo}
+        app = {"user": {"id": 368122559, "type": "Bot"}}
+        green = app | {"core": lambda: True}
+        def modes(posted):
+            return [p[1]["inputs"].get("mode") for p in posted if p[0] == "dispatches"]
+        def dispute(gate, verdict, link=True):
+            gate.add(f"It says {verdict['html_url'] if link else 'nothing'}.\n\n<!-- factory-builder-stuck:v1:{self.head} -->")
+        for path in ("App/Sync/SyncClient.swift", "App/A.swift"):
+            for kind, end in (("clean", None), ("must-fix", "review_fix")):
+                with self.subTest(path, kind=kind):
+                    gate, rows, posted = self.sensitive_pr(path)
+                    gate(**green), gate.answer(self.verdict_text(self.head, "must-fix"))
+                    verdict = rows[-2]
+                    dispute(gate, verdict, link=False)  # It only gave up.
+                    gate.add(f"See {verdict['html_url']}", {"login": "kivarsha", "id": 49215128})  # A person can push.
+                    self.assertEqual((gate(**green), modes(posted)), ("review_fix", [None]))
+                    dispute(gate, verdict)
+                    self.assertEqual((gate(**app), modes(posted)), ("review_fix", [None]))  # Something is red too.
+                    self.assertEqual((gate(**green), gate(**green), modes(posted)), ("review_waiting", "review_waiting", [None] * 2))
+                    gate.answer(self.verdict_text(self.head, kind))
+                    self.assertEqual((gate(**green), modes(posted)), (end, [None] * 2))  # Once per verdict.
+        for path, end, asked in (("App/A.swift", "review_fix", [None] * 3), ("App/Sync/SyncClient.swift", "review_waiting", [None] * 3 + ["last"])):
+            gate, rows, posted = self.sensitive_pr(path)  # Nobody could judge it: never admitted for that.
+            gate(**green), gate.answer(self.verdict_text(self.head, "must-fix")), dispute(gate, rows[-2])
+            for _ in range(2):
+                self.assertEqual(gate(**green), "review_waiting")
+                gate.answer(f"x\n\n<!-- factory-review-failed:v1:{self.head} -->")
+            self.assertEqual((gate(**green), modes(posted)), (end, asked))
+
     def test_third_must_fix_gets_its_fix_round_before_the_last_review(self):
         # #699 and #718: the last review was asked a minute after the third must-fix, on the version it was about, and both
         # were held. #718's fix came minutes later.

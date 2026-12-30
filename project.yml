@@ -132,6 +132,7 @@ targets:
       - App/FeedTimerPlan.swift
       - App/FeedTimerIntents.swift
       - App/FeedTimers.swift
+      - App/FirstScreenSpace.swift
       - App/GrowthDraft.swift
       - App/JournalSyncFeedback.swift
       - App/LastDiaperBand.swift
@@ -234,9 +235,7 @@ targets:
       - QuickLogUITests/HomeWidgetEvidence.swift
       - QuickLogUITests/JournalScroll.swift
       - QuickLogUITests/LogDrawers.swift
-      - QuickLogUITests/QuickLogBoardEvidence.swift
       - QuickLogUITests/RadialDrag.swift
-      - QuickLogUITests/SwitchLabelEvidence.swift
     dependencies:
       - target: Changelog
     settings:

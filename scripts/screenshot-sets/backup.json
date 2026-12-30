@@ -1,0 +1,23 @@
+{
+  "area": "Backup",
+  "minutes": 3.7,
+  "tests": [
+    "QuickLogScreenshotTests/testBackup"
+  ],
+  "paths": [
+    "App/BackupMessages.swift",
+    "App/BackupShareSheet.swift",
+    "App/BackupView.swift",
+    "App/HuckleberryImport*.swift"
+  ],
+  "light": [
+    "backup-light-export",
+    "backup-light-restore",
+    "backup-light-huckleberry"
+  ],
+  "dark": [
+    "backup-dark-export",
+    "backup-dark-restore",
+    "backup-dark-huckleberry"
+  ]
+}

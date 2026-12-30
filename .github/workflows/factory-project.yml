@@ -57,4 +57,5 @@ jobs:
           GH_REPO: ${{ github.repository }}
           FLOW_MODE: ${{ inputs.mode || github.event_name == 'workflow_run' && 'update' || 'daily' }}
           FLOW_CAP: ${{ inputs.cap }}
+          ALLOWED_AUTHORS: ${{ vars.FACTORY_ALLOWED_AUTHORS || format('[{0}]', toJSON(vars.FACTORY_OWNER_LOGIN || 'kivarsha')) }}
         run: python3 -m scripts.factory.project_sync

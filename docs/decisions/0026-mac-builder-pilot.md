@@ -22,7 +22,7 @@ made mergeable by one agent on a free Mac. Planning, review and release stay.
   | Reviews a major dependency update and fixes what it breaks, one at a time, only while it has nothing but designs | `assign`, `dependabot_policy` |
 
   - App PR that needs a fix and gets no round → bot note `Held:` once per version, reason and way on: rounds switched off, both used, the
-    last one ended an hour ago without a new version, idea closed or rejected, failed only in the merge queue, not the builder's PR, last
+    last one ended without a new version (at once if its Mac said why, else after an hour), idea closed or rejected, failed only in the merge queue, not the builder's PR, last
     Copilot session there died (admission waits for one that ends well).
     Before, the PR stayed silent until the 4 h stall note, or went to Copilot once it was assigned there.
     Copilot assigned to a builder's PR (by hand, maybe by GitHub after a merge) changes nothing: the Mac builder makes the fixes.
@@ -260,6 +260,18 @@ made mergeable by one agent on a free Mac. Planning, review and release stay.
   Refused on Linux: review still running, Copilot at work, `factory:halt` or `factory:rejected`, `factory:parked` on the PR, idea closed, nothing to fix,
   a conflict in files the builder may not change, a conflict in docs or scripts only: no Mac for that, comment `@copilot merge main into
   this branch and resolve the conflicts`. Not solved: PR without open findings may merge while a run answers a comment on it; push is then refused.
+- Fix run gives up (decided by factory 2026-12-29, #892: `ci-core` red from a compile error only Linux reports, brief said "no error line"; the one
+  must-fix was wrong; `builder stuck` after 27 Mac minutes, reason only in the run, PR lay still):
+  - Failed check without an annotation that names a file → brief gets its first compiler errors from the job's log (`path:line:column`, each once, max 20),
+    else the last 20 lines of the step that failed (`assignment.unnoted`). One list item per line, marked as data.
+  - Linux-only error stays with the Mac: it fixes the named lines blind, next `ci-core` proves it. Not to Copilot: it only draws designs and merges
+    `main` (choice above), and nothing tells a Linux-only error apart by itself.
+  - Ended without a new version (stuck, out of time or credits) → job `say` (Linux) puts the reason on the PR as the factory's bot
+    (`factory-builder-stuck:v1:<head>`). Privacy or secret hit: comment says only `privacy check failed`.
+  - `builder stuck --wrong WHY` = review wrong in all it asks for. Comment links that review, so it is the author's reply (`review.answered`), same rule as
+    in the third round. Nothing red, no conflict → next review of the same version reads it, once per verdict, inside the usual limits (three verdicts,
+    then the last review). Nobody could judge it, twice → not admitted.
+  - Everything else → `Held:` on the controller's next pass, with a link to the reason.
 - Fix of a sensitive PR's first must-fix: second review asked right after the reopening, `ci-core` may still run, nothing may be red.
   Decided by factory (2026-12-28) because the Mac already compiled, linted and tested it, and the end of `ci-core` wakes no controller: #823's iPhone
   round waited 10 min for a request, then queued for two Macs without a verdict. Same three verdicts, clean one on the final version, green CI before the merge.
@@ -301,7 +313,7 @@ made mergeable by one agent on a free Mac. Planning, review and release stay.
 - Plan made before its blockers landed (owner 2026-12-28, from chat: plan every idea right away): lists under `Assumes` what it counts on. Agent
   checks that first, adapts to small differences. Wrong in a way that changes what people see or the approach → `builder stuck` at once.
   New plan then: close as not planned + `shelved`, reopen ([ADR 0013](0013-factory-watchdog.md)); merged design stays in `docs/design/`, next build by
-  hand. Not by itself: reason sits in the run's summary only, no job here may write to issues.
+  hand. Not by itself: a first build's reason sits in the run's summary only, no job here writes to the idea.
 - Invariants pin jobs, secrets, permissions, owner check.
 - First use: replays of #722 and #691 from their old base. Never merged.
 

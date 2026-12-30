@@ -1,6 +1,6 @@
 # UI test budget
 
-Status: Accepted (owner approved the cut list in chat, 2026-12-25)
+Status: Accepted (owner approved the cut list in chat, 2026-12-25; amended 2026-12-29: old screen tests thinned out)
 
 ## Context
 PR iPhone rounds grew from ~30 min (12-16) to ~2 h on two Macs (12-25); GitHub gives
@@ -10,9 +10,17 @@ faults (`testSyntheticWidgets` 20). Real bugs surfaced on PRs that changed that
 feature (#509, #531, #549, #557, #585, #631). Main's full suite: 14 runs, none.
 
 ## Decision
+- Owner, 2026-12-29, from chat: thin out the old screen tests. Each one names the serious failure that only it can find; what can't goes or
+  becomes a faster unit test.
+  - Serious: data lost, entry wrong or missing, control nobody can reach, crash, something private visible. A picture is no reason by
+    itself. One exception, `testWidgetBoards`: designs start from the real faces (`widget-background-addendum.md` §D).
+  - Failure stands above the test. A test walks its screen once, finds controls by accessibility identifier, shares
+    `QuickLogUITests/Screens.swift`. Table below.
+  - Three big ideas: these tests found one real bug (log with only a newer version's entries). Every other red was a test that
+    expected the old screen.
 - One Mac per PR round (owner 2026-12-28, from chat; was ≤30 min, else two). Two only when one could run into the job's 120 min
-  limit: 75 planned min, slow Macs took 1.5 times the plan. Main's full suite: two. Widget
-  boards and editor share a Mac: the boards warm its simulator.
+  limit: 75 planned min, slow Macs took 1.5 times the plan. Main's full suite follows the same rule since 2026-12-29: one, two once the
+  lists are long. Widget faces and editor share a Mac: the faces warm its simulator.
 - PR the Mac builder made (`ci_paths.built`: `mac-builder/<idea>-<run>` in this repository, opened by factory App or owner): all unit tests before the
   merge, no screen test, `EveryRound` neither (owner 2026-12-28, from chat). The two widget drawing suites keep their rule. Review compares pictures from
   the builder's own run (`review.builder_pictures`). Other PRs keep every area they touch: Copilot on Linux can't compile or run the app.
@@ -32,9 +40,8 @@ feature (#509, #531, #549, #557, #585, #631). Main's full suite: 14 runs, none.
 - A PR runs only its own areas (owner 2026-12-25, changed files only): a screen's file runs the area it belongs to, not
   every area that pictures it; a UI test edit runs that test; a helper several areas call gets one
   try, in the shortest. Main's full suite runs the rest, up to 12 h later (18 h while PRs wait for Macs).
-- File lists corrected 2026-12-28, areas ran without need (#780, #813, #797, #779): the Live Activity's shared files no longer
-  run the widget tests; Lock Screen faces are an area of their own, `LockWidgets`, which files of Quick log's widget don't run (Care times
-  files run both); `ci.yml` runs a short area that takes pictures, `ci_paths.py` none; `App/QAHooks.swift` no longer runs the Live Activity.
+- File lists: one area, `Widgets`, for widgets, Lock Screen faces and Live Activity since 2026-12-29: one short test draws them all. `ci.yml` runs
+  a short area that takes pictures, `ci_paths.py` none.
 - Same rule for the two unit test suites that draw every widget state (5 min, #768): only when what they draw
   changed (`ci_paths.LAYOUT`). Of the last 26 app PRs, 12 would skip them.
 - After a passed round, the next ones test only what changed since the last passed one ([owner 2026-12-27, from chat](https://github.com/changelog-app/changelog/pull/792#issuecomment-8145240142); details [decided by factory](https://github.com/changelog-app/changelog/pull/792#issuecomment-8145240403)):
@@ -55,7 +62,7 @@ feature (#509, #531, #549, #557, #585, #631). Main's full suite: 14 runs, none.
   95 min after its first test call: past the job's 120 min no list would be left. The repair reads every name, not only the seven with a line of their own.
 - Deleted: dark AX5, contrast and repeated AX5 tours, the AX1-AX4 switch-side labels, repeated
   sharing status and estimate states, stale 3 AM palette settings, the installed Care times walk (add, remove, units, deep links), three
-  narrow tests, 7 of 12 Care times text-fit probes, the idle state of the Large totals check. Main only: text size change over open sheets, note edit, leave and return.
+  narrow tests, 7 of 12 Care times text-fit probes, the idle state of the Large totals check. Main only: leave and return.
 - Amendment 2026-12-28 ([recorded choice A on #802](https://github.com/changelog-app/changelog/issues/802#issuecomment-8148527874)): `testBottleSheetHidesWhileInactive` → `testReturningKeepsContentAndScroll`.
   Only it catches: log, scroll position or typed amount gone after iOS changes app state.
 - `ci-ios-timer` (Lock Screen and Dynamic Island as iOS draws them, never required) starts by hand only (owner 2026-12-28, from chat):
@@ -66,9 +73,10 @@ feature (#509, #531, #549, #557, #585, #631). Main's full suite: 14 runs, none.
   only it catches.
 - An idea's pictures: a short test of their own, own launch, own list in `scripts/screenshot-sets/`, ≤4 min; needs no serious failure named.
   Decided by factory (2026-12-28). Before: new screen joined the test that opens its area, which saved Mac time while every PR round ran
-  screen tests. The builder runs its own now: in #836 `testTimeline` took 12 min twice, about 2.5 of each about the idea. Copilot's PRs still run
+  screen tests. The builder runs its own now: in #836 the old `testTimeline` took 12 min twice, about 2.5 of each about the idea. Copilot's PRs still run
   their areas: a new area with its own `paths` runs instead of the long one.
-  Price: main's full suite grows. Planned 62 of 75 min per Mac: room for 6 lists of 4 min, then merge or drop some.
+  Price: main's full suite grows. Planned 69 of 75 min on one Mac: room for one more list of 4 min, then a second Mac starts by itself, or merge or drop some.
+  Once the idea is on `main`, its test follows the rule above: names a serious failure, else goes at the next thinning.
 
 ## Numbers for "own areas only"
 68 PRs replayed (12-18 to 12-26), minutes estimated from CI times after #753:
@@ -113,8 +121,58 @@ it measures both since.
 Merge round: 59 more of old ones. By this rule: 84 and the own test again. #831, #838, #798 together: about 4.5 h of old tests, one
 real bug, a rare one. Quick looks found those that mattered.
 
+## Every old screen test, 2026-12-29
+Min: main's full suite 52624958480, the first with #798, #831, #838, #803 and #839. * It failed early there; median of three older runs.
+Tests of the ideas after #798 stay as they are: `testTimelineAmount` (#803, 3.7 min), `testGrowthButton` (#839), `testFirstScreen` (#880).
+
+| | Before | Now |
+|---|---|---|
+| Old tests | 32, 106 min | 16, 37 min |
+| With `testTimelineAmount` and `testGrowthButton` | 114 min | 43 min |
+| Mac time | 151 min on two Macs | 69 min on one |
+
+Now = round 52639709285 of this change, all green, none repeated. It ran everything but `testTimelineAmount` (65 min, 4 added).
+The one red before, `testToday`, was the test's fault: a backup restored by an earlier test had left pounds and inches, it waited for grams.
+
+| Old test | Min | Walks through | Serious failure only it finds | Now |
+|---|---|---|---|---|
+| `testTimeline` | 19.3 | Edit and delete entries, swipe, pump editor, nursing split at two sizes, all of Trends | Scroll, tap or half a swipe deletes an entry; deleted one can't come back; row can't be corrected | Cut to `testTimelineSwipe`. Split and Trends numbers: unit tests |
+| `testLockWidgetFaces` | 6.0 | 23 launches of in-app Lock Screen faces, text read back from pictures | None. Faces, fit, speech: unit tests | Deleted, gallery picture into `testWidgetBoards` |
+| `testWidgetBoards` | 4.5 | 28 launches of in-app widget faces | None | Shortened to 8 launches. Design rule, `widget-background-addendum.md` §D |
+| `testLiveActivity` | 2.0 | 10 launches of in-app cards | None. Layout, sides: unit tests | Deleted, one board into `testWidgetBoards`: Stop and Switch are buttons |
+| `testRedactedWidgetsHidePrivateSpeech` | 1.1 | Hidden widgets, what VoiceOver says | Locked phone shows or speaks private entries | Kept, plus what was logged last |
+| `testQuickLogEditor` | 7.1 | Installs small and medium widget, edits both, taps | Installed button logs nothing, twice or the wrong thing | Shortened to medium, now also with an empty log |
+| `testCaregivers` | 7.3 | Owner, invite, expiry, camera denied, wrong code, join, resume, leave | Invite or upload before its warning; history or partner's entries gone after joining; nobody can remove, end or leave | Cut to `testSharing` |
+| `testRealJournalSharing` | 3.1 | Four sync states, create, end | None: states are unit tests, rest is `testSharing` | Deleted |
+| `testPractice` | 0.6 | Practice log with a partner's entry | None: `testSharing` shows a partner's entry | Deleted |
+| `testSyncSurfaces` | 2.7 | Offline sign, unsent entry, Retry, eight pictures | Entry stays on this iPhone and nobody is told; Retry sends nothing | Cut to `testUnsentEntry` |
+| `testToday` | 4.9* | Today by pages, largest text, colors, messages | None beyond `testMainScreen` and `testFailedSave` | Deleted |
+| `testMainScreen` | 4.1 | Stop while scrolling, rings, small phone, largest text | Feed runs and nobody can stop it; log buttons, Settings or + covered; Trends empty | Shortened |
+| `testTimers` | 4.7 | Start, set side, relaunch, stop, bottle, pump, amount later | Running feed gone after a restart; feed of the past not saved | Into `testEveryKindOfEntry` |
+| `testLogSheets` | 1.1 | Each drawer opened and cancelled | None: nothing saved | Into `testEveryKindOfEntry` |
+| `testLogDrawers` | 2.3 | Drawers, messages, largest text | Drawer can't be saved, chosen time ignored | Into `testEveryKindOfEntry` |
+| `testGrowthEntry` | 4.1 | Growth drawer, units, dates, failed edit | Weight not saved. Values, units: unit tests | Into `testEveryKindOfEntry` |
+| `testRadialQuickLog` | 5.4 | Rings of all buttons at three sizes | Hold logs something else. Its time: `eachRingChoiceSavesItsOwnTime`, new | Into `testRadialHold` |
+| `testRadialBottleTapAndDrag` | 0.8 | Hold, cancel, drag a bottle | Cancelled hold logs; drag logs twice | Into `testRadialHold` |
+| `testStopNursingTapAfterRadialCancel` | 0.9 | Hold Stop, cancel, tap | Stop dead after a hold | Into `testRadialHold` |
+| `testSettings` | 4.3 | Shortcut pages, About, estimate off, two erase warnings | Entries still there after Erase this iPhone | Cut to `testErasePhone`, now looks for the entries |
+| `testAccount` | 3.2 | Sign in, deletion sheet, both at largest text; never deleted | Nobody can delete the account | Cut to `testDeleteAccount`, now deletes |
+| `testEstimates` | 5.3 | Six states of the estimate | None: time, words, reasons are unit tests | Deleted |
+| `testDayLine` | 0.8 | One hour label | None | Deleted |
+| `testFailedSave` | 2.1 | Failed save, standard and largest text | At largest text nobody sees that a save failed | Shortened to largest text, now two failures and Retry |
+| `testTimerControlsPreserveFailedDiaperUntilRetry` | 0.5 | Failed save while a feed runs, Retry | Failed entry lost, Retry out of reach | Kept, every round |
+| `testBackupExport`, `testBackupRestore`, `testBackupHuckleberry` | 3.3 | Previews, share, restore; import only opened | Success reported, entries missing | One test, `testBackup`, now imports and counts entries |
+| `testNewerEntries` | 3.0 | Notice on four screens, two logs | Log with a newer version's entries looks empty or complete; backup without them | Shortened to one log |
+| `testReturningKeepsContentAndScroll` | 1.4 | Leave app, come back | Typed amount or place gone after an unlock | Kept, plus a new text size |
+| `testSheetsStayOpenAcrossDynamicTypeBoundary` | 1.4 | Text size changes over five open sheets | Typed text lost on a text size change | Bottle into `testReturningKeepsContentAndScroll`, four sheets deleted |
+| `testTimelineNoteCanBeEditedAndRemoved` | 1.1 | Note logged, edited, removed | None: log, delete walked elsewhere; edited fields: `EntryDraftTests`, new | Deleted |
+
 ## Consequences
-Found late or by hand: an installed widget that doesn't refresh or keeps another
-journal's data (saved files are unit-tested on the Practice switch), AX5 layout outside
-the kept pictures, Increase Contrast, sheets that close on a text size change.
+Nothing tests these since 2026-12-29: smallest iPhone below Today's first screen; largest text outside the failed-save walk; sheets other than Bottle that close on a
+text size change; rings of the other buttons and sizes; camera denied; wrong or expired invite code; small Quick log widget installed;
+Dynamic Island boards; day and week taps in Trends; the estimate's sheet on screen; Shortcuts pages in Settings; "Set side" menu of a feed
+without a side; growth date in the wheel; nursing stretches in the editor. Most values and texts behind them are unit tested.
+Unit tests alone now: end or leave that fails and leaves sharing on (`SettingsSyncExitTests`), camera purpose text (`test_invite_camera.py`).
+Nor, since before: an installed widget that doesn't refresh or keeps another journal's data (saved files are unit-tested on the Practice
+switch), Increase Contrast.
 No phone check for them ([owner 2026-12-27, from chat](https://github.com/changelog-app/changelog/pull/786#issuecomment-8133288048)).

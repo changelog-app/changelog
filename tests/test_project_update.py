@@ -14,7 +14,7 @@ FIELDS["Shipped week"]["configuration"] = {"iterations": [{"id": "it2", "startDa
 
 
 def setUpModule():
-    unittest.enterModuleContext(patch.object(flow_fetch, "first", return_value=("", [])))
+    unittest.enterModuleContext(patch.object(flow_fetch, "starts", return_value={}))
 
 
 def issue(n, state="open", reason=None, labels=(), assignees=(), pr=False, idea=True, closed=None):
@@ -42,10 +42,10 @@ def ci_run(rid, branch, conclusion="failure", status="completed"):
 class Source(flow_fetch.Source):
     """Fake reads: issues, pulls, CI runs by branch, Mac builds, the last successful sync run; counts calls."""
 
-    def __init__(self, issues, pulls, runs, widen=(), builds=(), pushed=()):
+    def __init__(self, issues, pulls, runs, widen=(), builds=(), pushed=(), jobs=()):
         super().__init__(REPO, workers=1)
         self.issues, self.pulls, self.runs, self.widen, self.paths = issues, pulls, runs, widen, []
-        self.builds, self.pushed = builds, pushed
+        self.builds, self.pushed, self.jobs = builds, pushed, jobs
 
     def get(self, path):
         self.calls += 1
@@ -59,9 +59,11 @@ class Source(flow_fetch.Source):
         if "workflows/mac-builder.yml/runs" in path:
             return {"total_count": len(self.builds), "workflow_runs": self.builds}
         if "/jobs?" in path:
-            return {"jobs": []}
+            return {"jobs": list(self.jobs)}
         if "/issues?state=open&per_page" in path:
             return [i for i in self.issues.values() if i["state"] == "open"]
+        if "/pulls?state=open&per_page" in path:
+            return [self.pulls[n] | {"number": n} for n, i in self.issues.items() if "pull_request" in i and i["state"] == "open"]
         if path.endswith("/git/matching-refs/heads/mac-builder/"):
             return [{"ref": f"refs/heads/{branch}", "object": {"sha": under or "none"}} for branch, under in dict(self.pushed).items()]
         if "/commits/" in path:
@@ -188,7 +190,7 @@ class UpdateTests(unittest.TestCase):
         def stage(status, conclusion=None, prs=(), pushed=(), **idea):
             build = ci_run(900, "main", conclusion, status) | {
                 "path": flow.BUILDER, "event": "workflow_dispatch", "display_title": "Mac builder pilot, idea 10"}
-            source = Source({10: issue(10, labels=["plan:posted", "factory:parked"], **idea), 20: issue(20, pr=True)},
+            source = Source({10: issue(10, labels=["plan:posted", "factory:parked"], **idea), **{n: issue(n, pr=True) for n in prs}},
                             {20: pull(20) | {"head": {"ref": "mac-builder/10-900"}}},
                             [ci_run(1, "mac-builder/10-900", None, "in_progress")], builds=[build], pushed=pushed)
             out, _, _ = self.run_update(source, {10: "2026-12-23T14:30:00Z"}, {}, {10: prs})
@@ -214,6 +216,21 @@ class UpdateTests(unittest.TestCase):
         self.assertEqual(lines(), {11: "Waits for #10", 12: "Built, waits for #10 to merge"})
         self.assertEqual(lines(state="closed", reason="completed", closed="2026-12-23T14:20:00Z"),
                          {11: "Planned, the factory checks when it can start", 12: "Built, opens for review next"})
+
+    def test_an_open_pr_without_an_idea_says_whether_it_has_a_mac_whatever_else_changed(self):
+        def line(**mac):
+            job = {"id": 1, "name": "ci-ios-test", "labels": ["xcode-27"], "created_at": "2026-12-23T14:10:00Z", "conclusion": None} | mac
+            source = Source({10: issue(10), 20: issue(20, pr=True), 21: issue(21, pr=True)},
+                            {20: pull(20) | {"head": {"ref": "thin-tests"}}, 21: pull(21)},
+                            [ci_run(1, "thin-tests", None, "in_progress"), ci_run(2, "copilot/pr-21", None, "in_progress")], jobs=[job])
+            out, _, _ = self.run_update(source, {10: "2026-12-23T14:30:00Z"}, {21: [10]}, {10: [21]})
+            self.assertFalse([p for p in source.paths if "/pulls/" in p])  # The list has them all.
+            self.assertNotIn("Right now", dict(out["NEW21"]))  # Its idea has the card.
+            self.assertEqual(dict(out["NEW10"])["Right now"], dict(out["NEW20"])["Right now"])
+            return dict(out["NEW20"])["Right now"]
+        self.assertEqual(line(), "Tests wait for a free Mac")
+        self.assertEqual(line(runner_name="Mac", started_at="2026-12-23T14:20:00Z"), "Being tested on a Mac")
+        self.assertEqual(line(labels=["ubuntu-24.04"], runner_name="Linux"), "Being tested")
 
     def test_ci_change_updates_the_pr_its_batch_ideas_and_their_other_prs(self):
         # Batch PR 20 (open, red) closes ideas 10 and 11; idea 11 also has merged PR 21 (partial delivery).
