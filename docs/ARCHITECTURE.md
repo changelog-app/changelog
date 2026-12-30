@@ -203,9 +203,14 @@ or erase; nothing stored. Totals, estimate, Trends, widgets, sync and export rea
 `StopPlacement` picks the grid or the bottom accessory for Stop nursing. Scrolling publishes only
 that choice and whether the list is at the top, so no scroll frame or timer tick regroups entries.
 `MainScreenRouting` is the one route in: widget links, timer and Siri intents and Live Activity taps select
-Today and scroll to the top, as reselecting the tab does. Coming back from Trends, Settings or an editor keeps the position.
+Today and scroll to the top, as reselecting the tab does. Coming back from Trends, Settings or an edit drawer keeps the position.
+
+Edit drawer (#882): `EntryEditSheet` draws, `EntryEditSession` holds draft + opened entry. Sheet `onDismiss` in Today and Trends calls
+`EntryEditHost`, which closes the session: Done, swipe, tap outside, VoiceOver escape run one path, one write. Not `onDisappear`: a text size
+or appearance change rebuilds content while the drawer stays. Unchanged → no write. Wrong value → no write, "Change not saved." + reason.
+App in background: drawer stays, nothing saved. Erase drops session and unadded note (`NoteDraft`, memory only).
 Log sheets save stepper offsets relative to the save tap and wheel picks at their chosen clock time.
-Growth logs and edits in the same sheet; its Earlier date saves a fixed instant
+Growth logs and edits with the same fields; its Earlier date saves a fixed instant
 ([addendum](design/growth-entry-addendum.md)). Note keeps its date picker.
 Account and Caregivers are its first rows. About holds diagnostics.
 [#345](https://github.com/changelog-app/changelog/issues/345) supersedes

@@ -146,6 +146,46 @@ struct NursingSplitTests {
     #expect(feed.entry?.nursingSplit == nil)
   }
 
+  struct SplitEdit: Sendable {
+    var start = 0.0
+    var side: Side?
+    var picksSide = true
+  }
+
+  /// Undo observes everything but the edit it takes back: that edit's side then no longer replaces the switches.
+  @Test(arguments: [
+    SplitEdit(side: .left), SplitEdit(side: .right), SplitEdit(side: .both), SplitEdit(side: nil),
+    SplitEdit(start: -60, side: .right, picksSide: false),
+  ])
+  func undoOfAnEditRestoresTheSplitInAnyOrder(edit: SplitEdit) throws {
+    let feed = Feed(.left, switches: [(40, .right)], end: 80)
+    let original = try #require(feed.entry)
+    #expect(original.nursingSplit != nil)
+    let before = Timeline.observedIDs(for: feed.start.id, in: feed.events)
+    let changed = CareEvent(
+      date: at(100),
+      kind: .correction(
+        entryID: feed.start.id,
+        replacement: .nursing(start: at(edit.start), end: at(80), side: edit.side),
+        observed: Timeline.observedIDs(
+          for: feed.start.id, in: feed.events,
+          replacingNursingSplit: edit.picksSide && edit.side == .right)),
+      hlc: .init(wall: 100_000, counter: 0))
+    let edited = try #require(Timeline(events: feed.events + [changed]).entries.first)
+    #expect(edited != original)
+    #expect((edited.nursingSplit == nil) == edit.picksSide)
+    let undo = CareEvent(
+      date: at(105),
+      kind: .correction(entryID: feed.start.id, replacement: original.value, observed: before),
+      hlc: .init(wall: 105_000, counter: 0))
+    let events = feed.events + [changed, undo]
+    for turn in events.indices {
+      let order = Array(events[turn...] + events[..<turn])
+      #expect(Timeline(events: order).entries == [original])
+      #expect(Timeline(events: order.reversed()).entries == [original])
+    }
+  }
+
   @Test func backupAndRestoreKeepTheSplit() async throws {
     var feed = Feed(.right, switches: [(40, .left)], end: 70)
     feed.edit(.nursing(start: at(-10), end: at(90), side: .left))

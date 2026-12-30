@@ -237,6 +237,17 @@ final class QuickLogStore {
     resultID = id
   }
 
+  /// A change that isn't written: refused with its reason, or kept until a retry writes it.
+  func refuse(_ reason: String) {
+    show(.rejected(reason), id: UUID())
+    failedCount += 1
+  }
+  func keepForRetry(_ event: CareEvent) {
+    retryAnchors[event.id] = events.last?.id
+    failures.append(event)
+    failedCount += 1
+  }
+
   func clearSummary() { summary = nil }
 
   private func assign(_ snapshot: RestoredSnapshot) {

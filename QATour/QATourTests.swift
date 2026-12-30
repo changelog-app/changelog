@@ -191,10 +191,9 @@ final class QATourTests: TourCase {
     step("timeline-edit", flow: "timeline", restore: { self.closeEditor() }, {
       let before = mixed.count
       press(mixed.firstMatch)
-      XCTAssertTrue(app.navigationBars["Edit entry"].waitForExistence(timeout: 10), "Editor did not open")
-      element("entryDiaperKind").tap()
-      app.buttons["Dirty"].tap()
-      app.buttons["entrySave"].tap()
+      XCTAssertTrue(app.navigationBars["Edit diaper"].waitForExistence(timeout: 10), "Editor did not open")
+      app.buttons["diaperKind.dirty"].tap()
+      app.buttons["entryDone"].tap()
       wait(for: mixed, count: before - 1, "Mixed diaper not changed to dirty")
     })
     step("timeline-delete", flow: "timeline", restore: { self.closeEditor() }, {
@@ -202,7 +201,6 @@ final class QATourTests: TourCase {
       press(rows.firstMatch)
       XCTAssertTrue(app.buttons["entryDelete"].waitForExistence(timeout: 10), "Delete missing")
       app.buttons["entryDelete"].tap()
-      app.buttons["Remove from timeline"].tap()
       wait(for: rows, count: before - 1, "Entry not removed")
       XCTAssertTrue(app.buttons["entryUndo"].waitForExistence(timeout: 10), "Undo missing after removal")
     })
@@ -224,7 +222,12 @@ extension QATourTests {
 
   @MainActor
   func closeEditor() {
-    let titles = ["Edit entry", "Growth", "Edit measurement", "Add note", "Edit note"]
+    let done = app.buttons["entryDone"]
+    if done.exists, done.isHittable {
+      done.tap()
+      return
+    }
+    let titles = ["Growth", "Note"]
     let cancel = app.buttons["Cancel"].firstMatch
     if titles.contains(where: { app.navigationBars[$0].exists }), cancel.isHittable, cancel.isEnabled {
       cancel.tap()

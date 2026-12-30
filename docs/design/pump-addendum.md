@@ -66,7 +66,7 @@ Behavior:
 - **Undo stop:** a mistaken Stop must be reversible.
   - After Stop nursing, the saved banner gets a trailing raised capsule "Undo" (`arrow.uturn.backward`, 44 tall). With Undo present, the banner stays 8 s instead of 4.
   - Undo reopens the same session (same start ID, timer continues from the original start), closes the banner, and fires `.success` after the commit. VoiceOver announces "Nursing resumed".
-  - After the banner is gone, fix mistakes in the entry's editor.
+  - After the banner is gone, fix mistakes in the entry's [edit drawer](quick-log-addendum.md#61-edit-an-entry-882).
 - **Stale or duplicate stops are harmless:** each Stop carries its start ID and acts only while that session is open.
   For a known prior stop, keep the existing feedback and skip the success haptic.
   Running timers stay on the device that started them.
@@ -124,7 +124,7 @@ Shared: [quick-log §4.3](quick-log-addendum.md#43-sized-to-content-d13) governs
 - Available while nursing runs.
 
 **Missing amount:** no sheet of its own since the [one main screen](main-screen-addendum.md) dropped the last-pump row.
-Tap the pump's entry on Today and add the amount in the editor. It attaches to the same pump by ID.
+Tap the pump's entry on Today and add the amount in the [edit drawer](quick-log-addendum.md#61-edit-an-entry-882). It attaches to the same pump by ID.
 
 ## 8. Bottle sheet
 
@@ -151,9 +151,9 @@ Extends the existing `BottleEntrySheet`. Title "Bottle", same sheet shell as sec
 | Reason | `rowSubtitle` with `exclamationmark.circle`, 8 below the stepper, at most accessibility2 so number and reason both fit above the keyboard. Shows at once; lone "0" waits until left |
 | VoiceOver | Number is one adjustable element: label "Amount", value "120 milliliters" or "Not set", with `.accessibilityAdjustableAction` stepping by one step. Activating starts typing in field "Amount", reason as hint. Escape ends typing, drawer stays |
 
-Typed amounts must be positive and at most 500 mL or 16 fl oz, depending on the selected unit. Apply this limit in bottle and pump sheets and the entry editor. If a unit change puts the amount over the limit, show the hint and disable saving; do not clamp.
+Typed amounts must be positive and at most 500 mL or 16 fl oz, depending on the selected unit. Apply this limit when logging and editing. If a unit change puts the amount over the limit, show the hint; do not clamp. Logging is off then; an edit isn't saved.
 
-The editor accepts an unchanged legacy amount, even above the limit, so other fields remain editable. This limit applies only in the app. Siri and Shortcuts stay unchanged ([owner choice A](https://github.com/changelog-app/changelog/issues/303#issuecomment-7805921939)).
+The edit drawer accepts an unchanged legacy amount, even above the limit, so other fields remain editable. This limit applies only in the app. Siri and Shortcuts stay unchanged ([owner choice A](https://github.com/changelog-app/changelog/issues/303#issuecomment-7805921939)).
 
 ## 10. Copy
 

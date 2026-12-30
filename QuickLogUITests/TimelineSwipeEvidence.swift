@@ -15,7 +15,7 @@ extension QuickLogScreenshotTests {
     try shoot(app, scroll: app.timelineList, named: "timeline-light-1")
     let mixed = timelineRow("Diaper, mixed", in: app)
     try checkSwipes(on: mixed, in: app)
-    try checkEditor(of: mixed, in: app)
+    checkEditor(of: mixed, in: app)
   }
 
   @MainActor
@@ -53,12 +53,10 @@ extension QuickLogScreenshotTests {
 
   /// A tap opens the entry: change it, then delete it there.
   @MainActor
-  private func checkEditor(of mixed: XCUIElement, in app: XCUIApplication) throws {
+  private func checkEditor(of mixed: XCUIElement, in app: XCUIApplication) {
     mixed.tap()
-    tapWhenEnabled(app.buttons["entryDiaperKind"])
-    tapWhenEnabled(app.buttons["entryDiaperKind.dirty"])
-    try shoot(app, named: "timeline-edit-light")
-    let save = app.buttons["entrySave"]
+    tapWhenEnabled(app.buttons["diaperKind.dirty"])
+    let save = app.buttons["entryDone"]
     tapWhenEnabled(save)
     XCTAssertTrue(save.waitForNonExistence(timeout: Self.busyTimeout))
     XCTAssertTrue(mixed.waitForNonExistence(timeout: Self.busyTimeout), "The old entry stayed")
@@ -70,7 +68,6 @@ extension QuickLogScreenshotTests {
     changed.tap()
     let remove = app.buttons["entryDelete"]
     tapWhenEnabled(remove)
-    tapWhenEnabled(app.buttons["Remove from timeline"].firstMatch)
     XCTAssertTrue(remove.waitForNonExistence(timeout: Self.busyTimeout))
     XCTAssertTrue(changed.waitForNonExistence(timeout: Self.busyTimeout), "The entry stayed")
     tapWhenEnabled(app.buttons["entryUndo"])

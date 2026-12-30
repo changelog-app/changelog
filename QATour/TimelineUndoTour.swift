@@ -59,7 +59,6 @@ extension QATour {
     for _ in 0..<8 where !row.isHittable { scroll.swipeUp() }
     try press(row)
     try press(app.buttons["entryDelete"])
-    try press(app.buttons["Remove from timeline"])
     try require(app.buttons["entryUndo"])
   }
 }

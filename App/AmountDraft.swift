@@ -8,8 +8,6 @@ struct AmountDraft: Equatable {
   private var exact: Volume?
   private var typed: String?
   private let recorded: Volume?
-  /// An unchanged old amount stays valid, also above the limit.
-  var keepsRecorded = true
 
   init(unit: VolumeUnit) {
     self.unit = unit
@@ -42,7 +40,8 @@ struct AmountDraft: Equatable {
     guard !isUnreadable else { return .invalid }
     guard let volume else { return .empty }
     guard volume.value.isFinite, volume.value > 0 else { return .invalid }
-    if keepsRecorded, volume == recorded { return .valid(volume) }
+    // An unchanged amount stays as recorded: above the limit too, and in its own unit whichever one is shown.
+    if let recorded, exact == recorded { return .valid(recorded) }
     return volume.value <= Double(SheetVolume.maximum(for: unit))
       ? .valid(volume) : .tooLarge(volume)
   }

@@ -110,7 +110,7 @@ struct TimelineScreen<Header: View>: View {
       JournalFeedback(
         store: store, focusedOffer: undoFocusRequest,
         showsFailures: !typeSize.isAccessibilitySize, room: height
-      ) { sheet = .edit($0) }
+      ) { sheet = .edit($0, in: store) }
     }
     .onGeometryChange(for: CGFloat.self) {
       $0.size.height
@@ -173,7 +173,7 @@ extension TimelineScreen {
         .accessibilityAddTraits(.isHeader)
       ForEach(section.entries) { entry in
         TimelineAmountRow(
-          entry: entry, store: store, slide: amountSlide, open: { sheet = .edit(entry) },
+          entry: entry, store: store, slide: amountSlide, open: { sheet = .edit(entry, in: store) },
           row: { entryButton(entry) }
         )
         .swipeToDelete(store.canDeleteFromTimeline(entry.id)) {
@@ -227,7 +227,7 @@ extension TimelineScreen {
         estimate: estimate, selectedID: highlight?.entryID, title: title, summary: summary
       ) { mark in
         if mark.isRunning {
-          if store.phase == .ready { sheet = .edit(mark.entry) }
+          if store.phase == .ready { sheet = .edit(mark.entry, in: store) }
         } else {
           jump(to: mark.id, scroll: scroll, focus: false)
         }
@@ -273,7 +273,7 @@ extension TimelineScreen {
     let requestsFocus = focusRequest == entry.id
     return Button {
       guard !amountSlide.ownsTouch else { return }
-      sheet = .edit(entry)
+      sheet = .edit(entry, in: store)
     } label: {
       TimelineRow(
         item: entry,

@@ -103,7 +103,7 @@ class CiPathsTests(unittest.TestCase):
                 (["App/ErasePhoneButton.swift"], {"Settings"}), (["App/AccountScreen.swift"], {"Account"}),
                 (["App/BackupMessages.swift"], {"Backup"}),
                 (["App/JournalSyncFeedback.swift"], {"OfflineSync"}), (["App/EstimateBox.swift"], {"Today"}),
-                (["App/NewerEntriesNotice.swift", "App/EntryEditor.swift"], {"Timeline"}),
+                (["App/NewerEntriesNotice.swift", "App/TimelineRow.swift"], {"Timeline"}),
                 # A screen's file runs its own area, not every area that takes a picture of it (ADR 0025).
                 (["App/TimelineScreen.swift"], {"Timeline"}), (["App/CaregiversScreen.swift"], {"SharingSetup"}),
                 (["App/SettingsView.swift"], {"Settings"}),

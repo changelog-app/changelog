@@ -196,8 +196,8 @@ new members and their Remove buttons.
 ### Today (Quick log), with a feed running
 
 Today offers "Add note". Find Caregivers in Settings or via the
-[offline button](#offline-button). Show start time and record ages without row-level sync status. Records
-stay read-only except a pump missing its amount: tap it to add the amount.
+[offline button](#offline-button). Show start time and record ages without row-level sync status. Tap any
+record to edit it.
 Every log button opens its sheet; a running Nursing button stops the feed
 ([quick log §4.4](quick-log-addendum.md#44-taps-d19)).
 
@@ -250,8 +250,8 @@ Show no day-level sync summary. Mark unsent entries in their rows only.
 Tap any entry, including the running feed, to edit it.
 Swipe a finished entry left to delete it, without confirmation
 ([owner choice A on #770](https://github.com/changelog-app/changelog/issues/770); [addendum](timeline-swipe-addendum.md)).
-A running timer has no swipe. "Delete entry" in the editor confirms first and
-explains that the journal and backups keep the entry. Offer Undo for 8 seconds after the write succeeds. A new removal
+A running timer has no swipe. Delete in the [edit drawer](quick-log-addendum.md#61-edit-an-entry-882) works like the swipe, also for a
+running feed: at once, no question. Offer Undo for 8 seconds after the write succeeds. A new removal
 replaces the offer and starts a new window. Clear Undo when the phone changes
 logs or accounts, or erases its data.
 
@@ -260,9 +260,8 @@ an entry, leaves the tab, or removes another entry. Keep running and failed
 Undo visible with its status or reason; disable the button while it runs.
 Retry the same correction after a failed write. A failed removal that saves on
 retry counts as a new removal. Another save never hides a failed Undo's reason.
-An [amount slide](timeline-amount-addendum.md) gets the same Undo and window.
+An [amount slide](timeline-amount-addendum.md) and an edit in the drawer get the same Undo and window.
 Any later save ends that offer, also while held. So does a change to the entry from another phone.
-Edits in the editor offer no Undo.
 Leave enough scroll space
 for the last row above Undo, including at the largest text size.
 
@@ -275,7 +274,7 @@ Inside a plain `List`, one row per entry, 16 pt margins, 10 pt gaps:
    At night: "Since 8 PM: 3 feeds, 3 diapers, 1 in progress."
 5. **One record tray** (recessed, radius 34) holding:
    - Section headers ("AFTERNOON", "MORNING", or at night "AFTER MIDNIGHT", "SUNDAY EVENING").
-   - Rows, newest first: a 34 pt chip, title (`rowTitleTimeline`, for example "Diaper, wet" or "Nursing, right, 14min"), "by Partner" or "by you" (`rowSubtitleTimeline`), and a trailing time "1:56 PM" (`rowTrailingTime`, `textSecondary`). Rows open the editor on tap. Finished rows show Delete on a left swipe.
+   - Rows, newest first: a 34 pt chip, title (`rowTitleTimeline`, for example "Diaper, wet" or "Nursing, right, 14min"), "by Partner" or "by you" (`rowSubtitleTimeline`), and a trailing time "1:56 PM" (`rowTrailingTime`, `textSecondary`). Rows open the edit drawer on tap. Finished rows show Delete on a left swipe.
 6. **Bottom accessory** (see section 11).
 
 Section rules:
@@ -502,10 +501,10 @@ Voice: plain, short and calm. No exclamation marks. Never cute about the baby, a
 - "Next feed estimate: after the first feed"
 
 **Entries**
-- Saved edit: "Changes saved". After an amount slide it stays 8 seconds with "Undo". Saved deletion: "Entry removed from Timeline", with "Undo removal" for 8 seconds.
+- Saved edit: "Changes saved". It stays 8 seconds with "Undo", after the edit drawer and an amount slide. Saved deletion: "Entry removed from Timeline", with "Undo removal" for 8 seconds.
 - While Undo runs, show "Saving" and disable the button. On failure, keep the button and show why it failed. Retry the same correction.
 - Clear the previous Undo when a new deletion saves, the phone changes logs or accounts, or the phone erases its data.
-- Show the validation message beside the fields before saving: future time, end before start, or overlapping feeds.
+- Show the reason for a wrong value under its control: future time, end before start, overlapping feeds. Closing then saves nothing: "Change not saved." plus the reason.
 - "Sunday, 14 December. 3 feeds, 3 diapers, 1 in progress."
 - "Since 8 PM: 3 feeds, 3 diapers, 1 in progress."
 - Rows: "Diaper, wet" + "by Partner"; "Nursing, right, 14min" + "by you"; "Bottle, 90 mL" + "by Partner".

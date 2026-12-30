@@ -97,7 +97,7 @@ extension QuickLogStore {
   struct UndoOffer {
     let id: UUID
     let entry: TimelineEntry
-    /// The entry as saved with its new amount. Nil after a removal.
+    /// The entry as the change left it. Nil after a removal.
     let edited: Entry?
     let deadline: Duration
     let scope: RemovalScope
@@ -105,10 +105,17 @@ extension QuickLogStore {
     let canHold: Bool
     var pendingID: UUID?
     var failureReason: String?
+
+    var replacement: Entry { edited == nil ? entry.value : entry.value.canonicalizingGrowth }
   }
 
+  /// A change that offers Undo once it is saved.
   struct PendingRemoval {
     let entry: TimelineEntry
+    /// Nil for a removal.
+    var edited: Entry?
+    /// Everything known about the entry before the change.
+    let seen: Set<UUID>
     var sequence: UInt
   }
 
@@ -152,7 +159,7 @@ extension QuickLogStore {
         return .failed(event, reason: offer.failureReason ?? "Your entry is kept on this screen.")
       }
     }
-    return .offered(blocked: validation(for: offer.entry.id, replacement: offer.entry.value))
+    return .offered(blocked: validation(for: offer.entry.id, replacement: offer.replacement))
   }
 
   var canUndo: Bool {
@@ -243,14 +250,15 @@ extension QuickLogStore {
     guard let offer = activeUndo, offerID == nil || offerID == offer.id, phase != .working
     else { return false }
     if let pendingID = offer.pendingID { return await retry(pendingID) }
-    guard phase == .ready, validation(for: offer.entry.id, replacement: offer.entry.value) == nil
+    guard phase == .ready, validation(for: offer.entry.id, replacement: offer.replacement) == nil
     else { return false }
     let id = UUID()
     undoOffer?.pendingID = id
     removalScopes[id] = offer.scope
     undoObservations[id] = offer.observations
     return await correct(
-      offer.entry.id, replacement: offer.entry.value, expecting: offer.edited, eventID: id)
+      offer.entry.id, replacement: offer.replacement, expecting: offer.edited, eventID: id,
+      takingBack: offer.edited == nil ? nil : offer.id)
   }
 
   func updateUndoPresentation(visible: Bool, assistiveTechnology: Bool) {
@@ -294,27 +302,30 @@ extension QuickLogStore {
   }
 
   func updateUndo(for event: CareEvent) {
-    if case .correction(let id, let replacement, let observed) = event.kind {
-      let landed =
-        phase == .unavailable || entries.first { $0.id == id }?.value == replacement
-      let removal = pendingRemovals[event.id]
-      let scope = removalScopes[event.id]
-      if landed, let removal, let scope, isCurrent(scope) {
-        guard removal.sequence > lastOfferedRemoval else { return }
-        lastOfferedRemoval = removal.sequence
-        offerUndo(
-          removal.entry, edited: replacement, eventID: event.id, scope: scope,
-          observations: Set(observed))
-      } else if undoOffer?.entry.id == id || offersAmountUndo {
-        clearUndo()
-      }
-    } else if offersAmountUndo || (holdsRemovalUndo && undoOffer?.pendingID == nil) {
+    if let (change, scope) = landedChange(event) {
+      guard change.sequence > lastOfferedRemoval else { return }
+      lastOfferedRemoval = change.sequence
+      offerUndo(change, eventID: event.id, scope: scope)
+    } else if case .correction(let id, _, _) = event.kind {
+      if undoOffer?.entry.id == id || offersEditUndo { clearUndo() }
+    } else if offersEditUndo || (holdsRemovalUndo && undoOffer?.pendingID == nil) {
       clearUndo()
     }
   }
 
+  /// The change this event made, if the entry is still as it left it.
+  private func landedChange(_ event: CareEvent) -> (PendingRemoval, RemovalScope)? {
+    guard var change = pendingRemovals[event.id], let scope = removalScopes[event.id],
+      isCurrent(scope)
+    else { return nil }
+    // As saved: an old build's time loses its fraction of a millisecond.
+    if case .correction(_, let replacement, _) = event.kind { change.edited = replacement }
+    let value = entries.first { $0.id == change.entry.id }?.value
+    return phase == .unavailable || value == change.edited ? (change, scope) : nil
+  }
+
   /// Any later save replaces it: that save's own Undo would have the same name.
-  private var offersAmountUndo: Bool {
+  private var offersEditUndo: Bool {
     undoOffer?.edited != nil && undoOffer?.pendingID == nil
   }
 
@@ -345,15 +356,12 @@ extension QuickLogStore {
     }
   }
 
-  private func offerUndo(
-    _ entry: TimelineEntry, edited: Entry?, eventID: UUID, scope: RemovalScope,
-    observations: Set<UUID>
-  ) {
+  private func offerUndo(_ change: PendingRemoval, eventID: UUID, scope: RemovalScope) {
     clearUndo()
     let offer = UndoOffer(
-      id: eventID, entry: entry, edited: edited,
+      id: eventID, entry: change.entry, edited: change.edited,
       deadline: undoClock.now() + Pebble.undoAutoDismiss, scope: scope,
-      observations: observations.union([eventID]), canHold: undoTabVisible)
+      observations: change.seen.union([eventID]), canHold: undoTabVisible)
     undoOffer = offer
     undoExpiry = Task { [weak self, undoClock] in
       do { try await undoClock.sleep(offer.deadline) } catch { return }

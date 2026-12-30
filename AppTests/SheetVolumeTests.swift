@@ -24,14 +24,14 @@ struct SheetVolumeTests {
     let locale = Locale(identifier: "en_US")
     let date = Date()
     let saved = Volume(value: 99999, unit: .milliliters)
-    var draft = EntryDraft(.bottle(date: date, amount: saved, milk: nil))
+    var draft = EntryDraft(
+      TimelineEntry(id: UUID(), value: .bottle(date: date, amount: saved, milk: nil)))
     draft.milk = .formula
     #expect(draft.amount.validation.hint == nil)
     #expect(draft.replacement == .bottle(date: date, amount: saved, milk: .formula))
-    draft.kind = .pump
-    #expect(draft.amount.validation == .tooLarge(saved))
-    draft.kind = .bottle
-    #expect(draft.amount.validation == .valid(saved))
+    draft.amount.switchUnit(to: .fluidOunces)
+    #expect(draft.replacement == .bottle(date: date, amount: saved, milk: .formula))
+    draft.amount.switchUnit(to: .milliliters)
     draft.amount.setText("99998", locale: locale)
     #expect(draft.amount.validation.hint == "Enter up to 500 mL, or leave it blank.")
     draft.amount.setText("120", locale: locale)

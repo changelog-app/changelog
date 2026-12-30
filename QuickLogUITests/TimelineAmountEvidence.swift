@@ -31,9 +31,9 @@ extension QuickLogScreenshotTests {
     let bottle = amountRow(Self.bottle, in: app)
     let delete = app.buttons["Delete"]
     bottle.tap()
-    XCTAssertTrue(app.navigationBars["Edit entry"].waitForExistence(timeout: 10))
-    app.buttons["Cancel"].tap()
-    XCTAssertTrue(app.navigationBars["Edit entry"].waitForNonExistence(timeout: 10))
+    XCTAssertTrue(app.navigationBars["Edit bottle"].waitForExistence(timeout: 10))
+    app.buttons["entryDone"].tap()
+    XCTAssertTrue(app.navigationBars["Edit bottle"].waitForNonExistence(timeout: 10))
 
     slide(bottle, by: CGVector(dx: -110, dy: 0), holding: 0.05)
     XCTAssertTrue(delete.waitForExistence(timeout: 10), "A swipe without a hold must show Delete")

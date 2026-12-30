@@ -1,9 +1,12 @@
 import Core
 import SwiftUI
 
-/// The Bottle time stepper, plus one button to a calendar for a date further back.
+/// The Bottle time stepper, plus one button to a calendar for a date further back. Also each time of an entry in
+/// its edit drawer, with what is wrong with it.
 struct GrowthTimeControl: View {
   let store: QuickLogStore
+  var field = LogTimeStepper.Field.when
+  var reason: String?
   @Binding var time: GrowthTime
   @State private var choosing = false
   @State private var original = Date.distantPast
@@ -16,19 +19,23 @@ struct GrowthTimeControl: View {
       switch time {
       case .recent(let selection):
         LogTimeStepper(
-          store: store, field: .when,
+          store: store, field: field,
           selection: Binding(get: { selection }, set: { time = .recent($0) }),
           headingAction: action("Earlier date"), openedWheel: { choosing = false })
       case .fixed(let date):
         GrowthFixedTime(
-          store: store, time: $time, date: date, heading: action("Change date"),
+          store: store, field: field, reason: reason, time: $time, date: date,
+          heading: action("Change date"),
           choosing: choosing, choose: choose)
       }
+      if let reason { SheetReason(reason) }
       // Outside the switch: the first choice makes the time a fixed one, and would start the calendar over.
       if choosing { picker }
     }
     .onChange(of: emptyTaps) { choosing = false }
   }
+
+  private var pickerID: String { field == .when ? "growthDatePicker" : "\(field.id)DatePicker" }
 
   private var picker: some View {
     let now = LogSheetClock.now
@@ -43,10 +50,10 @@ struct GrowthTimeControl: View {
     )
     .datePickerStyle(.graphical)
     .labelsHidden()
-    .accessibilityIdentifier("growthDatePicker")
-    .id("growthDatePicker")
+    .accessibilityIdentifier(pickerID)
+    .id(pickerID)
     .onAppear {
-      withAnimation { sheetScroll?.scrollTo("growthDatePicker", anchor: .bottom) }
+      withAnimation { sheetScroll?.scrollTo(pickerID, anchor: .bottom) }
     }
   }
 
@@ -61,8 +68,26 @@ struct GrowthTimeControl: View {
   }
 }
 
+/// Why a value can't be saved, or what saving does, under the control it belongs to.
+struct SheetReason: View {
+  let text: String
+  @Environment(\.pebblePalette) private var palette
+
+  init(_ text: String) { self.text = text }
+
+  var body: some View {
+    Label(text, systemImage: "exclamationmark.circle")
+      .font(Pebble.TypeStyle.rowSubtitle)
+      .foregroundStyle(palette.textSecondary)
+      .fixedSize(horizontal: false, vertical: true)
+      .allowsHitTesting(false)
+  }
+}
+
 private struct GrowthFixedTime: View {
   let store: QuickLogStore
+  let field: LogTimeStepper.Field
+  let reason: String?
   @Binding var time: GrowthTime
   let date: Date
   let heading: SheetHeading.Action
@@ -79,14 +104,16 @@ private struct GrowthFixedTime: View {
       let latest = date >= LogSheetClock.shown(store)
       let stacked = typeSize.isAccessibilitySize
       VStack(alignment: .leading, spacing: 0) {
-        SheetHeading(title: "WHEN", action: heading)
+        SheetHeading(title: field.rawValue.uppercased(), action: heading)
         let layout =
           stacked ? AnyLayout(VStackLayout(spacing: 8)) : AnyLayout(HStackLayout(spacing: 6))
         layout {
           if stacked { value }
-          LogTimeStepButton(earlier: true, disabled: false) { step(earlier: true) }
+          LogTimeStepButton(field: field, earlier: true, disabled: false) { step(earlier: true) }
           if !stacked { value }
-          LogTimeStepButton(earlier: false, disabled: latest) { step(earlier: false) }
+          LogTimeStepButton(field: field, earlier: false, disabled: latest) {
+            step(earlier: false)
+          }
         }
         .padding(.horizontal, Size.padding)
         .padding(.vertical, stacked ? 14 : 8)
@@ -116,9 +143,9 @@ private struct GrowthFixedTime: View {
       .contentShape(Rectangle())
     }
     .buttonStyle(.plain)
-    .accessibilityLabel("When")
+    .accessibilityLabel(field.rawValue)
     .accessibilityValue(date.formatted(date: .long, time: .shortened))
-    .accessibilityHint(choosing ? "Hide calendar" : "Choose a date and time")
+    .accessibilityHint(reason ?? (choosing ? "Hide calendar" : "Choose a date and time"))
     .accessibilityAdjustableAction { direction in
       switch direction {
       case .increment: step(earlier: false)
@@ -126,7 +153,7 @@ private struct GrowthFixedTime: View {
       @unknown default: break
       }
     }
-    .accessibilityIdentifier("whenStepper")
+    .accessibilityIdentifier("\(field.id)Stepper")
   }
 
   private func step(earlier: Bool) {

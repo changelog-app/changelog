@@ -122,7 +122,7 @@ struct SheetChoiceLabel: View {
 struct LogDestination: View {
   let store: QuickLogStore
   let kind: LogPicker.Kind
-  @Environment(\.pebblePalette) private var palette
+  let note: NoteDraft
 
   var body: some View {
     switch kind {
@@ -131,27 +131,7 @@ struct LogDestination: View {
     case .nursing: NursingEntrySheet(store: store)
     case .pump: PumpEntrySheet(store: store)
     case .growth: GrowthEntrySheet(store: store)
-    case .note:
-      EntryEditor(creatingNoteIn: store)
-        .presentationDetents([.large])
-        .presentationBackground(palette.background)
-    }
-  }
-}
-
-/// A measurement opens the Growth drawer, everything else the editor.
-struct EntryEditDestination: View {
-  let store: QuickLogStore
-  let entry: TimelineEntry
-  @Environment(\.pebblePalette) private var palette
-
-  var body: some View {
-    if case .growth(let date, let measurement) = entry.value {
-      GrowthEntrySheet(store: store, editing: entry, date: date, measurement: measurement)
-    } else {
-      EntryEditor(store: store, entry: entry)
-        .presentationDetents([.large])
-        .presentationBackground(palette.background)
+    case .note: NoteEntrySheet(store: store, draft: note)
     }
   }
 }

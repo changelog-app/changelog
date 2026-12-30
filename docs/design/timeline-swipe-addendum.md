@@ -23,18 +23,18 @@ Full swipe commits on release with the system haptic. No swipe confirmation or n
 Swipe back, tap elsewhere or scroll to close. Opening another row closes the first.
 Mostly vertical movement only scrolls. Tap a closed row to edit.
 
-Match editor eligibility exactly. Never expose Delete on a running timer.
-Keep the editor’s “Delete entry” and its confirmation.
+Never expose Delete on a running timer; its [edit drawer](quick-log-addendum.md#61-edit-an-entry-882) has one.
+Delete in the edit drawer works the same: at once, with Undo, no question.
 
 **No retention notice:** quick deletes (swipe, long swipe, VoiceOver Delete) may skip telling caregivers that the journal and backups retain entries
-([owner choice A on #770](https://github.com/changelog-app/changelog/issues/770), amends [ADR 0002](../decisions/0002-storage.md#timeline-corrections)). The editor still tells them.
+([owner choice A on #770](https://github.com/changelog-app/changelog/issues/770), amends [ADR 0002](../decisions/0002-storage.md#timeline-corrections)). Neither does the edit drawer ([owner on #882](https://github.com/changelog-app/changelog/issues/882)).
 
 ## C. Recovery (§§10, 14–15)
 
 Reuse the existing Undo.
 After save, close the gap. Show “Entry removed from Timeline” above “Undo removal” for 8 seconds.
 Keep the last row scrollable above feedback and any timer controls. A new removal restarts the window.
-Use the editor’s correction and retry rules. Undo restores the exact entry.
+Same correction and retry rules as the edit drawer. Undo restores the exact entry.
 Both changes update day totals, widgets, the next feed estimate and the other phone’s shared log.
 
 ## D. Access (§15)

@@ -261,9 +261,7 @@ extension ShippedFlowsTests {
     try tour.reveal([row])
     try tour.press(row)
     let delete = app.buttons["entryDelete"]
-    for _ in 0..<3 where !delete.isHittable { app.swipeUp() }
     try tour.press(delete)
-    try tour.press(app.buttons["Remove from timeline"])
     try tour.require(app.timelineList)
     try tour.check(row.waitForNonExistence(timeout: 10), "Feed still present at \(start)")
   }

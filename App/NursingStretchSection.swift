@@ -9,25 +9,27 @@ struct NursingStretchSection: View {
 
   var body: some View {
     let lines = FeedText.nursingSplitLines(split)
-    Section {
+    VStack(alignment: .leading, spacing: 8) {
       VStack(alignment: .leading, spacing: 4) {
         Text("Both sides · \(lines.duration)").font(.headline)
         NursingSplitDetail(split: split)
           .font(.subheadline)
           .foregroundStyle(palette.textSecondary)
       }
+      .padding(.horizontal, 14)
+      .padding(.vertical, 12)
+      .frame(maxWidth: .infinity, alignment: .leading)
+      .pebbleRecessed(radius: Pebble.Radius.strip)
       .accessibilityElement(children: .ignore)
       .accessibilityLabel(lines.spoken)
       .accessibilityIdentifier("nursingSplitEditor")
-      .listRowBackground(palette.surfaceRecessed)
 
       ForEach(split.stretches.indices, id: \.self) { index in
         stretchRow(split.stretches[index])
           .accessibilityIdentifier("nursingStretch-\(index)")
-          .listRowBackground(Color.clear)
+          .padding(.horizontal, 14)
       }
     }
-    .listSectionSeparator(.hidden)
   }
 
   private func stretchRow(_ stretch: NursingStretch) -> some View {

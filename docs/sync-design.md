@@ -205,6 +205,9 @@ Cases: `fixtures/sync/*.json` (`events` = v2 lines; `expect` = timeline,
     ordinary edits never revive it. Undo = correction that observes the delete
     and restores exactly the value it removed. Local validator rejects any other
     edit of a deleted entry.
+  - Undo of an edit = correction with the value before it (#882). For nursing, `observed` leaves out the one edit
+    it reverses: Undo wins by HLC, and the switches the edit had seen count again, so a replaced split comes back.
+    No format change; older builds replay it the same. Undo of an old pound or inch value writes grams and centimeters.
 - #240 validation (end before start, future, overlap) applies to local edits only.
   Overlap is per kind: nursing may overlap pumping.
 - Pumps are not feeds: excluded from "last feed", the estimate and widgets.
