@@ -119,7 +119,8 @@ class MacBuilderTests(unittest.TestCase):
             for path in ("QuickLogUITests", "AppTests"):
                 (app / path).mkdir(parents=True)
             (app / "AppTests/Volumes.swift").write_text("@Suite(.serialized)\nstruct VolumeTests {\n}\n#if DEBUG\n  extension RingTests {\n// struct OldTests\n")
-            (root / "look.swift").touch()
+            own = root / "own.swift"
+            own.touch()
             (app / "QuickLogUITests/A.swift").write_text("final class A: XCTestCase {\n  func testB() throws {\n  }\n  func testQuickLogEditor() throws {\n")
             (app / "Packages/Core/Tests").mkdir(parents=True)
             (app / "Packages/Core/Tests/Sync.swift").write_text("struct SyncTests {\n}\n")
@@ -174,12 +175,113 @@ class MacBuilderTests(unittest.TestCase):
                     self.assertEqual((proven(command, name, failing="swiftlint"), "xcodebuild" in ran), ([], False))  # Before anything is built.
                     self.assertIn("lint", proven(command, name, linted="now"))
                     self.assertEqual(("swiftlint" in ran, "xcodebuild" in ran), (False, True))  # Once per state of the code.
-                self.assertEqual(proven(mac_builder.look), ["look"])
+                self.assertEqual(proven(mac_builder.look, str(own)), ["look"])
                 self.assertIn("BuilderLook.swift", ran)
                 self.assertEqual([path.name for path in (app / "QuickLogUITests").iterdir()], ["A.swift"])
                 (app / mac_builder.SCRATCH).write_text("the app's own")
-                proven(mac_builder.look)
+                proven(mac_builder.look, str(own))
                 self.assertEqual((ran, (app / mac_builder.SCRATCH).read_text()), ([], "the app's own"))
+
+    def test_a_look_stays_open_until_the_app_changes_or_something_is_built(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root, script = Path(folder) / "pilot", Path(folder) / "tools/mac_builder.py"
+            app, said = root / "app", root / "said"
+            for path in (script.parent, app / "App", app / "QuickLogUITests", Path(folder) / "bin"):
+                path.mkdir(parents=True)
+            script.write_text(Path(mac_builder.__file__).read_text().replace('Path("/opt/mac-builder")', f'Path("{script.parent}")'))
+            (app / "App/A.swift").write_text("1")
+            git = ["git", "-C", str(app), "-c", "user.name=t", "-c", "user.email=t@example.com"]
+            for command in (["init", "-q"], ["add", "-A"], ["commit", "-q", "-m", "base"]):
+                subprocess.run([*git, *command], check=True)
+            (root / "state.json").write_text(json.dumps({"started": mac_builder.time.time(), "phone": "phone", "passed": {}}))
+            # The open test: knows `Settings` only, answers as Look.swift.
+            fake = f'''#!{mac_builder.sys.executable}
+import json, os, pathlib, sys, time
+said, look = pathlib.Path("{said}"), pathlib.Path(os.environ["TEST_RUNNER_BUILDER_LOOK"])
+with open(said, "a") as log:
+    print("test" if "test-without-building" in sys.argv else "build", file=log)
+if "test-without-building" in sys.argv:
+    while look.exists() and not (look / "end").exists():
+        time.sleep(0.01)
+        if (look / "steps.json").exists():
+            steps = json.loads((look / "steps.json").read_text())
+            (look / "steps.json").unlink()
+            answer = open(look / "answer", "w", buffering=1)
+            for at, (step, *rest) in enumerate(steps, 1):
+                if step == "pause":
+                    time.sleep(float(rest[0]))
+                if step == "home":
+                    sys.exit("The test died")
+                if step == "picture":
+                    (look / f"{{rest[0]}}.png").touch()
+                    print(f"picture {{rest[0]}}", file=answer)
+                if step == "tap" and rest[0] != "Settings":
+                    print(f"missed {{at}}: no {{rest[0]}}\\nOn the screen:\\nbutton settings", file=answer)
+                    break
+                print(f"did {{at}}", file=answer)
+            print("missed" if step == "tap" and rest[0] != "Settings" else "done", file=answer)
+    with open(said, "a") as log:
+        print("ended", file=log)
+'''
+            for name, text in (("xcodebuild", fake), ("xcodegen", "#!/bin/bash\n"), ("sips", "#!/bin/bash\n"), ("xcrun", f'#!/bin/bash\necho "$2" >> "{said}"\n')):
+                (Path(folder) / "bin" / name).write_text(text)
+                (Path(folder) / "bin" / name).chmod(0o755)
+            env = os.environ | {"RUNNER_TEMP": folder, "PATH": f"{folder}/bin:{os.environ['PATH']}"}
+
+            def builder(*command, steps=None):
+                """(exit code, what the agent reads, what ran for it)"""
+                said.write_text("")
+                done = subprocess.run([mac_builder.sys.executable, "-I", script, *command], env=env, input=steps, capture_output=True, text=True, timeout=30)
+                return done.returncode, done.stdout, said.read_text().split()
+
+            def proven():
+                return json.loads((root / "state.json").read_text())["passed"].get("look")
+            code, text, ran = builder("look", "tap Settings")
+            self.assertEqual((code, ran, "Start with `launch`" in text), (1, [], True))  # Before anything is built.
+            code, text, ran = builder("look", steps="launch -qaNow 2026-12-15T15:00\ntap Settings\n")
+            self.assertEqual((code, ran, proven()), (0, ["build", "bootstatus", "uninstall", "test"], None), text)
+            # From where the last one ended: nothing built, nothing started. A missed step says what is there.
+            code, text, ran = builder("look", "tap Settings\ntap logGrowth\npicture a-light")
+            self.assertEqual((code, ran, proven()), (1, [], None))
+            self.assertRegex(text, r"\A> On the screen:\n> button settings\nerror: `tap logGrowth`: no logGrowth\n`builder look`: FAILED")
+            self.assertRegex(max((root / "save/logs").glob("*.log")).read_text(), r"(?m)^\d\.\d s: tap Settings$")  # What took how long.
+            (app / "QuickLogUITests/B.swift").write_text("a test, not the app")
+            code, text, ran = builder("look", "tap Settings", "picture a-light")
+            self.assertEqual((code, ran, f"picture: {root}/save/pictures/a-light.png" in text), (0, [], True))
+            self.assertTrue(proven())
+            # As new, without a build. Each of them.
+            self.assertEqual(builder("look", "launch\ntap Settings\nlaunch")[::2], (0, ["bootstatus", "uninstall", "install"] * 2))
+            (app / "App/A.swift").write_text("2")
+            code, text, ran = builder("look", "tap Settings")
+            self.assertEqual((code, ran), (1, []))
+            self.assertEqual(builder("look", "launch")[2], ["ended", "build", "bootstatus", "uninstall", "test"])  # Never two at a time.
+            self.assertEqual(builder("build")[2], ["ended", "build"])
+            code, text, ran = builder("look", "launch", "home")
+            self.assertEqual((code, "The test died" in text, "Start again with `launch`" in text), (1, True, True))
+            self.assertEqual(builder("look", "launch", "tap Settings")[0], 0)
+            script.write_text(script.read_text().replace("signal.alarm(LIMIT)", "signal.alarm(1)"))
+            self.assertEqual(builder("look", "pause 20")[0], 124)
+            self.assertIn("the app isn't open", builder("look", "tap Settings")[1])  # Gone with the command that hung.
+
+    def test_the_steps_of_a_look_are_checked_before_anything_is_built(self):
+        self.assertEqual(mac_builder.parsed('''
+            launch -qaNow 2026-12-15T15:00 -note "two words"
+            tap "Increase amount"
+            tap Day 3 at 0.9 .5
+            hold logPump for 0.5
+            drag timelineRow from 0.9 0.5 to -0.2 0.5
+            type 85
+            list'''), [["launch", "-qaNow", "2026-12-15T15:00", "-note", "two words"], ["tap", "Increase amount", "", ""], ["tap", "Day 3", "0.9", ".5"],
+                       ["hold", "logPump", "", "", "0.5"], ["drag", "timelineRow", "0.9", "0.5", "-0.2", "0.5", ""], ["type", "85"], ["list"]])
+        for wrong in ("", "press logBottle", "tap", "list all", "drag a from 1 to 2", "pause soon", "picture a/b", "picture a-dark", 'launch -note "open'):
+            with self.subTest(wrong), self.assertRaisesRegex(SystemExit, "> tap NAME"):
+                mac_builder.parsed(wrong)
+        # Look.swift does each of them, and the agent's example is one of them.
+        folder = Path(mac_builder.__file__).parents[1] / ".github/mac-builder"
+        done = re.findall(r'(?m)^    case ((?:"\w+"(?:, )?)+):', (folder / "Look.swift").read_text().split("private func launch")[0])
+        self.assertEqual(sorted(re.findall(r"\w+", " ".join(done))), sorted(mac_builder.STEPS))
+        example = re.search(r"(?s)builder look <<'E'\n(.*?)E\n", (folder / "prompt.md").read_text())[1]
+        self.assertEqual(mac_builder.parsed(example)[0][0], "launch")
 
     def test_only_the_code_that_passed_its_proof_counts_as_done(self):
         with tempfile.TemporaryDirectory() as folder:
@@ -332,11 +434,12 @@ class MacBuilderTests(unittest.TestCase):
                 write(App__A="2", App__QAHooks="2")
                 self.assertEqual(refused(*old, boards), [*old, boards])
                 self.assertEqual(missing(), ["look"])  # Nobody sees it, or an old pull request without a test of its own.
-                (root / "look.swift").write_text("func testLook() throws { try testTimeline() }")
+                own = root / "own.swift"
+                own.write_text("func testLook() throws { try testTimeline() }")
                 with self.assertRaisesRegex(SystemExit, "Shots/testTimeline: not a test this idea adds"):
-                    mac_builder.look()
-                (root / "look.swift").write_text("func testLook() throws { try shoot(app) }")
-                mac_builder.look()
+                    mac_builder.look(str(own))
+                own.write_text("func testLook() throws { try shoot(app) }")
+                mac_builder.look(str(own))
                 self.assertEqual(missing(), [])
                 # Adapted, renamed and moved ones stay old, also next to a new one.
                 write(QuickLogUITests__Shots=swift("testTimeline", "testMain").replace("open", "start").replace("start(Main)", "open(Today)"), QuickLogUITests__Own=swift("testTrends", "testOwn"))
@@ -525,14 +628,15 @@ class MacBuilderTests(unittest.TestCase):
                 self.assertIn(f"`builder {name}`", text)
 
             # Out of time: stopped. A look's throwaway test leaves the checkout, a file of that name from elsewhere stays.
-            (root / "look.swift").touch()
+            own = root / "own.swift"
+            own.touch()
             scratch = root / "app" / mac_builder.SCRATCH
             text = script.read_text()
             script.write_text(text.replace("signal.alarm(LIMIT)", "signal.alarm(2)"))
-            for name, stays in (("look", False), ("build", True)):
+            for name, stays in ((("look", own), False), (("build",), True)):
                 if stays:
                     scratch.write_text("the app's own")
-                late = subprocess.run([mac_builder.sys.executable, "-I", script, name], env=env | {"SLOW": "30"}, capture_output=True, timeout=20)
+                late = subprocess.run([mac_builder.sys.executable, "-I", script, *name], env=env | {"SLOW": "30"}, capture_output=True, timeout=20)
                 self.assertEqual((late.returncode, (root / "order").read_text().split()[-2:]), (124, ["BuilderLook.swift", "in"]))
                 self.assertEqual(scratch.exists(), stays)
             self.assertEqual(scratch.read_text(), "the app's own")

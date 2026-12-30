@@ -5,7 +5,7 @@ and gets its own in a later run, once that one has merged.
 .github/workflows/mac-builder.yml runs brief on Linux, then brief, watch, prepare, agent, finish on the Mac, then push and open, or
 say, on Linux, all from main's copy.
 The agent runs `builder build|look|unit|ui|lint|wait|done|stuck`: one at a time, the next one waits. One simulator stays on for
-the whole run: a restart before each command cost about 4 minutes.
+the whole run: a restart before each command cost about 4 minutes. A look stays open too, until something is built.
 """
 
 import base64
@@ -22,6 +22,8 @@ import os
 from pathlib import Path
 import re
 import runpy
+import select
+import shlex
 import shutil
 import signal
 import subprocess
@@ -44,6 +46,21 @@ DENIED = ("sudo", "curl", "wget", "gh", "ps", "xcodebuild", "npm", "npx", "pip",
 TOOLS = "bash,read_bash,stop_bash,list_bash,view,create,edit,grep,glob,skill"
 SHA = re.compile(r"[0-9a-f]{40}")
 TITLE = re.compile(r"(?!.*:(?!\d\d:)[\w+-]+:)(?:feat|fix|perf|refactor|design|docs|test|chore)(?:\([a-z0-9-]{1,30}\))?: [^\s#@<`\[\\&][^#@<`\[\\&\n]{0,79}")
+_N = r"(-?\d*\.?\d+)"
+# The steps of a look, done by Look.swift: what follows the word, how to write that, what it does.
+STEPS = {
+    "launch": ("(.*)", "[-OPTION VALUE...]", "the app as new, with an empty log. Sample data comes from options, see App/QAHooks.swift"),
+    "relaunch": ("(.*)", "[-OPTION VALUE...]", "same log, options added. Largest text: "
+                 "-UIPreferredContentSizeCategoryName UICTContentSizeCategoryAccessibilityXXXL"),
+    "tap": (rf"(.+?)(?: at {_N} {_N})?", "NAME [at X Y]", "NAME is an identifier, a label, a kind like keyboard, or a part of a label. "
+            "X Y is a place in it, in parts of its size: 0.5 0.5 is the middle"),
+    "hold": (rf"(.+?)(?: at {_N} {_N})?(?: for {_N})?", "NAME [at X Y] [for SECONDS]", ""),
+    "drag": (rf"(.+?) from {_N} {_N} to {_N} {_N}(?: after {_N})?", "NAME from X Y to X Y [after SECONDS]", "SECONDS: held before it moves"),
+    "scroll": ("(.+)", "NAME", "down until it can be tapped"), "type": ("(.+)", "TEXT", "into the field that has the keyboard"),
+    "clear": ("", "", "empties that field"), "wait": ("(.+)", "NAME", "until it is there"), "gone": ("(.+)", "NAME", "until it isn't"),
+    "pause": (_N, "SECONDS", ""), "show": ("(.+)", "NAME", "its value and place, or that there is none"),
+    "list": ("", "", "all that is on the screen"), "picture": ("((?!.*dark)[A-Za-z0-9-]+)", "NAME-light", "takes light and dark"),
+    "home": ("", "", "to the Home Screen"), "back": ("", "", "to the app")}
 # Every way GitHub writes an issue or pull request.
 LINK = re.compile(r"(?i)#\d|GH-\d|github\.com|/(?:issues|pull|discussions)/")
 # Letters, digits, common signs. Not one that can't be seen: it could split a word for the scans.
@@ -54,6 +71,7 @@ ROOT = Path(os.environ.get("RUNNER_TEMP", "/nonexistent")) / "pilot"
 APP, SAVE, OUT, STATE = ROOT / "app", ROOT / "save", ROOT / "out", ROOT / "state.json"
 DERIVED = ROOT.parent / "derived"
 TOOLS_AT = Path("/opt/mac-builder")
+LOOK, BUNDLE = ROOT / "look", "com.kivarsha.changelog"  # What the open look and `ask` tell each other.
 SCRATCH = "QuickLogUITests/BuilderLook.swift"
 BOARDS = "WidgetScreenshotTests/testWidgetBoards"  # The widget's pictures.
 TESTS = ("QuickLogUITests/", "QATour/")
@@ -564,7 +582,7 @@ def prepare():
     (ROOT / "builder").write_text(f'#!/bin/bash\nexec python3 -I "{TOOLS_AT}/mac_builder.py" "$@"\n')
     # Root's: later steps run this script with the key, so the agent must not edit it.
     sh("sudo", "mkdir", "-p", TOOLS_AT)
-    sh("sudo", "install", "-m", "755", main / "scripts/mac_builder.py", ROOT / "builder", TOOLS_AT)
+    sh("sudo", "install", "-m", "755", main / "scripts/mac_builder.py", main / ".github/mac-builder/Look.swift", ROOT / "builder", TOOLS_AT)
     # Main may hold the shipped answer of a replay.
     for path in main.iterdir():
         shutil.rmtree(path) if path.is_dir() and not path.is_symlink() else path.unlink()
@@ -580,7 +598,7 @@ def prepare():
     else:
         notes.write_text("# Notes\n")
     sh("npm", "install", "--global", "--silent", f"@github/copilot@{CLI}")
-    sh("xcodegen", "generate", "--quiet", cwd=APP)
+    project()
     xcodebuild("-quiet", "-resolvePackageDependencies")
     block_github()
     start("first")
@@ -721,20 +739,32 @@ def passed(mark, *names):
     update(passed=load().get("passed", {}) | dict.fromkeys(names, mark))
 
 
-def xcodebuild(*args):
+def project():
+    """The app's own, and the open look as one more test target with a scheme of its own: `Changelog` doesn't build it."""
+    base = {"PRODUCT_BUNDLE_IDENTIFIER": f"{BUNDLE}.builderlook", "GENERATE_INFOPLIST_FILE": "YES", "TEST_TARGET_NAME": "Changelog", "SWIFT_VERSION": "6.0"}
+    (ROOT / "look.json").write_text(json.dumps({
+        "include": [{"path": str(APP / "project.yml"), "relativePaths": False}],
+        "targets": {"BuilderLook": {"type": "bundle.ui-testing", "platform": "iOS", "sources": [str(TOOLS_AT / "Look.swift")],
+                                    "dependencies": [{"target": "Changelog"}], "settings": {"base": base}}},
+        "schemes": {"BuilderLook": {"build": {"targets": {"BuilderLook": ["test"]}}, "test": {"targets": ["BuilderLook"]}}}}))
+    sh("xcodegen", "generate", "--quiet", "--spec", ROOT / "look.json", "--project", APP, "--project-root", APP, cwd=APP)
+
+
+def xcodebuild(*args, scheme="Changelog", run=None):
     signing = ("CODE_SIGNING_ALLOWED=YES", "CODE_SIGN_IDENTITY=-", "CODE_SIGN_STYLE=Manual", "DEVELOPMENT_TEAM=")
     tests = {"NSUnbufferedIO": "YES", "TEST_RUNNER_FRESH_QUICK_LOG_SIMULATOR": "1", "TEST_RUNNER_WIDGET_FACES": "1",
-             "TEST_RUNNER_QA_TOUR_DIR": str(ROOT / "tour")}
-    sh("xcodebuild", "-project", "Changelog.xcodeproj", "-scheme", "Changelog", "-onlyUsePackageVersionsFromResolvedFile",
-       "-destination", f"platform=iOS Simulator,id={load()['phone']}", "-derivedDataPath", DERIVED, *signing, *args, cwd=APP,
-       env=os.environ | tests)
+             "TEST_RUNNER_QA_TOUR_DIR": str(ROOT / "tour"), "TEST_RUNNER_BUILDER_LOOK": str(LOOK)}
+    return (run or sh)("xcodebuild", "-project", "Changelog.xcodeproj", "-scheme", scheme, "-onlyUsePackageVersionsFromResolvedFile",
+                       "-destination", f"platform=iOS Simulator,id={load()['phone']}", "-derivedDataPath", DERIVED, *signing, *args, cwd=APP,
+                       env=os.environ | tests)
 
 
-def build(*only):
+def build(*only, scheme="Changelog"):
+    close()
     mark = tree("build")
-    sh("xcodegen", "generate", "--quiet", cwd=APP)
+    project()
     try:
-        xcodebuild("-quiet", *only, "build-for-testing")
+        xcodebuild("-quiet", *only, "build-for-testing", scheme=scheme)
     finally:
         core_warnings()
     if not only:
@@ -764,8 +794,7 @@ def test(*names, whole=False):
     build(*([] if whole else only))
     for path in (result, shots, ROOT / "tour"):
         shutil.rmtree(path, ignore_errors=True)
-    sh("xcrun", "simctl", "bootstatus", load()["phone"], "-b", quiet=True)
-    sh("xcrun", "simctl", "uninstall", load()["phone"], "com.kivarsha.changelog")
+    clean()
     if any(name.endswith("/testQuickLogEditor") for name in names):  # As scripts/ci-ios.sh: else the Home Screen never turns dark (#857).
         sh("xcrun", "simctl", "ui", load()["phone"], "appearance", "dark")
         time.sleep(5)
@@ -780,24 +809,149 @@ def test(*names, whole=False):
         raise SystemExit("error: not every named test ran")
 
 
+def clean():
+    sh("xcrun", "simctl", "bootstatus", load()["phone"], "-b", quiet=True)
+    sh("xcrun", "simctl", "uninstall", load()["phone"], BUNDLE)
+
+
 def pictures(result, shots):
     sh("xcrun", "xcresulttool", "export", "attachments", "--path", result, "--output-path", shots, check=False, quiet=True)
-    (SAVE / "pictures").mkdir(parents=True, exist_ok=True)
     found = [(shots / s["exportedFileName"], s["suggestedHumanReadableName"]) for own in load(shots / "manifest.json") for s in own["attachments"]]
     for file, name in found + [(file, file.name) for file in (ROOT / "tour").glob("*")]:  # QATour writes its own files.
         if file.suffix == ".png":
-            out = SAVE / "pictures" / (re.match("[A-Za-z0-9-]+", name)[0] + ".png")
-            sh("sips", "-Z", "1100", file, "--out", out, quiet=True)
-            print(f"picture: {out}")
+            keep(file, name)
 
 
-def look():
-    """The agent's throwaway test. In the checkout only while it runs: no part of the change, and lint never sees it."""
+def keep(file, name):
+    out = SAVE / "pictures" / (re.match("[A-Za-z0-9-]+", name)[0] + ".png")
+    out.parent.mkdir(parents=True, exist_ok=True)
+    sh("sips", "-Z", "1100", file, "--out", out, quiet=True)
+    print(f"picture: {out}")
+
+
+def parsed(text):
+    """[[step, what follows it...]...], all checked first: a slip costs no build and no way through the app."""
+    steps = []
+    for line in filter(None, map(str.strip, text.splitlines())):
+        word, _, rest = line.partition(" ")
+        found = word in STEPS and re.fullmatch(STEPS[word][0], rest.strip())
+        try:
+            own = shlex.split(rest) if word.endswith("launch") else [re.sub(r'\A"(.*)"\Z', r"\1", part or "") for part in found.groups()]
+        except (AttributeError, ValueError):  # No such step or not like that, a quote that never closes.
+            raise SystemExit(f"{explained()}\nerror: can't read the step `{line}`")
+        steps.append([word, *own])
+    if not steps:
+        raise SystemExit(f"{explained()}\nerror: name at least one step")
+    return steps
+
+
+def explained():
+    return "\n".join(["> Steps, one per line:", *(f"> {word} {how}".rstrip() + f": {what}" * bool(what) for word, (_, how, what) in STEPS.items()),
+                      "> For what they can't do: `builder look FILE.swift`, a throwaway `testLook()` in an extension of QuickLogScreenshotTests. It builds every time."])
+
+
+def opened():
+    """{group, app} of the look that is open. It ends by itself after half an hour without steps."""
+    look = load(LOOK / "open.json")
+    try:
+        with contextlib.suppress(ChildProcessError):
+            os.waitpid(look["group"], os.WNOHANG)
+        os.killpg(look["group"], 0)
+        return look
+    except (KeyError, ProcessLookupError, PermissionError):  # macOS says the last for one that has just ended.
+        return {}
+
+
+def close():
+    """Before anything is built: this Mac has no memory for both."""
+    if look := opened():
+        (LOOK / "end").touch()
+        until = time.time() + 30
+        while opened() and time.time() < until:
+            time.sleep(0.2)
+        with contextlib.suppress(ProcessLookupError, PermissionError):
+            os.killpg(look["group"], signal.SIGKILL)
+
+
+def ask(steps, took):
+    """The open look does these steps, in the app as the last ones left it."""
+    answer, seen = LOOK / "answer", 0
+    answer.unlink(missing_ok=True)
+    (LOOK / "new").write_text(json.dumps(steps))
+    (LOOK / "new").rename(LOOK / "steps.json")
+    missed = ""
+
+    def step(number):
+        return " ".join(filter(None, steps[int(number) - 1]))
+    while True:
+        over = not opened()  # First: what it said last still counts.
+        lines = (answer.read_text() if answer.exists() else "").split("\n")[:-1]
+        for line in lines[seen:]:
+            if line.startswith("picture "):
+                keep(LOOK / f"{line[8:]}.png", line[8:])
+            elif found := re.fullmatch(r"missed (\d+): (.*)", line):
+                missed = f"error: `{step(found[1])}`: {found[2]}"
+            elif found := re.fullmatch(r"did (\d+)", line):
+                took(step(found[1]))
+            elif line not in ("done", "missed"):
+                print(f"> {line}")
+        seen = len(lines)
+        if lines[-1:] in (["done"], ["missed"]):
+            if missed:
+                raise SystemExit(missed)
+            return
+        if over:
+            print("\n".join(f"> {line[:200]}" for line in (LOOK / "log").read_text(errors="replace").splitlines()[-9:]))
+            raise SystemExit("error: the open look has ended. Start again with `launch`")
+        time.sleep(0.1)
+
+
+def look(*steps):
+    """Steps through the app as it is now. One test stays open for them (Look.swift), so a missed one costs seconds, and only a change
+    of the app a build. A Swift file for what steps can't do."""
+    if len(steps) == 1 and steps[0].endswith(".swift"):
+        return throwaway(Path(steps[0]))
+    if steps == ("help",):
+        return print(explained())
+    steps = parsed("\n".join(steps))
+    mark, app = tree("look"), tree("ui", *TESTS)
+    fresh, began = opened().get("app") != app, time.time()
+
+    def took(what):  # For the log only: `wait` leaves it out.
+        print(f"{time.time() - began:.1f} s: {what}")
+    if fresh:
+        if steps[0][0] != "launch":
+            raise SystemExit("error: the app isn't open, or its code has changed. Start with `launch`")
+        build("-only-testing:BuilderLook", scheme="BuilderLook")
+        took("built")
+        clean()
+        shutil.rmtree(LOOK, ignore_errors=True)
+        LOOK.mkdir()
+        with open(LOOK / "log", "w") as log:  # Not in the job's group: it outlives this command.
+            group = xcodebuild("-only-testing:BuilderLook", "-resultBundlePath", LOOK / "look.xcresult", "test-without-building", scheme="BuilderLook",
+                               run=lambda *command, **options: subprocess.Popen([*map(str, command)], stdin=subprocess.DEVNULL, stdout=log, stderr=log,
+                                                                                start_new_session=True, **options)).pid
+        (LOOK / "open.json").write_text(json.dumps({"group": group, "app": app}))
+    shot = any(step[0] == "picture" for step in steps)
+    while steps:
+        end = next((at for at, step in enumerate(steps) if at and step[0] == "launch"), len(steps))
+        if steps[0][0] == "launch" and not fresh:  # As new as after a build.
+            clean()
+            sh("xcrun", "simctl", "install", load()["phone"], DERIVED / "Build/Products/Debug-iphonesimulator/Changelog.app")
+            took("installed")
+        ask(steps[:end], took)
+        steps, fresh = steps[end:], False
+    if shot:
+        passed(mark, "look")
+
+
+def throwaway(file):
+    """The agent's own test. In the checkout only while it runs: no part of the change, and lint never sees it."""
     if (APP / SCRATCH).exists():
         raise SystemExit(f"error: {SCRATCH} is there already. This command needs that name: move the file first")
-    may_run([], (ROOT / "look.swift").read_text())
+    may_run([], file.read_text())
     mark = tree("look")
-    shutil.copy(ROOT / "look.swift", APP / SCRATCH)
+    shutil.copy(file, APP / SCRATCH)
     try:
         test("QuickLogUITests/QuickLogScreenshotTests/testLook")
     finally:
@@ -1032,7 +1186,7 @@ def wait(log=None):
     code = int(log.with_suffix(".exit").read_text()) if log.with_suffix(".exit").exists() else 137
     # `-quiet` builds that pass print the excluded line up to a hundred times.
     wrong = [line for line in lines if re.search(r"error:(?! the following command failed with exit code 0)|✘", line)]
-    print("\n".join([line for line in lines if line.startswith("picture:")] + (wrong[-60:] or lines[-30:] * bool(code))))
+    print("\n".join([line for line in lines if line.startswith(("picture:", "> "))] + (wrong[-60:] or lines[-30:] * bool(code))))
     left = round((load()["started"] + RUN - time.time()) / 60)
     print(f"`builder {log.stem.split('-')[1]}`: {'passed' if code == 0 else f'FAILED ({code})'}. {left} min left. Full log: {log}")
     raise SystemExit(code)
@@ -1064,8 +1218,11 @@ def job(log, name, *args):
         print(f"error: stopped after {LIMIT // 60} minutes")
         sys.stdout.flush()
         result.write_text("124")
-        if name == "look":  # Only its own copy: with another file of that name it never got here.
+        if "".join(args).endswith(".swift"):  # Only its own copy: with another file of that name it never got here.
             (APP / SCRATCH).unlink(missing_ok=True)
+        elif name == "look":
+            with contextlib.suppress(KeyError, ProcessLookupError):
+                os.killpg(opened()["group"], signal.SIGKILL)  # It may hang in one of the steps.
         os.killpg(0, signal.SIGKILL)
     signal.signal(signal.SIGALRM, late)
     signal.alarm(LIMIT)
@@ -1251,6 +1408,8 @@ NOW = {"brief": brief, "watch": watch, "prepare": prepare, "agent": agent, "fini
 
 if __name__ == "__main__":
     command, *rest = sys.argv[1:] or [""]
+    if command == "look" and not rest and select.select([sys.stdin], [], [], 2)[0]:
+        rest = [sys.stdin.read()]
     if command in WORK:
         wait(start(command, *rest))
     elif command in NOW:
