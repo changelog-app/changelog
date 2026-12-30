@@ -607,7 +607,8 @@ class RepairTests(unittest.TestCase):
         self.assertEqual(started(waits=files, before=list(said)), ["told"])
         no = '[[71, "refused", "the last check refused it"]]'  # By `assign`: said once, and a lost build of another idea still starts.
         self.assertEqual(started(run(), refused=no), [70, "told"])
-        self.assertEqual(said[-1]["body"], "No Mac starts on this by itself: the last check refused it.\n\n<!-- factory-repair-waits:v1:refused -->")
+        self.assertEqual(said[-1]["body"], "This idea waits: the last check refused it. The mistake is in the factory. This starts by "
+                         "itself once that is repaired.\n\n<!-- factory-repair-waits:v1:refused -->")
         self.assertEqual(started(refused=no, before=list(said)), [])
         self.assertEqual(jobs["builder-restart"]["steps"][0]["env"]["REFUSED"], "${{ needs.assign.outputs.refused }}")
         self.assertEqual(jobs["builder-restart"]["steps"][0]["env"]["WAITS"], "${{ needs.assignment-plan.outputs.waits }}")

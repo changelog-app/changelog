@@ -168,12 +168,14 @@ class DecisionTests(unittest.TestCase):
         self.assertIn("\n\n> Always show a number.\n\n<!-- factory-answer:v1:10:20:source:54:custom -->", self.writes[0][2])
 
     def test_a_too_long_answer_counts_as_the_letter_it_clearly_starts_with(self):
-        rest = "Under the 1st percentile it shows a number. A test compares both. " * 20
+        rest = "Under the 1st percentile it shows a number. Tests compare both. " * 20
         said = "Owner, 2026-12-29 (from chat):"
         for text, letter in ((f"B. {rest}", "B"), (f"**B.** {rest}", "B"), (f"**A**: {rest}", "A"), (f"**A:** {rest}", "A"),
                              (f"B\r\n\r\n{rest}", "B"), (f"{said} B. {rest}", "B"), (f"{said}\n\n**B.** {rest}", "B"),
                              (f"A longer line. {rest}", None), (f"B is wrong. {rest}", None), (f"I take B. {rest}", None),
-                             (f"A. and B. are both wrong. {rest}", None), (f"A. Too slow.\nB. Too big.\n{rest}", None), (rest, None)):
+                             (f"A. and B. are both wrong. {rest}", None), (f"A. Too slow.\nB. Too big.\n{rest}", None), (rest, None),
+                             (f"B. No wait, take A instead. {rest}", None), (f"B. Or A, if cheaper. {rest}", None), (f"B. Should it be A? {rest}", None),
+                             (f"B. No. A is better. {rest}", None), (f"B. {rest} A test compares both.", None)):  # An article, but who can tell.
             with self.subTest(text[:50]):
                 self.assertEqual(d.led(text), letter)
         self.card()

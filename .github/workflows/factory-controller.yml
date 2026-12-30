@@ -195,8 +195,7 @@ jobs:
           def refuse(why):
               """The selector took this idea and will take it again: no later wake gets past this."""
               with open(os.environ["GITHUB_OUTPUT"], "a") as out:
-                  print("refused=" + json.dumps([[n, "refused", f"the last check before the start refused it ({why}). "
-                                                  "The mistake is in the factory, not in this idea"]]), file=out)
+                  print("refused=" + json.dumps([[n, "refused", f"the last check before the start refused it ({why})"]]), file=out)
               raise ValueError(why)
           inventory, pulls = (f"{r}?state=open&per_page=100" for r in ("issues", "pulls"))
           prefix = f"issues/{n}"
@@ -1332,6 +1331,7 @@ jobs:
               """A repair of a red `main` no Mac may start on (`assignment.failing`), or an idea `assign` refused: once per reason, for
               a person. Or a build on top of a pull request in conflict (`assignment.start_on`): that one starts later by itself."""
               said_so = (f"This idea waits: {why}. It starts by itself once that one has merged." if key.startswith("under")
+                         else f"This idea waits: {why}. The mistake is in the factory. This starts by itself once that is repaired." if key == "refused"
                          else f"No Mac starts on this by itself: {why}.")
               if (mark := f"<!-- factory-repair-waits:v1:{key} -->") not in said(idea):
                   api(f"issues/{int(idea)}/comments", body={"body": f"{said_so}\n\n{mark}"})

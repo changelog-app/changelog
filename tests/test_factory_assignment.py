@@ -864,8 +864,8 @@ class AssignmentTests(unittest.TestCase):
                 with self.subTest(bad=bad), self.assertRaises(ValueError):
                     verify(sensitive | bad)
                 # The next wake would end the same, so `builder-restart` says it on the idea (#884).
-                self.assertEqual(json.loads("".join(said).removeprefix("refused=")), [[1, "refused", "the last check before the start refused it "
-                                 "(misbound decision authority). The mistake is in the factory, not in this idea"]])
+                self.assertEqual(json.loads("".join(said).removeprefix("refused=")),
+                                 [[1, "refused", "the last check before the start refused it (misbound decision authority)"]])
             # #228: a written answer binds the same way; its receipt is never valid as a letter. #884: nor did one given on the idea start.
             for kind in ("inbox", "source"):
                 entries[-1] = comment(16, 6, CUSTOM.replace(":inbox:", f":{kind}:"))

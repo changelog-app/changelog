@@ -558,8 +558,8 @@ being built, why it needs him, what each option changes for people), options wit
 recommendation. Owner replies on the idea after the card (letter, `ok`/👍 recommendation, `no`/👎 hold, `?` pause, or
 own words ≤1000 chars); reply wakes controller. Card emoji still count on next wake. Controller records one final
 `Recorded your choice: X` (or quoted `Recorded your answer`) receipt beside the card, collapses the card and flips
-`needs:decision` → `decision:made`. Hold, question, bad letter or too-long reply → one note on the idea. Too long but starts with one clear
-letter (`**B.** …`) → that letter; else own words count again only after that note. `Decided by factory…` and `Summary for the build…` from
+`needs:decision` → `decision:made`. Hold, question, bad letter or too-long reply → one note on the idea. Too long but starts with a clear
+letter (`**B.** …`) and has no other capital A to E on its own → that letter; else own words count again only after that note. `Decided by factory…` and `Summary for the build…` from
 his account = factory notes, never an answer (#884).
 `assignment-plan` runs after `decisions`: receipt and assignment share a run. Owner cards elsewhere sit on their
 item too: a privacy hit pings on its revert PR or issue, a Firebase major on its Dependabot PR; a design round only for a new visual

@@ -26,7 +26,6 @@ CUSTOM_MAX = 1000
 NOTES = ("Decided by factory", "Summary for the build")
 # The letter a longer answer starts with: `B. ...`, `**B.** ...`, also after "Owner, 2026-12-29 (from chat):". `A longer ...` is a word.
 LED = re.compile(r"(?:Owner, \d{4}-\d\d-\d\d \(from chat\):\s*)?(?:\*\*)?([A-E])(?:(?:[.:)]|[.:)]?\*\*[.:)]?)(?=\s)|\r?\n)")
-LETTERS = re.compile(r"\b(?:[B-E]\b|A(?=[.:)*\r\n]|$))")
 ANSWER = re.compile(r"([a-e]|ok|yes|no|\?|👍[\U0001F3FB-\U0001F3FF]?|👎[\U0001F3FB-\U0001F3FF]?)[.!]?", re.I)
 # `inbox` receipts come from the retired #79 hub, `source` ones from replies on the idea itself.
 RECEIPT = re.compile(r"Recorded your choice: ([ABC]) \((\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ)\)\.\n\n"
@@ -144,10 +143,11 @@ def custom_text(body):
 
 
 def led(body):
-    """The letter an answer too long to record starts with, if it names no other. His comment stays, and the builder reads it."""
+    """The letter an answer too long to record starts with. Another capital letter on its own, also the "A" of "A test", may be another
+    option: then he is asked again. His comment stays, and the builder reads it."""
     text = (body or "").strip()
     match = LED.match(text)
-    return match[1] if match and set(LETTERS.findall(text)) == {match[1]} else None
+    return match[1] if match and set(re.findall(r"\b[A-E]\b", text)) == {match[1]} else None
 
 
 def note_mark(comment_id, kind):

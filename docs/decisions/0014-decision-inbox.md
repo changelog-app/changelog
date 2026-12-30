@@ -81,6 +81,7 @@ and privacy-revert cards, design-judge asks and the token renewal issue. Owner 2
 revert and Firebase-major cards move to their PR; Agent QA redesigns become ideas (#147 retired the same day; Agent QA itself 2026-12-29).
 
 Decided by factory 2026-12-30 (#884: his answer was over 1000 chars, refused; a factory note 19 s later became the receipt): replies that start with
-`Decided by factory` or `Summary for the build` answer nothing. Too-long reply that starts with one clear letter → that letter (his comment stays,
-builder and critic read it). Else the question stays open, and own words count again only after the note that says so. `assign` takes own words
+`Decided by factory` or `Summary for the build` answer nothing. Too-long reply that starts with a clear letter → that letter (his comment stays,
+builder and critic read it), unless another capital A to E stands on its own: could be a second option, so also an article ("A test …", as in #884's
+answer) asks again. One more letter from him costs less than a wrong build. Else the question stays open, and own words count again only after the note that says so. `assign` takes own words
 given on the idea (`source`), not only from the hub (`inbox`).
