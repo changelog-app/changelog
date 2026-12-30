@@ -1,6 +1,6 @@
 {
   "area": "OfflineSync",
-  "minutes": 1.3,
+  "minutes": 1.7,
   "tests": [
     "QuickLogScreenshotTests/testUnsentEntry"
   ],

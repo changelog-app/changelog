@@ -1,6 +1,6 @@
 {
   "area": "FailedSave",
-  "minutes": 1.2,
+  "minutes": 2.2,
   "tests": [
     "QuickLogScreenshotTests/testFailedSave"
   ],

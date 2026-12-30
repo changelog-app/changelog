@@ -26,6 +26,7 @@ struct MainScreenTests {
     let clearance = ListClearance()
     let owner = UUID()
     clearance.show(CGRect(x: 0, y: 116, width: 402, height: 674))
+    clearance.scroll(atTop: false)
     func scrolled(to top: CGFloat) -> StopPlacement {
       clearance.place(slot: CGRect(x: 24, y: top, width: 175, height: 60), owner: owner)
       return placement(clear: clearance.stopSlotClear)
@@ -47,12 +48,74 @@ struct MainScreenTests {
     #expect(!clearance.stopSlotClear)
   }
 
+  /// At the top the free space moves the slot out from under a message or the accessory: Stop waits for it.
+  @Test func stopStaysAtTheTopWhileTheSpaceSettles() async throws {
+    let clearance = ListClearance()
+    let owner = UUID()
+    let full = CGRect(x: 0, y: 116, width: 402, height: 675)
+    let withMessage = CGRect(x: 0, y: 116, width: 402, height: 611)
+    func place(_ top: CGFloat) {
+      clearance.place(slot: CGRect(x: 24, y: top, width: 175, height: 60), owner: owner)
+    }
+    #expect(clearance.stopSlotClear, "Launch while nursing shows no accessory first")
+    clearance.show(full)
+    place(699)
+    clearance.show(withMessage)
+    #expect(clearance.stopSlotClear)
+    place(635)
+    #expect(clearance.stopSlotClear)
+
+    clearance.show(full)
+    clearance.scroll(atTop: false)
+    place(68)
+    #expect(!clearance.stopSlotClear)
+    clearance.show(CGRect(x: 0, y: 116, width: 402, height: 619))
+    place(699)
+    #expect(!clearance.stopSlotClear)
+    clearance.scroll(atTop: true)
+    #expect(clearance.stopSlotClear, "Only the accessory covered it")
+
+    // No free space left: the message keeps covering the slot.
+    clearance.show(withMessage)
+    for _ in 0..<50 where clearance.stopSlotClear { try await Task.sleep(for: .milliseconds(100)) }
+    #expect(!clearance.stopSlotClear)
+  }
+
+  /// "Feed started" and the new Stop come together, before the free space gives way.
+  @Test func newStopWaitsForTheSpaceToo() async throws {
+    let clearance = ListClearance()
+    let owner = UUID()
+    clearance.show(CGRect(x: 0, y: 116, width: 402, height: 611))
+    clearance.place(slot: CGRect(x: 24, y: 699, width: 175, height: 60), owner: owner)
+    #expect(clearance.stopSlotClear)
+    clearance.place(slot: CGRect(x: 24, y: 635, width: 175, height: 60), owner: owner)
+    try await Task.sleep(for: .milliseconds(700))
+    #expect(clearance.stopSlotClear)
+  }
+
   @Test func coveredButtonScrollsJustIntoView() {
     let clearance = ListClearance()
     clearance.show(CGRect(x: 0, y: 100, width: 400, height: 500))
     #expect(clearance.distance(to: CGRect(x: 0, y: 80, width: 100, height: 60)) == -20)
     #expect(clearance.distance(to: CGRect(x: 0, y: 570, width: 100, height: 60)) == 30)
     #expect(clearance.distance(to: CGRect(x: 0, y: 300, width: 100, height: 60)) == 0)
+  }
+
+  @Test func buttonsEndAboveTheTabBar() {
+    var space = FirstScreenSpace()
+    #expect(space.rowHeight(accessibilitySize: false) == nil, "Not measured yet")
+    space.show(height: 674)
+    #expect(space.rowHeight(accessibilitySize: false) == 658)
+    #expect(space.rowHeight(accessibilitySize: true) == nil)
+
+    space.show(height: 600)
+    #expect(space.rowHeight(accessibilitySize: false) == 584, "A message at the top")
+
+    space.scroll(atTop: false)
+    space.show(height: 674)
+    #expect(space.rowHeight(accessibilitySize: false) == 584, "The rows being read stay put")
+    space.scroll(atTop: true)
+    #expect(space.rowHeight(accessibilitySize: false) == 658)
   }
 
   @Test func everyRouteEndsAtTheTopOfToday() throws {

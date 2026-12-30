@@ -1,6 +1,6 @@
 {
   "area": "Backup",
-  "minutes": 1.8,
+  "minutes": 3.7,
   "tests": [
     "QuickLogScreenshotTests/testBackup"
   ],

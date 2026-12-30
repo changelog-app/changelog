@@ -75,7 +75,7 @@ feature (#509, #531, #549, #557, #585, #631). Main's full suite: 14 runs, none.
   Decided by factory (2026-12-28). Before: new screen joined the test that opens its area, which saved Mac time while every PR round ran
   screen tests. The builder runs its own now: in #836 the old `testTimeline` took 12 min twice, about 2.5 of each about the idea. Copilot's PRs still run
   their areas: a new area with its own `paths` runs instead of the long one.
-  Price: main's full suite grows. Planned 56 of 75 min on one Mac: room for 4 lists of 4 min, then a second Mac starts by itself, or merge or drop some.
+  Price: main's full suite grows. Planned 69 of 75 min on one Mac: room for one more list of 4 min, then a second Mac starts by itself, or merge or drop some.
   Once the idea is on `main`, its test follows the rule above: names a serious failure, else goes at the next thinning.
 
 ## Numbers for "own areas only"
@@ -122,50 +122,53 @@ Merge round: 59 more of old ones. By this rule: 84 and the own test again. #831,
 real bug, a rare one. Quick looks found those that mattered.
 
 ## Every old screen test, 2026-12-29
-Min: median of main's full suites 52263626398, 52388083307, 52496339705. * Newer than those: testTimeline since #798, the others as planned.
-Tests of the ideas after #798 stay as they are: `testTimelineAmount` (#803), `testGrowthButton` (#839).
+Min: main's full suite 52624958480, the first with #798, #831, #838, #803 and #839. * It failed early there; median of three older runs.
+Tests of the ideas after #798 stay as they are: `testTimelineAmount` (#803, 3.7 min), `testGrowthButton` (#839), `testFirstScreen` (#880).
 
 | | Before | Now |
 |---|---|---|
-| Tests | 32 | 16, plus the two ideas' own |
-| Minutes of screen tests | 90, 102, 92 | planned 28, ideas' own 7 |
-| Macs | 2, together 128 min | 1 |
+| Old tests | 32, 106 min | 16, 37 min |
+| With `testTimelineAmount` and `testGrowthButton` | 114 min | 43 min |
+| Mac time | 151 min on two Macs | 69 min on one |
+
+Now = round 52639709285 of this change, all green, none repeated. It ran everything but `testTimelineAmount` (65 min, 4 added).
+The one red before, `testToday`, was the test's fault: a backup restored by an earlier test had left pounds and inches, it waited for grams.
 
 | Old test | Min | Walks through | Serious failure only it finds | Now |
 |---|---|---|---|---|
-| `testTimeline` | 15–19* | Edit and delete entries, swipe, pump editor, nursing split at two sizes, all of Trends | Scroll, tap or half a swipe deletes an entry; deleted one can't come back; row can't be corrected | Cut to `testTimelineSwipe`. Split and Trends numbers: unit tests |
-| `testLockWidgetFaces` | 7.1 | 23 launches of in-app Lock Screen faces, text read back from pictures | None. Faces, fit, speech: unit tests | Deleted, gallery picture into `testWidgetBoards` |
-| `testWidgetBoards` | 6.4 | 28 launches of in-app widget faces | None | Shortened to 8 launches. Pictures only: design rule, `widget-background-addendum.md` §D |
-| `testLiveActivity` | 2.2 | 10 launches of in-app cards | None. Layout, sides: unit tests | Deleted, one board into `testWidgetBoards`: Stop and Switch are buttons |
-| `testRedactedWidgetsHidePrivateSpeech` | 1.3 | Hidden widgets, what VoiceOver says | Locked phone shows or speaks private entries | Kept, plus what was logged last |
-| `testQuickLogEditor` | 6.2 | Installs small and medium widget, edits both, taps | Installed button logs nothing, twice or the wrong thing | Shortened to medium, now also with an empty log |
-| `testCaregivers` | 7.1 | Owner, invite, expiry, camera denied, wrong code, join, resume, leave | Invite or upload before its warning; history or partner's entries gone after joining; nobody can remove, end or leave | Cut to `testSharing` |
-| `testRealJournalSharing` | 3.5 | Four sync states, create, end | None: states are unit tests, rest is `testSharing` | Deleted |
-| `testPractice` | 0.5 | Practice log with a partner's entry | None: `testSharing` shows a partner's entry | Deleted |
-| `testSyncSurfaces` | 3.3 | Offline sign, unsent entry, Retry, eight pictures | Entry stays on this iPhone and nobody is told; Retry sends nothing | Cut to `testUnsentEntry` |
-| `testToday` | 4.9 | Today by pages, largest text, colors, messages | None beyond `testMainScreen` and `testFailedSave` | Deleted |
-| `testMainScreen` | 4* | Stop while scrolling, rings, small phone, largest text | Feed runs and nobody can stop it; log buttons, Settings or + covered; Trends empty | Shortened |
-| `testTimers` | 6.0 | Start, set side, relaunch, stop, bottle, pump, amount later | Running feed gone after a restart; feed of the past not saved | Into `testEveryKindOfEntry` |
-| `testLogSheets` | 1.5 | Each drawer opened and cancelled | None: nothing saved | Into `testEveryKindOfEntry` |
-| `testLogDrawers` | 2.5* | Drawers, messages, largest text | Drawer can't be saved, chosen time ignored | Into `testEveryKindOfEntry` |
-| `testGrowthEntry` | 3* | Growth drawer, units, dates, failed edit | Weight not saved. Values, units: unit tests | Into `testEveryKindOfEntry` |
-| `testRadialQuickLog` | 5.3 | Rings of all buttons at three sizes | Hold logs something else. Its time: `eachRingChoiceSavesItsOwnTime`, new | Into `testRadialHold` |
-| `testRadialBottleTapAndDrag` | 0.5 | Hold, cancel, drag a bottle | Cancelled hold logs; drag logs twice | Into `testRadialHold` |
-| `testStopNursingTapAfterRadialCancel` | 1.2 | Hold Stop, cancel, tap | Stop dead after a hold | Into `testRadialHold` |
-| `testSettings` | 5.6 | Shortcut pages, About, estimate off, two erase warnings | Entries still there after Erase this iPhone | Cut to `testErasePhone`, now looks for the entries |
-| `testAccount` | 3.0 | Sign in, deletion sheet, both at largest text; never deleted | Nobody can delete the account | Cut to `testDeleteAccount`, now deletes |
-| `testEstimates` | 4.0 | Six states of the estimate | None: time, words, reasons are unit tests | Deleted |
-| `testDayLine` | 0.7 | One hour label | None | Deleted |
-| `testFailedSave` | 2.6 | Failed save, standard and largest text | At largest text nobody sees that a save failed | Shortened to largest text, now two failures and Retry |
-| `testTimerControlsPreserveFailedDiaperUntilRetry` | 0.9 | Failed save while a feed runs, Retry | Failed entry lost, Retry out of reach | Kept, every round |
-| `testBackupExport`, `testBackupRestore`, `testBackupHuckleberry` | 3.6 | Previews, share, restore; import only opened | Success reported, entries missing | One test, `testBackup`, now imports and counts entries |
-| `testNewerEntries` | 2.4 | Notice on four screens, two logs | Log with a newer version's entries looks empty or complete; backup without them | Shortened to one log |
-| `testReturningKeepsContentAndScroll` | 1.9 | Leave app, come back | Typed amount or place gone after an unlock | Kept, plus a new text size |
-| `testSheetsStayOpenAcrossDynamicTypeBoundary` | 1.5 | Text size changes over five open sheets | Typed text lost on a text size change | Bottle into `testReturningKeepsContentAndScroll`, four sheets deleted |
-| `testTimelineNoteCanBeEditedAndRemoved` | 0.9 | Note logged, edited, removed | None: log, delete walked elsewhere; edited fields: `EntryDraftTests`, new | Deleted |
+| `testTimeline` | 19.3 | Edit and delete entries, swipe, pump editor, nursing split at two sizes, all of Trends | Scroll, tap or half a swipe deletes an entry; deleted one can't come back; row can't be corrected | Cut to `testTimelineSwipe`. Split and Trends numbers: unit tests |
+| `testLockWidgetFaces` | 6.0 | 23 launches of in-app Lock Screen faces, text read back from pictures | None. Faces, fit, speech: unit tests | Deleted, gallery picture into `testWidgetBoards` |
+| `testWidgetBoards` | 4.5 | 28 launches of in-app widget faces | None | Shortened to 8 launches. Design rule, `widget-background-addendum.md` §D |
+| `testLiveActivity` | 2.0 | 10 launches of in-app cards | None. Layout, sides: unit tests | Deleted, one board into `testWidgetBoards`: Stop and Switch are buttons |
+| `testRedactedWidgetsHidePrivateSpeech` | 1.1 | Hidden widgets, what VoiceOver says | Locked phone shows or speaks private entries | Kept, plus what was logged last |
+| `testQuickLogEditor` | 7.1 | Installs small and medium widget, edits both, taps | Installed button logs nothing, twice or the wrong thing | Shortened to medium, now also with an empty log |
+| `testCaregivers` | 7.3 | Owner, invite, expiry, camera denied, wrong code, join, resume, leave | Invite or upload before its warning; history or partner's entries gone after joining; nobody can remove, end or leave | Cut to `testSharing` |
+| `testRealJournalSharing` | 3.1 | Four sync states, create, end | None: states are unit tests, rest is `testSharing` | Deleted |
+| `testPractice` | 0.6 | Practice log with a partner's entry | None: `testSharing` shows a partner's entry | Deleted |
+| `testSyncSurfaces` | 2.7 | Offline sign, unsent entry, Retry, eight pictures | Entry stays on this iPhone and nobody is told; Retry sends nothing | Cut to `testUnsentEntry` |
+| `testToday` | 4.9* | Today by pages, largest text, colors, messages | None beyond `testMainScreen` and `testFailedSave` | Deleted |
+| `testMainScreen` | 4.1 | Stop while scrolling, rings, small phone, largest text | Feed runs and nobody can stop it; log buttons, Settings or + covered; Trends empty | Shortened |
+| `testTimers` | 4.7 | Start, set side, relaunch, stop, bottle, pump, amount later | Running feed gone after a restart; feed of the past not saved | Into `testEveryKindOfEntry` |
+| `testLogSheets` | 1.1 | Each drawer opened and cancelled | None: nothing saved | Into `testEveryKindOfEntry` |
+| `testLogDrawers` | 2.3 | Drawers, messages, largest text | Drawer can't be saved, chosen time ignored | Into `testEveryKindOfEntry` |
+| `testGrowthEntry` | 4.1 | Growth drawer, units, dates, failed edit | Weight not saved. Values, units: unit tests | Into `testEveryKindOfEntry` |
+| `testRadialQuickLog` | 5.4 | Rings of all buttons at three sizes | Hold logs something else. Its time: `eachRingChoiceSavesItsOwnTime`, new | Into `testRadialHold` |
+| `testRadialBottleTapAndDrag` | 0.8 | Hold, cancel, drag a bottle | Cancelled hold logs; drag logs twice | Into `testRadialHold` |
+| `testStopNursingTapAfterRadialCancel` | 0.9 | Hold Stop, cancel, tap | Stop dead after a hold | Into `testRadialHold` |
+| `testSettings` | 4.3 | Shortcut pages, About, estimate off, two erase warnings | Entries still there after Erase this iPhone | Cut to `testErasePhone`, now looks for the entries |
+| `testAccount` | 3.2 | Sign in, deletion sheet, both at largest text; never deleted | Nobody can delete the account | Cut to `testDeleteAccount`, now deletes |
+| `testEstimates` | 5.3 | Six states of the estimate | None: time, words, reasons are unit tests | Deleted |
+| `testDayLine` | 0.8 | One hour label | None | Deleted |
+| `testFailedSave` | 2.1 | Failed save, standard and largest text | At largest text nobody sees that a save failed | Shortened to largest text, now two failures and Retry |
+| `testTimerControlsPreserveFailedDiaperUntilRetry` | 0.5 | Failed save while a feed runs, Retry | Failed entry lost, Retry out of reach | Kept, every round |
+| `testBackupExport`, `testBackupRestore`, `testBackupHuckleberry` | 3.3 | Previews, share, restore; import only opened | Success reported, entries missing | One test, `testBackup`, now imports and counts entries |
+| `testNewerEntries` | 3.0 | Notice on four screens, two logs | Log with a newer version's entries looks empty or complete; backup without them | Shortened to one log |
+| `testReturningKeepsContentAndScroll` | 1.4 | Leave app, come back | Typed amount or place gone after an unlock | Kept, plus a new text size |
+| `testSheetsStayOpenAcrossDynamicTypeBoundary` | 1.4 | Text size changes over five open sheets | Typed text lost on a text size change | Bottle into `testReturningKeepsContentAndScroll`, four sheets deleted |
+| `testTimelineNoteCanBeEditedAndRemoved` | 1.1 | Note logged, edited, removed | None: log, delete walked elsewhere; edited fields: `EntryDraftTests`, new | Deleted |
 
 ## Consequences
-Nothing tests these since 2026-12-29: smallest iPhone; largest text outside the failed-save walk; sheets other than Bottle that close on a
+Nothing tests these since 2026-12-29: smallest iPhone below Today's first screen; largest text outside the failed-save walk; sheets other than Bottle that close on a
 text size change; rings of the other buttons and sizes; camera denied; wrong or expired invite code; small Quick log widget installed;
 Dynamic Island boards; day and week taps in Trends; the estimate's sheet on screen; Shortcuts pages in Settings; "Set side" menu of a feed
 without a side; growth date in the wheel; nursing stretches in the editor. Most values and texts behind them are unit tested.

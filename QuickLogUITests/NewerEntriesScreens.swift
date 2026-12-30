@@ -31,7 +31,9 @@ extension QuickLogScreenshotTests {
   private func assertNotice(in app: XCUIApplication, _ failure: String) {
     let notice = element("newerEntriesNotice", in: app)
     XCTAssertTrue(app.timelineList.waitForExistence(timeout: Self.busyTimeout))
-    for _ in 0..<8 where !notice.exists { drag(app.timelineList, from: 0.6, to: 0.3) }
+    for _ in 0..<8 where !(notice.exists && notice.isHittable) {
+      drag(app.timelineList, from: 0.6, to: 0.4)
+    }
     XCTAssertTrue(notice.exists && notice.isHittable, failure)
   }
 }

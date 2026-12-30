@@ -1,6 +1,6 @@
 {
   "area": "Account",
-  "minutes": 1.2,
+  "minutes": 1.5,
   "tests": [
     "QuickLogScreenshotTests/testDeleteAccount"
   ],

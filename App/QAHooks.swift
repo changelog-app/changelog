@@ -317,6 +317,17 @@
     }
   }
 
+  /// Lays the whole app out as on the smallest iPhone, 375 × 667 pt with a 20 pt status bar.
+  struct QASmallPhone: ViewModifier {
+    func body(content: Content) -> some View {
+      if QAHooks.enabled, UserDefaults.standard.bool(forKey: "qaSmallPhone") {
+        content.safeAreaPadding(.top, 20).frame(width: 375, height: 667)
+      } else {
+        content
+      }
+    }
+  }
+
   struct QAProbe: View {
     let reply: String?
     let announcement: String?

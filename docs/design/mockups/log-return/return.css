@@ -1,0 +1,61 @@
+* { box-sizing: border-box }
+body { width: 402px; height: 874px; overflow: hidden }
+main {
+  display: flex; width: 804px; height: 1748px; background: var(--separator);
+  transform: scale(.5); transform-origin: top left;
+}
+article { display: flex; flex-direction: column; justify-content: space-evenly }
+.phone { transform: scale(.98); border-radius: 26px; background: var(--background) }
+.light {
+  --account: url(baseline/account-light-signed-in.png);
+  --home: url(baseline/caregiver-light-home.png);
+  --members: url(baseline/caregiver-real-light-members.png);
+  --choice: url(baseline/caregiver-real-light-choice.png);
+}
+.dark {
+  --account: url(baseline/account-dark-signed-in.png);
+  --home: url(baseline/caregiver-dark-home.png);
+  --members: url(baseline/caregiver-real-dark-members.png);
+  --choice: url(baseline/caregiver-real-dark-choice.png);
+}
+.account { --real: var(--account); height: 785px; --cut: 282px }
+.home { --real: var(--home); height: 650px; --cut: 262px }
+.unchanged { --real: var(--account); height: 280px }
+.members { --real: var(--members); height: 810px }
+.choice { --real: var(--choice); height: 504px }
+.many { height: 682px }
+.paused { height: 465px }
+.loading { height: 355px }
+.lost { height: 500px }
+.ax { height: 874px; --cut: 148px; font-size: 53px }
+section {
+  position: absolute; inset: var(--cut) 0 0; background: var(--background);
+  font-size: 17px; line-height: 1.3;
+}
+section .real-full { position: relative; background-position-y: calc(-1 * var(--cut)) }
+h2 {
+  margin: 0; padding: 8px 24px; background: var(--surface-recessed);
+  font: 600 12px/15px var(--font-text); letter-spacing: .6px;
+  color: var(--text-secondary); text-transform: uppercase;
+}
+p { margin: 14px 24px 0; font-weight: 600 }
+small { display: block; font-size: 15px; font-weight: 400; color: var(--text-secondary); margin-top: 4px }
+button {
+  display: block; width: 100%; padding: 10px 24px; min-height: 56px; text-align: left;
+  background: none; border: none; font: inherit; font-weight: 600; color: var(--timer);
+}
+.band button { background: var(--chip-fill); text-align: center; margin: 14px 0 20px }
+.band p { font-size: 20px }
+.hint {
+  position: absolute; left: 64px; top: 553px; width: 244px;
+  background: var(--background); font-size: 15px; color: var(--text-secondary);
+}
+.ax section, .ax p { font-size: inherit; line-height: 1.13 }
+.ax small { font-size: 47px; margin-top: 10px }
+.ax h2 { font-size: 32px; line-height: 1.2 }
+.ax button { margin-top: 16px }
+.lost p, .loading p, .ax p:last-child { font-weight: 400 }
+.loading p::before {
+  content: ""; display: inline-block; width: 16px; height: 16px; margin-right: 10px;
+  border: 2px solid var(--timer); border-right-color: transparent; border-radius: 50%; vertical-align: middle;
+}

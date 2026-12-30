@@ -467,6 +467,121 @@ class DesignTests(unittest.TestCase):
                 self.assertEqual(self.reconcile()[0]["source"], f"c{exact['id']}")
                 self.assertEqual(self.hub.labels(10), {d.APPROVED})  # Answered: needs:decision goes.
 
+    def asks(self, k=1):
+        return [c["body"] for c in self.hub.comments[10] if d.OWNER_ASK.format(10, k) in c["body"]]
+
+    def test_owner_label_makes_every_round_his_question_and_never_runs_the_judge(self):
+        # Owner 2026-12-29, from chat: "let me decide on the designs, don't decide for me".
+        self.started()
+        self.hub.issue(10, d.ITERATING, d.OWNER)
+        self.hub.pull(12, 11, rounds={1: manifest()})
+        self.assertEqual(self.reconcile(), [])
+        [ask] = self.asks()
+        self.assertIn("Design round 1 needs your pick. What changed: First round.", ask)
+        self.assertIn("| 1. Variant 1 | 2. Variant 2 | 3. Variant 3 |\n| --- | --- | --- |\n| <img ", ask)
+        self.assertRegex(ask, r"\| <img [^|]*v2-light\.png[^|]*><br><img [^|]*v2-dark\.png[^|]*> \|")
+        self.assertIn("\n\nDesigner recommends variant 1: Variant 1 keeps the flat bands.\n", ask)
+        self.assertIn("The factory picks nothing here. To choose, reply `approved 2` with its number; to ask", ask)
+        self.assertNotIn("@", ask)
+        self.assertEqual(self.hub.labels(10), {d.ITERATING, d.OWNER, d.ASK})
+        self.pick()  # Not even a stray pick, a failed judge or a long wait decides for him.
+        self.hub.comment(12, d.JUDGE_FAILED.format(SHA), user=BOT)
+        self.hub.stamp += 48 * 3600
+        self.hub.issue(10, d.ITERATING, d.OWNER)  # The label write was lost: the open question gets it back.
+        self.assertEqual(self.reconcile(), [])
+        self.assertEqual(self.hub.labels(10), {d.ITERATING, d.OWNER, d.ASK})
+        change = self.hub.comment(10, "Make the timer bigger")
+        self.assertEqual(self.reconcile()[0]["comments"], [change["id"]])
+        self.assertEqual(self.hub.labels(10), {d.ITERATING, d.OWNER})
+        self.hub.comment(12, f"@copilot ...\n\n<!-- factory-design-feedback:v1:10:{change['id']} -->", user=OWNER)
+        self.assertEqual(self.reconcile(), [])
+        self.assertEqual(self.hub.labels(10), {d.ITERATING, d.OWNER})  # Drawing: nothing waits for him.
+        self.hub.add_round(12, 2, manifest(k=2, variants=2), sha="d" * 40)
+        self.hub.pulls[12]["head"]["sha"] = "d" * 40
+        self.assertEqual(self.reconcile(), [])
+        self.assertEqual((len(self.asks()), len(self.asks(2))), (1, 1))
+        self.assertIn(d.ASK, self.hub.labels(10))
+        self.assertIsNone(d.approval(self.hub.comments[10], 10))
+        self.assertFalse(any(p == d.REVIEW + "/dispatches" for _, p, _ in self.hub.writes))
+        exact = self.hub.comment(10, "approved 2")
+        self.assertEqual(self.reconcile(), [{"kind": "final", "pr": 12, "idea": 10, "round": 2, "variant": 2,
+                                             "source": f"c{exact['id']}"}])
+        self.assertEqual(self.hub.labels(10), {d.APPROVED, d.OWNER})
+        self.assertEqual(self.reconcile()[0]["kind"], "final")  # Settled: only the unsent finalize request repeats.
+        self.assertEqual(self.hub.labels(10), {d.APPROVED, d.OWNER})
+
+    def test_owner_label_set_late_undoes_a_factory_pick_until_he_answers(self):
+        for source in "jd":
+            for answer, picked in (("approved 2", 2), ("approved 3", 3)):
+                with self.subTest(source=source, answer=answer):
+                    self.setUp()
+                    round_comment = self.posted()
+                    row = self.pick() if source == "j" else self.hub.comment(12, d.JUDGE_FAILED.format(SHA), user=BOT)
+                    [final] = self.reconcile()
+                    row = row if source == "j" else round_comment
+                    self.assertEqual(final["source"], f"{source}{row['id']}")
+                    mark = f"<!-- factory-design-final:v1:10:1:{final['variant']}:{final['source']} -->"
+                    self.hub.comment(12, mark, user=OWNER)
+                    self.hub.files[12] = [{"filename": "docs/design/next-feed-addendum.md", "status": "added"}]  # Finalized.
+
+                    def read(path, pages=False):
+                        return self.hub.api(path)
+
+                    self.assertIsNone(d.gate(read, self.hub.pulls[12]))
+                    self.hub.issues[10]["labels"].append({"name": d.OWNER})
+                    self.assertEqual(d.gate(read, self.hub.pulls[12]), "design_open")  # Before the design job runs.
+                    self.assertEqual(self.reconcile(), [])
+                    self.assertEqual(self.reconcile(), [])
+                    [ask] = self.asks()
+                    self.assertIn("v3-dark.png", ask)
+                    self.assertNotIn("factory-design-round", ask)
+                    self.assertEqual(self.hub.labels(10), {d.ITERATING, d.OWNER, d.ASK})
+                    exact = self.hub.comment(10, answer)
+                    [final] = self.reconcile()
+                    self.assertEqual((final["variant"], final["source"]), (picked, f"c{exact['id']}"))
+                    self.assertEqual(self.hub.labels(10), {d.APPROVED, d.OWNER})
+                    self.assertEqual(d.gate(read, self.hub.pulls[12]), "design_open")
+                    self.hub.comment(12, f"<!-- factory-design-final:v1:10:1:{picked}:c{exact['id']} -->", user=OWNER)
+                    self.assertIsNone(d.gate(read, self.hub.pulls[12]))
+
+    def test_owner_label_set_late_ignores_his_approval_of_an_earlier_round(self):
+        self.posted()
+        self.hub.timelines[10] = [{"id": 77, "event": "labeled", "actor": OWNER, "created_at": self.hub.now(),
+                                   "label": {"name": d.APPROVED}}]
+        change = self.hub.comment(10, "Make the timer bigger")
+        self.reconcile()
+        self.hub.comment(12, f"@copilot ...\n\n<!-- factory-design-feedback:v1:10:{change['id']} -->", user=OWNER)
+        self.hub.add_round(12, 2, manifest(k=2), sha="d" * 40)
+        self.hub.pulls[12]["head"]["sha"] = "d" * 40
+        self.reconcile()
+        self.pick(sha="d" * 40)
+        self.assertEqual(self.reconcile()[0]["round"], 2)
+        self.hub.issues[10]["labels"].append({"name": d.OWNER})
+        self.assertEqual(self.reconcile(), [])
+        self.assertEqual(len(self.asks(2)), 1)
+        self.assertEqual(self.hub.labels(10), {d.ITERATING, d.OWNER, d.ASK})
+
+    def test_owner_label_set_late_keeps_his_own_approval(self):
+        for how in ("comment", "label"):
+            with self.subTest(how=how):
+                self.setUp()
+                self.posted()
+                self.pick()
+                self.reconcile()
+                if how == "comment":  # He had agreed with the factory's pick, which left no receipt of his own.
+                    source = f"c{self.hub.comment(10, 'approved 2')['id']}"
+                    self.assertNotEqual(self.reconcile()[0]["source"], source)
+                    self.hub.issues[10]["labels"].append({"name": d.OWNER})
+                else:
+                    self.hub.issues[10]["labels"].append({"name": d.OWNER})
+                    self.hub.timelines[10] = [{"id": 77, "event": "labeled", "actor": OWNER, "created_at": self.hub.now(),
+                                               "label": {"name": d.APPROVED}}]
+                    self.assertEqual(self.reconcile(), [])  # Three variants: the label alone names none.
+                    self.assertIn("Which variant should I keep?", self.hub.comments[10][-1]["body"])
+                    source = f"c{self.hub.comment(10, 'approved 2')['id']}"
+                [final] = self.reconcile()
+                self.assertEqual((final["variant"], final["source"]), (2, source))
+
     def test_failed_judge_takes_the_designers_recommendation(self):
         # Coordinator 2026-12-24: a failed pick isn't a question for the owner.
         for case in ("variant 4", "failed", "timeout"):

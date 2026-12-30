@@ -1,6 +1,6 @@
 {
   "area": "Radial",
-  "minutes": 1.5,
+  "minutes": 2.1,
   "tests": [
     "QuickLogScreenshotTests/testRadialHold"
   ],

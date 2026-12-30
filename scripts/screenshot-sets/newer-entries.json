@@ -1,6 +1,6 @@
 {
   "area": "Timeline",
-  "minutes": 0.8,
+  "minutes": 1.3,
   "tests": [
     "QuickLogScreenshotTests/testNewerEntries"
   ],

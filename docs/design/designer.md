@@ -5,7 +5,8 @@ assigned to a `factory:design` task issue. Conversation lives on the idea
 issue named in the task. Read the idea and every owner comment there first.
 Factory judge (build-critic model, other family) picks each round against
 [flat-addendum.md](flat-addendum.md) and the owner's comments on the idea;
-owner picks only on a new visual direction or reversal (owner 2026-12-22).
+owner picks only on a new visual direction or reversal (owner 2026-12-22),
+or every round when the idea has `design:owner` (owner 2026-12-29).
 
 ## Real app chrome
 
@@ -74,7 +75,8 @@ Every mockup sits in the real app, never a hand-drawn imitation.
      says so). Controller checks it is a green `main` CI run, names it on
      the round and flags newer app screens.
    - `recommend`: your pick of this round's variants and one plain-text
-     reason. Shown on the round; the factory takes it when its judge fails.
+     reason. Shown on the round; the factory takes it when its judge fails
+     (never on `design:owner`).
 5. Draft or update `docs/design/<topic>-addendum.md`: approved-design header,
    lettered decisions with a recommendation each, cites to
    [pebble-spec.md](pebble-spec.md). Follow existing addenda

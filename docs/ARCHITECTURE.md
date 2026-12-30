@@ -191,7 +191,9 @@ provider JWT through `apns_token_cache` (`supabase/migrations/`).
 
 Today and Trends are the only tabs ([main screen](design/main-screen-addendum.md)). Today's gear opens Settings, its + the six-kind picker.
 Today is one lazy `List` (`TimelineScreen`): banner, diaper band, estimate and log strip are its
-first rows with fixed IDs, then day lines and entries.
+first row, then day lines and entries. `FirstScreenSpace` gives that row the list's visible height as minimum,
+so the buttons end above the tab bar; it follows the height only at the top of the list. Accessibility sizes keep separate
+rows without a minimum: one shared row squeezes the buttons.
 List gets only loaded days (`TimelineWindow`): today and 13 days before, then 14 more ending at
 the newest unloaded entry each time the oldest loaded day appears. Loaded days stay until relaunch
 or erase; nothing stored. Totals, estimate, Trends, widgets, sync and export read the whole log.
@@ -599,6 +601,11 @@ Guide: [`docs/design/designer.md`](design/designer.md).
   `round.json`, receipt `d<round comment id>` with its reason (coordinator
   2026-12-24); missing or broken → one ask. `d` undoes like `j`. Owner feedback after a factory pick, PR open →
   drops `design:approved`, relays, next round judged again.
+- `design:owner` on the idea (owner 2026-12-29): no judge, no `recommend`
+  fallback. Round comment itself = the ask (`question`: columns, light above
+  dark; `factory-design-ask:v1` + `needs:decision`, put back while he hasn't
+  answered). Labeled late: `j`/`d` receipt is void (`void`) → `design:approved`
+  dropped, ask posted, admission `design_open` until his own receipt.
 - `design-relay` (checkout-free, `factory-assign`, owner PAT): re-reads
   every input, then assigns Copilot (designer model, brief) or posts
   `@copilot` feedback/finalize/fix with a dedupe marker.

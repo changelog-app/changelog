@@ -1,6 +1,6 @@
 {
   "area": "Timeline",
-  "minutes": 2.2,
+  "minutes": 3.1,
   "tests": [
     "QuickLogScreenshotTests/testTimelineSwipe"
   ],

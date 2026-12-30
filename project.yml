@@ -132,6 +132,7 @@ targets:
       - App/FeedTimerPlan.swift
       - App/FeedTimerIntents.swift
       - App/FeedTimers.swift
+      - App/FirstScreenSpace.swift
       - App/GrowthDraft.swift
       - App/JournalSyncFeedback.swift
       - App/LastDiaperBand.swift
