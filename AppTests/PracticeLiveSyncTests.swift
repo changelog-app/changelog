@@ -216,8 +216,9 @@ import Testing
         line: #require(String(data: bytes, encoding: .utf8)))
     }
 
+    /// Long enough for a busy CI Mac, short of the 60 s that a held pause or pass sleeps.
     func wait(until ready: () -> Bool) async throws {
-      let end = ContinuousClock.now.advanced(by: .seconds(5))
+      let end = ContinuousClock.now.advanced(by: .seconds(30))
       while !ready() && ContinuousClock.now < end {
         try await Task.sleep(for: .milliseconds(5))
       }
