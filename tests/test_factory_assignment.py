@@ -455,7 +455,8 @@ class AssignmentTests(unittest.TestCase):
             change(issues)
             read[a.BUILDER_PAST.format(issues[0]["created_at"])] = past
             read["issues/1/timeline?per_page=100"] = list(timeline)
-            read["actions/runs/5/jobs"] = {"jobs": [{"name": name, "conclusion": end} for name, end in jobs]}
+            read["actions/runs/5/jobs"] = {"jobs": [{"name": name, "conclusion": end, "runner_name": "" if end in ("cancelled", "skipped") else "Runner 1"}
+                                                      for name, end in jobs]}
             with patch.dict(os.environ, BUILDER_STARTS=switch):
                 return self.number(read)
         self.assertEqual(chosen([view], [view], past=[]), 1)  # Oldest first.
@@ -476,7 +477,7 @@ class AssignmentTests(unittest.TestCase):
                "display_title": "Mac builder pilot, idea 1, newest version"}
         refused = [("start", "failure"), ("build", "skipped"), ("push", "skipped")]
         for why, change, jobs, number in (
-                ("the Mac failed", {}, [("start", "success"), ("build", "failure")], 2), ("no Mac", {}, [("start", "success"), ("build", "cancelled")], 2),
+                ("the Mac failed", {}, [("start", "success"), ("build", "failure")], 2), ("no Mac", {}, [("start", "success"), ("build", "cancelled")], 1),
                 ("stuck, or its pull request was closed", {"conclusion": "success"}, (), 2), ("he cancelled it", {"conclusion": "cancelled"}, refused, 2),
                 ("still going", {"conclusion": None, "status": "queued"}, (), 2), ("refused on Linux just now", {"created_at": now}, refused, 2),
                 ("refused when he started a failed one again", {"run_attempt": 2}, refused, 2),
@@ -593,6 +594,31 @@ class AssignmentTests(unittest.TestCase):
                "display_title": "Mac builder pilot, idea 1, newest version"}
         self.assertEqual(chosen(past=[run]), (None, []))  # One build by itself, as for his ideas.
         self.assertEqual(chosen(body="Do something else", user={"id": 7, "login": "someone", "type": "User"}), (None, []))
+
+    def test_a_build_that_never_got_a_mac_is_not_the_one_start_an_idea_gets(self):
+        # 2026-12-30, #885: no Mac in run 52781274178, and run 52785373519, its restart, was refused because of #909.
+        ago = lambda minutes: (datetime.now(timezone.utc) - timedelta(minutes=minutes)).isoformat()
+        run = lambda n, minutes, **kw: {"id": n, "status": "completed", "conclusion": "failure", "run_attempt": 1, "created_at": ago(minutes),
+                                        "head_branch": "main", "display_title": "Mac builder pilot, idea 1, newest version"} | kw
+        lost = {"name": "build", "conclusion": "cancelled", "runner_name": "", "steps": []}
+        refused = {"name": "build", "conclusion": "skipped", "runner_name": None, "steps": []}
+        mac = lost | {"runner_name": "GitHub Actions 1", "steps": [{"name": "Agent", "conclusion": "cancelled"}]}
+        gave_up = "GitHub had no free Mac for this idea.\n\n<!-- factory-no-mac:v1:5 -->"
+        for why, last, job, said, number in (
+                ("refused more than an hour ago", run(6, 61), refused, (), 1), ("refused just now", run(6, 59), refused, (), 2),
+                ("its restart waits or builds", run(6, 61, status="in_progress", conclusion=None), refused, (), 2),
+                ("its restart ran until he cancelled it", run(6, 61, conclusion="cancelled"), mac, (), 2),
+                ("its restart lost its Mac", run(6, 61), mac, (), 2), ("no Mac again", run(6, 61), lost, (), 1),
+                ("the factory gave up: he starts it", run(6, 61), refused, [comment(20, 2, gave_up)], 2),
+                ("someone else wrote that", run(6, 61), refused, [comment(20, 2, gave_up, MEMBER)], 1)):
+            read = self.queue([self.view], [self.view])
+            for item in read["issues?state=open&per_page=100"]:
+                item["user"] = OWNER
+            read["issues/1/comments?per_page=100"] += said
+            read |= {a.BUILDER_PAST.format("2026-01-01"): [last, run(5, 84)],
+                     "actions/runs/5/jobs": {"jobs": [lost]}, "actions/runs/6/jobs": {"jobs": [job]}}
+            with self.subTest(why):
+                self.assertEqual(self.number(read), number)
 
     def test_what_no_builder_takes_says_so_and_waits_for_a_person(self):
         # Owner 2026-12-29 (ADR 0026). Before, Copilot built the ideas of others on the list.
@@ -791,9 +817,9 @@ class AssignmentTests(unittest.TestCase):
         for tries, number in ((4, 1), (5, None)):  # Job `push` failed each time, an hour ago or more.
             failed = [(n, "failure") for n in range(960, 960 + tries)]
             self.assertEqual(chosen(runs=failed, jobs=[skipped, {"name": "push", "conclusion": "failure"}], change=merged)[0], number)
-        for end, jobs, number in (("success", (), 2), ("failure", [{"name": "build", "conclusion": "failure"}], 2),
+        for end, jobs, number in (("success", (), 2), ("failure", [{"name": "build", "conclusion": "failure", "runner_name": "Runner 1"}], 2),
                                   ("failure", [skipped, {"name": "push", "conclusion": "skipped"}], 1),
-                                  ("failure", [{"name": "build", "conclusion": "failure", "steps": [
+                                  ("failure", [{"name": "build", "conclusion": "failure", "runner_name": "Runner 1", "steps": [
                                       {"name": "Check again, read the plan", "conclusion": "failure"}]}], 1)):  # Refused on the Mac: nothing built.
             self.assertEqual(chosen(runs=[(960, end)], jobs=jobs, change=merged)[0] or 2, number, (end, jobs))
 

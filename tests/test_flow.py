@@ -523,7 +523,7 @@ class BuilderTests(unittest.TestCase):
         agent = [["Agent", t(5, 5), t(5, 10)]]
         for changed, jobs, want in (
                 ({}, [mac()], "Waits for a free Mac"),  # Nobody took it: it starts again by itself.
-                ({"title": "Mac builder pilot, idea 1"}, [mac()], "Got no Mac, needs a restart by hand"),
+                ({"title": "Mac builder pilot, idea 1"}, [mac()], "Planned, the factory checks when it can start"),  # Later, as if never built.
                 ({}, [mac(conclusion="skipped")], "Planned, the factory checks when it can start"),  # Refused on Linux.
                 ({}, [mac(conclusion="failure", runner=True)], "Mac build failed early, being checked"),
                 ({}, [mac(conclusion="failure", runner=True, steps=agent)], "Stopped, needs a restart by hand"),
@@ -564,20 +564,23 @@ class BuilderTests(unittest.TestCase):
         self.assertEqual(flow.Flow(s, NOW).step(1), ("Waits for its tests to start", flow.ts(t(11))))
 
     def test_a_start_refused_after_a_build_without_a_mac_ends_the_wait_for_one(self):
-        # 2026-12-30, #885: no Mac at 15:30, started again at 15:53 and refused because of #909. Nothing starts it a third time.
+        # 2026-12-30, #885: no Mac at 15:30, started again at 15:53 and refused because of #909. Nothing is built: planned, as before.
         mac = lambda rid, conclusion: job(rid, "build", conclusion, created=t(5), started=t(5), completed=t(5), labels=["xcode-27"], runner=False)
         start = lambda rid, **kw: run(rid, "main", "workflow_dispatch", flow.BUILDER, conclusion="failure", title="Mac builder pilot, idea 1, newest version", **kw)
         same, blocked = {"same": {1: [[9], True]}}, [ev("blocked_by_added", t(1), blocker=7)]
         hand, waits = "Got no Mac, needs a restart by hand", "Waits for #9, it changes the same files"
-        for again, more, events, want in (
-                (t(5, 23), same, [], waits), (t(5, 23), same, blocked, "Waits for #7"), (t(5, 23), {}, [], hand),
-                (t(5, 23), {"first": ["#9's tests", []]}, [], hand),
-                (t(5, 10), same, [], "Waits for a free Mac")):  # Refused because the first still waited: that one starts again.
+        up = said(t(5, 30), "GitHub had no free Mac.\n\n<!-- factory-no-mac:v1:900 -->")
+        for again, more, events, want, since in (
+                (t(5, 23), same, [], waits, t(2)), (t(5, 23), same, blocked, "Waits for #7", t(2)),
+                (t(5, 23), {}, [], "Planned, the factory checks when it can start", t(2)),
+                (t(5, 23), {"first": ["#9's tests", []]}, [], "Waits: the next Mac goes to #9's tests", t(2)),
+                (t(5, 23), same, [up], waits, t(5, 16)), (t(5, 23), {}, [up], hand, t(5, 16)),  # Given up: by hand.
+                (t(5, 10), same, [], "Waits for a free Mac", t(5, 16))):  # Refused because the first still waited: that one starts again.
             s = snap([item(1, labels=["plan:posted"]), item(7)], {1: [ev("labeled", t(2), label="plan:posted"), *events]},
                      [start(900, created=t(5), updated=t(5, 16)), start(901, created=again)],
                      {900: [mac(1, "cancelled")], 901: [job(2, "start", "failure"), mac(3, "skipped")]}) | more
             with self.subTest(again=again, want=want):
-                self.assertEqual(flow.Flow(s, NOW).step(1), (want, flow.ts(t(5, 16))))
+                self.assertEqual(flow.Flow(s, NOW).step(1), (want, flow.ts(since)))
 
     def test_a_fix_keeps_its_round_until_it_has_run(self):
         def says(*starts, note="Fix round 1 of 2 for failed required checks: starting the Mac builder."):
