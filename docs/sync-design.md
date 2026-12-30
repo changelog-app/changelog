@@ -255,21 +255,35 @@ observed and the replacement is open, so the stop applies: 3:00 to 3:20.
 One row per log, not entries ([#884](https://github.com/changelog-app/changelog/issues/884)): older builds would count an unknown entry as unreadable and stop
 exporting. They ignore the row.
 
-- Each field on its own: ID, value, `wall`, `counter`, `seen`. ID without value = removed.
-- Two values: higher `(wall, counter, id)` wins. A removal wins over every value whose phone hadn't seen that
-  removal (`seen`), however late that phone comes online. The server caps `wall` at its own clock.
-- Set, removed, set again before the log answers: the phone remembers every removal it saw, its own unsent ones too.
-  Sending names the one the log holds now, if seen; else the last one before the value.
-- Create and Add ask first, only if this phone has a value and the log has none. “Include” covers exactly the shown
-  values and the log's row at that time (`agreed_revision`). Either differs before joining finishes → ask again.
-  A retry and `finishJoin` recheck the values a saved answer covers: changed → nothing sent, asked again; both removed → answer dropped.
-  Later, on the server → it takes nothing, the log's details show. Archive, resume and a silent return send nothing.
+What each side keeps, per field:
+
+| Where | What | Ends when |
+|---|---|---|
+| Phone, `own` | Last change made while sharing nothing | User changes it, or sharing stops |
+| Phone, `row` | Log's last answer | Newer answer |
+| Phone, `waiting` | One change not decided yet: ID, value or removed, `(wall, counter)`, `seen`, `agreed` | Log answered to this very change, or a newer change here replaced it. Nothing else |
+| Server, row | Last change taken, `revision` | Newer change taken |
+| Server, `decided` | ID of every change decided about, plus all in its `seen` | Log deleted |
+
+- `seen`: the change this phone showed when the user made the new one. If that one still waited, also its `seen`.
+- Settings show `waiting`, else `row`. A phone sends the same change until answered, so lost requests and lost
+  replies need no case of their own.
+- Server decides about each change once. ID in `decided` → no effect, whatever arrived since.
+- `seen` holds the log's current change → taken, clocks don't matter. Else neither knew of the other: removal wins
+  over value, later `(wall, counter, id)` wins of two values, first of two removals stays. Server caps `wall` at its own clock.
+- Create and Add ask first, only if this phone has a value and the log has none. “Include” makes waiting changes
+  for exactly the shown values, with `agreed` = the log's revision at the question. Nothing leaves before joining
+  has finished. A retry and `finishJoin` compare them with `own`: changed → nothing sent, asked again; both removed → answer dropped.
+  Other revision on the server → not taken, the log's details show. A later change in Settings carries no `agreed`:
+  the drawer says that everyone sees it. Archive, resume and a silent return send nothing.
 - Skipped or not asked: this phone's own values stay here, hidden while it shares. They come back when
   sharing stops, unless the log ever had details.
 - Changes wait in `birth-details.json`, bound to account, log and enrollment, and go out at the end of a sync pass,
   after entries. A failure there never holds entries back: the pass tries again later.
-- Sharing stops (sign-out, Leave, End, removal): the log's details, removals too, replace this phone's own.
-  Erase removes both.
+- Sharing stops (sign-out, Leave, End, removal): what Settings showed, removals too, replaces this phone's own. A change
+  still waiting then stays on this phone. Erase removes both.
+- Same rules in `put_birth_details` and, for tests and QA, `BirthDetailsServer`. `BirthDetailsSequenceTests` plays every
+  short and many long sequences of two phones against the latter: lost, late and repeated messages, relaunch, fast clock.
 
 ## 4. Attribution
 
@@ -454,9 +468,10 @@ create table summary (
 );
 create table birth_details (
   log_id uuid primary key references logs on delete cascade,
-  revision bigint not null,            -- +1 per change
-  birth_date date, birth_date_id uuid, birth_date_wall bigint, birth_date_counter bigint, birth_date_seen uuid,
-  sex text, sex_id uuid, sex_wall bigint, sex_counter bigint, sex_seen uuid
+  revision bigint not null,            -- +1 per request that changed a field
+  birth_date date, birth_date_id uuid, birth_date_wall bigint, birth_date_counter bigint,
+  sex text, sex_id uuid, sex_wall bigint, sex_counter bigint,
+  decided uuid[] not null              -- change IDs that no longer count (§3.7)
 );
 -- function-only tables (RLS on, no client policies)
 create table push_jobs (
@@ -576,8 +591,8 @@ RPCs (`security definer`, `search_path = ''`, check `auth.uid()`):
 - `read_widget(key_hash)`: service role only. The four times and `content` for an active member's
   own device on a log that hasn't ended.
 - `register_widget_key(device_id, key_hash)`: own device.
-- `put_birth_details(log_id, changes, agreed_revision)`: active members of a log that hasn't ended. Takes each
-  field by the rules in §3.7, answers with the row as stored. `agreed_revision` set and not the row's: takes nothing.
+- `put_birth_details(log_id, changes)`: active members of a log that hasn't ended. Decides about each field by the
+  rules in §3.7, answers with the row as stored.
 
 Leave, removal and log deletion use table DELETE policies, not RPCs
 ([owner choice A](https://github.com/changelog-app/changelog/issues/282#issuecomment-7751066215)).

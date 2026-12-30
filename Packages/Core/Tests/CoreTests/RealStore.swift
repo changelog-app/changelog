@@ -32,7 +32,8 @@
       publish(summary, through: summary.through)
     }
 
-    var details = BirthDetailsRow()
+    private var detailsServer = BirthDetailsServer()
+    var details: BirthDetailsRow { detailsServer.row }
     /// What the phones sent.
     var detailRequests: [WaitingBirthDetails] = []
     private var detailsFail = false
@@ -41,7 +42,7 @@
 
     func failDetails(_ value: Bool) { detailsFail = value }
     func loseDetailsReply() { detailsReplyLost = true }
-    func setDetails(_ value: BirthDetailsRow) { details = value }
+    func setDetails(_ value: BirthDetailsRow) { detailsServer = BirthDetailsServer(row: value) }
     func afterDetailsRead(_ action: @escaping @Sendable () async throws -> Void) {
       onDetailsRead = action
     }
@@ -59,12 +60,12 @@
       _ waiting: WaitingBirthDetails, scope: SyncScope
     ) throws -> BirthDetailsRow {
       detailRequests.append(waiting)
-      details.take(waiting)
+      let row = detailsServer.put(waiting)
       if detailsReplyLost {
         detailsReplyLost = false
         throw SyncFailure.unavailable
       }
-      return details
+      return row
     }
 
     private func publish(_ summary: SyncSummary, through: UUID?) {

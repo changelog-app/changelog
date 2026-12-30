@@ -71,15 +71,14 @@ extension PracticeLiveSync {
         for await _ in stream { try await onInsert(scope) }
       }
 
-      private var details = BirthDetailsRow()
+      private var details = BirthDetailsServer()
 
-      func birthDetails(scope: SyncScope) -> BirthDetailsRow { details }
+      func birthDetails(scope: SyncScope) -> BirthDetailsRow { details.row }
 
       func putBirthDetails(
         _ waiting: WaitingBirthDetails, scope: SyncScope
       ) -> BirthDetailsRow {
-        details.take(waiting)
-        return details
+        details.put(waiting)
       }
 
       func putSummary(_ summary: SyncSummary, scope: SyncScope) throws {

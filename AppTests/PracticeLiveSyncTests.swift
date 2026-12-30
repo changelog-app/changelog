@@ -257,13 +257,12 @@ import Testing
       throw SyncFailure.unauthorized
     }
     func deleteLog(logID: UUID) async throws { throw SyncFailure.unauthorized }
-    var details = BirthDetailsRow()
-    func birthDetails(scope: SyncScope) async throws -> BirthDetailsRow { details }
+    var details = BirthDetailsServer()
+    func birthDetails(scope: SyncScope) async throws -> BirthDetailsRow { details.row }
     func putBirthDetails(
       _ waiting: WaitingBirthDetails, scope: SyncScope
     ) async throws -> BirthDetailsRow {
-      details.take(waiting)
-      return details
+      details.put(waiting)
     }
 
     func listen(

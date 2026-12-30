@@ -228,8 +228,9 @@ proof of enforcement.
   percentiles, computed on the phone. No tracking. They leave a phone after “include” on Create or Add, or after a
   change in a log already shared; the drawer says so above the picker. Every active member reads and changes them;
   strangers, former members and ended logs can't. The server stores one row per log, not who set it, and deletes
-  it with the log. Never in entries, widgets, Siri, pushes, diagnostics or logs. In a backup file: yes, the export
-  screen says so. Sign-out, Leave and End keep them on the phone; Erase removes them there.
+  it with the log. Random change IDs stay in that row, never their old values. Never in entries, widgets, Siri,
+  pushes, diagnostics or logs. In a backup file: yes, the export screen says so. Sign-out, Leave and End keep them
+  on the phone; Erase removes them there.
 - Add and Create can upload entries, notes included, that other people logged in an earlier shared log.
   Members of the new log can then read them. The screen says that this can happen first.
 - `events.by` = claimed author, `created_by` = verified uploader. A member can upload an

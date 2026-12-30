@@ -185,7 +185,7 @@ actor LiveSyncEngine {
       }
       if let waiting {
         let row = try await transport.putBirthDetails(waiting, scope: scope)
-        try await receive(row, sent: waiting.changes)
+        try await receive(row, sent: waiting)
       }
       detailsFailed = false
     } catch {
@@ -194,7 +194,9 @@ actor LiveSyncEngine {
     }
   }
 
-  private func receive(_ row: BirthDetailsRow, sent: BirthDetails? = nil) async throws {
+  private func receive(
+    _ row: BirthDetailsRow, sent: WaitingBirthDetails? = nil
+  ) async throws {
     try await withJournal { [scope, author] in
       try $0.receiveBirthDetails(row, sent: sent, scope: scope, author: author)
     }

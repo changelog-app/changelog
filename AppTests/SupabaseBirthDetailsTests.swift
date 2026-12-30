@@ -15,18 +15,22 @@ extension SupabaseSyncTransportTests {
     XCTAssertEqual(none, BirthDetailsRow())
 
     let waiting = WaitingBirthDetails(
-      changes: BirthDetails(birthDate: removal), agreedRevision: 6)
+      birthDate: WaitingDetail(
+        change: removal, seen: [SupabaseReplies.caregiverID], agreedRevision: 6))
     let stored = try await transport("details").putBirthDetails(waiting, scope: scope)
     XCTAssertEqual(stored, row)
     let sent = SupabaseReplies.published.withLock { $0 }
     XCTAssertEqual(sent.count, 1)
     let request = try JSONSerialization.jsonObject(with: Data((sent.first ?? "").utf8))
     let body = try XCTUnwrap(request as? [String: Any])
-    XCTAssertEqual(body["agreed_revision"] as? Int, 6)
+    XCTAssertEqual(body.keys.sorted(), ["changes", "log_id"])
     let changes = try XCTUnwrap(body["changes"] as? [String: [String: Any]])
     XCTAssertEqual(changes.keys.sorted(), ["birth_date"])
     XCTAssertEqual(changes["birth_date"]?["wall"] as? Int, 101)
     XCTAssertNil(changes["birth_date"]?["value"] as? String)
+    XCTAssertEqual(
+      changes["birth_date"]?["seen"] as? [String], [SupabaseReplies.caregiverID.uuidString])
+    XCTAssertEqual(changes["birth_date"]?["agreed"] as? Int, 6)
     do {
       _ = try await transport("details-refused").birthDetails(scope: scope)
       XCTFail("Someone outside the log read its details")

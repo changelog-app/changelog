@@ -49,31 +49,29 @@ private struct BirthDetailsRequest: Encodable {
     let value: Value?
     let wall: Int64
     let counter: Int64
-    let seen: UUID?
+    let seen: [UUID]
+    let agreed: Int64?
   }
 
   let logID: UUID
   let changes: BirthDetailsChanges
-  let agreedRevision: Int64?
 
   enum CodingKeys: String, CodingKey {
     case logID = "log_id"
     case changes
-    case agreedRevision = "agreed_revision"
   }
 
   init(logID: UUID, waiting: WaitingBirthDetails) {
     self.logID = logID
     changes = BirthDetailsChanges(
-      birthDate: Self.field(waiting.changes.birthDate), sex: Self.field(waiting.changes.sex))
-    agreedRevision = waiting.agreedRevision
+      birthDate: waiting.birthDate.map(Self.field), sex: waiting.sex.map(Self.field))
   }
 
-  private static func field<Value>(_ detail: BirthDetail<Value>?) -> Field<Value>? {
-    detail.map {
-      Field(
-        id: $0.id, value: $0.value, wall: $0.stamp.wall, counter: $0.stamp.counter, seen: $0.seen)
-    }
+  private static func field<Value>(_ waiting: WaitingDetail<Value>) -> Field<Value> {
+    let change = waiting.change
+    return Field(
+      id: change.id, value: change.value, wall: change.stamp.wall, counter: change.stamp.counter,
+      seen: waiting.seen, agreed: waiting.agreedRevision)
   }
 }
 
@@ -84,12 +82,10 @@ private struct StoredBirthDetailsRow: Decodable {
   let birthDateID: UUID?
   let birthDateWall: Int64?
   let birthDateCounter: Int64?
-  let birthDateSeen: UUID?
   let sex: BabySex?
   let sexID: UUID?
   let sexWall: Int64?
   let sexCounter: Int64?
-  let sexSeen: UUID?
 
   enum CodingKeys: String, CodingKey {
     case logID = "log_id"
@@ -98,29 +94,25 @@ private struct StoredBirthDetailsRow: Decodable {
     case birthDateID = "birth_date_id"
     case birthDateWall = "birth_date_wall"
     case birthDateCounter = "birth_date_counter"
-    case birthDateSeen = "birth_date_seen"
     case sex
     case sexID = "sex_id"
     case sexWall = "sex_wall"
     case sexCounter = "sex_counter"
-    case sexSeen = "sex_seen"
   }
 
   func row(in expected: UUID) throws -> BirthDetailsRow {
     guard logID == expected else { throw SyncFailure.invalidResponse }
     return BirthDetailsRow(
       details: BirthDetails(
-        birthDate: Self.detail(
-          birthDateID, birthDate, birthDateWall, birthDateCounter, birthDateSeen),
-        sex: Self.detail(sexID, sex, sexWall, sexCounter, sexSeen)),
+        birthDate: Self.detail(birthDateID, birthDate, birthDateWall, birthDateCounter),
+        sex: Self.detail(sexID, sex, sexWall, sexCounter)),
       revision: revision)
   }
 
   private static func detail<Value>(
-    _ id: UUID?, _ value: Value?, _ wall: Int64?, _ counter: Int64?, _ seen: UUID?
+    _ id: UUID?, _ value: Value?, _ wall: Int64?, _ counter: Int64?
   ) -> BirthDetail<Value>? {
     guard let id, let wall, let counter else { return nil }
-    return BirthDetail(
-      id: id, value: value, stamp: .init(wall: wall, counter: counter), seen: seen)
+    return BirthDetail(id: id, value: value, stamp: .init(wall: wall, counter: counter))
   }
 }

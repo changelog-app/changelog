@@ -33,7 +33,7 @@ from unnest(array['public.is_member(uuid)', 'public.create_log(text,uuid,boolean
                   'public.invite_member_name(text,boolean)',
                   'public.membership_status(uuid,boolean)', 'public.membership_for_caregiver(uuid,boolean)',
                   'public.approve_member(uuid,uuid)', 'public.put_summary(uuid,jsonb,bigint,integer)',
-                  'public.put_birth_details(uuid,jsonb,bigint)',
+                  'public.put_birth_details(uuid,jsonb)',
                   'public.register_widget_key(uuid,bytea)',
                   'public.add_events(uuid,text[],uuid,jsonb,bigint,integer)',
                   'public.account_logs(boolean)', 'public.return_to_log(uuid,uuid,boolean)',
@@ -42,7 +42,7 @@ select ok(not has_function_privilege('authenticated', rpc, 'execute')
           and not has_function_privilege('anon', rpc, 'execute'), 'unscoped client RPC disabled: ' || rpc)
 from unnest(array['public.create_invite(uuid)', 'public.accept_invite(text,text,uuid)',
                   'membership_private.apple_caller()',
-                  'membership_private.takes_birth_detail(uuid,boolean,uuid,bigint,bigint,uuid,boolean,uuid,bigint,bigint)'
+                  'membership_private.takes_birth_detail(uuid,boolean,bigint,bigint,uuid,boolean,uuid[],bigint,bigint)'
                  ]) rpc;
 
 set local role anon;

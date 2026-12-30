@@ -43,9 +43,9 @@ Version 3 is version 2 plus the birth date and sex saved on this phone or in its
 ```
 
 Each field is optional. No `value`: removed; the removal travels too, so an old backup can't undo it.
-`sex` is `female` or `male`. `seen`, if present, is the removal this value came after. Export writes version 3 only
-if a field was ever set, else version 2: older builds then still read the file. Restore takes both fields as a set,
-only on a phone that never had either and shares no log. Otherwise its own values and removals stay.
+`sex` is `female` or `male`. Export writes version 3 only if a field was ever set, else version 2: older builds then
+still read the file. Restore takes both fields as a set, only on a phone that never had either and shares no log.
+Otherwise its own values and removals stay.
 
 The preview counts events, including hidden history. Its range spans event dates,
 not the time the backup was shared. Shared IDs must match in content and clock,

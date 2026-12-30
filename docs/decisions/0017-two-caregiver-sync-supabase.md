@@ -140,6 +140,8 @@ Rules: [sync design §3.7](../sync-design.md#birth-date-and-sex).
 - Separate consent. The Add or Create answer for entries doesn't cover them. No answer sends nothing.
 - A log's own values are never replaced by those of a joining phone.
 - Removal wins over changes from phones that hadn't seen it.
+- Server decides about each change once and keeps the IDs. Phone repeats a change until answered. Rejected: guessing
+  on the phone whether a lost reply meant stored or not. Three reviews found three gaps in that.
 - The migration goes live before the app that needs it. Without the table entries still sync.
 
 ## Consequences

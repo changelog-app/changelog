@@ -134,8 +134,8 @@ final class SupabaseReplies: URLProtocol {
     let row = """
       {"log_id":"\(Self.scope.logID.uuidString.lowercased())","revision":7,"birth_date":null,\
       "birth_date_id":"\(Self.secondID.uuidString.lowercased())","birth_date_wall":101,\
-      "birth_date_counter":3,"birth_date_seen":null,"sex":null,"sex_id":null,"sex_wall":null,\
-      "sex_counter":null,"sex_seen":null}
+      "birth_date_counter":3,"sex":null,"sex_id":null,"sex_wall":null,"sex_counter":null,\
+      "decided":["\(Self.secondID.uuidString.lowercased())"]}
       """
     if request.httpMethod == "POST" {
       try record(body())

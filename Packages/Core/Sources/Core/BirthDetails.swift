@@ -79,18 +79,12 @@ public struct BirthDetail<Value: Codable & Equatable & Sendable>: Codable, Equat
   public let id: UUID
   public let value: Value?
   public let stamp: CareEvent.HLC
-  /// The removal this phone had seen when it saved the value. No other removal gives way to it.
-  public let seen: UUID?
 
-  public init(id: UUID = UUID(), value: Value?, stamp: CareEvent.HLC, seen: UUID? = nil) {
+  public init(id: UUID = UUID(), value: Value?, stamp: CareEvent.HLC) {
     self.id = id
     self.value = value
     self.stamp = stamp
-    self.seen = seen
   }
-
-  /// The removal a later change on this phone has seen.
-  var removal: UUID? { value == nil ? id : seen }
 }
 
 /// A birth date and a sex, each changed on its own. Nil: never set.
@@ -110,20 +104,13 @@ public struct BirthDetails: Codable, Equatable, Sendable {
   /// Neither a value nor a removal.
   public var isUntouched: Bool { birthDate == nil && sex == nil }
 
-  func overlaid(with changes: BirthDetails) -> BirthDetails {
-    BirthDetails(birthDate: changes.birthDate ?? birthDate, sex: changes.sex ?? sex)
-  }
-
   /// A new change, later than all this phone knows of.
   mutating func apply(_ change: BirthDetailChange, now: Date) {
     var clock = HybridClock(last: [birthDate?.stamp, sex?.stamp].compactMap(\.self).max() ?? .zero)
     let stamp = clock.tick(nowMs: Int64((now.timeIntervalSince1970 * 1000).rounded(.down)))
     switch change {
-    case .birthDate(let value):
-      birthDate = BirthDetail(
-        value: value, stamp: stamp, seen: value.flatMap { _ in birthDate?.removal })
-    case .sex(let value):
-      sex = BirthDetail(value: value, stamp: stamp, seen: value.flatMap { _ in sex?.removal })
+    case .birthDate(let value): birthDate = BirthDetail(value: value, stamp: stamp)
+    case .sex(let value): sex = BirthDetail(value: value, stamp: stamp)
     }
   }
 }
@@ -150,7 +137,7 @@ public enum BirthDetailChange: Equatable, Sendable {
   case sex(BabySex?)
 }
 
-/// What the server holds for one log. Every write raises the revision; 0 means no row yet.
+/// What the server holds for one log. Every change it takes raises the revision; 0 means none yet.
 public struct BirthDetailsRow: Codable, Equatable, Sendable {
   public var details: BirthDetails
   public var revision: Int64
