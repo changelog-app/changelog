@@ -1,55 +1,53 @@
 # Pebble addendum: space after Last diaper
 
-**Approved design: pending owner pick.** Round 1 for [#915](https://github.com/changelog-app/changelog/issues/915).
+**Approved design: pending owner pick.** Round 2 follows [owner feedback on #915](https://github.com/changelog-app/changelog/issues/915#issuecomment-8239947365).
 After [first run](first-run-addendum.md), keep [Today](main-screen-addendum.md) and [Bands](flat-addendum.md).
 Practice entries never count.
 
 ## A. What belongs here?
 
-**Recommend 2.** At 3 AM, bottle volume answers a question the last feed and the history counts cannot.
-Keep the full interactive day line below. No targets, comparisons with yesterday or ratings.
+**Recommend the last six hours.** Give the [day line](widgets-addendum.md) both lanes and the full width.
+No lane titles, “Last 6 hr”, card, targets or ratings. The estimate stays in its own row.
 
-| Direction | Light | Dark |
+| Board | Light | Dark |
 |---|---|---|
-| 1. Last six hours | [Line](mockups/first-screen/r1/line-light.png) | [Line](mockups/first-screen/r1/line-dark.png) |
-| 2. Finished entries | [Totals](mockups/first-screen/r1/totals-light.png) | [Totals](mockups/first-screen/r1/totals-dark.png) |
-| 3. Lighthouse | [Day and lamp](mockups/first-screen/r1/harbor-light.png) | [Day and lamp](mockups/first-screen/r1/harbor-dark.png) |
-| All three: no room | [Omit](mockups/first-screen/r1/limits-light.png) | [Omit](mockups/first-screen/r1/limits-dark.png) |
+| Today and history | [Light](mockups/first-screen/r2/today-light.png) | [Dark](mockups/first-screen/r2/today-dark.png) |
+| Line details and small phones | [Light](mockups/first-screen/r2/cases-light.png) | [Dark](mockups/first-screen/r2/cases-dark.png) |
 
 [Main captures](https://github.com/changelog-app/changelog/actions/runs/52733153851), synthetic logs.
 Read across, then down: 402 × 874 pt at rest, nursing, five buttons, then history after another wet diaper.
-For 3, the last panel previews the lamp on the same afternoon capture; only the artwork changes.
-Shared board: 375 × 667 pt QA frame at rest and nursing, then save message and AX5 on the larger phone.
+Second board: empty, one entry, clusters, then 12:15 AM. Captions explain the samples, not app copy.
+Bottom: 375 × 667 pt QA frame at rest and nursing, then the unchanged history header as a reference.
 
-1. **Line.** Plot feed starts (including running) over diaper changes. Circles above, diamonds below.
-   Label both lanes. Full: start, midpoint, end. Small: “Last 6 hr” and hourly ticks.
-   Group overlapping marks with counts. No predictions. Cross midnight without resetting.
-   While shown, start the first history section with date, counts, then entries. Keep the heading’s
-   latest-entry action and offer “Show full day” there for the interactive plot, including pump marks and editing.
-   When omitted, keep the original line inline. Leave older days alone.
-2. **Totals.** Use the current Today or Tonight window from history, not a rolling 24 hours.
-   At 8 PM switch to “Tonight · Since 8 PM”; keep through midnight. At 6 AM use Today from midnight.
-   Sum finished entries by start time: bottles in the chosen unit, nursing minutes, wet diapers
-   (Trends’ Wet category, not Mixed). Exclude pumps. During nursing label the period and “Finished entries”.
-   The sample has 75 + 120 mL, 54 minutes plus 31 only after Stop, and four wet diapers.
-   Small: first two available measures. History still counts all feeds, pumps and diapers.
-3. **Lighthouse.** Reuse the [Welcome silhouette](icon/svg/daymark-dark-transparent.svg) on the page.
-   Shorten the tower and horizon together for small. Light the lamp from 10 PM to 6 AM local time,
-   independent of appearance. No sweep, pulse, onboarding outlines or link. Works before the first entry.
+- Plot six elapsed hours through now, including a save at now. Never reset at midnight or at the Tonight boundary.
+  Use hourly ticks, local times at the start and every two hours, then the bold “now” and endpoint dot.
+  Keep the bare axis for an empty window. Plot even one mark at its actual time. Never invent earlier entries.
+- Above: bottle, pump and nursing starts. Keep the app’s left and right half circles, solid circle for both,
+  outline for unknown. Below: use `glyph-wet`, `glyph-dirty` and `glyph-mixed` from the app.
+  History currently uses one diaper outline. Leave that unchanged. Omit notes and growth.
+- Follow `DayLineModel.marks` rather than the older widget grouping prose. Compare consecutive positions in
+  each lane, not distance to the mean. Below 0.9 chip diameters, join them. Draw the count at their mean,
+  heavy at 0.56 diameter, with a second edge offset 0.18 diameter. Never group a running mark.
+- Draw running nursing on top in `stopFill` with `stopLabel` glyph. Connect its start to now with `runBar`
+  at 0.3 feed diameter. Clip the bar at the left edge for a session already underway.
 
 ## B. What fits?
 
 **Recommend measuring the existing spacer, never the phone model.** [Pebble §§6, 8, 10–11](pebble-spec.md).
 Lay out summary, diaper, estimate when present, controls, first-day edge and tab clearance first.
-Center a noninteractive overlay in the remainder. It scrolls away with the spacer. Never change list height,
-wrap existing controls, consume touches or introduce scrolling. Keep the estimate hidden during nursing.
+Center the plot in the remainder. It scrolls away with the spacer. Never expand the first screen,
+wrap existing controls or introduce scrolling. Keep the estimate hidden during nursing.
 
-- Try full at 120 pt, small at 72 pt, otherwise nothing. Require actual fit at current text size and locale,
-  with 24 pt side insets and at least 8 pt clear above and below. Never scale text down.
+- Try full at 120 pt, small at 72 pt, otherwise nothing. Require actual fit at current text size and locale.
+  Keep 16 pt side margins plus half a feed chip and 2 pt for the endpoints. Never shrink text to fit.
+  Full: 36/32 pt chips, 5 pt lift, 13 pt labels. With 180 pt spare use 44/40 pt and 7 pt lift.
+  Small: 22/20 pt, 3 pt lift, 11 pt labels. Use scaled captions. Keep both lanes and times in both forms.
 - Skip for accessibility sizes, a message or an expanded timer. Five buttons can fit small; skip if tighter.
   Keep the existing accessibility layout and reading order when absent.
-- For 1 and 2 omit missing kinds, center one remaining lane or measure, and never invent zeros.
-  Hide if empty or only restating the latest record. First day uses only recorded facts. No prior day required.
+- When the plot fits, the first section starts with date or Tonight, counts, then grouped entries.
+  Keep it that way as the plot scrolls offscreen. No second line or disclosure.
+  When omitted, keep the existing interactive day line, including its accessibility split.
+  Leave older sections unchanged. Preserve latest-entry actions and the running session edit route.
 
 ## C. When does it change?
 
@@ -58,13 +56,12 @@ Drop a form as soon as it cannot fit. Require 8 pt spare to promote again after 
 Fade in over 0.2 s after layout settles. No movement. Reduce Motion: swap without animation.
 Keep the first history header stable during a drag. Never move focus on refresh.
 
-Use local records only. Refresh on log edits, unit or time-zone changes, foreground and period boundaries.
-Anchor the six-hour view to its displayed end time; refresh on the quarter hour or a log change.
+Use local records only. Refresh on log edits, time-zone changes, foreground and quarter hours.
+Move the window on refresh, not the layout. Never change form based on the number of entries.
 No per-second timer work, permissions, location, network or new storage.
 
 VoiceOver: one localized sentence after Last diaper, before the estimate or actions. No separate marks,
 automatic announcements or focus stop when absent. Verify both forms, Stop and the omitted state by swiping.
 
-1. “In the last six hours, three feeds started and three diapers were logged.”
-2. “Today, 195 milliliters by bottle, 85 minutes nursing and four wet diapers.”
-3. “The lighthouse lamp is on.”
+“In the last six hours, three feeds, one pump and three diapers were logged.”
+Count entries, not stacks. Omit absent kinds. Empty: “No feeds, pumps or diapers logged in the last six hours.”
