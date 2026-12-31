@@ -1,0 +1,3 @@
+# Data a migration changes on purpose. One line each, as kept_data.py prints it:
+# <migration file> <change>
+# Anything lost also needs the owner's choice: migrations only add (ADR 0017).

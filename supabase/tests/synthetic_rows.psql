@@ -1,0 +1,62 @@
+-- At least one made-up row in every table, for kept_data.py. The pull request that adds a table adds rows here,
+-- inside \if with to_regclass: this file also runs before its migration.
+\set anna   'a0000000-0000-4000-8000-000000000001'
+\set ben    'a0000000-0000-4000-8000-000000000002'
+\set family 'b0000000-0000-4000-8000-000000000001'
+\set ended  'b0000000-0000-4000-8000-000000000002'
+\set by_anna 'c0000000-0000-4000-8000-000000000001'
+\set by_ben 'c0000000-0000-4000-8000-000000000002'
+\set phone  'd0000000-0000-4000-8000-000000000001'
+\set tablet 'd0000000-0000-4000-8000-000000000002'
+\set timer  'e0000000-0000-4000-8000-000000000003'
+\set job    'f0000000-0000-4000-8000-000000000001'
+
+insert into auth.users(id) values (:'anna'), (:'ben');
+insert into auth.identities(user_id, provider_id, provider, identity_data)
+  select id, id::text, 'apple', jsonb_build_object('sub', id) from auth.users where id in (:'anna', :'ben');
+insert into public.logs(id, owner_id, practice, created_at, ended_at) values
+  (:'family', :'anna', false, '2026-11-02', null), (:'ended', :'ben', false, '2026-10-01', '2026-11-01');
+insert into public.members(log_id, user_id, caregiver_id, display_name, role, status) values
+  (:'family', :'anna', :'by_anna', 'Anna', 'owner', 'active'),
+  (:'family', :'ben', :'by_ben', 'Ben Ünal', 'member', 'active'),
+  (:'ended', :'ben', gen_random_uuid(), 'Ben', 'owner', 'pending');
+insert into membership_private.recovery(log_id, user_id, nonce_hash, practice) values
+  (:'family', :'anna', sha256('first phone'), false);
+insert into public.invites(log_id, code_hash, expires_at, consumed_by) values
+  (:'family', sha256('used code'), '2026-11-02 00:10', :'ben'),
+  (:'family', sha256('old code'), '2026-11-03', null),
+  (:'family', sha256('open code'), now() + interval '10 minutes', null);
+
+-- The entry trigger asks who is signed in.
+select set_config('request.jwt.claims', json_build_object('sub', :'anna', 'role', 'authenticated')::text, false) \g /dev/null
+insert into public.events(log_id, line)
+select :'family', (jsonb_build_object('v', 2, 'by', :'by_anna', 'hlc', jsonb_build_array(at, 0), 'at', at,
+    'id', format('e0000000-0000-4000-8000-%s', lpad(n::text, 12, '0'))) || more)::text
+from (values
+  (1, 1793610000000, '{"type":"bottle","amountValue":90,"amountUnit":"ml","milk":"formula"}'::jsonb),
+  (2, 1793620000000, '{"type":"diaper","diaper":"mixed"}'),
+  (3, 1793630000000, '{"type":"nursingStart","side":"left"}'),
+  (4, 1793631000000, '{"type":"nursingStop","start":"e0000000-0000-4000-8000-000000000003"}'),
+  (5, 1793640000000, '{"type":"note","text":"Synthetic note, with ''quotes'' and ü"}'),
+  (6, 1793650000000, '{"type":"growth","weightValue":3500,"weightUnit":"g"}'),
+  (7, 1793660000000, '{"type":"correction","entry":"e0000000-0000-4000-8000-000000000001","observed":[],
+      "replacement":{"kind":"bottle","at":1793610000000,"amountValue":100,"amountUnit":"ml"}}'),
+  (8, 1793670000000, '{"type":"laterKind","by":null}'),
+  (9, floor(extract(epoch from now()) * 1000)::bigint, '{"type":"bottle","amountValue":4,"amountUnit":"oz"}')
+) t(n, at, more) order by n;
+select set_config('request.jwt.claims', '', false) \g /dev/null
+
+insert into public.summary(log_id, last_feed_at_ms, last_diaper_at_ms, nursing_since_ms, nursing_by, hlc_w, hlc_c, content, content_through)
+  values (:'family', 1793670000000, 1793620000000, 1793630000000, :'by_anna', 1793670000000, 0, '{"feeds":1}', now());
+insert into public.birth_details(log_id, revision, birth_date, birth_date_id, birth_date_wall, birth_date_counter,
+    sex, sex_id, sex_wall, sex_counter, decided)
+  values (:'family', 2, '2026-11-01', gen_random_uuid(), 1, 0, 'female', gen_random_uuid(), 2, 0, array[gen_random_uuid()]);
+insert into public.devices(id, log_id, user_id, apns_token, pts_token, widget_token, widget_key_hash) values
+  (:'phone', :'family', :'anna', 'a1', 'a2', 'a3', sha256('widget key')), (:'tablet', :'family', :'ben', null, null, null, null);
+insert into public.activity_tokens(device_id, session_id, token) values (:'phone', :'timer', 'a4');
+insert into public.la_sessions(log_id, start_id, channel_id, state, started_at_ms) values (:'family', :'timer', 'channel', 'ended', 1);
+insert into push_private.retired_channels(generation, log_id, channel_id, ended_at, audience)
+  values (gen_random_uuid(), :'family', 'channel', now(), '[]');
+insert into public.push_jobs(event_id, log_id) values (:'job', :'family');
+insert into public.push_deliveries(event_id, device_id, kind) values (:'job', :'phone', 'background');
+insert into public.apns_token_cache(id, jwt, issued_at) values (1, 'synthetic', now());

@@ -1,4 +1,4 @@
-"""Local Supabase upgrade and two-session tests, starting at 20261219030000."""
+"""Local Supabase upgrade and two-session tests, starting at 20261219030000. Then kept_data.py for new migrations."""
 
 from contextlib import contextmanager
 import json
@@ -16,6 +16,15 @@ PSQL = ["psql", "-XqAt", "-v", "ON_ERROR_STOP=1", "-v", "VERBOSITY=verbose"]
 
 def sql(query):
     return subprocess.check_output(PSQL, input=query, text=True, timeout=15).strip()
+
+
+def connect():
+    """Point psql at the local stack whose `supabase status -o json` is on stdin."""
+    db = urlsplit(json.load(sys.stdin)["DB_URL"])
+    if db.hostname not in {"127.0.0.1", "localhost", "::1"}:
+        sys.exit("Expected local Supabase")
+    os.environ.update(PGHOST=db.hostname, PGPORT=str(db.port), PGUSER=db.username,
+                      PGPASSWORD=unquote(db.password), PGDATABASE=db.path.lstrip("/"))
 
 
 def signed_in(user):
@@ -328,10 +337,10 @@ class InstantJoinTests(unittest.TestCase):
 
 
 if __name__ == "__main__":
-    db = urlsplit(json.load(sys.stdin)["DB_URL"])
-    if db.hostname not in {"127.0.0.1", "localhost", "::1"}:
-        sys.exit("Expected local Supabase")
-    os.environ.update(PGHOST=db.hostname, PGPORT=str(db.port), PGUSER=db.username,
-                      PGPASSWORD=unquote(db.password), PGDATABASE=db.path.lstrip("/"))
+    connect()
     UPGRADE = sys.argv[1:]
-    unittest.main(argv=sys.argv[:1])
+    if not unittest.main(argv=sys.argv[:1], exit=False).result.wasSuccessful():
+        sys.exit(1)
+    import kept_data
+
+    kept_data.run(sys.argv[1:2])
