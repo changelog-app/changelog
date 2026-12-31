@@ -118,6 +118,7 @@ start a new log from a local copy to share again.
 [#518 recorded choice A](https://github.com/changelog-app/changelog/issues/518#issuecomment-7906721756):
 keep the server log and events until the owner deletes the log or their account.
 Delete shared log remains a separate, explicit action.
+Encrypted logs: End deletes the server copy at once ([ADR 0028](0028-encrypted-shared-logs.md#end-sharing)).
 
 ## Amendment: return by Apple sign-in, 2026-12-29
 

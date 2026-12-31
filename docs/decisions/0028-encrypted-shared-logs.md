@@ -21,7 +21,8 @@ Terms: **key** = one log's secret. **Box** = data only the key opens. **Upload**
 3. The QR code carries log ID, key and one-time invite. The joining phone sends only the invite.
 4. Another iPhone of the same person gets the key from a code on any iPhone in the log. iCloud Keychain can bring it without a code; nothing depends on that.
 5. Remove stops access. It changes no key. New key = new log.
-6. New app versions know encrypted logs only. The server ends readable logs at the switch and deletes them 30 days later. No conversion.
+6. End sharing deletes the server copy at once.
+7. New app versions know encrypted logs only. The server ends readable logs at the switch and deletes them 30 days later. No conversion.
 
 ### Key
 
@@ -157,17 +158,27 @@ QR text: `CL1.` + base64url without padding of `0x01 | log ID (16) | key (32) | 
 
 ### Who logged it, after sharing again
 
-An account keeps its caregiver ID in a new log, so “by you” and the partner's name stay on entries from the old one. The server hands it out again; the phone sends nothing for it.
-`start_log` and `join_log` take the caller's ID from the newest ended log still on the server, practice logs excluded. The server knows it already: same account in both.
+Each account has one caregiver ID, kept in a private table apart from the logs until the account is deleted. `start_log` and `join_log` use it. So “by you” and the partner's name stay on entries from an earlier log, also once that log is
+gone. The phone sends nothing for it. The server learns nothing new: `members` holds such a random number per person and log today. The switch fills the table from each account's newest readable log, practice logs excluded.
 
-- None there, or the account has used a code for this same log before → a new random ID. Someone removed and invited again keeps being a new enrollment, so an old phone can't slip back in.
+- First log, or the account has used a code for this same log before → a new random ID, kept from then on. Someone removed and invited again keeps being a new enrollment, so an old phone can't slip back in.
 - A phone never picks the ID. Else someone could join under another person's.
 - An ID alone no longer names one stretch of sharing. Phone: join receipts and “which stretch ends” go by log ID and caregiver ID.
 - The partner's name appears once the partner has joined. Someone who doesn't: no name, as for anyone who isn't in the log.
 
+### End sharing
+
+End sharing deletes the server copy at once (owner decision 2026-12-31, [from chat](https://github.com/changelog-app/changelog/pull/935)). For encrypted logs this replaces [#518 choice A](https://github.com/changelog-app/changelog/issues/518#issuecomment-7906721756), which kept it.
+
+- The owner's phone deletes the `logs` row. Uploads, boxes, members, invites and devices go with it. An encrypted log is there or gone, never “ended”. “Delete the shared log” and the list of ended logs leave the app.
+- Every phone keeps all entries. The others ask `log_status`; a log that isn't there = removed → “Sharing ended. Entries stay on this iPhone.” Works weeks later too. Entries another phone hasn't sent stay there.
+- Answer lost → ask `log_status`. Gone = done.
+- The app asks first: “Every iPhone stops syncing and keeps its entries. The copy on the server is deleted and can’t be brought back. Entries another iPhone hasn’t sent yet stay on that iPhone.”
+- The owner's delete policy covers encrypted logs only. Readable ones wait their 30 days, see [the switch](#the-switch).
+
 ### Removal
 
-Remove, Leave and End take effect on the server at once: no reading, no writing, no pushes. The key stays.
+Remove and Leave take effect on the server at once: no reading, no writing, no pushes. The key stays.
 
 Decided by factory: Remove changes no key, because the access rules are enough. A removed person already has everything up to that moment. For anything newer they need the boxes, and the server no longer
 gives them any. Only the removed person **and** the server's data together could open newer entries: someone running the server helps them,
@@ -189,7 +200,7 @@ would have to compare numbers on two phones. Plus key generations, races and pho
 | `members.display_name` | `name_box`. Sorted by role and join date |
 | `la_sessions`, `retired_channels`, `activity_tokens` (unused since 2026-12-24) | None |
 
-Stays readable: account (Apple's ID for this app), who is in which log since when and as what, caregiver IDs, invites (hash, expiry, used by), device IDs, push tokens and push times,
+Stays readable: account (Apple's ID for this app), who is in which log since when and as what, one caregiver ID per account, invites (hash, expiry, used by), device IDs, push tokens and push times,
 time, uploader and size step of each upload. Supabase's request logs: address, time, path.
 
 Shape check in the table: version byte `0x01` and one of the fixed sizes (content + 29 bytes). Keeps a JSON line out. It can't prove that a box is encrypted; tests on the app do that.
@@ -201,7 +212,7 @@ Limits per account count rows and bytes, never content. 2 KiB per save: about 20
 | `look_at_invite(code)` | Apple account | Log ID, `key_check`, own name box if already in it. Doesn't use the code |
 | `join_log(code, name_box, device_nonce)` | Apple account | Uses the code. Members keep name, role and ID |
 | `my_logs()`, `my_log_by_nonce(device_nonce)` | Apple account | Own active encrypted logs: IDs, `key_check`, start, others' name boxes |
-| `log_status(log_id)` | Apple account | Owner, active or removed |
+| `log_status(log_id)` | Apple account | Owner, active or removed. A log that isn't there: removed |
 | `log_people(log_id)` | Member | Roster with name boxes |
 | `add_upload(log_id, id, box, seen, widget_box)` | Member | One row. ID already there → no-op. Takes the widget box only if `seen` was the newest upload right before this one, whoever sent it. One transaction. Answers: stored or there, widget box taken or not |
 | `put_widget_box(log_id, through, box)` | Member | Answers taken, covered (a box already covers the newest upload) or behind (`through` isn't the newest: catch up first) |
@@ -213,11 +224,11 @@ The widget compares upload IDs, not times: same ID as at this phone's last catch
 entries and timers included, totals hidden. No answer → local snapshot.
 
 No phone may call the new functions before the switch. Phones read `uploads` through row-level security, `is_member`. Order = commit order (per-log lock).
-`create_invite`, `return_to_log`, `end_sharing`, devices and push slots stay.
+`create_invite`, `return_to_log`, devices and push slots stay. End = delete the `logs` row.
 
 **Deleted in the last step:** `events`, `summary`, `birth_details`, `members.display_name`; `read_event_line`, `enqueue`'s 24-hour rule, `add_events`,
 `put_summary`, `put_birth_details`, `takes_birth_detail`, `widget_content`, `widget_changed`, `entries_arrived`, `read_widget`, `read_widget_summary`, old `create_log`,
-`accept_invite`, `invite_member_name`, `account_logs`, `membership_for_caregiver`, `log_roster`, `approve_member`; Live Activity tables, their functions (`push_plan`, `push_activity_*`,
+`accept_invite`, `invite_member_name`, `account_logs`, `membership_for_caregiver`, `log_roster`, `approve_member`, `end_sharing` with `logs.ended_at` and the member status `pending`; Live Activity tables, their functions (`push_plan`, `push_activity_*`,
 `register_timer_token`), the channel sweep and their part of the `push` function; the field list in `widget-summary`;
 `supabase-sync-check.yml` with its script (counts practice entries). `push_lease` selects from `events`: replace it in the first step, else pushes stop with the deletion. `membership_status` stays as one line that answers `removed`, for versions that come back late.
 In the app, with the switch: `refused`, one-by-one upload, `keepHere`, `23505`/`23514` handling, `BirthDetailsRequests`, server times in widgets, the reread for builds before #745.
@@ -249,7 +260,7 @@ App text says “encrypted”, never “locked”: that reads like “blocked”
 ## The switch
 
 1. **Server adds** the new tables and functions, closed. The app gets key and boxes, unused. Independent of each other.
-2. **Switch: one change with a small migration and the app.** The migration ends every readable log exactly as End sharing does (`ended_at`, memberships off, recovery nonces retired, invites expired) and closes the old way in:
+2. **Switch: one change with a small migration and the app.** The migration ends every readable log exactly as End sharing does until then (`ended_at`, memberships off, recovery nonces retired, invites expired) and closes the old way in:
    old functions answer “no log” or refuse, `events`, `summary`, `birth_details` and names take no more writes. In the same step it opens the new functions. The build arrives after it; until then nobody shares.
    - Old versions say “Sharing ended. Entries stay on this iPhone.” They ask for their membership before every pass, so they send no entry anymore. Create and Join fail there: “Couldn’t set up sharing. Your entries are
      safe on this iPhone.” (Create still sends the typed name first; the server doesn't keep it.) They have no way to say “update”.
@@ -276,7 +287,7 @@ For the privacy policy:
 > The people who run the server can see which accounts share a log, when each of you saves something, roughly how much at once, and your devices' push addresses. From the times they
 > can guess when you are awake. They can't see what you saved, your names, or your baby's birth date and sex.
 >
-> They could delete your data, hold entries back, show an older widget or switch the server off. Your iPhones keep the full log.
+> They could delete your data, hold entries back, show an older widget or switch the server off. Your iPhones keep the full log. When you end sharing, the copy on the server is deleted.
 >
 > Anyone in your log can read and copy all of it, and change it. Someone you remove keeps what they already have. They get nothing new from us. If you want a new key as well, end sharing and share again.
 >
@@ -300,7 +311,8 @@ For the privacy policy:
 - Readable and encrypted logs side by side for a while. Every old function would need a rule for encrypted logs.
 - A box of its own for birth date and sex, with a counter. The server would see each change, and two phones at once need a second protocol.
 - Author check on the phone. Needs the roster in every background pass and a path for refused entries.
-- The phone sends its old caregiver ID. The server knows it, and a phone could send someone else's.
+- The phone sends its old caregiver ID. It could send someone else's.
+- An “ended” encrypted log that stays on the server. Nobody can reach it, and it needs a state, a list and a second delete.
 - [`HPKE`](https://developer.apple.com/documentation/cryptokit/hpke): nothing here is sent to a public key.
 
 ## Consequences
