@@ -18,6 +18,7 @@ union all select oid, rolname::text from pg_roles where rolname in ('anon', 'aut
 
 create temporary view access as
 select 'policy' as kind, format('%s%s.%s: %s to %s', s.prefix, tablename, policyname, lower(cmd), array_to_string(roles, ', ')) as name,
+       case permissive when 'RESTRICTIVE' then 'restrictive ' else '' end ||
        regexp_replace(concat_ws(' with check ', qual, with_check), '\s+', ' ', 'g') as detail
 from pg_policies join app_schemas s on s.oid = schemaname::regnamespace
 union all
@@ -33,7 +34,8 @@ cross join lateral (
 where c.relkind in ('r', 'p', 'v', 'm', 'f', 'S') group by 2
 union all
 select 'function', r.name || ' ' || p.oid::regprocedure, case when p.prosecdef then 'as owner' else 'as caller' end
-from pg_proc p join app_schemas s on s.oid = p.pronamespace and not s.closed and (not s.platform or p.proname <> 'graphql')
+from pg_proc p join app_schemas s on s.oid = p.pronamespace and not s.closed
+  and p.oid is distinct from to_regprocedure('graphql_public.graphql(text,text,jsonb,jsonb)')
 cross join aclexplode(coalesce(p.proacl, acldefault('f', p.proowner))) x join client_roles r on r.oid = x.grantee
 union all
 select 'role', r.name || ' in ' || m.roleid::regrole, null from pg_auth_members m join client_roles r on r.oid = m.member
@@ -41,18 +43,21 @@ union all
 select 'role', rolname || ' past row rules', null from pg_roles
 where rolname in ('anon', 'authenticated') and (rolsuper or rolbypassrls)
 union all
-select 'live updates', s.prefix || tablename, null
-from pg_publication_tables join app_schemas s on s.oid = schemaname::regnamespace where pubname = 'supabase_realtime'
+select 'live updates', s.prefix || t.tablename, concat_ws(', ', case when p.pubinsert then 'insert' end,
+       case when p.pubupdate then 'update' end, case when p.pubdelete then 'delete' end, case when p.pubtruncate then 'truncate' end)
+from pg_publication_tables t join pg_publication p using (pubname) join app_schemas s on s.oid = t.schemaname::regnamespace
+where pubname = 'supabase_realtime'
 union all
-select 'table without row rules', c.relname, null from pg_class c
-where c.relnamespace = 'public'::regnamespace and c.relkind in ('r', 'p') and not c.relrowsecurity
+select 'table without row rules', s.prefix || c.relname, null from pg_class c join app_schemas s on s.oid = c.relnamespace
+where s.nspname in ('public', 'graphql_public') and c.relkind in ('r', 'p') and not c.relrowsecurity
 union all
 select 'owner function without a fixed search path', p.oid::regprocedure::text, null
-from pg_proc p join app_schemas s on s.oid = p.pronamespace and not s.platform
+from pg_proc p join app_schemas s on s.oid = p.pronamespace and not s.closed
 where p.prosecdef and not coalesce(p.proconfig, '{}') @> array['search_path=""']
 union all
-select 'open schema', r.name || ' ' || s.nspname, null from app_schemas s join client_roles r on r.oid <> 0
-where not s.platform and has_schema_privilege(r.oid, s.oid, 'usage');
+select 'open schema', r.name || ' ' || s.nspname, p.privilege from app_schemas s join client_roles r on r.oid <> 0
+cross join (values ('usage'), ('create')) p(privilege)
+where has_schema_privilege(r.oid, s.oid, p.privilege) and (not s.platform or p.privilege = 'create');
 
 create temporary table allowed(kind text, name text, detail text);
 insert into allowed values
@@ -81,10 +86,10 @@ insert into allowed values
   ('table', 'authenticated logs', 'delete, select'),
   ('table', 'authenticated members', 'delete, select, update(display_name)'),
   ('table', 'authenticated summary', 'select'),
-  ('open schema', 'anon public', null),
-  ('open schema', 'authenticated public', null),
-  ('live updates', 'birth_details', null),
-  ('live updates', 'events', null);
+  ('open schema', 'anon public', 'usage'),
+  ('open schema', 'authenticated public', 'usage'),
+  ('live updates', 'birth_details', 'insert, update, delete, truncate'),
+  ('live updates', 'events', 'insert, update, delete, truncate');
 insert into allowed select 'function', 'authenticated ' || name, 'as owner' from unnest(array[
   'accept_invite(text,text,uuid,boolean)', 'account_logs(boolean)', 'approve_member(uuid,uuid)',
   'create_invite(uuid,boolean)', 'create_log(text,uuid,boolean)', 'end_sharing(uuid,boolean)',
@@ -122,12 +127,16 @@ select is(pg_temp.noticed(change), expected, 'noticed: ' || change) from (values
   ('create function access_sample() returns int language sql security definer set search_path = '''' as ''select 1''', 'function'),
   ('alter function add_events(uuid,text[],uuid,jsonb,bigint,integer) security definer', 'function'),
   ('alter function create_invite(uuid,boolean) reset search_path', 'owner function without a fixed search path'),
+  ('drop policy member_read on events; create policy member_read on events as restrictive for select to authenticated '
+   || 'using (is_member(log_id))', 'policy'),
   ('grant usage on schema push_private to authenticated', 'open schema'),
+  ('grant create on schema public to authenticated', 'open schema'),
   ('create schema _access_sample; grant usage on schema _access_sample to anon', 'open schema'),
   ('grant select on push_private.marks to authenticated', 'table'),
   ('grant execute on function membership_private.apple_caller() to authenticated', 'function'),
   ('create role access_sample; grant access_sample to authenticated', 'role'),
-  ('alter publication supabase_realtime add table members', 'live updates')
+  ('alter publication supabase_realtime add table members', 'live updates'),
+  ('alter publication supabase_realtime set (publish = ''insert'')', 'live updates')
 ) t(change, expected);
 
 select * from finish();

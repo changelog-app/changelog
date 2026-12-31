@@ -259,11 +259,13 @@ proof of enforcement.
   or takeover of owner's Supabase or GitHub account exposes log. RLS tests in
   CI; publishable key public by design.
 - Unreviewed deploys: merged PR can deploy function or migration that reads or
-  exports all data with secret key. Compensating: additive-only migration
-  check, RLS tests, one list of what clients can reach in the app's schemas (policies, grants, functions,
-  live updates) that the database must match, post-merge privacy scan, deploy only from `main` via env
-  `supabase`, access token scoped to project where Supabase allows. Accepted
-  residual.
+  exports all data with secret key. Compensating: migrations only add: `ci-core` fails on words that can lose
+  data, and runs each new migration over made-up rows in every table and fails on any change to existing data,
+  unless [`intended_changes.txt`](../supabase/tests/intended_changes.txt) lists it; RLS tests, one list of what
+  clients can reach in the app's schemas (policies, grants, functions, live updates) that the database must
+  match, post-merge privacy scan, deploy only from `main` via env
+  `supabase`, access token scoped to project where Supabase allows. Not covered: an update under a condition
+  no made-up row meets, and what a new function or trigger does later. Accepted residual.
 - APNs key theft: attacker pushes to app users (no data access). Sign in with
   Apple key theft: attacker revokes users' Apple tokens. Both: revoke at Apple,
   replace.

@@ -408,7 +408,7 @@ warning if removal remains unconfirmed.
 
 ## 6. Schema (Postgres, `public`)
 
-Migrations in `supabase/migrations/`, additive only (section 13).
+Migrations in `supabase/migrations/`, additive only (section 14).
 
 ```sql
 create table logs (
@@ -1030,11 +1030,24 @@ check):
   anything in the database but not on the list fails, and the other way round.
 - `deno check` and `deno test` for `supabase/functions`: generated signing
   keys, cache races, request shapes, caller authorization and probe results.
-- `scripts/check-migrations.sh`: new migration files must not contain `drop`,
-  `truncate`, `alter ... drop`, `rename`, or `delete from` (case-insensitive);
-  existing migration files must not change. Check the full PR, merge-group
+- `scripts/check-migrations.sh`: existing migration files must not change. A new one with `drop`, `truncate`,
+  `rename`, `delete from` or `then delete` anywhere (case-insensitive, also in functions, jobs and comments), or
+  an `update` or `into` on Supabase's own schemas, needs that line in
+  `supabase/tests/intended_changes.txt`. Check the full PR, merge-group
   or push range. For a push with no prior SHA, check the entire tree. Locally,
   `scripts/check.sh BASE HEAD` selects the same committed range explicitly.
+- `supabase/tests/kept_data.py`, started by `instant_join.py`: database at the base's migrations, made-up
+  rows in every table (`synthetic_rows.psql`), then one new migration after the other. Fails if a row or value
+  is lost or different, a row is added, a column, constraint, index, trigger, policy, view, type or job is lost
+  or defined differently, a sequence is set, a sequence, function, schema or extension is lost, or insert,
+  update, delete or truncate ran on an existing table, even without a match. Replacing such a table or
+  switching its triggers counts too; a new column doesn't. Scheduled jobs run before and after. A new
+  migration must sort after the base's last. Samples in the file prove each kind on every run.
+- `intended_changes.txt`: one line for each meant change, for that migration, exactly as printed. One too many
+  fails too. Anything lost also needs the owner's choice
+  ([ADR 0017](decisions/0017-two-caregiver-sync-supabase.md): migrations only add).
+- Not covered: an update or insert under a condition that no made-up row meets, and what a new function or
+  trigger does later. Review stays responsible.
 - Swift tests unchanged in `ci-core`/`ci-ios`; no secrets in PR jobs.
 
 Deploy: `.github/workflows/supabase-deploy.yml`
@@ -1110,7 +1123,7 @@ channel. Delivery is checked on the owner's devices (§15).
   account exposes the log. RLS tests in CI; publishable key is public by design.
 - Automatic deploys without review (owner decision): a merged PR can deploy a
   function or migration that reads or exports all data with the secret key.
-  Compensating: additive-only migration check, RLS tests, post-merge privacy
+  Compensating: kept-data check, access list, RLS tests (section 14), post-merge privacy
   scan, deploy only from `main` via environment `supabase`, access token scoped
   to project `changelog-sync`: Project settings, API keys, API key secrets read
   only; Edge Functions read-write; nothing else. `db push` uses
