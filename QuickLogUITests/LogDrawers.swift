@@ -1,22 +1,51 @@
 import XCTest
 
 extension XCUIApplication {
+  /// Opens the app on Today. On a fresh simulator the introduction comes first, once. With `-qaJournal` the app starts
+  /// behind it.
+  @MainActor
+  func launchOnToday() {
+    launch()
+    guard !launchArguments.contains("-qaJournal") else { return }
+    let introduction = buttons["firstRunNext"]
+    let today = tabBars.buttons["Today"]
+    let deadline = Date.now.addingTimeInterval(30)
+    while !introduction.exists, !today.exists, Date.now < deadline {
+      _ = XCTWaiter.wait(for: [XCTestExpectation(description: "App opens")], timeout: 0.2)
+    }
+    if introduction.exists { leaveFirstRun() }
+  }
+
   /// From the first page of the introduction to Today, without an account and with the units as they are. An erased
   /// iPhone starts there.
   @MainActor
   func leaveFirstRun() {
     let next = buttons["firstRunNext"]
     XCTAssertTrue(next.waitForExistence(timeout: 30), "The introduction did not open")
-    next.tap()
-    let skip = buttons["firstRunSkip"]
+    tapAtRest(next)
+    let skip = buttons["firstRunSkip"].firstMatch
     for page in ["Log with", "How would", "How do you", "Want to"] {
       let heading = descendants(matching: .any).matching(identifier: "firstRunHeading").matching(
         NSPredicate(format: "label BEGINSWITH %@", page)
       ).firstMatch
       XCTAssertTrue(heading.waitForExistence(timeout: 30), "No page \(page)")
-      skip.tap()
+      tapAtRest(skip)
     }
     XCTAssertTrue(tabBars.buttons["Today"].waitForExistence(timeout: 30), "Today did not open")
+  }
+
+  /// A page of the introduction slides in with buttons of its own. An early tap hits nothing, or "Continue" for "Skip".
+  @MainActor
+  private func tapAtRest(_ button: XCUIElement) {
+    var last: CGRect?
+    let deadline = Date.now.addingTimeInterval(30)
+    while Date.now < deadline {
+      let frame = (try? button.snapshot())?.frame
+      if let frame, frame == last, button.isHittable { break }
+      last = frame
+      _ = XCTWaiter.wait(for: [XCTestExpectation(description: "Page rests")], timeout: 0.2)
+    }
+    button.tap()
   }
 
   /// Saves from the open Diaper drawer. It opens on Mixed. `kind`: wet, dirty or mixed.

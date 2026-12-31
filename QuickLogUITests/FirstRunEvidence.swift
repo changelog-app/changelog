@@ -196,6 +196,8 @@ extension QuickLogScreenshotTests {
     try shoot(app, named: "first-run-warning-light")
     tapWhenEnabled(app.buttons["firstRunNext"])
     waitForPage("Welcome to Changelog", in: app)
+    XCTAssertTrue(
+      app.buttons["accountSignIn"].waitForExistence(timeout: Self.busyTimeout), "Still signed in")
     app.terminate()
   }
 

@@ -91,7 +91,7 @@ class TourCase: XCTestCase {
       ]
     }
     XCUIDevice.shared.appearance = mode == .dark ? .dark : .light
-    app.launch()
+    app.launchOnToday()
   }
 
   /// Runs one step, then saves its screenshot, accessibility audit and timing.
