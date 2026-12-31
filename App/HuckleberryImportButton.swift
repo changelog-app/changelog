@@ -3,6 +3,7 @@ import UniformTypeIdentifiers
 
 struct HuckleberryImportButton: View {
   let store: QuickLogStore
+  var imported: (() -> Void)?
   @State private var choosingCSV = false
   @State private var sheet: Selection?
 
@@ -30,7 +31,7 @@ struct HuckleberryImportButton: View {
       }
     }
     .sheet(item: $sheet) { sheet in
-      HuckleberryImportSheet(store: store, source: sheet.source)
+      HuckleberryImportSheet(store: store, source: sheet.source, imported: imported)
     }
   }
 

@@ -230,11 +230,8 @@ extension QATourTests {
       revealSettingsErase()
       press(app.buttons["erase-phone"])
       press(confirmButton(.erase))
-      let warning = element("erase-phone-result")
+      let warning = element("firstRunText")
       XCTAssertTrue(warning.waitForExistence(timeout: 10))
-      let scroll = app.scrollViews["settingsScroll"]
-      for _ in 0..<4 where !warning.isHittable { scroll.swipeUp() }
-      XCTAssertTrue(warning.isHittable)
       XCTAssertTrue(
         warning.label.hasPrefix(
           "Erased from this iPhone. Couldn't confirm this iPhone was removed from the shared log."))
@@ -243,6 +240,11 @@ extension QATourTests {
     }
     step("settings-erase-unconfirmed-cleared", flow: "settings") {
       launchCaregivers(mode, role: "owner", journal: journal, signedOut: true)
+      // The warning comes back until someone has read it.
+      XCTAssertTrue(element("firstRunText").waitForExistence(timeout: 10))
+      press(app.buttons["firstRunNext"])
+      XCTAssertTrue(app.buttons["accountSignIn"].waitForExistence(timeout: 10))
+      app.leaveFirstRun()
       app.showEntries()
       XCTAssertTrue(app.staticTexts[XCUIApplication.emptyLog].waitForExistence(timeout: 10))
       XCTAssertFalse(element("timelineRow").exists)
@@ -272,15 +274,14 @@ extension QATourTests {
         self.revealSettingsErase()
       },
       result: {
-        let success = self.element("erase-phone-result")
-        XCTAssertTrue(success.waitForExistence(timeout: 10))
-        let scroll = self.app.scrollViews["settingsScroll"]
-        for _ in 0..<4 where !success.isHittable { scroll.swipeUp() }
-        XCTAssertEqual(success.label, "Erased from this iPhone.")
-        XCTAssertTrue(success.isHittable)
+        // Nothing left to warn about: the introduction's first page says enough.
+        XCTAssertTrue(self.app.buttons["accountSignIn"].waitForExistence(timeout: 10))
+        XCTAssertTrue(
+          self.element("firstRunHeading").label.hasPrefix("Welcome to Changelog"))
       })
     step("settings-erase-cleared", flow: "settings") {
       launchCaregivers(mode, role: "owner", journal: journal, signedOut: true)
+      app.leaveFirstRun()
       app.showEntries()
       XCTAssertTrue(app.staticTexts[XCUIApplication.emptyLog].waitForExistence(timeout: 10))
       XCTAssertFalse(element("timelineRow").exists)

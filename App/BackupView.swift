@@ -11,6 +11,8 @@ struct BackupContent: View {
   let store: QuickLogStore
   let start: Start
   @Binding var isWorking: Bool
+  /// Set by a sheet that has its own way out.
+  private var restored: (() -> Void)?
   @Environment(\.dismiss) private var dismiss
   @Environment(\.pebblePalette) private var palette
   @Environment(\.scenePhase) private var scenePhase
@@ -38,10 +40,13 @@ struct BackupContent: View {
   @State private var didStart = false
   @State private var didShare = false
 
-  init(store: QuickLogStore, start: Start, isWorking: Binding<Bool>) {
+  init(
+    store: QuickLogStore, start: Start, isWorking: Binding<Bool>, restored: (() -> Void)? = nil
+  ) {
     self.store = store
     self.start = start
     _isWorking = isWorking
+    self.restored = restored
   }
 
   var body: some View {
@@ -71,7 +76,7 @@ struct BackupContent: View {
     }
     .navigationBarBackButtonHidden(busy != nil || page != nil || didShare)
     .toolbar {
-      if busy == nil && page != nil {
+      if busy == nil && page != nil && restored == nil {
         ToolbarItem(placement: .topBarTrailing) {
           Button("Cancel") { dismiss() }
             .accessibilityIdentifier("backupCancel")
@@ -246,6 +251,7 @@ extension BackupContent {
       if changedUnits { result += " Display units updated." }
       if store.phase == .unavailable { result += " Reopen the journal to see your entries." }
       report(result)
+      if store.phase != .unavailable { restored?() }
     }
   }
 

@@ -133,10 +133,8 @@ enum RadialSlot {
     let choice: Choice
     let minutes: Int
 
-    @MainActor func save(to store: QuickLogStore, now: Date) {
-      let event = choice.event(at: now, minutes: minutes)
-      guard store.radialRejection(for: event, now: now) == nil else { return }
-      Task { _ = await store.save(event, radialMinutes: minutes) }
+    @MainActor func save(to store: QuickLogStore, now: Date, practice: RadialPractice? = nil) {
+      choice.commit(minutes: minutes, now: now, to: store, practice: practice)
     }
   }
 
@@ -154,5 +152,27 @@ enum RadialSlot {
         return AccessibleChoice(title: title, choice: choice, minutes: minutes)
       }
     }
+  }
+}
+
+/// The introduction's ring: its own unit, amounts and times, and nothing is saved.
+struct RadialPractice {
+  let unit: VolumeUnit
+  let times: [Int]
+  var touched: @MainActor () -> Void = {}
+  var released: @MainActor () -> Void = {}
+  let chose: @MainActor (CareEvent) -> Void
+
+  var amounts: String { unit == .milliliters ? "90,120,150" : "3,4,5" }
+}
+
+extension RadialSlot.Choice {
+  @MainActor func commit(
+    minutes: Int, now: Date, to store: QuickLogStore, practice: RadialPractice?
+  ) {
+    let event = event(at: now, minutes: minutes)
+    guard store.radialRejection(for: event, now: now) == nil else { return }
+    if let practice { return practice.chose(event) }
+    Task { _ = await store.save(event, radialMinutes: minutes) }
   }
 }

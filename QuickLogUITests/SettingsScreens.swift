@@ -18,12 +18,18 @@ extension QuickLogScreenshotTests {
     try shoot(app, scroll: scroll, named: "settings-light")
     openSettings("erase-phone", in: app)
     confirmErase(in: app)
-    let warning = element("erase-phone-result", in: app)
+    let warning = element("firstRunText", in: app)
     XCTAssertTrue(warning.waitForExistence(timeout: Self.busyTimeout))
     XCTAssertTrue(warning.label.contains("Couldn't confirm"), "Claims too much: \(warning.label)")
-    reach(warning, in: scroll)
-    try shoot(app, scroll: scroll, named: "settings-erase-light")
-    closeSettings(in: app)
+    try shoot(app, named: "settings-erase-light")
+    app.terminate()
+    app.launch()
+    XCTAssertTrue(warning.waitForExistence(timeout: Self.busyTimeout), "The warning was lost")
+    XCTAssertTrue(warning.label.contains("Couldn't confirm"), warning.label)
+    tapWhenEnabled(app.buttons["firstRunNext"])
+    XCTAssertTrue(
+      app.buttons["accountSignIn"].waitForExistence(timeout: Self.busyTimeout), "Still signed in")
+    app.leaveFirstRun()
     assertEmptyLog(in: app)
     app.terminate()
     app.launch()
@@ -31,7 +37,7 @@ extension QuickLogScreenshotTests {
   }
 
   @MainActor
-  private func confirmErase(in app: XCUIApplication) {
+  func confirmErase(in app: XCUIApplication) {
     // iOS exposes the confirmation as nested buttons with the same identifier, or drops the identifier.
     let buttons = app.sheets.firstMatch.buttons
     let confirm = buttons.matching(identifier: "confirm-erase-phone").firstMatch

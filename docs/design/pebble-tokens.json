@@ -432,5 +432,70 @@
     "saveFailed": ".sensoryFeedback(.warning, trigger:) / UINotificationFeedbackGenerator().notificationOccurred(.warning)",
     "timerStarted": ".sensoryFeedback(.impact(flexibility: .soft), trigger:) after the start is saved",
     "incomingPartnerEntry": "none"
+  },
+  "firstRun": {
+    "segmentHeight": 6,
+    "segmentGap": 8,
+    "segmentsBottom": 14,
+    "heading": 25,
+    "body": 18,
+    "note": 16,
+    "small": 15,
+    "cardTitle": 21,
+    "unitTitle": 24,
+    "headingGap": 8,
+    "bandPadding": 10,
+    "pillPadding": 14,
+    "pillGap": 10,
+    "cardGap": 12,
+    "cardPadding": [28, 8, 28, 8],
+    "unitPadding": [22, 8, 22, 8],
+    "cardIcon": 62,
+    "cardIconGap": 20,
+    "iconStroke": 2.4,
+    "selectedStroke": 2,
+    "art": 336,
+    "artStroke": 5,
+    "practiceTop": 62,
+    "practiceHeight": 368,
+    "practiceBelowGrid": 18,
+    "marker": 38,
+    "markerStroke": 3,
+    "markerOpacity": 0.64,
+    "pressSeconds": 0.35,
+    "lighthouse": {
+      "beam": "#F2A04A",
+      "ledge": "#22264F",
+      "tower": ["#E8DCCB", "#C4B096"],
+      "daymark": ["#CE7644", "#9C4E26"],
+      "waistband": {
+        "hex": "#E8A878",
+        "opacity": 0.75
+      },
+      "clay": "#B0582A",
+      "lamp": ["#FFE3B0", "#F29C3A"],
+      "outline": "#FFBD61",
+      "glow": "#FFB447",
+      "lit": [
+        {
+          "color": "#DC7628",
+          "location": 0.0
+        },
+        {
+          "color": "#FFBA48",
+          "location": 0.42
+        },
+        {
+          "color": "#FFF1AC",
+          "location": 0.58
+        },
+        {
+          "color": "#E38B2D",
+          "location": 1.0
+        }
+      ],
+      "unlitOpacity": 0.15,
+      "stillOpacity": 0.56
+    }
   }
 }

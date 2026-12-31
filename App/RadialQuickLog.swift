@@ -62,6 +62,7 @@ final class RadialInteraction {
     }
   }
 
+  @ObservationIgnored var practice: RadialPractice?
   private var frame = CGRect.zero
   private(set) var presentation: Presentation?
   private(set) var openings = 0
@@ -114,7 +115,8 @@ final class RadialInteraction {
   }
 
   func begin(
-    _ anchor: Anchor, choices: [RadialSlot.Choice], origin: CGPoint, store: QuickLogStore
+    _ anchor: Anchor, choices: [RadialSlot.Choice], origin: CGPoint, store: QuickLogStore,
+    silent: Bool = false
   ) {
     let slot = anchor.slot
     guard presentation == nil, store.phase == .ready,
@@ -140,14 +142,14 @@ final class RadialInteraction {
         },
       times: anchor.times)
     presentation?.hit = layout.hit(origin, previous: .init())
-    openings += 1
+    if !silent { openings += 1 }
   }
 
-  func move(to point: CGPoint) {
+  func move(to point: CGPoint, silent: Bool = false) {
     guard var next = presentation else { return }
     let previous = next.selection
     next.hit = next.layout.hit(point, previous: next.hit)
-    if next.selection != previous, next.selection != nil { ticks += 1 }
+    if !silent, next.selection != previous, next.selection != nil { ticks += 1 }
     presentation = next
   }
 
@@ -158,10 +160,7 @@ final class RadialInteraction {
     guard let result, !result.hit.hub, result.rejection == nil, let choice = result.choice,
       store.phase == .ready
     else { return }
-    let now = RadialSlot.now
-    let event = choice.event(at: now, minutes: result.minutes)
-    guard store.radialRejection(for: event, now: now) == nil else { return }
-    Task { _ = await store.save(event, radialMinutes: result.minutes) }
+    choice.commit(minutes: result.minutes, now: RadialSlot.now, to: store, practice: practice)
   }
 
   func cancel() { presentation = nil }

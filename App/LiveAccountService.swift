@@ -5,21 +5,22 @@ import Supabase
 
 @MainActor
 enum AccountServices {
+  // swiftlint:disable:next function_parameter_count
   static func make(
     storeURLs: [URL], stopSync: @escaping @MainActor () async -> Void,
     drainWrites: @escaping @MainActor () async -> Void,
-    devices: PushDevices, cleanup: @escaping AccountCleanup
+    devices: PushDevices, cleanup: @escaping AccountCleanup, report: EraseReport
   ) -> any AccountService {
     #if DEBUG
       let localOnly = UnconfiguredAccountService(
         storeURLs: storeURLs, stopSync: stopSync, drainWrites: drainWrites, cleanup: cleanup,
-        checkRecovery: {}, verifyCredentials: {})
+        checkRecovery: {}, verifyCredentials: {}, report: report)
       #if targetEnvironment(simulator)
         let arguments = ProcessInfo.processInfo.arguments
         if QAHooks.enabled {
           return fake(
             cleanup: cleanup, storeURLs: storeURLs, stopSync: stopSync, drainWrites: drainWrites,
-            fallback: localOnly)
+            fallback: localOnly, report: report)
         }
         let fakeRequested = arguments.contains { $0.hasPrefix("--fake-account-") }
         if SyntheticSaveScenario.current != nil || fakeRequested { return localOnly }
@@ -33,8 +34,8 @@ enum AccountServices {
     else {
       return UnconfiguredAccountService(
         storeURLs: storeURLs, stopSync: stopSync, drainWrites: drainWrites, cleanup: cleanup,
-        checkRecovery: checkRecovery, verifyCredentials: PhoneCredentials.verifyAbsent, phone: phone
-      )
+        checkRecovery: checkRecovery, verifyCredentials: PhoneCredentials.verifyAbsent,
+        phone: phone, report: report)
     }
     let service = SessionAccountService(
       deletion: deletion(url: url, key: key),
@@ -49,7 +50,7 @@ enum AccountServices {
       },
       logout: { try await SyncClient.current.signOut() }, cleanup: cleanup, storeURLs: storeURLs,
       stopSync: stopSync, drainWrites: drainWrites, phone: phone,
-      verifyCredentials: PhoneCredentials.verifyAbsent)
+      verifyCredentials: PhoneCredentials.verifyAbsent, report: report)
     SyncClient.current.account = service
     if !PhoneErase.blocked, let client = SyncClient.shared {
       service.observeSession(changes: client.auth.authStateChanges)
@@ -134,10 +135,12 @@ enum AccountServices {
   }
 
   #if DEBUG && targetEnvironment(simulator)
+    // swiftlint:disable:next function_parameter_count
     private static func fake(
       cleanup: @escaping AccountCleanup, storeURLs: [URL],
       stopSync: @escaping @MainActor () async -> Void,
-      drainWrites: @escaping @MainActor () async -> Void, fallback: any AccountService
+      drainWrites: @escaping @MainActor () async -> Void, fallback: any AccountService,
+      report: EraseReport
     ) -> any AccountService {
       let arguments = ProcessInfo.processInfo.arguments
       guard let name = UserDefaults.standard.string(forKey: "qaJournal"),
@@ -186,7 +189,7 @@ enum AccountServices {
         }, store: store, cancelAuthorization: cancels, storeURLs: storeURLs, stopSync: stopSync,
         drainWrites: drainWrites, phone: interruptedEraseFixture(),
         simulatedRemoval: arguments.contains("--fake-account-erase-unconfirmed")
-          ? .unconfirmed : .notRegistered)
+          ? .unconfirmed : .notRegistered, report: report)
     }
 
     private static func interruptedEraseFixture() -> PhoneErase? {

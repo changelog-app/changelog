@@ -22,6 +22,8 @@ enum HuckleberrySource {
 struct HuckleberryImportSheet: View {
   let store: QuickLogStore
   let source: HuckleberrySource
+  /// The introduction shows its own result instead of the last page.
+  var imported: (() -> Void)?
   @Environment(\.dismiss) private var dismiss
   @Environment(\.pebblePalette) private var palette
   @Environment(\.scenePhase) private var scenePhase
@@ -108,6 +110,10 @@ struct HuckleberryImportSheet: View {
     Task {
       do {
         let count = try await store.confirmImport(preview)
+        if let imported, store.phase != .unavailable {
+          dismiss()
+          return imported()
+        }
         var result =
           count == 0
           ? "These entries are already in your journal." : "Imported \(Self.entries(count))."

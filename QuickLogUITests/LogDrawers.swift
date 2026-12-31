@@ -1,6 +1,24 @@
 import XCTest
 
 extension XCUIApplication {
+  /// From the first page of the introduction to Today, without an account and with the units as they are. An erased
+  /// iPhone starts there.
+  @MainActor
+  func leaveFirstRun() {
+    let next = buttons["firstRunNext"]
+    XCTAssertTrue(next.waitForExistence(timeout: 30), "The introduction did not open")
+    next.tap()
+    let skip = buttons["firstRunSkip"]
+    for page in ["Log with", "How would", "How do you", "Want to"] {
+      let heading = descendants(matching: .any).matching(identifier: "firstRunHeading").matching(
+        NSPredicate(format: "label BEGINSWITH %@", page)
+      ).firstMatch
+      XCTAssertTrue(heading.waitForExistence(timeout: 30), "No page \(page)")
+      skip.tap()
+    }
+    XCTAssertTrue(tabBars.buttons["Today"].waitForExistence(timeout: 30), "Today did not open")
+  }
+
   /// Saves from the open Diaper drawer. It opens on Mixed. `kind`: wet, dirty or mixed.
   @MainActor
   func saveDiaper(_ kind: String) {
