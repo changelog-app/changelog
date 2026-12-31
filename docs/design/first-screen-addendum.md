@@ -52,6 +52,7 @@ wrap existing controls or introduce scrolling. Keep the estimate hidden during n
 - Keep at least 12 pt between the icons and the diaper band, and between the labels and the row below:
   122 pt for full, 88 pt for small at default text. Less room: no line.
 - Skip for accessibility sizes, and where a message or notice takes the room.
+  Text size changed to one of them while the plot shows: newest day gets its line back at once.
   Five buttons on a 402 × 874 pt screen leave 67 pt at rest: no line. While nursing about 138 pt: small.
   Keep the existing accessibility layout and reading order when absent.
 - While the plot shows, the newest day starts with date or Tonight, counts, then grouped entries.

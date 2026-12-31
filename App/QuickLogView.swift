@@ -38,6 +38,10 @@ struct QuickLogView: View {
     } action: {
       height = $0
     }
+    // Without its slot nothing measures any more: the newest day gets its line back.
+    .onChange(of: hasRecentLineSlot) { _, exists in
+      if !exists { recentLine.measure(free: 0, room: nil) }
+    }
     .navigationTitle(
       (6..<20).contains(Calendar.current.component(.hour, from: now)) ? "Today" : "Tonight"
     )
@@ -106,7 +110,7 @@ struct QuickLogView: View {
       if let diaper = diaperCopy(summary) {
         LastDiaperBand(copy: diaper).padding(.top, Pebble.Spacing.sectionGapToday)
       }
-      if !typeSize.isAccessibilitySize { recentLineSlot(summary) }
+      if hasRecentLineSlot { recentLineSlot(summary) }
       if summary.openNursing == nil {
         estimateBox(summary)
           .padding(.horizontal, Pebble.Spacing.readingInset)
@@ -123,6 +127,8 @@ struct QuickLogView: View {
 
   private var estimateGap: CGFloat { shortScreen ? 4 : Pebble.Spacing.sectionGapToday }
   private var buttonGap: CGFloat { shortScreen ? 8 : Pebble.Spacing.bannerAboveButtons }
+
+  private var hasRecentLineSlot: Bool { store.summary != nil && !typeSize.isAccessibilitySize }
 
   private func recentLineSlot(_ summary: Summary) -> some View {
     let unreadable = store.entries.isEmpty && store.newerEntriesMessage != nil
