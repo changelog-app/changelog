@@ -1,5 +1,7 @@
 import contextlib
 import io
+import json
+import os
 from pathlib import Path
 import subprocess
 import sys
@@ -34,8 +36,7 @@ class KeptDataTests(unittest.TestCase):
               mock.patch.object(subprocess, "run") as cli):
             Path(temp, "intended_changes.txt").write_text("# comment\n001_first.sql public.logs lost\n" + listed)
             try:
-                kept_data.check_migrations("", "base", ["cli"])
-                code = 0
+                code = 0 if kept_data.check_migrations("", "base", ["cli"]) else None
             except SystemExit as stop:
                 code = stop.code
         return code, shown.getvalue(), [call.args[0] for call in cli.call_args_list]
@@ -68,7 +69,17 @@ class KeptDataTests(unittest.TestCase):
         self.assertEqual(len(cli), 1)
 
     def test_nothing_new_leaves_the_database_alone(self):
-        self.assertEqual(self.check("", new=None), (0, "No new migration.\n", []))
+        self.assertEqual(self.check("", new=None), (None, "No new migration.\n", []))
+
+    def test_base_comes_from_the_event(self):
+        for event, expected in (({"pull_request": {"base": {"sha": "a1"}}, "before": "b2"}, "a1"),
+                                ({"merge_group": {"base_sha": "c3"}}, "c3"), ({"before": "b2"}, "b2"),
+                                ({"before": "0" * 40}, None), ({"inputs": {}}, None)):
+            with self.subTest(event=event), tempfile.TemporaryDirectory() as temp:
+                path = Path(temp, "event.json")
+                path.write_text(json.dumps(event))
+                with mock.patch.dict(os.environ, GITHUB_EVENT_PATH=str(path)):
+                    self.assertEqual(kept_data.base(), expected)
 
 
 if __name__ == "__main__":

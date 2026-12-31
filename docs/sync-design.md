@@ -1033,7 +1033,7 @@ check):
 - `scripts/check-migrations.sh`: existing migration files must not change. Check the full PR,
   merge-group or push range. For a push with no prior SHA, check the entire tree. Locally,
   `scripts/check.sh BASE HEAD` selects the same committed range explicitly.
-- `supabase/tests/kept_data.py`: database at the base's migrations, made-up rows in every table
+- `supabase/tests/kept_data.py`, started by `instant_join.py`: database at the base's migrations, made-up rows in every table
   (`synthetic_rows.psql`), then the new migrations and each scheduled job once. Fails if a row, column
   or value is lost, added or different, or if a migration runs insert, update, delete or truncate on an
   existing table, even without a match. Same for a scheduled job, minus what jobs did before. Meant changes: one line each in `intended_changes.txt`, exactly

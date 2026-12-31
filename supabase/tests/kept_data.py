@@ -5,10 +5,12 @@ a change: a row or column that is lost, added or different, and any insert, upda
 existed before, even if it met no row here. For a scheduled job, only what no job did before the migrations.
 intended_changes.txt lists the changes that are meant.
 
-Usage: supabase status -o json | python3 supabase/tests/kept_data.py BASE CLI
+instant_join.py runs this in CI. Alone, on a fresh local database:
+supabase status -o json | python3 supabase/tests/kept_data.py supabase
 """
 
 import json
+import os
 from pathlib import Path
 import subprocess
 import sys
@@ -54,25 +56,25 @@ select change from kept_data.ran group by change having not bool_or(known);
 
 # What this check has to notice. Each runs on the made-up rows and is taken back.
 SAMPLES = {
-    "alter table public.events add column later text": [],
-    "create index later on public.events(type)": [],
+    "alter table public.events add column kept_data_sample text": [],
+    "create index kept_data_sample on public.events(type)": [],
     "update public.events set line = '{}'": ["public.events update ran", "public.events.line changed"],
     "update public.members set display_name = 'x' where false": ["public.members update ran"],
     "merge into public.events e using public.logs l on l.id = e.log_id when matched then delete":
         ["public.events delete ran", "public.events rows lost"],
     "do $$ begin execute 'dr' || 'op table public.birth_details cascade'; end $$": ["public.birth_details lost"],
-    "alter table public.members rename column display_name to name": ["public.members.display_name lost"],
+    "alter table public.members rename column display_name to kept_data_sample": ["public.members.display_name lost"],
     "alter table public.events alter column type type text using 'x'": ["public.events.type changed"],
-    "alter table public.events rename column id to entry;"
+    "alter table public.events rename column id to kept_data_sample;"
     "alter table public.events alter column type type text using 'x'":
         ["public.events.id lost", "public.events.type changed"],
     "alter table public.activity_tokens disable trigger user; delete from public.activity_tokens":
         ["public.activity_tokens rows lost"],
     "insert into public.logs(id, owner_id) select id, owner_id from public.logs on conflict do nothing":
         ["public.logs insert ran"],
-    "select cron.schedule('later', '0 0 * * *', 'delete from public.invites where consumed_by is null')":
+    "select cron.schedule('kept_data_sample', '0 0 * * *', 'delete from public.invites where consumed_by is null')":
         ["public.invites rows lost", "scheduled job: public.invites delete ran"],
-    "select cron.schedule('later', '0 0 * * *', 'delete from public.events where created_at < ''2020-01-01''')":
+    "select cron.schedule('kept_data_sample', '0 0 * * *', 'delete from public.events where at_ms < 0')":
         ["scheduled job: public.events delete ran"],
     "create or replace function push_private.sweep() returns void language sql"
     " as 'delete from public.summary where false'":
@@ -130,6 +132,16 @@ def changes(start, end):
     return sorted({*section(end, "ran"), *differences(tables(start), tables(start, "keys"), tables(end))})
 
 
+def base():
+    """What the change is compared to: from the event in Actions, else where this branch left main."""
+    if "GITHUB_EVENT_PATH" not in os.environ:
+        return subprocess.check_output(["git", "merge-base", "origin/main", "HEAD"], text=True, timeout=15).strip()
+    event = json.loads(Path(os.environ["GITHUB_EVENT_PATH"]).read_text())
+    found = (event.get("pull_request", {}).get("base", {}).get("sha") or event.get("merge_group", {}).get("base_sha")
+             or event.get("before") or "")
+    return found if found.strip("0") else None
+
+
 def names(revision):
     listed = subprocess.check_output(["git", "ls-tree", "--name-only", revision, MIGRATIONS], text=True, timeout=15)
     return {Path(path).name for path in listed.splitlines()}
@@ -152,11 +164,12 @@ def check_samples(rows):
     print(f"{len(tables(start))} tables with rows, {len(SAMPLES)} samples behave as expected.")
 
 
-def check_migrations(rows, base, cli):
-    old, new = names(base), names("HEAD") - names(base)
+def check_migrations(rows, since, cli):
+    """False if there was nothing to check."""
+    old, new = names(since), names("HEAD") - names(since)
     if not new:
         print("No new migration.")
-        return
+        return False
     if min(new) < max(old):
         sys.exit(f"{min(new)} sorts before {max(old)}, which is on main already. Give it a later time.")
     subprocess.run([*cli, "db", "reset", "--no-seed", "--version", max(old).split("_")[0]], check=True)
@@ -173,12 +186,18 @@ def check_migrations(rows, base, cli):
     if found != meant:
         sys.exit(1)
     print(f"{', '.join(sorted(new))}: existing data kept" + (f", except {', '.join(sorted(meant))}." if meant else "."))
+    return True
+
+
+def run(cli):
+    sys.stdout.reconfigure(line_buffering=True)
+    rows, since = (HERE / "synthetic_rows.psql").read_text(), base()
+    check_samples(rows)
+    if since and check_migrations(rows, since, cli):
+        # The next test starts without these rows.
+        subprocess.run([*cli, "db", "reset", "--no-seed"], check=True)
 
 
 if __name__ == "__main__":
-    sys.stdout.reconfigure(line_buffering=True)
     connect()
-    synthetic = (HERE / "synthetic_rows.psql").read_text()
-    check_samples(synthetic)
-    if sys.argv[1].strip("0"):
-        check_migrations(synthetic, sys.argv[1], sys.argv[2:])
+    run(sys.argv[1:])

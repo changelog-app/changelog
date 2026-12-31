@@ -1,4 +1,4 @@
-"""Local Supabase upgrade and two-session tests, starting at 20261219030000."""
+"""Local Supabase upgrade and two-session tests, starting at 20261219030000. Then kept_data.py for new migrations."""
 
 from contextlib import contextmanager
 import json
@@ -339,4 +339,8 @@ class InstantJoinTests(unittest.TestCase):
 if __name__ == "__main__":
     connect()
     UPGRADE = sys.argv[1:]
-    unittest.main(argv=sys.argv[:1])
+    if not unittest.main(argv=sys.argv[:1], exit=False).result.wasSuccessful():
+        sys.exit(1)
+    import kept_data
+
+    kept_data.run(sys.argv[1:2])

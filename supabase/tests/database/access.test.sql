@@ -111,21 +111,21 @@ end;
 $$;
 select is(pg_temp.noticed(change), expected, 'noticed: ' || change) from (values
   ('select 1', 'nothing'),
-  ('create table later(id uuid); revoke all on later from anon, authenticated', 'table without row rules'),
-  ('create table later(id uuid); alter table later enable row level security; grant select on later to anon', 'table'),
-  ('create view later as select * from events; grant select on later to authenticated', 'table'),
+  ('create table access_sample(id uuid); revoke all on access_sample from anon, authenticated', 'table without row rules'),
+  ('create table access_sample(id uuid); alter table access_sample enable row level security; grant select on access_sample to anon', 'table'),
+  ('create view access_sample as select * from events; grant select on access_sample to authenticated', 'table'),
   ('alter table events disable row level security', 'table without row rules'),
-  ('create policy later on events for select to authenticated using (true)', 'policy'),
+  ('create policy access_sample on events for select to authenticated using (true)', 'policy'),
   ('alter policy member_read on events using (true)', 'policy'),
   ('grant update on events to authenticated', 'table'),
-  ('create function later() returns int language sql security definer set search_path = '''' as ''select 1''', 'function'),
+  ('create function access_sample() returns int language sql security definer set search_path = '''' as ''select 1''', 'function'),
   ('alter function add_events(uuid,text[],uuid,jsonb,bigint,integer) security definer', 'function'),
   ('alter function create_invite(uuid,boolean) reset search_path', 'owner function without a fixed search path'),
   ('grant usage on schema push_private to authenticated', 'open schema'),
-  ('create schema later; grant usage on schema later to anon', 'open schema'),
+  ('create schema access_sample; grant usage on schema access_sample to anon', 'open schema'),
   ('grant select on push_private.marks to authenticated', 'table'),
   ('grant execute on function membership_private.apple_caller() to authenticated', 'function'),
-  ('create role later; grant later to authenticated', 'role'),
+  ('create role access_sample; grant access_sample to authenticated', 'role'),
   ('alter publication supabase_realtime add table members', 'live updates')
 ) t(change, expected);
 
