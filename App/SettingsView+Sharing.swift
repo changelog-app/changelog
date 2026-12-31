@@ -90,7 +90,7 @@ extension SettingsView {
     let canStart = flow.account.state == .signedOut || flow.account.state == .signedIn
     let confirmation = syncSetup.pending.map {
       CaregiversScreen.ExitConfirmation(
-        action: $0.owner ? .end : .leave, enrollment: $0.member.join)
+        action: $0.owner ? .end : .leave, enrollment: $0.member.enrollment)
     }
     let binding = Binding(
       get: { enabled },

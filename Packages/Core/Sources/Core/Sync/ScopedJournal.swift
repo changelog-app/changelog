@@ -21,20 +21,13 @@ struct ScopedSyncState: Codable {
 
 extension Journal {
   private func scopedURL(_ scope: SyncScope) -> URL {
-    let prefix = scope.practice ? "live" : "live-real"
-    return url.deletingLastPathComponent()
+    url.deletingLastPathComponent()
       .appendingPathComponent(
-        "\(prefix)-\(scope.accountID.uuidString)-\(scope.logID.uuidString).json")
-  }
-
-  func requireScope(_ scope: SyncScope) throws {
-    try requireSharing()
-    guard scope.practice == isolatedPractice else { throw SyncSessionError.realDataBlocked }
+        "live-real-\(scope.accountID.uuidString)-\(scope.logID.uuidString).json")
   }
 
   func realEnrollment(_ scope: SyncScope, author: UUID) throws -> JoinReceipt {
-    guard !scope.practice,
-      let receipt = try joinReceipt(logID: scope.logID, joinID: author, scope: scope),
+    guard let receipt = try joinReceipt(logID: scope.logID, joinID: author, scope: scope),
       receipt.completed
     else { throw SyncSessionError.realDataBlocked }
     return receipt
@@ -57,10 +50,8 @@ extension Journal {
 
   /// Call after invalidating the session. Sharing stopped here: keep entries and archives.
   public func clearSyncState(_ scope: SyncScope) throws {
-    try requireScope(scope)
-    if !scope.practice {
-      try stopSharing { $0.accountID == scope.accountID && $0.logID == scope.logID }
-    }
+    try requireSharing()
+    try stopSharing { $0.accountID == scope.accountID && $0.logID == scope.logID }
     try clearCheckpoint(scope)
   }
 
@@ -73,8 +64,16 @@ extension Journal {
     }
   }
 
+  /// - Parameter isNew: No older build read this log here, so `correctReceipt` has nothing to
+  ///   repair. A removal under this caregiver ID can be from an earlier log and stays private.
+  func startCheckpoint(_ scope: SyncScope, isNew: Bool) throws {
+    try clearCheckpoint(scope)
+    guard isNew else { return }
+    try saveScoped(ScopedSyncState(clashes: []), scope: scope)
+  }
+
   func scopedState(_ scope: SyncScope) throws -> ScopedSyncState {
-    try requireScope(scope)
+    try requireSharing()
     try prepareFile()
     return try readScopedState(scope)
   }
@@ -88,7 +87,7 @@ extension Journal {
 
   /// Local history only. Does not prepare the journal, enable sharing, or contact the server.
   public func sharingHistory(_ scope: SyncScope, enrollment: UUID) throws -> SyncDiagnostics? {
-    try requireScope(scope)
+    try requireSharing()
     guard try existingSharingDirectory(), let bytes = try verifiedSidecar(url) else { return nil }
     let state = try readScopedState(scope)
     let history = try Self.replay(bytes)
@@ -96,23 +95,13 @@ extension Journal {
       scope, state: state, author: enrollment, only: nil, history: history)
     let timeline = Timeline(events: history.events, now: now())
     return SyncDiagnostics(
-      lastSync: state.lastSync, pendingCount: pending.count(in: scope),
+      lastSync: state.lastSync, pendingCount: pending.count,
       heldCount: timeline.heldCount + (state.held?.count ?? 0),
       integrityConflictCount: state.conflicts.count)
   }
 
   private func saveScoped(_ state: ScopedSyncState, scope: SyncScope) throws {
     try staged.replace(scopedURL(scope), with: JSONEncoder().encode(state))
-  }
-
-  func appendPractice(_ event: CareEvent, scope: SyncScope) throws -> AppendOutcome {
-    let outcome = try append(event)
-    if outcome == .saved, var state = try? scopedState(scope) {
-      state.summaryRevision = UUID()
-      // The local save already succeeded. Pending discovery repairs a missing checkpoint.
-      try? saveScoped(state, scope: scope)
-    }
-    return outcome
   }
 
   /// The server stores a request whole or not at all. Keep each entry's lines in one request, so
@@ -150,9 +139,7 @@ extension Journal {
   ) throws -> Int {
     var state = try scopedState(scope)
     let heldBefore = state.held
-    let arrival =
-      try scope.practice
-      ? Arrival(ready: lines) : arrival(lines, state: &state, author: author)
+    let arrival = try arrival(lines, state: &state, author: author)
     let merged = try mergeRecords(arrival.ready, scoped: true, adding: arrival.kept)
     guard merged.result.rejected == 0 else { throw SyncFailure.invalidResponse }
     let matches = Set(merged.matching)
@@ -175,7 +162,7 @@ extension Journal {
       var clock = HybridClock(last: max(merged.stamp, state.summaryStamp ?? merged.stamp))
       state.summaryStamp = clock.tick(nowMs: CareEvent.milliseconds(now()) ?? 0)
     }
-    if isFirstRead, !scope.practice { try correctReceipt(scope, author: author, state: state) }
+    if isFirstRead { try correctReceipt(scope, author: author, state: state) }
     if let cursor, state.cursor.map({ $0 < cursor }) != false {
       state.cursor = cursor
       try saveScoped(state, scope: scope)
@@ -216,21 +203,6 @@ extension Journal {
     try saveScoped(state, scope: scope)
   }
 
-  func scopedWidgetState(_ scope: SyncScope, author: UUID) throws -> (
-    events: [CareEvent], hasPendingUploads: Bool
-  ) {
-    let state = try scopedState(scope)
-    let history = try pendingHistory(scoped: true)
-    let pending = try Self.pendingLines(
-      in: history, excluding: state.confirmed.union(state.conflicts),
-      only: nil, author: author)
-    let visible = state.confirmed.union(pending.map(\.id))
-    return (
-      history.events.filter { visible.contains($0.id) },
-      !pending.isEmpty || state.summaryRevision != nil
-    )
-  }
-
   func recordSync(_ scope: SyncScope) throws {
     var state = try scopedState(scope)
     state.lastSync = now()
@@ -246,9 +218,7 @@ extension Journal {
       confirmed: state.confirmed, failed: failed.union(state.conflicts),
       pendingIDs: Set(pending.lines.map(\.id)),
       catchUpFailed: catchUpFailed)
-    if !scope.practice {
-      snapshot.pendingEntryCount = pending.count(in: scope)
-    }
+    snapshot.pendingEntryCount = pending.count
     snapshot.summaryPending = state.summaryRevision != nil
     if catchUpFailed {
       snapshot.passStatus = .failed
@@ -263,9 +233,7 @@ extension Journal {
     /// Event to entry.
     var owners: [UUID: UUID] = [:]
 
-    func count(in scope: SyncScope) -> Int {
-      scope.practice ? lines.count : Set(lines.map { owners[$0.id] ?? $0.id }).count
-    }
+    var count: Int { Set(lines.map { owners[$0.id] ?? $0.id }).count }
   }
 
   private func candidates(
@@ -273,12 +241,6 @@ extension Journal {
     history: Replay? = nil
   ) throws -> Candidates {
     let history = try history ?? pendingHistory(scoped: true)
-    if scope.practice {
-      return try Candidates(
-        lines: Self.pendingLines(
-          in: history, excluding: state.confirmed.union(state.conflicts), only: only,
-          author: author))
-    }
     let receipt = try realEnrollment(scope, author: author)
     guard let roots = receipt.removedRoots else { throw SyncSessionError.realDataBlocked }
     let entries = Timeline.index(history.events).histories

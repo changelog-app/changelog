@@ -4,29 +4,27 @@ import Testing
 struct PhoneEraseMessageTests {
   @Test func localSuccessNeedsNoWarningWhenRemovalIsCertain() {
     for removal in [PhoneRemoval.removed, .notRegistered] {
-      #expect(removal.message(isOwner: nil, practice: true) == "Erased from this iPhone.")
+      #expect(removal.message(isOwner: nil) == "Erased from this iPhone.")
     }
   }
 
-  @Test(arguments: [true, false])
-  func uncertainRemovalNamesTheLogAndWhoLosesSync(practice: Bool) {
+  @Test func uncertainRemovalNamesTheLogAndWhoLosesSync() {
     let removal = PhoneRemoval.unconfirmed
-    let log = practice ? "practice log" : "shared log"
     let warning =
-      "Erased from this iPhone. Couldn't confirm this iPhone was removed from the \(log)."
-    let partner = removal.message(isOwner: false, practice: practice)
+      "Erased from this iPhone. Couldn't confirm this iPhone was removed from the shared log."
+    let partner = removal.message(isOwner: false)
     #expect(
       partner == """
         \(warning) The log's owner can remove you in Settings > Caregivers. \
         That stops sync on all your iPhones.
         """)
     #expect(
-      removal.message(isOwner: true, practice: practice) == """
+      removal.message(isOwner: true) == """
         \(warning) Your partner can leave the log, or you can end sharing from another iPhone \
         signed in as you. Ending sharing stops sync for everyone.
         """)
     #expect(
-      removal.message(isOwner: nil, practice: practice) == """
+      removal.message(isOwner: nil) == """
         \(partner) If you own the log, end sharing from another iPhone signed in as you. \
         That stops sync for everyone.
         """)

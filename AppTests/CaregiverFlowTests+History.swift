@@ -4,7 +4,9 @@
   import Testing
 
   extension CaregiverFlowTests {
-    func checkSecondDeviceRole(_ flow: CaregiverFlow, owner: Bool, enrollment: UUID) async {
+    func checkSecondDeviceRole(
+      _ flow: CaregiverFlow, owner: Bool, enrollment: CaregiverFlow.Enrollment
+    ) async {
       #expect(flow.isOwner == owner)
       if owner {
         await flow.confirm(.leave, enrollment: enrollment)
@@ -17,7 +19,7 @@
       let setup = try HistorySetup()
       defer { setup.cleanUp() }
       let guest = try await setup.join()
-      let journal = try guest.selectedJournal()
+      let journal = guest.selectedJournal()
       let original = try await journal.load()
       let summary = try await journal.joinSummary()
       setup.client.beforeFetch = { throw MembershipError.unavailable }
@@ -52,7 +54,7 @@
       let setup = try HistorySetup()
       defer { setup.cleanUp() }
       var guest = try await setup.join()
-      let journal = try guest.selectedJournal()
+      let journal = guest.selectedJournal()
       let original = try await journal.joinSummary()
       let addEntry: @MainActor () async throws -> Void = {
         _ = try await journal.append(CareEvent(kind: .note("New sample")))
@@ -118,13 +120,13 @@
       await guest.choose(.archive)
       let first = try #require(guest.liveMembership)
       if path == .leave {
-        await guest.confirm(.leave, enrollment: first.join)
+        await guest.confirm(.leave, enrollment: first.enrollment)
       } else {
         try await setup.owner.removeMember(logID: first.log, userID: first.user, joinID: first.join)
         await guest.checkMembership()
       }
       #expect(guest.sharingEnded)
-      let journal = try guest.selectedJournal()
+      let journal = guest.selectedJournal()
       if logs { try await journal.append(CareEvent(kind: .bottle(amount: nil))) }
       try await setup.scan(guest)
       if logs {
@@ -143,7 +145,7 @@
       var guest = try await setup.join()
       await guest.choose(.archive)
       let first = try #require(guest.liveMembership)
-      let journal = try guest.selectedJournal()
+      let journal = guest.selectedJournal()
       _ = try await journal.append(CareEvent(kind: .note("Keep this sample")))
       let original = try await journal.load()
       try await setup.client.base.leave(logID: first.log, joinID: first.join)
@@ -176,6 +178,34 @@
       #expect(guest.liveMembership?.join == replacement.joinID)
     }
 
+    @Test(arguments: [JoinChoice.add, .archive], [JoinChoice.add, .archive])
+    func nextLogUnderTheSameCaregiverIDAsksAgain(
+      _ first: JoinChoice, _ second: JoinChoice
+    ) async throws {
+      let setup = try HistorySetup(joinID: UUID())
+      defer { setup.cleanUp() }
+      let guest = try await setup.join()
+      await guest.choose(first)
+      let one = try #require(guest.liveMembership)
+      await guest.confirm(.leave, enrollment: one.enrollment)
+      #expect(guest.sharingEnded)
+      let journal = guest.selectedJournal()
+      try await journal.append(CareEvent(kind: .diaper(.wet)))
+
+      setup.startNextLog()
+      try await setup.scan(guest)
+      try expectFreshChoice(guest, try await journal.joinSummary())
+      let relaunched = setup.launch()
+      await relaunched.refresh()
+      try expectFreshChoice(relaunched, try await journal.joinSummary())
+      await relaunched.choose(second)
+      let two = try #require(relaunched.liveMembership)
+      #expect(two.join == one.join && two.log == setup.log && two.log != one.log)
+      #expect(try await journal.load().isEmpty == (second == .archive))
+      let archives = [first, second].filter { $0 == .archive }.count
+      #expect(try await journal.archivedLogIDs().count == archives)
+    }
+
     @Test(arguments: [false, true])
     func missingNonceWithoutProofOfReplacementKeepsRetry(rosterFails: Bool) async throws {
       let setup = try HistorySetup()
@@ -195,23 +225,29 @@
   @MainActor
   private final class HistorySetup {
     let directory: URL
-    let log = UUID()
+    private(set) var log = UUID()
     let client: HistoryClient
     let owner: any MembershipClient
+    private let hub: InMemoryMembershipHub
+    private let ownerID = UUID()
 
-    init() throws {
+    /// - Parameter joinID: The caregiver ID everyone keeps in every log.
+    init(joinID: UUID? = nil) throws {
       directory = try FileManager.default.url(
         for: .cachesDirectory, in: .userDomainMask, appropriateFor: nil, create: true
       ).appending(path: UUID().uuidString)
-      let hub = InMemoryMembershipHub()
-      let ownerID = UUID()
-      let practice = !SyncPolicy.realDataEnabled
-      hub.seed(logID: log, practice: practice, ownerID: ownerID)
-      owner = hub.endpoint(userID: ownerID, practice: practice)
-      client = HistoryClient(hub.endpoint(userID: UUID(), practice: practice))
+      hub = InMemoryMembershipHub(makeJoinID: { joinID ?? UUID() })
+      hub.seed(logID: log, ownerID: ownerID)
+      owner = hub.endpoint(userID: ownerID)
+      client = HistoryClient(hub.endpoint(userID: UUID()))
     }
 
     func cleanUp() { try? FileManager.default.removeItem(at: directory) }
+
+    func startNextLog() {
+      log = UUID()
+      hub.seed(logID: log, ownerID: ownerID)
+    }
 
     func launch(recoveryOverride: UUID? = nil) -> CaregiverFlow {
       CaregiverFlow(

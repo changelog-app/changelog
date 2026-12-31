@@ -36,7 +36,7 @@ import Testing
       let probe = ListenerProbe()
       probe.pageFailure = failure
       let live = PracticeLiveSync(
-        publish: { _, _, _ in
+        publishKnown: { _, _ in
           Issue.record("Failed push published a snapshot")
           return false
         }, makeTransport: { _, _ in probe })
@@ -62,7 +62,7 @@ import Testing
       let probe = ListenerProbe()
       var published = false
       let live = PracticeLiveSync(
-        publish: { _, _, _ in
+        publishKnown: { _, _ in
           published = true
           return true
         }, makeTransport: { _, _ in probe })
@@ -105,7 +105,7 @@ import Testing
       let file = CaregiverMembershipFile(directory: directory, project: "test", userID: member.user)
       await live.start(flow: flow, member: member)
       try await wait { live.diagnostics?.lastSync != nil }
-      let journal = try flow.selectedJournal()
+      let journal = flow.selectedJournal()
       let entries = try await journal.load()
       transport.status = .failure(.authentication)
       await live.retry()
@@ -130,14 +130,14 @@ import Testing
       defer { try? FileManager.default.removeItem(at: directory) }
       let transport = ListenerProbe()
       let live = PracticeLiveSync { _, _ in transport }
-      let original = SyncScope(accountID: UUID(), logID: UUID(), practice: false)
+      let original = SyncScope(accountID: UUID(), logID: UUID())
       let next = SyncScope(
         accountID: change == .account ? UUID() : original.accountID,
-        logID: change == .log ? UUID() : original.logID, practice: false)
+        logID: change == .log ? UUID() : original.logID)
 
       let first = try await launch(live, scope: original, directory: directory, probe: transport)
       let old = try #require(transport.callbacks)
-      let journal = try first.selectedJournal()
+      let journal = first.selectedJournal()
       transport.callbacks = nil
       let second = try await launch(live, scope: next, directory: directory, probe: transport)
       let active = try #require(transport.callbacks)
@@ -179,7 +179,7 @@ import Testing
       let flow = makeFlow(live, directory: directory, user: scope.accountID)
       let member = CaregiverFlow.LiveMembership(
         user: scope.accountID, log: scope.logID, join: UUID())
-      if !member.practice { try await enroll(flow, member) }
+      try await enroll(flow, member)
       flow.eligibleMembership = member
       await live.start(flow: flow, member: member)
       try await wait { probe.callbacks != nil && live.diagnostics?.lastSync != nil }
@@ -188,7 +188,7 @@ import Testing
 
     /// What Create or a history choice leaves behind.
     func enroll(_ flow: CaregiverFlow, _ member: CaregiverFlow.LiveMembership) async throws {
-      let journal = try flow.selectedJournal()
+      let journal = flow.selectedJournal()
       try await journal.finishJoin(
         logID: member.log, joinID: member.join, choice: .add, summary: journal.joinSummary(),
         lines: [], scope: member.scope)

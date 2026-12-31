@@ -56,7 +56,6 @@ final class CaregiverFlow {
   var roster: [RosterEntry]?
   var sharingEnded = false
   var logReturn = LogReturn()
-  var enrollment: UUID? { record?.joinID }
   /// Belongs to the page it was asked on.
   var detailsQuestion: BirthDetailsQuestion?
   /// The answer for the log being created now.
@@ -105,15 +104,13 @@ final class CaregiverFlow {
       let scope = try self.scope()
       try await self.selectedJournal().stopSharing(except: scope.user)
       try self.check(scope)
-      if SyncPolicy.realDataEnabled {
-        do {
-          _ = try scope.file.read()
-          self.unreadableWidgetUser = nil
-        } catch {
-          self.unreadableWidgetUser = scope.user
-          self.eligibleMembership = nil
-          throw error
-        }
+      do {
+        _ = try scope.file.read()
+        self.unreadableWidgetUser = nil
+      } catch {
+        self.unreadableWidgetUser = scope.user
+        self.eligibleMembership = nil
+        throw error
       }
       if try self.needsEndCleanup(scope) {
         if let cached = try scope.file.read() {
@@ -151,7 +148,7 @@ final class CaregiverFlow {
       guard try scope.file.read() == nil, self.record == nil else {
         throw MembershipError.forbidden
       }
-      let journal = try self.selectedJournal()
+      let journal = self.selectedJournal()
       let marker: UUID
       do {
         marker = try await self.prepareSharing(journal)
@@ -242,7 +239,7 @@ final class CaregiverFlow {
     record = value
     sharingEnded = false
     scannedCode = nil
-    if SyncPolicy.realDataEnabled, createdLog == value.logID, cached == nil {
+    if createdLog == value.logID, cached == nil {
       try await completeCreation(scope, value)
     }
     try await showStatus(scope, value, checkingExit: checkingExit)
@@ -261,9 +258,7 @@ extension CaregiverFlow {
       file: CaregiverMembershipFile(directory: directory, project: project, userID: user))
   }
 
-  func selectedJournal() throws -> Journal {
-    try SharingJournal.select(directory: directory, realJournal: realJournal)
-  }
+  func selectedJournal() -> Journal { realJournal }
 
   func reset() {
     forgetReturn()

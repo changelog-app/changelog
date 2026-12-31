@@ -26,7 +26,7 @@ final class MembershipPaginationTests: XCTestCase {
         HTTPURLResponse(url: target, statusCode: 200, httpVersion: nil, headerFields: nil))
       return (Data("[\(row)}]".utf8), response)
     }
-    let endpoint = PostgrestMembership(database: database, caller: caller, practice: false)
+    let endpoint = PostgrestMembership(database: database, caller: caller)
     let logs = try await endpoint.leftoverLogs()
     XCTAssertEqual(logs, [LeftoverLog(id: log, practice: true, endedAt: nil)])
     try await endpoint.deleteLeftoverLog(logID: log)

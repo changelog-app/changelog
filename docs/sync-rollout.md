@@ -16,14 +16,14 @@
 Use synthetic entries only.
 
 1. Run `swift test --package-path Packages/Core` in Debug: `RealSyncTests`,
-   `SyncRaceTests` (two phones at once), `SharingReturnTests`, `LogRestartTests`.
-   Tests marked `.practiceSync` turn the flag off for the leftover practice code.
+   `SyncRaceTests` (two phones at once), `SharingReturnTests`, `LogRestartTests`,
+   `TwoLogsTests` (one caregiver ID in two logs), `LastBuildFilesTests` (files from before an update).
    Check receipt mismatch, catch-up before upload and retry after checkpoint loss.
    Entries removed before sharing must stay on this phone and in its backups
    ([choice A](https://github.com/changelog-app/changelog/issues/524#issuecomment-7973166569)).
 2. Run `CoreAppTests` in Debug. `CaregiverFlowTests` covers setup and sharing exits.
    `SharingDataBoundaryTests` checks bulk write restrictions and checkpoint cleanup
-   on sign-out, account deletion and phone erase with the flag off and on.
+   on sign-out, account deletion and phone erase.
    `SupabaseSyncTransportTests` checks real membership, upload and read-back with
    synthetic HTTP responses. Run `supabase test db` against local migrations.
 3. Run `QuickLogScreenshotTests/testRealJournalSharing`, then the caregiver QATour.

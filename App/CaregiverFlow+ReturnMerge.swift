@@ -50,7 +50,7 @@ extension CaregiverFlow {
 
   private func advance(_ scope: Scope, accepting: Bool) async throws {
     guard var pending = try scope.file.readReturn() else { return }
-    let journal = try selectedJournal()
+    let journal = selectedJournal()
     let key = recoveryKey(try await prepareSharing(journal), scope.user, project)
     try check(scope)
     let joinID: UUID?
@@ -103,8 +103,7 @@ extension CaregiverFlow {
     try check(scope)
     guard status == .active || status == .owner else { throw MembershipError.forbidden }
     isOwner = status == .owner
-    let receipt = try await journal.joinReceipt(
-      logID: value.logID, joinID: joinID, scope: syncScope)
+    let receipt = try await journal.joinAnswer(joinID: joinID, scope: syncScope)
     if receipt?.completed == true { return try await completeReturn(scope, value, journal) }
 
     let lines = try await joinLines(scope, value, journal)
@@ -183,7 +182,7 @@ extension CaregiverFlow {
     _ scope: Scope, _ pending: PendingLogReturn, _ record: CaregiverMembershipRecord,
     _ shown: JoinSummary
   ) async throws -> Bool {
-    let journal = try selectedJournal()
+    let journal = selectedJournal()
     let key = recoveryKey(try await prepareSharing(journal), scope.user, project)
     let known = try await knownJoin(scope, pending, key)
     try check(scope)
@@ -207,8 +206,8 @@ extension CaregiverFlow {
   private func completeReturn(
     _ scope: Scope, _ old: CaregiverMembershipRecord, _ journal: Journal
   ) async throws {
-    let receipt = try await journal.joinReceipt(
-      logID: old.logID, joinID: old.joinID, scope: binding(scope, old).scope)
+    let receipt = try await journal.joinAnswer(
+      joinID: old.joinID, scope: binding(scope, old).scope)
     try check(scope)
     var value = old
     value.choice = receipt?.choice

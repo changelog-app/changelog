@@ -185,8 +185,7 @@ struct SnapshotPublisher: Sendable {
           FeedTimerPlan.Projection.localStart(after: $0, in: events)
         }
         FeedTimers.reconcile(
-          events, localStart: SyncPolicy.realDataEnabled ? start : nil, merged: merged,
-          realAuthor: realAuthor)
+          events, localStart: start, merged: merged, realAuthor: realAuthor)
       }
     }
   }

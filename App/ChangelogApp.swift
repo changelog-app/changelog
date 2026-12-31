@@ -198,7 +198,7 @@ struct PebbleRoot: View {
         live.leaveScreen()
         return
       }
-      if !member.practice { await store.restoreRealTimers(author: member.join) }
+      await store.restoreRealTimers(author: member.join)
       await live.start(flow: caregiverFlow, member: member)
     }
     .onChange(of: caregiverFlow?.liveMembership) { old, new in

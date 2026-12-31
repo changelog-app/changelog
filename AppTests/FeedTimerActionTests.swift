@@ -47,7 +47,7 @@ final class TimerCards: Sendable {
         }
       },
       eraseBlocked: { eraseBlocked ?? PhoneErase.blocked },
-      active: {
+      all: {
         let cards = self.state.withLock { $0.cards }
         return cards.map { id, card in
           FeedTimerSystem.Card(
@@ -153,22 +153,25 @@ struct FeedTimerActionTests {
     #expect(system.visibility.update { $0.skipped }.isEmpty)
   }
 
-  @Test func offKeepsPracticeSessionsOutOfTheHiddenList() async throws {
+  /// Practice sharing is gone. Its cards name the caregiver, a real one names its own session.
+  @Test func oldPracticeCardGoesWhileARealTimerStays() async throws {
     defer { try? FileManager.default.removeItem(at: directory) }
     try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
     let cards = TimerCards()
     let system = cards.system(in: directory)
     let real = CareEvent(kind: .nursingStart(side: .left))
-    let practice = CareEvent(kind: .nursingStart(side: .right))
-    cards.setEnabled(false)
+    let old = UUID()
+    let state = FeedTimerAttributes.ContentState(startedAtMs: 0, endedAtMs: nil)
+    _ = try system.request(
+      FeedTimerAttributes(sessionID: old.uuidString, byID: UUID().uuidString),
+      .init(state: state, staleDate: nil))
     await FeedTimers.$system.withValue(system) {
       FeedTimers.reconcile([real])
-      FeedTimers.reconcile([practice], practiceAuthor: UUID())
       await FeedTimers.drain()
+      #expect(cards.sessions == [real.id, old])
+      await FeedTimers.clear(practice: true)
     }
-    let hidden = system.visibility.update { $0.skipped }
-    #expect(hidden == [real.id])
-    #expect(cards.sessions.isEmpty)
+    #expect(cards.sessions == [real.id])
   }
 
   @Test func systemDenialPreventsRequestsWithoutOptingOut() async throws {

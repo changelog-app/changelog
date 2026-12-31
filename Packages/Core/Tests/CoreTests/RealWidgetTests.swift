@@ -15,13 +15,11 @@
     func withPhones(
       _ body: @Sendable (_ writer: SharedPhone, _ reader: SharedPhone) async throws -> Void
     ) async throws {
-      try await SyncPolicy.$realDataOverride.withValue(true) {
-        try await withJournalFile { first in
-          try await withJournalFile { second in
-            try await body(
-              SharedPhone(at: first, store: store, logID: logID),
-              SharedPhone(at: second, store: store, logID: logID))
-          }
+      try await withJournalFile { first in
+        try await withJournalFile { second in
+          try await body(
+            SharedPhone(at: first, store: store, logID: logID),
+            SharedPhone(at: second, store: store, logID: logID))
         }
       }
     }

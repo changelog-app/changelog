@@ -11,8 +11,7 @@ extension Journal {
 
   /// Goes up in the same request as the entries, so other phones' widgets have both even if iOS
   /// ends the app right after. The server checks that nobody else logged since `through`.
-  func uploadSummary(_ scope: SyncScope, sending ids: Set<UUID>) throws -> SyncSummary? {
-    guard !scope.practice else { return nil }
+  func uploadSummary(_ scope: SyncScope, sending ids: Set<UUID>) throws -> SyncSummary {
     var state = try scopedState(scope)
     var clock = HybridClock(last: state.summaryStamp ?? .init(wall: 0, counter: 0))
     let stamp = clock.tick(nowMs: CareEvent.milliseconds(now()) ?? 0)
@@ -33,7 +32,7 @@ extension Journal {
     let isWhole =
       history.newerEntries == .none && !state.mustReread && state.clashes?.isEmpty != false
     let content =
-      !scope.practice && isWhole
+      isWhole
       ? WidgetContent(events: events, now: now(), calendar: .current) : nil
     return SyncSummary(
       lastFeedAtMs: summary.lastFeedStart.flatMap(CareEvent.milliseconds),

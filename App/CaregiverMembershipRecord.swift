@@ -23,9 +23,8 @@ struct CaregiverMembershipFile {
   let url: URL
 
   init(directory: URL, project: String, userID: UUID) {
-    let scope = SyncPolicy.realDataEnabled ? "real" : "practice"
     url = directory.appending(
-      path: "CaregiverMembership/\(project)/\(scope)/\(userID.uuidString).json")
+      path: "CaregiverMembership/\(project)/real/\(userID.uuidString).json")
   }
 
   func read() throws -> CaregiverMembershipRecord? { try read(url) }

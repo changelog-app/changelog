@@ -24,11 +24,11 @@ struct FeedTimerPlanTests {
     visibility.reconcile(.init(running), enabled: false)
     visibility.reconcile(.init(running), enabled: true)
     let timers = [
-      existing("feed", session: nursing.id, by: nursing.id),
-      existing("other", session: other.id, by: other.id),
+      existing("feed", session: nursing.id),
+      existing("other", session: other.id),
     ]
     let resumed = FeedTimerPlan(
-      projection: .init(running), existing: timers, practiceAuthor: nil, now: now,
+      projection: .init(running), existing: timers, now: now,
       skipped: visibility.skipped)
     #expect(resumed.end == ["feed", "other"])
     #expect(resumed.start.isEmpty)
@@ -41,7 +41,7 @@ struct FeedTimerPlanTests {
     let undo = CareEvent(kind: .stopUndone(stopID: stop.id))
     for (next, expected) in [(fresh, fresh.id), (undo, nursing.id)] {
       let plan = FeedTimerPlan(
-        projection: .init(stopped + [next]), existing: [], practiceAuthor: nil, now: now,
+        projection: .init(stopped + [next]), existing: [], now: now,
         skipped: visibility.skipped)
       #expect(plan.start.map(\.id) == [expected])
     }
@@ -91,15 +91,15 @@ struct FeedTimerPlanTests {
     let plan = FeedTimerPlan(
       projection: projection,
       existing: [
-        existing("first", session: remote.id, by: other),
-        existing("duplicate", session: remote.id, by: other),
-      ], practiceAuthor: nil, localStarts: [local.id], now: now, sharedReal: true)
+        existing("first", session: remote.id),
+        existing("duplicate", session: remote.id),
+      ], localStart: local.id, now: now)
     #expect(plan.keep.map(\.0) == ["first"])
     #expect(plan.end == ["duplicate"])
     #expect(plan.start.map(\.id) == [local.id])
     let legacy = FeedTimerPlan(
       projection: .init([CareEvent(kind: .nursingStart(side: nil))]),
-      existing: [], practiceAuthor: nil, now: now, sharedReal: true, merged: true)
+      existing: [], now: now, merged: true)
     #expect(legacy.start.isEmpty)
   }
 
@@ -109,13 +109,12 @@ struct FeedTimerPlanTests {
     let partner = CareEvent(kind: .nursingStart(side: nil), by: other)
     let projection = FeedTimerPlan.Projection([nursing, second, partner], realAuthor: author)
     let missing = FeedTimerPlan(
-      projection: projection, existing: [], practiceAuthor: nil, now: now,
-      sharedReal: true)
+      projection: projection, existing: [], now: now)
     #expect(Set(missing.start.map(\.id)) == [nursing.id, second.id])
 
     let restored = FeedTimerPlan(
-      projection: projection, existing: [existing("running", session: nursing.id, by: nursing.id)],
-      practiceAuthor: nil, now: now, sharedReal: true)
+      projection: projection, existing: [existing("running", session: nursing.id)],
+      now: now)
     #expect(restored.keep.map(\.0) == ["running"])
     #expect(restored.start.map(\.id) == [second.id])
   }
@@ -124,26 +123,25 @@ struct FeedTimerPlanTests {
     let pump = CareEvent(kind: .pumpStart, by: author)
     let nursing = CareEvent(kind: .nursingStart(side: nil), by: author)
     let plan = FeedTimerPlan(
-      projection: .init([pump, nursing]),
-      existing: [existing("old", session: pump.id, by: pump.id)], practiceAuthor: nil, now: now)
+      projection: .init([pump, nursing], realAuthor: author),
+      existing: [existing("old", session: pump.id)], now: now)
     #expect(plan.start.map(\.id) == [nursing.id])
     #expect(plan.end == ["old"])
   }
 
-  @Test func pushBeforeMergeSurvivesButDuplicateAndExpiredUnknownEnd() {
-    let remote = UUID()
-    let timers = [
-      existing("first", session: remote, by: other),
-      existing("second", session: remote, by: other),
-      existing("stale", session: UUID(), by: other, stale: now),
-    ]
+  @Test func timerBeforeItsSaveSurvivesButDuplicateAndExpiredUnknownEnd() {
+    let unknown = UUID()
     let result = FeedTimerPlan(
-      projection: .init([]), existing: timers, practiceAuthor: author, now: now)
+      projection: .init([]),
+      existing: [
+        existing("first", session: unknown), existing("second", session: unknown),
+        existing("stale", session: UUID(), stale: now),
+      ], now: now)
     #expect(result.end == ["second", "stale"])
     #expect(result.start.isEmpty)
   }
 
-  @Test func mergeEndsClosedAndDeletedButNeverStartsRemoteOrTouchesPrivateTimer() {
+  @Test func mergeEndsClosedAndDeletedButNeverStartsRemote() {
     let root = CareEvent(kind: .nursingStart(side: nil), by: other)
     let deleted = CareEvent(kind: .nursingStart(side: nil), by: author)
     let stillOpen = CareEvent(kind: .nursingStart(side: nil), by: other)
@@ -153,44 +151,39 @@ struct FeedTimerPlanTests {
         kind: .correction(entryID: deleted.id, replacement: nil, observed: [deleted.id]), by: author
       ),
     ]
-    let timers = [
-      existing("closed", session: root.id, by: other),
-      existing("deleted", session: deleted.id, by: author),
-      existing("private", session: root.id, by: root.id),
-    ]
     let result = FeedTimerPlan(
-      projection: .init(events), existing: timers, practiceAuthor: author, now: now)
+      projection: .init(events, realAuthor: author),
+      existing: [existing("closed", session: root.id), existing("deleted", session: deleted.id)],
+      now: now)
     #expect(result.end == ["closed", "deleted"])
     #expect(result.start.isEmpty)
   }
 
-  @Test func verifiedUndoOnOtherPhoneStartsOnlyOnAuthoringPhone() {
+  @Test func undoStartsOnThePhoneThatUndidButNotOnceMerged() {
     let start = CareEvent(kind: .nursingStart(side: nil), by: author)
     let stop = CareEvent(kind: .nursingStop(startID: start.id), by: other)
     let undo = CareEvent(kind: .stopUndone(stopID: stop.id), by: other)
     let events = [start, stop, undo]
     let id = FeedTimerPlan.Projection.localStart(after: undo, in: events)
     let local = FeedTimerPlan(
-      projection: .init(events), existing: [], practiceAuthor: other,
-      localStarts: Set([id].compactMap { $0 }), now: now)
+      projection: .init(events, realAuthor: other), existing: [], localStart: id, now: now)
     let merged = FeedTimerPlan(
-      projection: .init(events), existing: [], practiceAuthor: author, now: now)
+      projection: .init(events, realAuthor: author), existing: [], now: now, merged: true)
     #expect(local.start.map(\.id) == [start.id])
     #expect(merged.start.isEmpty)
+    // The newest card of a resumed session wins: an older one can still get a delayed end.
     let replacement = FeedTimerPlan(
-      projection: .init(events),
-      existing: [
-        existing("original", session: start.id, by: author),
-        existing("newChannel", session: start.id, by: other),
-      ], practiceAuthor: author, now: now)
+      projection: .init(events, realAuthor: author),
+      existing: [existing("original", session: start.id), existing("newer", session: start.id)],
+      now: now)
     #expect(replacement.end == ["original"])
   }
 
   private func existing(
-    _ id: String, session: UUID, by author: UUID, stale: Date? = nil
+    _ id: String, session: UUID, stale: Date? = nil
   ) -> FeedTimerPlan.Existing {
     .init(
-      activityID: id, sessionID: session.uuidString, byID: author.uuidString,
+      activityID: id, sessionID: session.uuidString,
       staleDate: stale ?? now.addingTimeInterval(60))
   }
 }

@@ -6,23 +6,30 @@ extension CaregiverFlow {
     let user: UUID
     let log: UUID
     let join: UUID
-    // Bindings written before real sync were always practice.
+    // Bindings written before real sync were always practice. They never equal a new one.
     private var real: Bool?
 
     init(user: UUID, log: UUID, join: UUID) {
       self.user = user
       self.log = log
       self.join = join
-      real = SyncPolicy.realDataEnabled ? true : nil
+      real = true
     }
 
-    var practice: Bool { real != true }
-    var scope: SyncScope { SyncScope(accountID: user, logID: log, practice: practice) }
+    var scope: SyncScope { SyncScope(accountID: user, logID: log) }
+    var enrollment: Enrollment { Enrollment(log: log, join: join) }
   }
 
+  /// An account can keep its caregiver ID across logs, so the log counts too.
+  struct Enrollment: Hashable {
+    let log: UUID
+    let join: UUID
+  }
+
+  var enrollment: Enrollment? { record.map { Enrollment(log: $0.logID, join: $0.joinID) } }
+
   var liveMembership: LiveMembership? {
-    guard eligibleMembership?.practice == !SyncPolicy.realDataEnabled,
-      let user = currentUser, disconnectingUser != user,
+    guard let user = currentUser, disconnectingUser != user,
       eligibleMembership?.user == user, eligibleMembership != endedMembership
     else { return nil }
     return eligibleMembership
@@ -30,7 +37,7 @@ extension CaregiverFlow {
 
   func practiceJournal(for member: LiveMembership) throws -> Journal {
     guard liveMembership == member else { throw MembershipError.forbidden }
-    return try selectedJournal()
+    return selectedJournal()
   }
 
   func binding(_ scope: Scope, _ record: CaregiverMembershipRecord) -> LiveMembership {
@@ -43,7 +50,7 @@ extension CaregiverFlow {
 
   // Only a successful Create reply carries consent to add this phone's history.
   func completeCreation(_ scope: Scope, _ value: CaregiverMembershipRecord) async throws {
-    let journal = try selectedJournal()
+    let journal = selectedJournal()
     let summary = try await journal.joinSummary()
     try check(scope)
     invalidateUndo()
@@ -89,13 +96,10 @@ extension CaregiverFlow {
     guard disconnectingUser != scope.user,
       binding(scope, cached) != endedMembership
     else { return }
-    if SyncPolicy.realDataEnabled || cached.wasOwner != true {
-      guard cached.completed,
-        try await selectedJournal().joinReceipt(
-          logID: cached.logID, joinID: cached.joinID, scope: binding(scope, cached).scope
-        )?.completed == true
-      else { return }
-    }
+    guard cached.completed,
+      try await selectedJournal().joinAnswer(
+        joinID: cached.joinID, scope: binding(scope, cached).scope)?.completed == true
+    else { return }
     try check(scope)
     guard start == revision, disconnectingUser != scope.user, try !scope.file.hasEnded() else {
       return
@@ -110,13 +114,11 @@ extension CaregiverFlow {
   ) async throws -> (JoinReceipt?, missing: JoinSummary?) {
     let syncScope = binding(scope, value).scope
     func receipt() async throws -> JoinReceipt? {
-      let receipt = try await journal.joinReceipt(
-        logID: value.logID, joinID: value.joinID, scope: syncScope)
+      let receipt = try await journal.joinAnswer(joinID: value.joinID, scope: syncScope)
       try check(scope)
       return receipt
     }
     if let current = try await receipt() { return (current, nil) }
-    guard !syncScope.practice else { return (nil, nil) }
     var back = try await journal.returnToLog(joinID: value.joinID, scope: syncScope)
     if back == .compare {
       let lines = try await joinLines(scope, value, journal)
@@ -148,7 +150,7 @@ extension CaregiverFlow {
 
   func showActive(_ scope: Scope, _ saved: CaregiverMembershipRecord) async throws {
     var value = saved
-    let journal = try selectedJournal()
+    let journal = selectedJournal()
     let syncScope = binding(scope, value).scope
     let (receipt, missing) = try await openReceipt(scope, value, journal)
     if let receipt {

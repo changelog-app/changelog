@@ -5,12 +5,23 @@ import Supabase
 @MainActor
 struct LiveMembershipClient: MembershipClient {
   private let expectedID: UUID?
-  private var practice: Bool { !SyncPolicy.realDataEnabled }
 
   init() { expectedID = nil }
   private init(expectedID: UUID) { self.expectedID = expectedID }
 
+  #if DEBUG
+    private var stub: (user: UUID, database: PostgrestClient)?
+
+    init(user: UUID, database: PostgrestClient) {
+      expectedID = user
+      stub = (user, database)
+    }
+  #endif
+
   var userID: UUID? {
+    #if DEBUG
+      if let stub { return stub.user }
+    #endif
     guard !PhoneErase.blocked, let user = SyncClient.shared?.auth.currentUser,
       expectedID == nil || expectedID == user.id,
       user.identities?.contains(where: { $0.userId == user.id && $0.provider == "apple" }) == true
@@ -20,6 +31,9 @@ struct LiveMembershipClient: MembershipClient {
 
   func pinned(to userID: UUID) throws -> any MembershipClient {
     guard self.userID == userID else { throw MembershipError.unavailable }
+    #if DEBUG
+      if stub != nil { return self }
+    #endif
     return LiveMembershipClient(expectedID: userID)
   }
 
@@ -34,6 +48,9 @@ struct LiveMembershipClient: MembershipClient {
   private func request<T>(
     _ operation: @MainActor (PostgrestClient) async throws -> T
   ) async throws -> T {
+    #if DEBUG
+      if let stub { return try await operation(stub.database) }
+    #endif
     guard let caller = userID, let client = SyncClient.shared,
       case .configured(let url, let key) = SyncConfig.current
     else { throw MembershipError.unavailable }
@@ -50,12 +67,12 @@ struct LiveMembershipClient: MembershipClient {
   }
 
   private func scope(_ logID: UUID) -> [String: AnyJSON] {
-    ["log_id": .string(logID.uuidString), "practice": .bool(practice)]
+    ["log_id": .string(logID.uuidString), "practice": false]
   }
 
   func recoverLog(caregiverID: UUID) async throws -> RecoveredMembership? {
     let params: [String: AnyJSON] = [
-      "caregiver_id": .string(caregiverID.uuidString), "practice": .bool(practice),
+      "caregiver_id": .string(caregiverID.uuidString), "practice": false,
     ]
     return try await request {
       let rows: [RecoveredMembership] =
@@ -67,7 +84,7 @@ struct LiveMembershipClient: MembershipClient {
 
   func accountLogs() async throws -> AccountLogs {
     try await request {
-      let reply = try await $0.rpc("account_logs", params: ["practice": practice]).execute()
+      let reply = try await $0.rpc("account_logs", params: ["practice": false]).execute()
       return try Self.decodeAccountLogs(reply.data)
     }
   }
@@ -98,7 +115,7 @@ struct LiveMembershipClient: MembershipClient {
     let params: [String: AnyJSON] = [
       "display_name": try .string(checkedName(displayName)),
       "caregiver_id": .string(caregiverID.uuidString),
-      "practice": .bool(practice),
+      "practice": false,
     ]
     return try await request { try await $0.rpc("create_log", params: params).execute().value }
   }
@@ -108,7 +125,7 @@ struct LiveMembershipClient: MembershipClient {
   }
 
   func inviteMemberName(code: String) async throws -> String? {
-    let params: [String: AnyJSON] = ["code": .string(code), "practice": .bool(practice)]
+    let params: [String: AnyJSON] = ["code": .string(code), "practice": false]
     return try await request {
       try await $0.rpc("invite_member_name", params: params).execute().value
     }
@@ -119,7 +136,7 @@ struct LiveMembershipClient: MembershipClient {
     let params: [String: AnyJSON] = [
       "code": .string(code),
       "display_name": .string(displayName.trimmingCharacters(in: .whitespacesAndNewlines)),
-      "caregiver_id": .string(caregiverID.uuidString), "practice": .bool(practice),
+      "caregiver_id": .string(caregiverID.uuidString), "practice": false,
     ]
     do {
       return try await request { try await $0.rpc("accept_invite", params: params).execute().value }
@@ -132,11 +149,11 @@ struct LiveMembershipClient: MembershipClient {
 
   private func endpoint(_ database: PostgrestClient) throws -> PostgrestMembership {
     guard let caller = userID else { throw MembershipError.unavailable }
-    return PostgrestMembership(database: database, caller: caller, practice: practice)
+    return PostgrestMembership(database: database, caller: caller)
   }
 
   private func status(_ database: PostgrestClient, _ logID: UUID) async throws -> MembershipStatus {
-    try await database.membershipStatus(logID: logID, practice: practice)
+    try await database.membershipStatus(logID: logID)
   }
 
   func membership(logID: UUID) async throws -> MembershipStatus {

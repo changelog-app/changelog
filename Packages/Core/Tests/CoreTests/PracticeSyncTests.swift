@@ -151,7 +151,7 @@ struct AttributionTests {
   }
 }
 
-struct SyncPolicyTests {
+struct PracticeIsolationTests {
   @Test func practiceRejectsCSVEvenWhenPreviewedInALocalJournal() async throws {
     try await withJournalFile { url in
       let hub = InMemorySyncHub()
@@ -173,7 +173,7 @@ struct SyncPolicyTests {
     }
   }
 
-  @Test(.practiceSync) func practiceUploadsOnlyItsOwnJournalAndRealSyncIsBlocked() async throws {
+  @Test func practiceUploadsOnlyItsOwnJournalAndRealSyncIsBlocked() async throws {
     try await withJournalFile { url in
       let directory = url.deletingLastPathComponent()
       let real = Journal(url: directory.appendingPathComponent("CareJournal/events.jsonl"))
@@ -181,7 +181,6 @@ struct SyncPolicyTests {
       try await real.append(sentinel)
       let hub = InMemorySyncHub()
       let spy = hub.endpoint(phone: SyncSession.youID)
-      #expect(!SyncPolicy.realDataEnabled)
       #expect(throws: SyncSessionError.realDataBlocked) {
         try SyncSession.real(directory: directory, transport: spy)
       }

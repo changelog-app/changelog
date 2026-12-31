@@ -7,9 +7,7 @@ final class PracticePushRuntime {
   static let shared = PracticePushRuntime(store: makeStore())
   let store: QuickLogStore
   lazy var live: PracticeLiveSync = {
-    let sync = PracticeLiveSync(timers: { [unowned self] in
-      self.reconcileTimers($0, member: $1, localStart: $2)
-    })
+    let sync = PracticeLiveSync()
     sync.store = store
     return sync
   }()
@@ -37,13 +35,6 @@ final class PracticePushRuntime {
   private lazy var devices = PushDevices.live()
 
   init(store: QuickLogStore) { self.store = store }
-
-  private func reconcileTimers(
-    _ events: [CareEvent], member: PushDevices.Member, localStart: UUID?
-  ) {
-    guard allowsPush, self.member == member, member.practice else { return }
-    FeedTimers.reconcile(events, practiceAuthor: member.join, localStart: localStart)
-  }
 
   private func stopMembershipSync() async {
     await live.stop()
@@ -129,8 +120,7 @@ final class PracticePushRuntime {
     let changed: Bool?
     if allowsPush, let member {
       changed = try? CareWidgetFile.selectMember(
-        .init(user: member.user, log: member.log, join: member.join), practice: member.practice,
-        normalLaunch: normalLaunch)
+        .init(user: member.user, log: member.log, join: member.join), normalLaunch: normalLaunch)
     } else if allowsPush, let flow {
       changed = try? flow.selectWidgetWithoutLiveMembership(normalLaunch: normalLaunch)
     } else {

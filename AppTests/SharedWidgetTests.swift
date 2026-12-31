@@ -107,56 +107,54 @@
 
     @Test(.timeLimit(.minutes(2)), arguments: Loss.allCases)
     func closedAppsWidgetShowsThePartnersWidgetSave(_ loss: Loss) async throws {
-      try await SyncPolicy.$realDataOverride.withValue(true) {
-        let directory = URL.cachesDirectory.appending(path: UUID().uuidString)
-        defer { try? FileManager.default.removeItem(at: directory) }
-        let (log, server) = (UUID(), RealStore())
-        let (mine, start) = try await home(log, in: directory, server: server)
-        let phone = try start()
-        try await phone.open()
-        let bottle = Volume(value: 90, unit: .milliliters)
-        let savedBottle = await phone.store.save(.bottle(amount: bottle))
-        try #require(savedBottle)
-        _ = await phone.live.fetch(flow: phone.flow)
-        try #require(mine.isShared, "Bottle snapshot not acknowledged after sync")
-        await server.disconnect(loss == .unsent)
-        if loss == .unsent {
-          #expect(await phone.store.save(.diaper(.dirty)))
-          await phone.store.publisher.finishPublication()
-          #expect(!mine.isShared)
-        }
-        await phone.live.stop()
-        await server.disconnect(false)
-
-        if loss == .nothing {
-          // Its own widget starts a timer. That is on no other phone, and nothing waits for it.
-          let closed = try start()
-          try await saveFromWidget(.startNursing, on: closed, in: mine.directory)
-          await closed.live.stop()
-          #expect(mine.isShared)
-        }
-        try await partnerSaves(log, in: directory, server: server)
-        if loss == .snapshot {
-          let folder = mine.container.appending(path: "Library/Application Support/WidgetSnapshot")
-          try FileManager.default.removeItem(at: folder.appending(path: "snapshot.json"))
-        }
-        let shown = try await mine.drawn(server)
-        #expect(shown.volumeUnit == .fluidOunces)
-        // Its own unsent diaper is on no other phone. A total would leave it out.
-        guard loss != .unsent else {
-          return #expect(shown.totals(now: .now) == nil && shown.marks?.count == 3)
-        }
-
-        let woken = try start()
-        try await woken.wake()
-        await woken.store.publisher.finishPublication()
-        let opened = try #require(try CareWidgetFile.read(in: mine.container))
-        let totals = shown.totals(now: .now)
-        #expect(totals?.wet == 1 && totals?.bottleTotal == 90)
-        #expect((shown.runningFeedStart != nil) == (loss == .nothing))
-        #expect(same(shown, opened))
-        await woken.live.stop()
+      let directory = URL.cachesDirectory.appending(path: UUID().uuidString)
+      defer { try? FileManager.default.removeItem(at: directory) }
+      let (log, server) = (UUID(), RealStore())
+      let (mine, start) = try await home(log, in: directory, server: server)
+      let phone = try start()
+      try await phone.open()
+      let bottle = Volume(value: 90, unit: .milliliters)
+      let savedBottle = await phone.store.save(.bottle(amount: bottle))
+      try #require(savedBottle)
+      _ = await phone.live.fetch(flow: phone.flow)
+      try #require(mine.isShared, "Bottle snapshot not acknowledged after sync")
+      await server.disconnect(loss == .unsent)
+      if loss == .unsent {
+        #expect(await phone.store.save(.diaper(.dirty)))
+        await phone.store.publisher.finishPublication()
+        #expect(!mine.isShared)
       }
+      await phone.live.stop()
+      await server.disconnect(false)
+
+      if loss == .nothing {
+        // Its own widget starts a timer. That is on no other phone, and nothing waits for it.
+        let closed = try start()
+        try await saveFromWidget(.startNursing, on: closed, in: mine.directory)
+        await closed.live.stop()
+        #expect(mine.isShared)
+      }
+      try await partnerSaves(log, in: directory, server: server)
+      if loss == .snapshot {
+        let folder = mine.container.appending(path: "Library/Application Support/WidgetSnapshot")
+        try FileManager.default.removeItem(at: folder.appending(path: "snapshot.json"))
+      }
+      let shown = try await mine.drawn(server)
+      #expect(shown.volumeUnit == .fluidOunces)
+      // Its own unsent diaper is on no other phone. A total would leave it out.
+      guard loss != .unsent else {
+        return #expect(shown.totals(now: .now) == nil && shown.marks?.count == 3)
+      }
+
+      let woken = try start()
+      try await woken.wake()
+      await woken.store.publisher.finishPublication()
+      let opened = try #require(try CareWidgetFile.read(in: mine.container))
+      let totals = shown.totals(now: .now)
+      #expect(totals?.wet == 1 && totals?.bottleTotal == 90)
+      #expect((shown.runningFeedStart != nil) == (loss == .nothing))
+      #expect(same(shown, opened))
+      await woken.live.stop()
     }
 
     private func same(_ shown: WidgetSnapshot, _ opened: WidgetSnapshot) -> Bool {

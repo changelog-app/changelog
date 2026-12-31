@@ -3,20 +3,6 @@ import Foundation
 
 @MainActor
 enum PracticeWidgetPublication {
-  static func publish(
-    _ events: [CareEvent], member: CaregiverFlow.LiveMembership, pending: Bool,
-    in container: URL? = CareWidgetFile.container, reload: () -> Void = SnapshotPublisher.reloadNow
-  ) throws -> Bool {
-    guard !PhoneErase.blocked, member.practice else { return false }
-    let scope = CareWidgetFile.Member(user: member.user, log: member.log, join: member.join)
-    let changed = try CareWidgetFile.writePractice(
-      events, for: scope, hasPendingUploads: pending, in: container)
-    let selected = try CareWidgetFile.selectMember(scope, in: container)
-    guard changed || selected else { return false }
-    reload()
-    return true
-  }
-
   static func publishKnown(
     _ known: (times: WidgetSnapshot, shared: UUID?), member: CaregiverFlow.LiveMembership,
     in container: URL? = CareWidgetFile.container

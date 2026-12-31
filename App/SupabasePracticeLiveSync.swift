@@ -4,22 +4,14 @@ import Foundation
 extension SupabaseSyncTransport: PracticeListeningTransport {}
 
 extension PracticeLiveSync {
-  convenience init(
-    timers: @escaping ([CareEvent], CaregiverFlow.LiveMembership, UUID?) -> Void
-  ) {
+  convenience init() {
     self.init(
-      publish: { events, member, pending in
-        try PracticeWidgetPublication.publish(events, member: member, pending: pending)
-      },
       publishKnown: { known, member in
         try PracticeWidgetPublication.publishKnown(known, member: member)
       },
-      reconcileTimers: timers,
       makeTransport: { scope, caregiverID in
         #if DEBUG && targetEnvironment(simulator)
-          if QAHooks.enabled {
-            return scope.practice ? nil : QARealTransport(scope: scope)
-          }
+          if QAHooks.enabled { return QARealTransport(scope: scope) }
         #endif
         guard let client = SyncClient.shared else { return nil }
         return SupabaseSyncTransport(client: client, scope: scope, caregiverID: caregiverID) {

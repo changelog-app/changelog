@@ -75,7 +75,7 @@ extension CaregiversScreen {
 
   struct ExitConfirmation {
     let action: CaregiverFlow.Exit
-    let enrollment: UUID
+    let enrollment: CaregiverFlow.Enrollment
 
     var label: String {
       switch action {

@@ -35,7 +35,7 @@
         try CareWidgetFile.select(.practice, in: directory, reload: {})
       } else {
         _ = try CareWidgetFile.selectMember(
-          member, practice: false, in: directory, normalLaunch: true)
+          member, in: directory, normalLaunch: true)
       }
       try await checkWidgetBinding(
         flow, scenario: scenario, directory: directory, member: member, file: file)
@@ -182,7 +182,7 @@
       let member = try #require(owner.liveMembership)
       _ = await live.fetch(flow: owner)
       #expect(live.diagnostics?.lastSync != nil)
-      let journal = try owner.selectedJournal()
+      let journal = owner.selectedJournal()
       try await journal.append(CareEvent(kind: .diaper(.wet), by: member.join))
       await live.stop()
 

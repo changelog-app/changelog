@@ -44,13 +44,13 @@ struct LogRestartTests {
   ) async throws {
     try await journal.finishJoin(
       logID: log, joinID: enrollment, choice: choice, summary: journal.joinSummary(), lines: lines,
-      scope: SyncScope(accountID: account, logID: log, practice: false))
+      scope: SyncScope(accountID: account, logID: log))
   }
 
   private func session(_ journal: Journal, log: UUID, as enrollment: UUID) throws -> SyncSession {
     try SyncSession.live(
       journal: journal, transport: store,
-      scope: SyncScope(accountID: account, logID: log, practice: false), caregiverID: enrollment)
+      scope: SyncScope(accountID: account, logID: log), caregiverID: enrollment)
   }
 
   @Test(arguments: [JoinChoice.add, .archive])
@@ -88,7 +88,7 @@ struct LogRestartTests {
       try FileManager.default.copyItem(at: url, to: other)
       let second = Journal(url: other)
       let log = UUID()
-      let scope = SyncScope(accountID: account, logID: log, practice: false)
+      let scope = SyncScope(accountID: account, logID: log)
       let ids = [UUID(), UUID()]
       try await join(first, log: log, as: ids[0], .add)
       try await join(second, log: log, as: ids[1], .add)
