@@ -2,7 +2,8 @@
 
 Made-up rows in every table, then the new migrations and every scheduled job, then a comparison. Two things count as
 a change: a row or column that is lost, added or different, and any insert, update, delete or truncate on a table that
-existed before, even if it met no row here. intended_changes.txt lists the changes that are meant.
+existed before, even if it met no row here. For a scheduled job, only what no job did before the migrations.
+intended_changes.txt lists the changes that are meant.
 
 Usage: supabase status -o json | python3 supabase/tests/kept_data.py BASE CLI
 """
@@ -15,10 +16,13 @@ import sys
 from instant_join import PSQL, connect
 
 HERE = Path(__file__).parent
-MARKERS = ("rows", "keys", "ran", "jobs")
+MARKERS = ("rows", "keys", "ran")
 MIGRATIONS = "supabase/migrations/"
+# Every schema but Supabase's own, plus the accounts. Same list as access.test.sql.
 TABLES = """from pg_class c join pg_namespace n on n.oid = c.relnamespace
-  where c.relkind in ('r', 'p') and (n.nspname = 'public' or n.nspname like '%\\_private'
+  where c.relkind in ('r', 'p') and (n.nspname !~ '^(pg_|_)' and n.nspname not in ('information_schema', 'auth', 'cron',
+    'extensions', 'graphql', 'graphql_public', 'net', 'pgbouncer', 'pgmq', 'pgsodium', 'pgsodium_masks', 'pgtle',
+    'realtime', 'storage', 'supabase_functions', 'supabase_migrations', 'vault', 'kept_data')
     or c.oid in ('auth.users'::regclass, 'auth.identities'::regclass)) order by 1 \\gexec"""
 ROWS = f"""\\echo rows
 select format('select %L, coalesce(jsonb_agg(to_jsonb(t)), ''[]'') from %1$s t', format('%I.%I', nspname, relname))
@@ -28,19 +32,24 @@ select distinct on (i.indrelid) format('%I.%I', n.nspname, c.relname), (select j
     where a.attrelid = i.indrelid and a.attnum = any(i.indkey))
   from pg_index i join pg_class c on c.oid = i.indrelid join pg_namespace n on n.oid = c.relnamespace
   where i.indisunique and i.indpred is null and i.indexprs is null order by i.indrelid, i.indisprimary desc;\n"""
+JOBS = """set kept_data.who = 'scheduled job: ';
+select command from cron.job order by jobid \\gexec
+reset kept_data.who;\n"""
+# The stack's own scheduler stays off: it could run a job in between.
 WATCH = f"""create schema kept_data;
-create table kept_data.ran(change text);
+create table kept_data.ran(change text, known boolean not null default false);
 create function kept_data.note() returns trigger language plpgsql security definer set search_path = '' as $$
 begin
-  insert into kept_data.ran values (format('%I.%I %s ran', tg_table_schema, tg_table_name, lower(tg_op)));
+  insert into kept_data.ran(change) values (format('%s%I.%I %s ran',
+    current_setting('kept_data.who', true), tg_table_schema, tg_table_name, lower(tg_op)));
   return null;
 end $$;
 select format('create trigger kept_data after insert or update or delete or truncate on %I.%I
-  for each statement execute function kept_data.note()', nspname, relname) {TABLES}\n"""
-AFTER = f"""\\echo ran
-select distinct change from kept_data.ran;
-\\echo jobs
-select command from cron.job \\gexec
+  for each statement execute function kept_data.note()', nspname, relname) {TABLES}
+select cron.alter_job(jobid, active := false) from cron.job;
+{JOBS}update kept_data.ran set known = true;\n"""
+AFTER = f"""{JOBS}\\echo ran
+select change from kept_data.ran group by change having not bool_or(known);
 {ROWS}"""
 
 # What this check has to notice. Each runs on the made-up rows and is taken back.
@@ -62,7 +71,12 @@ SAMPLES = {
     "insert into public.logs(id, owner_id) select id, owner_id from public.logs on conflict do nothing":
         ["public.logs insert ran"],
     "select cron.schedule('later', '0 0 * * *', 'delete from public.invites where consumed_by is null')":
-        ["public.invites rows lost"],
+        ["public.invites rows lost", "scheduled job: public.invites delete ran"],
+    "select cron.schedule('later', '0 0 * * *', 'delete from public.events where created_at < ''2020-01-01''')":
+        ["scheduled job: public.events delete ran"],
+    "create or replace function push_private.sweep() returns void language sql"
+    " as 'delete from public.summary where false'":
+        ["scheduled job: public.summary delete ran"],
 }
 
 
@@ -121,11 +135,15 @@ def names(revision):
     return {Path(path).name for path in listed.splitlines()}
 
 
-def check_samples(rows):
-    start = psql(f"begin;\n{rows}{KEYS}{ROWS}rollback;")
+def need_rows(start):
     empty = [table for table, found in tables(start).items() if not found]
     if empty:
-        sys.exit(f"synthetic_rows.psql has no row for {', '.join(empty)}.")
+        sys.exit(f"synthetic_rows.psql has no row for {', '.join(empty)}. It runs before and after the new migrations.")
+
+
+def check_samples(rows):
+    start = psql(f"begin;\n{rows}{KEYS}{ROWS}rollback;")
+    need_rows(start)
     for sample, expected in SAMPLES.items():
         found = psql(f"begin;\n{rows}{WATCH}{KEYS}{ROWS}\\echo change\n{sample};\n{AFTER}rollback;")
         start, _, end = found.partition("\nchange\n")
@@ -143,6 +161,7 @@ def check_migrations(rows, base, cli):
         sys.exit(f"{min(new)} sorts before {max(old)}, which is on main already. Give it a later time.")
     subprocess.run([*cli, "db", "reset", "--no-seed", "--version", max(old).split("_")[0]], check=True)
     start = psql(f"{rows}{WATCH}{KEYS}{ROWS}")
+    need_rows(start)
     subprocess.run([*cli, "migration", "up"], check=True)
     found = set(changes(start, psql(AFTER)))
     lines = (line.split(maxsplit=1) for line in (HERE / "intended_changes.txt").read_text().splitlines())

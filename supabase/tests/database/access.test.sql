@@ -4,10 +4,13 @@ set local search_path = public, extensions;
 select no_plan();
 
 -- Who may reach what, read from the database itself. Anything new fails here until this list has it.
--- Names outside `public` carry their schema.
+-- Names outside `public` carry their schema. Supabase's own schemas count only for policies.
 create temporary view app_schemas as
-select oid, case nspname when 'public' then '' else nspname || '.' end as prefix
-from pg_namespace where nspname in ('public', 'storage', 'realtime') or nspname like '%\_private';
+select oid, nspname, case nspname when 'public' then '' else nspname || '.' end as prefix,
+       nspname in ('storage', 'realtime') as platform
+from pg_namespace where nspname !~ '^(pg_|_)' and nspname not in ('information_schema', 'auth', 'cron', 'extensions',
+  'graphql', 'graphql_public', 'net', 'pgbouncer', 'pgmq', 'pgsodium', 'pgsodium_masks', 'pgtle', 'supabase_functions',
+  'supabase_migrations', 'vault');
 create temporary view client_roles as
 select 0::oid as oid, 'everyone' as name
 union all select oid, rolname::text from pg_roles where rolname in ('anon', 'authenticated');
@@ -18,7 +21,7 @@ select 'policy' as kind, format('%s%s.%s: %s to %s', s.prefix, tablename, policy
 from pg_policies join app_schemas s on s.oid = schemaname::regnamespace
 union all
 select 'table', r.name || ' ' || s.prefix || c.relname, string_agg(p.privilege, ', ' order by p.privilege)
-from pg_class c join app_schemas s on s.oid = c.relnamespace and s.prefix not in ('storage.', 'realtime.')
+from pg_class c join app_schemas s on s.oid = c.relnamespace and not s.platform
 cross join lateral (
   select grantee, lower(privilege_type) as privilege
     from aclexplode(coalesce(c.relacl, acldefault(case c.relkind when 'S' then 's' else 'r' end::"char", c.relowner)))
@@ -29,7 +32,7 @@ cross join lateral (
 where c.relkind in ('r', 'p', 'v', 'm', 'f', 'S') group by 2
 union all
 select 'function', r.name || ' ' || p.oid::regprocedure, case when p.prosecdef then 'as owner' else 'as caller' end
-from pg_proc p join app_schemas s on s.oid = p.pronamespace and s.prefix not in ('storage.', 'realtime.')
+from pg_proc p join app_schemas s on s.oid = p.pronamespace and not s.platform
 cross join aclexplode(coalesce(p.proacl, acldefault('f', p.proowner))) x join client_roles r on r.oid = x.grantee
 union all
 select 'role', r.name || ' in ' || m.roleid::regrole, null from pg_auth_members m join client_roles r on r.oid = m.member
@@ -44,12 +47,11 @@ select 'table without row rules', c.relname, null from pg_class c
 where c.relnamespace = 'public'::regnamespace and c.relkind in ('r', 'p') and not c.relrowsecurity
 union all
 select 'owner function without a fixed search path', p.oid::regprocedure::text, null
-from pg_proc p join pg_namespace n on n.oid = p.pronamespace
-where (n.nspname = 'public' or n.nspname like '%\_private') and p.prosecdef
-  and not coalesce(p.proconfig, '{}') @> array['search_path=""']
+from pg_proc p join app_schemas s on s.oid = p.pronamespace and not s.platform
+where p.prosecdef and not coalesce(p.proconfig, '{}') @> array['search_path=""']
 union all
-select 'open private schema', r.name || ' ' || n.nspname, null from pg_namespace n join client_roles r on r.oid <> 0
-where n.nspname like '%\_private' and has_schema_privilege(r.oid, n.oid, 'usage');
+select 'open schema', r.name || ' ' || s.nspname, null from app_schemas s join client_roles r on r.oid <> 0
+where not s.platform and has_schema_privilege(r.oid, s.oid, 'usage');
 
 create temporary table allowed(kind text, name text, detail text);
 insert into allowed values
@@ -78,6 +80,8 @@ insert into allowed values
   ('table', 'authenticated logs', 'delete, select'),
   ('table', 'authenticated members', 'delete, select, update(display_name)'),
   ('table', 'authenticated summary', 'select'),
+  ('open schema', 'anon public', null),
+  ('open schema', 'authenticated public', null),
   ('live updates', 'birth_details', null),
   ('live updates', 'events', null);
 insert into allowed select 'function', 'authenticated ' || name, 'as owner' from unnest(array[
@@ -117,7 +121,8 @@ select is(pg_temp.noticed(change), expected, 'noticed: ' || change) from (values
   ('create function later() returns int language sql security definer set search_path = '''' as ''select 1''', 'function'),
   ('alter function add_events(uuid,text[],uuid,jsonb,bigint,integer) security definer', 'function'),
   ('alter function create_invite(uuid,boolean) reset search_path', 'owner function without a fixed search path'),
-  ('grant usage on schema push_private to authenticated', 'open private schema'),
+  ('grant usage on schema push_private to authenticated', 'open schema'),
+  ('create schema later; grant usage on schema later to anon', 'open schema'),
   ('grant select on push_private.marks to authenticated', 'table'),
   ('grant execute on function membership_private.apple_caller() to authenticated', 'function'),
   ('create role later; grant later to authenticated', 'role'),

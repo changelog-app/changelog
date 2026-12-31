@@ -18,7 +18,6 @@ public.logs|[{"id": 1, "name": "a"}]
 """
 AFTER = """ran
 public.logs update ran
-jobs
 rows
 public.logs|[{"id": 1, "name": "b"}]
 """
@@ -61,6 +60,12 @@ class KeptDataTests(unittest.TestCase):
         code, _, cli = self.check("", new="0015_between.sql")
         self.assertIn("0015_between.sql sorts before 002_second.sql", code)
         self.assertEqual(cli, [])
+
+    def test_every_table_needs_a_row_before_the_migrations_too(self):
+        with mock.patch(f"{__name__}.BEFORE", BEFORE + "public.notes|[]\n"):
+            code, _, cli = self.check("")
+        self.assertIn("no row for public.notes.", code)
+        self.assertEqual(len(cli), 1)
 
     def test_nothing_new_leaves_the_database_alone(self):
         self.assertEqual(self.check("", new=None), (0, "No new migration.\n", []))

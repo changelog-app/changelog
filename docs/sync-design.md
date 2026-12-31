@@ -1036,7 +1036,7 @@ check):
 - `supabase/tests/kept_data.py`: database at the base's migrations, made-up rows in every table
   (`synthetic_rows.psql`), then the new migrations and each scheduled job once. Fails if a row, column
   or value is lost, added or different, or if a migration runs insert, update, delete or truncate on an
-  existing table, even without a match. Meant changes: one line each in `intended_changes.txt`, exactly
+  existing table, even without a match. Same for a scheduled job, minus what jobs did before. Meant changes: one line each in `intended_changes.txt`, exactly
   as printed. New migration must sort after the base's last. Samples in the file prove each kind on every run.
 - Swift tests unchanged in `ci-core`/`ci-ios`; no secrets in PR jobs.
 

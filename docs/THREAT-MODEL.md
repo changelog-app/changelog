@@ -261,9 +261,9 @@ proof of enforcement.
 - Unreviewed deploys: merged PR can deploy function or migration that reads or
   exports all data with secret key. Compensating: `ci-core` runs new migrations over made-up
   rows in every table and fails on any change to existing data not listed in
-  [`intended_changes.txt`](../supabase/tests/intended_changes.txt); compares everything clients can reach
-  (policies, grants, functions, live updates) with a fixed list; review never fails open for
-  `supabase/`; post-merge privacy scan; deploy only from `main` via env `supabase`; access token
+  [`intended_changes.txt`](../supabase/tests/intended_changes.txt); compares what clients can reach in the
+  app's schemas (policies, grants, functions, live updates) with a fixed list; review never fails open for
+  `supabase/` (`SENSITIVE` in `scripts/factory/review.py`); post-merge privacy scan; deploy only from `main` via env `supabase`; access token
   scoped to project where Supabase allows. Not covered: what a function or trigger does later.
   Accepted residual.
 - APNs key theft: attacker pushes to app users (no data access). Sign in with
