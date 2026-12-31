@@ -57,7 +57,7 @@ artifact presence (one look at collect, no wait: factory review 2026-12-18) and 
 generated/binary listed only; carried as a file from `collect` to `activation`, there in env-sized pieces the prompt joins). Was 195 KB, 480 only for the last review, until
 the owner's go of 2026-12-29 (from chat): #835 and #843 (354 and 360 KB) lost 59 and 56 paths, seven of them shipped code, so
 #807 couldn't close by itself. Now one limit, and admission reads the same selection. Files left out →
-`factory:critic-partial`, never a must-fix (#223). Checks each
+`factory:critic-partial`, never a must-fix (#223). Same for cut text; limits since 2026-12-31 in ARCHITECTURE.md (4,000 characters of criteria held #955). Checks each
 acceptance criterion and evidence requirement (tests, screenshots); missing
 or code-contradicted evidence = must-fix (#206 gap, 2026-12-14). Rounds capture touched areas and the pictures the
 plan maps ([ADR 0025](0025-ui-test-budget.md)). The critic must not require others

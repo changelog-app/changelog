@@ -143,7 +143,7 @@ class ReviewTests(unittest.TestCase):
         # #206: screenshots claimed in the description failed plan criteria; critic must see the claim.
         # #223: 40 KB cap hid most of the PR; critic said the artifact was missing though CI had it.
         pr = {"number": 5, "state": "open", "head": {"sha": HEAD, "repo": {"full_name": "o/r"}}, "base": {"ref": "main"}, "changed_files": 2,
-              "body": "Fixes #4\n\n![dark](shot.png)" + "x" * 9_000}
+              "body": "Fixes #4\n\n![dark](shot.png)"}
         plan = {"user": {"id": review.BOT_ID}, "created_at": "t", "updated_at": "t", "body": "Factory plan (v1)\nShow dark mode."}
         files = [{"filename": "App/Quick.swift", "status": "modified", "additions": 3, "deletions": 1, "patch": "+ let x = 1"},
                  {"filename": ".github/workflows/factory-review.lock.yml", "status": "modified", "additions": 9, "deletions": 9,
@@ -187,10 +187,50 @@ class ReviewTests(unittest.TestCase):
         self.assertIn("Owner decision on the plan (overrides its options):\n\nRecorded your answer (2026-01-04T00:00:00Z):"
                       "\n\n> Run on a locked phone.\n\nPull request description:", text)
         self.assertIn("Pull request description:\n\nFixes #4\n\n![dark](shot.png)", text)
-        self.assertNotIn("x" * 8_000, text)
         self.assertIn("- .github/workflows/factory-review.lock.yml [modified] +9 -9 (generated or binary, not inlined)", text)
         self.assertIn("```diff\ndiff --git a/App/Quick.swift b/App/Quick.swift\n+ let x = 1\n```", text)
         self.assertNotIn("+ generated", text)
+
+    def test_collect_shows_long_criteria_whole_and_names_every_cut(self):
+        # #955: 4,000 characters hid the end of #942's criteria, so a clean review couldn't confirm it. #909's description
+        # and #885's decision were cut too, and nothing said so.
+        from scripts.factory.planner import revision
+        def collect(criteria, description, decision, files=(), decisions=1):
+            pr = {"number": 5, "state": "open", "head": {"sha": HEAD, "repo": {"full_name": "o/r"}}, "base": {"ref": "main"},
+                  "changed_files": len(files), "body": "Fixes #4\n" + description}
+            idea = {"number": 4, "title": "Encrypt", "body": f"### Acceptance criteria\n\n{criteria}\n\n### Sensitive areas\n\n- [x] Sync"}
+            row = {"user": {"id": review.BOT_ID}, "created_at": "t", "updated_at": "t", "html_url": "u"}
+            rows = [row | {"body": body} for body in ("Factory plan (v1)\nEncrypt.", "<!-- factory-input:v2:%s:%s -->" % revision(idea),
+                                                      *["Decided by factory: " + decision] * decisions)]
+            def api(path, **_):
+                return (idea if path.endswith("/issues/4") else pr if path.endswith("/pulls/5") else list(files) if "/files" in path
+                        else [] if "/issues/5/" in path else rows)
+            with tempfile.TemporaryDirectory() as directory, \
+                    patch.dict(os.environ, GITHUB_REPOSITORY="o/r", PR_NUMBER="5", HEAD_SHA=HEAD,
+                               RUNNER_TEMP=directory, GITHUB_OUTPUT=str(Path(directory, "out"))), \
+                    patch.object(review, "api", side_effect=api), patch.object(review, "screenshot_status", return_value=None):
+                review.collect()
+                return collected(directory)
+        def long(size, end):
+            return "x" * (size - len(end)) + end
+        text = collect(long(20_000, "last promise"), long(9_200, "last claim"), long(3_400, "last word"))
+        for end in ("last promise", "last claim", "last word"):
+            self.assertIn(end, text)
+        self.assertNotIn("TRUNCATED", text)
+        self.assertIn("\npartial=false\n", text)
+        for sizes in ((20_001, 9, 9), (99, 20_001, 9), (99, 9, 8_001)):
+            text = collect(*(long(size, "") for size in sizes))
+            self.assertRegex(text, r"\[TRUNCATED here: \d+ more characters not shown; judge what depends on them `inconclusive`\]")
+            self.assertIn("\npartial=true\n", text)
+        # Everything but the diff is one env var: 128 KiB on Linux, name and closing NUL included.
+        files = [{"filename": f"App/{i}/{'é' * 90}.swift", "status": "modified", "additions": 1, "deletions": 0, "patch": f"+ {i}"}
+                 for i in range(300)]
+        text = collect(long(20_000, ""), long(19_000, ""), long(8_000 - 20, ""), files, decisions=5)
+        context = re.search(r"(?s)^context<<(\w+)\n(.*?)\n\1\n", text)[2]
+        self.assertLess(len(f"GH_AW_STEPS_DATA_OUTPUTS_CONTEXT={context}".encode()), 128 * 1024 - 1)
+        self.assertRegex(context, r"\[TRUNCATED here: \d+ more[^\n]*\]\n\nPull request diff \(whole files, app code first\):\Z")
+        self.assertIn("\npartial=true\n", text)
+        self.assertIn("\n+ 299\n", text)  # The diff keeps its own room.
 
     def test_collect_gives_critic_the_owners_own_decisions_on_the_idea(self):
         # #631 (coordinator 2026-12-24): the critic rejected #626's owner decision three times; it never saw it.
