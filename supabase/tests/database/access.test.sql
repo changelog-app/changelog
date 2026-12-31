@@ -4,17 +4,21 @@ set local search_path = public, extensions;
 select no_plan();
 
 -- Who may reach what, read from the database itself. Anything new fails here until this list has it.
+-- Names outside `public` carry their schema.
+create temporary view app_schemas as
+select oid, case nspname when 'public' then '' else nspname || '.' end as prefix
+from pg_namespace where nspname in ('public', 'storage', 'realtime') or nspname like '%\_private';
 create temporary view client_roles as
 select 0::oid as oid, 'everyone' as name
 union all select oid, rolname::text from pg_roles where rolname in ('anon', 'authenticated');
 
 create temporary view access as
-select 'policy' as kind, format('%s.%s: %s to %s', tablename, policyname, lower(cmd), array_to_string(roles, ', ')) as name,
+select 'policy' as kind, format('%s%s.%s: %s to %s', s.prefix, tablename, policyname, lower(cmd), array_to_string(roles, ', ')) as name,
        regexp_replace(concat_ws(' with check ', qual, with_check), '\s+', ' ', 'g') as detail
-from pg_policies where schemaname in ('public', 'storage', 'realtime') or schemaname like '%\_private'
+from pg_policies join app_schemas s on s.oid = schemaname::regnamespace
 union all
-select 'table', r.name || ' ' || c.relname, string_agg(p.privilege, ', ' order by p.privilege)
-from pg_class c
+select 'table', r.name || ' ' || s.prefix || c.relname, string_agg(p.privilege, ', ' order by p.privilege)
+from pg_class c join app_schemas s on s.oid = c.relnamespace and s.prefix not in ('storage.', 'realtime.')
 cross join lateral (
   select grantee, lower(privilege_type) as privilege
     from aclexplode(coalesce(c.relacl, acldefault(case c.relkind when 'S' then 's' else 'r' end::"char", c.relowner)))
@@ -22,13 +26,19 @@ cross join lateral (
   select x.grantee, format('%s(%s)', lower(x.privilege_type), a.attname)
     from pg_attribute a cross join aclexplode(a.attacl) x where a.attrelid = c.oid and not a.attisdropped
 ) p join client_roles r on r.oid = p.grantee
-where c.relnamespace = 'public'::regnamespace and c.relkind in ('r', 'p', 'v', 'm', 'f', 'S') group by 2
+where c.relkind in ('r', 'p', 'v', 'm', 'f', 'S') group by 2
 union all
 select 'function', r.name || ' ' || p.oid::regprocedure, case when p.prosecdef then 'as owner' else 'as caller' end
-from pg_proc p cross join aclexplode(coalesce(p.proacl, acldefault('f', p.proowner))) x join client_roles r on r.oid = x.grantee
-where p.pronamespace = 'public'::regnamespace
+from pg_proc p join app_schemas s on s.oid = p.pronamespace and s.prefix not in ('storage.', 'realtime.')
+cross join aclexplode(coalesce(p.proacl, acldefault('f', p.proowner))) x join client_roles r on r.oid = x.grantee
 union all
-select 'live updates', tablename, null from pg_publication_tables where pubname = 'supabase_realtime'
+select 'role', r.name || ' in ' || m.roleid::regrole, null from pg_auth_members m join client_roles r on r.oid = m.member
+union all
+select 'role', rolname || ' past row rules', null from pg_roles
+where rolname in ('anon', 'authenticated') and (rolsuper or rolbypassrls)
+union all
+select 'live updates', s.prefix || tablename, null
+from pg_publication_tables join app_schemas s on s.oid = schemaname::regnamespace where pubname = 'supabase_realtime'
 union all
 select 'table without row rules', c.relname, null from pg_class c
 where c.relnamespace = 'public'::regnamespace and c.relkind in ('r', 'p') and not c.relrowsecurity
@@ -108,6 +118,9 @@ select is(pg_temp.noticed(change), expected, 'noticed: ' || change) from (values
   ('alter function add_events(uuid,text[],uuid,jsonb,bigint,integer) security definer', 'function'),
   ('alter function create_invite(uuid,boolean) reset search_path', 'owner function without a fixed search path'),
   ('grant usage on schema push_private to authenticated', 'open private schema'),
+  ('grant select on push_private.marks to authenticated', 'table'),
+  ('grant execute on function membership_private.apple_caller() to authenticated', 'function'),
+  ('create role later; grant later to authenticated', 'role'),
   ('alter publication supabase_realtime add table members', 'live updates')
 ) t(change, expected);
 

@@ -54,6 +54,9 @@ SAMPLES = {
     "do $$ begin execute 'dr' || 'op table public.birth_details cascade'; end $$": ["public.birth_details lost"],
     "alter table public.members rename column display_name to name": ["public.members.display_name lost"],
     "alter table public.events alter column type type text using 'x'": ["public.events.type changed"],
+    "alter table public.events rename column id to entry;"
+    "alter table public.events alter column type type text using 'x'":
+        ["public.events.id lost", "public.events.type changed"],
     "alter table public.activity_tokens disable trigger user; delete from public.activity_tokens":
         ["public.activity_tokens rows lost"],
     "insert into public.logs(id, owner_id) select id, owner_id from public.logs on conflict do nothing":
@@ -92,8 +95,12 @@ def differences(before, keys, after):
         new = after[table]
         lost = [column for column in columns if new and column not in new[0]]
         yield from (f"{table}.{column} lost" for column in lost)
+        kept = [column for column in columns if column not in lost]
         key = keys.get(table, columns)
         if set(key) & set(lost):
+            # No way to pair the rows any more. Compare what each remaining column holds.
+            held = lambda rows, column: sorted(json.dumps(row[column]) for row in rows)
+            yield from (f"{table}.{column} changed" for column in kept if held(old, column) != held(new, column))
             continue
         old, new = ({json.dumps([row[column] for column in key]): row for row in rows} for rows in (old, new))
         if old.keys() - new.keys():
@@ -101,8 +108,8 @@ def differences(before, keys, after):
         if new.keys() - old.keys():
             yield f"{table} rows added"
         both = old.keys() & new.keys()
-        yield from (f"{table}.{column} changed" for column in columns
-                    if column not in lost and any(old[row][column] != new[row][column] for row in both))
+        yield from (f"{table}.{column} changed" for column in kept
+                    if any(old[row][column] != new[row][column] for row in both))
 
 
 def changes(start, end):

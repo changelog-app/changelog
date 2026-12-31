@@ -1,5 +1,5 @@
--- At least one made-up row in every table, for kept_data.py. A new table needs rows here once its
--- migration is on main; until then, wrap them in \if with to_regclass.
+-- At least one made-up row in every table, for kept_data.py. The pull request that adds a table adds rows here,
+-- inside \if with to_regclass: this file also runs before its migration.
 \set anna   'a0000000-0000-4000-8000-000000000001'
 \set ben    'a0000000-0000-4000-8000-000000000002'
 \set family 'b0000000-0000-4000-8000-000000000001'
