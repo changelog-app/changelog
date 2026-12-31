@@ -17,9 +17,9 @@ public.logs|["id"]
 rows
 public.logs|[{"id": 1, "name": "a"}]
 objects
-public.logs|trigger t
+["public.logs", " trigger t", "O create trigger t"]
 """
-SAME = "ran\nrows\npublic.logs|[{\"id\": 1, \"name\": \"a\"}]\nobjects\npublic.logs|trigger t\n"
+SAME = "ran\n" + BEFORE[BEFORE.index("rows"):]
 RENAMED = SAME.replace("ran\n", "ran\npublic.logs update ran\n").replace('"a"', '"b"')
 
 
@@ -34,7 +34,7 @@ class KeptDataTests(unittest.TestCase):
               mock.patch.object(kept_data, "psql", side_effect=[
                   "", *(reply for name in sorted(after) for reply in (before, "", after[name]))]),
               mock.patch.object(subprocess, "run") as cli):
-            Path(temp, "intended_changes.txt").write_text("# comment\n\n001_a.sql public.logs lost\n" + listed)
+            Path(temp, "intended_changes.txt").write_text("# comment\n\n  \n001_a.sql public.logs lost\n" + listed)
             for name in after:
                 Path(temp, name).write_text("select 1;")
             try:

@@ -3,7 +3,7 @@
 Made-up rows in every table, then one new migration after the other, each with every scheduled job, then a comparison.
 What counts as a change:
 - a row, column or value that is lost or different, a row that is added
-- a constraint, index, trigger, policy, view, sequence or function that is lost
+- a column, constraint, index, trigger, policy or view that is lost or defined differently, a lost sequence or function
 - insert, update, delete or truncate on a table that existed before, even if it met no row here
 - the same from a scheduled job, if the job or a function it goes through is new or different
 - such a table replaced or its triggers switched: triggers note the statements
@@ -38,14 +38,24 @@ select format('select %L, coalesce(jsonb_agg(to_jsonb(t)), ''[]'') from %1$s t',
 \\echo objects
 with own as (select c.oid, format('%I.%I', n.nspname, c.relname) as name, c.relkind
   from pg_class c join pg_namespace n on n.oid = c.relnamespace where {APP})
-select name, 'constraint ' || conname from pg_constraint join own on own.oid = conrelid
-union all select name, 'index ' || indexrelid::regclass from pg_index join own on own.oid = indrelid
-union all select name, 'trigger ' || tgname from pg_trigger join own on own.oid = tgrelid
-  where not tgisinternal and tgname <> 'kept_data'
-union all select name, 'policy ' || polname from pg_policy join own on own.oid = polrelid
-union all select name, case relkind when 'S' then 'sequence' else 'view' end from own where relkind in ('S', 'v', 'm')
-union all select '', 'function ' || p.oid::regprocedure from pg_proc p join pg_namespace n on n.oid = p.pronamespace
-  where {APP};\n"""
+select jsonb_build_array(name, object, definition) from (
+  select name, '.' || attname as object, concat_ws(' ', format_type(atttypid, atttypmod),
+      case when attnotnull then 'not null' end, attidentity, attgenerated, pg_get_expr(adbin, adrelid)) as definition
+    from own join pg_attribute on attrelid = own.oid and attnum > 0 and not attisdropped and relkind in ('r', 'p')
+    left join pg_attrdef on (adrelid, adnum) = (attrelid, attnum)
+  union all select name, ' constraint ' || conname, pg_get_constraintdef(c.oid)
+    from pg_constraint c join own on own.oid = conrelid
+  union all select name, ' index ' || indexrelid::regclass, pg_get_indexdef(indexrelid)
+    from pg_index join own on own.oid = indrelid
+  union all select name, ' trigger ' || tgname, concat_ws(' ', tgenabled, pg_get_triggerdef(t.oid))
+    from pg_trigger t join own on own.oid = tgrelid where not tgisinternal and tgname <> 'kept_data'
+  union all select name, ' policy ' || polname, concat_ws(' ', polcmd, polpermissive, polroles::regrole[],
+      pg_get_expr(polqual, polrelid), 'check', pg_get_expr(polwithcheck, polrelid))
+    from pg_policy join own on own.oid = polrelid
+  union all select name, case relkind when 'S' then ' sequence' else ' view' end,
+      case when relkind <> 'S' then pg_get_viewdef(own.oid) end from own where relkind in ('S', 'v', 'm')
+  union all select '', 'function ' || p.oid::regprocedure, null
+    from pg_proc p join pg_namespace n on n.oid = p.pronamespace where {APP}) o;\n"""
 KEYS = """\\echo keys
 select distinct on (i.indrelid) format('%I.%I', n.nspname, c.relname), (select jsonb_agg(attname) from pg_attribute a
     where a.attrelid = i.indrelid and a.attnum = any(i.indkey))
@@ -92,53 +102,61 @@ union all select format('%s triggers changed', case when w.name like '%.%' then 
 {ROWS}"""
 
 # What this check has to notice. Each runs on the made-up rows, plus a table in a schema of its own, and is taken back.
-OWN_SCHEMA = """create schema _kept_data_sample;
-create table _kept_data_sample.t(id int primary key);
-insert into _kept_data_sample.t values (1);\n"""
+OWN = "_kept_data_sample.t"
+OWN_TABLE = f"""create schema _kept_data_sample;
+create table {OWN}(id int primary key, note text not null default 'x' check (note <> ''));
+create unique index t_note on {OWN}(note);
+insert into {OWN} values (1, 'x');\n"""
 SAMPLES = {
-    "alter table public.events add column kept_data_sample text": [],
-    "create index kept_data_sample on public.events(type)": [],
+    # Nothing that was there changes.
+    f"alter table {OWN} add column later text": [],
+    f"create index t_later on {OWN}(note)": [],
+    # Values and statements
     "update public.events set line = '{}'": ["public.events update ran", "public.events.line changed"],
     "update public.members set display_name = 'x' where false": ["public.members update ran"],
     "merge into public.invites i using public.logs l on l.id = i.log_id when matched then delete":
         ["public.invites delete ran", "public.invites rows lost"],
-    "do $$ begin execute 'dr' || 'op table public.birth_details cascade'; end $$":
-        ["function put_birth_details(uuid,jsonb) lost", "public.birth_details lost"],
-    "drop trigger read_event_line on public.events": ["public.events trigger read_event_line lost"],
-    "alter table public.members drop constraint members_status_check":
-        ["public.members constraint members_status_check lost"],
-    "alter table public.members rename column display_name to kept_data_sample": ["public.members.display_name lost"],
-    "alter table public.events alter column type type text using 'x'": ["public.events.type changed"],
-    "alter table public.events rename column id to kept_data_sample;"
-    "alter table public.events alter column type type text using 'x'":
-        ["public.events.id lost", "public.events.type changed"],
-    "alter table public.activity_tokens disable trigger user; delete from public.activity_tokens":
-        ["public.activity_tokens rows lost", "public.activity_tokens triggers changed"],
+    "insert into public.logs(id, owner_id) select id, owner_id from public.logs on conflict do nothing":
+        ["public.logs insert ran"],
+    f"delete from {OWN} where id > 1": [f"{OWN} delete ran"],
+    # Triggers switched, skipped or left behind
+    f"alter table {OWN} disable trigger user; delete from {OWN}": [f"{OWN} rows lost", f"{OWN} triggers changed"],
     "alter table public.events disable trigger user; delete from public.events where at_ms < 0;"
     "alter table public.events enable trigger user": ["public.events triggers changed"],
     "set session_replication_role = replica; delete from public.events where at_ms < 0; reset session_replication_role":
         ["public.events delete ran"],
-    "create table public.kept_data_sample as select * from public.summary where hlc_w > 0; drop table public.summary;"
-    "alter table public.kept_data_sample rename to summary": [
-        "public.summary constraint summary_log_id_fkey lost", "public.summary constraint summary_pkey lost",
-        "public.summary index summary_pkey lost", "public.summary policy member_read lost",
-        "public.summary trigger mark_widgets lost", "public.summary trigger mark_widgets_first lost",
-        "public.summary triggers changed"],
-    "insert into public.logs(id, owner_id) select id, owner_id from public.logs on conflict do nothing":
-        ["public.logs insert ran"],
-    "select cron.schedule('kept_data_sample', '0 0 * * *', 'delete from public.invites where consumed_by is null')":
-        ["public.invites rows lost", "scheduled job: public.invites delete ran"],
+    f"create table _kept_data_sample.copy as select * from {OWN} where id > 0; drop table {OWN};"
+    "alter table _kept_data_sample.copy rename to t": [
+        f"{OWN} constraint t_note_check lost", f"{OWN} constraint t_pkey lost",
+        f"{OWN} index _kept_data_sample.t_note lost", f"{OWN} index _kept_data_sample.t_pkey lost",
+        f"{OWN} triggers changed", f"{OWN}.id redefined", f"{OWN}.note redefined"],
+    # Definitions
+    f"do $$ begin execute 'dr' || 'op table {OWN}'; end $$": [f"{OWN} lost"],
+    f"alter table {OWN} alter column note type text using 'y'": [f"{OWN}.note changed"],
+    f"alter table {OWN} alter column note drop not null": [f"{OWN}.note redefined"],
+    f"alter table {OWN} drop constraint t_note_check, add constraint t_note_check check (true)":
+        [f"{OWN} constraint t_note_check redefined"],
+    f"drop index _kept_data_sample.t_note; create index t_note on {OWN}(note)":
+        [f"{OWN} index _kept_data_sample.t_note redefined"],
+    f"alter table {OWN} rename column id to number; alter table {OWN} alter column note type text using 'y'": [
+        f"{OWN} constraint t_pkey redefined", f"{OWN} index _kept_data_sample.t_pkey redefined",
+        f"{OWN}.id lost", f"{OWN}.note changed"],
+    f"truncate {OWN}; alter table {OWN} drop column note": [
+        f"{OWN} constraint t_note_check lost", f"{OWN} index _kept_data_sample.t_note lost", f"{OWN} rows lost",
+        f"{OWN} truncate ran", f"{OWN}.note lost"],
+    "drop trigger read_event_line on public.events": ["public.events trigger read_event_line lost"],
+    "drop policy member_read on public.events; create policy member_read on public.events for select using (true)":
+        ["public.events policy member_read redefined"],
+    # Scheduled jobs
     "select cron.schedule('kept_data_sample', '0 0 * * *', 'delete from public.events where at_ms < 0')":
         ["scheduled job: public.events delete ran"],
     "create or replace function push_private.sweep() returns void language sql"
-    " as 'delete from public.summary where false'":
-        ["scheduled job: public.summary delete ran"],
-    # Same table, same kind of statement as the job had before.
+    " as 'delete from public.summary where false'": ["scheduled job: public.summary delete ran"],
+    # Same table, same kind of statement as the job had before
     "create or replace function push_private.expire(p_job uuid default null) returns void language sql"
     " as 'update public.push_jobs set state = state where false'": ["scheduled job: public.push_jobs update ran"],
     "select cron.schedule('push-sweep', '* * * * *', 'update public.push_jobs set state = state where false')":
         ["scheduled job: public.push_jobs update ran"],
-    "delete from _kept_data_sample.t where id > 1": ["_kept_data_sample.t delete ran"],
 }
 
 
@@ -163,26 +181,18 @@ def tables(output, name="rows"):
 
 
 def objects(output):
-    return {tuple(line.split("|", 1)) for line in section(output, "objects")}
+    return {(table, name): definition for table, name, definition in map(json.loads, section(output, "objects"))}
 
 
-def lost_objects(before, after, gone):
-    """Without those of a table that is lost itself."""
-    return {f"{table} {name} lost".strip() for table, name in before - after if table not in gone}
-
-
-def differences(before, keys, after):
+def row_changes(before, keys, after):
     for table, old in before.items():
         if table not in after:
             yield f"{table} lost"
             continue
-        columns = sorted(old[0]) if old else []
         new = after[table]
-        lost = [column for column in columns if new and column not in new[0]]
-        yield from (f"{table}.{column} lost" for column in lost)
-        kept = [column for column in columns if column not in lost]
-        key = keys.get(table, columns)
-        if set(key) & set(lost):
+        kept = sorted(set(old[0]) & set(new[0])) if old and new else []
+        key = keys.get(table, kept)
+        if old and new and not set(key) <= set(kept):
             # No way to pair the rows any more. Compare what each remaining column holds.
             held = lambda rows, column: sorted(json.dumps(row[column]) for row in rows)
             yield from (f"{table}.{column} changed" for column in kept if held(old, column) != held(new, column))
@@ -197,10 +207,20 @@ def differences(before, keys, after):
                     if any(old[row][column] != new[row][column] for row in both))
 
 
+def object_changes(before, after, gone):
+    """Without what belonged to a table that is lost itself."""
+    for (table, name), definition in before.items():
+        if (table, name) not in after:
+            if table not in gone:
+                yield f"{table}{name} lost"
+        elif after[table, name] != definition:
+            yield f"{table}{name} redefined"
+
+
 def changes(start, end):
-    gone = tables(start).keys() - tables(end).keys()
-    return sorted({*section(end, "ran"), *differences(tables(start), tables(start, "keys"), tables(end)),
-                   *lost_objects(objects(start), objects(end), gone)})
+    before, after = tables(start), tables(end)
+    return sorted({*section(end, "ran"), *row_changes(before, tables(start, "keys"), after),
+                   *object_changes(objects(start), objects(end), before.keys() - after.keys())})
 
 
 def base():
@@ -229,7 +249,7 @@ def check_samples(rows):
     need_rows(start)
     count = len(tables(start))
     for sample, expected in SAMPLES.items():
-        found = psql(f"begin;\n{rows}{OWN_SCHEMA}{WATCH}{KEYS}{ROWS}\\echo change\n{sample};\n{AFTER}rollback;")
+        found = psql(f"begin;\n{rows}{OWN_TABLE}{WATCH}{KEYS}{ROWS}\\echo change\n{sample};\n{AFTER}rollback;")
         start, _, end = found.partition("\nchange\n")
         if changes(start, end) != expected:
             sys.exit(f"Sample: {sample}\nexpected {expected}\nfound    {changes(start, end)}")
@@ -246,7 +266,8 @@ def check_migrations(rows, since, cli):
         sys.exit(f"{min(new)} sorts before {max(old)}, which is on main already. Give it a later time.")
     subprocess.run([*cli, "db", "reset", "--no-seed", "--version", max(old).split("_")[0]], check=True)
     psql(rows)
-    lines = [line.split(maxsplit=1) for line in (HERE / "intended_changes.txt").read_text().splitlines() if line]
+    listed = (HERE / "intended_changes.txt").read_text().splitlines()
+    lines = [line.split(maxsplit=1) for line in listed if line.strip()]
     failed = False
     for name in sorted(new):
         start = psql(f"{WATCH}{KEYS}{ROWS}")
