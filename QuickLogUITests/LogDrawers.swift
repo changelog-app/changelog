@@ -22,16 +22,30 @@ extension XCUIApplication {
   func leaveFirstRun() {
     let next = buttons["firstRunNext"]
     XCTAssertTrue(next.waitForExistence(timeout: 30), "The introduction did not open")
-    next.tap()
-    let skip = buttons["firstRunSkip"]
+    tapAtRest(next)
+    let skip = buttons["firstRunSkip"].firstMatch
     for page in ["Log with", "How would", "How do you", "Want to"] {
       let heading = descendants(matching: .any).matching(identifier: "firstRunHeading").matching(
         NSPredicate(format: "label BEGINSWITH %@", page)
       ).firstMatch
       XCTAssertTrue(heading.waitForExistence(timeout: 30), "No page \(page)")
-      skip.tap()
+      tapAtRest(skip)
     }
     XCTAssertTrue(tabBars.buttons["Today"].waitForExistence(timeout: 30), "Today did not open")
+  }
+
+  /// A page of the introduction slides in with buttons of its own. An early tap hits nothing, or "Continue" for "Skip".
+  @MainActor
+  private func tapAtRest(_ button: XCUIElement) {
+    var last: CGRect?
+    let deadline = Date.now.addingTimeInterval(30)
+    while Date.now < deadline {
+      let frame = (try? button.snapshot())?.frame
+      if let frame, frame == last, button.isHittable { break }
+      last = frame
+      _ = XCTWaiter.wait(for: [XCTestExpectation(description: "Page rests")], timeout: 0.2)
+    }
+    button.tap()
   }
 
   /// Saves from the open Diaper drawer. It opens on Mixed. `kind`: wet, dirty or mixed.
