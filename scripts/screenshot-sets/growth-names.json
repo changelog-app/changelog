@@ -1,0 +1,13 @@
+{
+  "area": "GrowthChart",
+  "minutes": 4,
+  "tests": [
+    "QuickLogScreenshotTests/testGrowthNames"
+  ],
+  "light": [
+    "growth-names-light"
+  ],
+  "dark": [
+    "growth-names-dark"
+  ]
+}

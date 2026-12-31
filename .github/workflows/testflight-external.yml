@@ -1,0 +1,55 @@
+name: TestFlight external group
+# Owner 2026-12-31 (from chat): friends get every build by itself. Off until vars.TESTFLIGHT_EXTERNAL_GROUP is set in the
+# `testflight` environment. Right after an upload Apple still processes the build: the next push or cron run takes it
+# (cron arrives every 5-8 h here). No Mac, no waiting. Logic: scripts/testflight_external.py. Shape pinned by
+# scripts/factory/workflow-invariants.rb (EXTERNAL).
+on:
+  workflow_run: # zizmor: ignore[dangerous-triggers] - signal only; checks out workflow_sha, never triggering code or artifacts.
+    workflows: [CI]
+    types: [completed]
+    branches: [main]
+  schedule:
+    - cron: '23 * * * *'
+  workflow_dispatch:
+
+permissions: {}
+concurrency:
+  group: testflight-external
+  cancel-in-progress: false
+
+jobs:
+  send:
+    if: >-
+      github.ref == 'refs/heads/main' &&
+      (github.event_name != 'workflow_run' || github.event.workflow_run.event == 'push')
+    runs-on: ubuntu-24.04
+    environment: testflight
+    permissions:
+      contents: read
+      issues: write
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.workflow_sha }}
+          persist-credentials: false
+          sparse-checkout: "/*\n!/docs/design/mockups/"
+          sparse-checkout-cone-mode: false
+      - name: Hand the newest build to Apple's review and the group
+        id: send
+        env:
+          TESTFLIGHT_EXTERNAL_GROUP: ${{ vars.TESTFLIGHT_EXTERNAL_GROUP }}
+          ASC_APP_ID: ${{ vars.ASC_APP_ID }}
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+          ASC_KEY_P8: ${{ secrets.ASC_KEY_P8 }}
+        run: python3 -m scripts.testflight_external send
+      - name: Tell the owner once what to do, or close what is solved
+        if: steps.send.outputs.state != '' || steps.send.outputs.review != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          STATE: ${{ steps.send.outputs.state }}
+          BUILD: ${{ steps.send.outputs.build }}
+          REVIEW: ${{ steps.send.outputs.review }}
+        run: python3 -m scripts.testflight_external tell

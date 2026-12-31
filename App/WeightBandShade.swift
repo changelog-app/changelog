@@ -11,7 +11,7 @@ struct WeightBandShade: View {
   var body: some View {
     if edges.count == 2, let start = edges[0].first?.x, let end = edges[0].last?.x {
       Canvas { context, _ in
-        let fade = min(Size.shadeFade, (end - start) / 2)
+        let fade = GrowthChartLayout.shadeFade(width: end - start)
         // One point wide each, on whole points: no seams.
         for left in stride(from: start.rounded(.up), to: end, by: 1) {
           let top = GrowthMarks.height(of: edges[1], at: left)

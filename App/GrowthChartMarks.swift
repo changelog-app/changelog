@@ -87,24 +87,12 @@ struct GrowthSegment: Equatable {
     }
     return first <= last
   }
-
-  func crosses(_ other: Self) -> Bool {
-    func side(_ point: CGPoint, of line: Self) -> CGFloat {
-      (line.end.x - line.start.x) * (point.y - line.start.y)
-        - (line.end.y - line.start.y) * (point.x - line.start.x)
-    }
-    return side(start, of: other) * side(end, of: other) <= 0
-      && side(other.start, of: self) * side(other.end, of: self) <= 0
-  }
 }
 
 /// Readings and curves on the screen.
 struct GrowthMarks: Equatable {
   /// The radius of a point with its line.
   static let dot = Pebble.Size.Trends.dot / 2
-
-  /// What a leader may cross. The recorded path only if it hides the label's own line.
-  enum Crossing: CaseIterable { case nothing, curves, path }
 
   private(set) var points: [CGPoint] = []
   let positions: [Double]
@@ -152,15 +140,14 @@ struct GrowthMarks: Equatable {
       }
   }
 
-  /// Nothing drawn touches this text. A percentile label keeps nearer to its `own` line than to the others.
+  /// Nothing drawn touches this text. The name of a line stands in its `own` one.
   func clear(_ rect: CGRect, own: Int? = nil) -> Bool {
     let dots = rect.insetBy(dx: -Self.dot - 2, dy: -Self.dot - 2)
     guard !points.contains(where: dots.contains) else { return false }
     let path = rect.insetBy(dx: -Pebble.Size.Trends.lineWidth, dy: -Pebble.Size.Trends.lineWidth)
     guard !Self.touch(points, path), !isShaded(rect.insetBy(dx: -2, dy: -2)) else { return false }
     return curves.enumerated().allSatisfy { line, curve in
-      let space: CGFloat = own == nil ? 2 : line == own ? 1 : 4
-      return !Self.touch(curve, rect.insetBy(dx: -space, dy: -space))
+      line == own || !Self.touch(curve, rect.insetBy(dx: -2, dy: -2))
     }
   }
 
@@ -173,17 +160,6 @@ struct GrowthMarks: Equatable {
     let place = min(max(rect.midX, first.x), low.x)
     return Self.height(of: shade[1], at: place) < rect.midY
       && rect.midY < Self.height(of: shade[0], at: place)
-  }
-
-  func clear(_ leader: GrowthSegment, own: Int, crossing: Crossing) -> Bool {
-    let box = CGRect(
-      x: leader.start.x, y: min(leader.start.y, leader.end.y), width: 0,
-      height: abs(leader.end.y - leader.start.y))
-    let dots = box.insetBy(dx: -Self.dot - 2, dy: -Self.dot - 2)
-    return !points.contains(where: dots.contains)
-      && (crossing == .path || !Self.touch(points, box.insetBy(dx: -2, dy: -2)))
-      && (crossing != .nothing
-        || curves.enumerated().allSatisfy { $0.offset == own || !Self.touch($0.element, box) })
   }
 
   private static func touch(_ line: [CGPoint], _ rect: CGRect) -> Bool {
@@ -204,10 +180,11 @@ struct GrowthMarks: Equatable {
     return start.y + (end.y - start.y) * (place - start.x) / (end.x - start.x)
   }
 
-  /// The highest and lowest place of a curve above this part of the chart.
-  func extent(_ line: Int, in span: ClosedRange<CGFloat>) -> (low: CGFloat, high: CGFloat) {
-    let inside = curves[line].filter { span.contains($0.x) }.map(\.y)
-    let ends = [span.lowerBound, span.upperBound].map { height(line, at: $0) }
-    return ((inside + ends).min() ?? 0, (inside + ends).max() ?? 0)
+  /// The parts of a curve on both sides of a gap inside it.
+  static func cut(_ curve: [CGPoint], from left: CGFloat, to right: CGFloat) -> [[CGPoint]] {
+    let ends = [left, right].map { CGPoint(x: $0, y: height(of: curve, at: $0)) }
+    return [
+      curve.filter { $0.x < left } + [ends[0]], [ends[1]] + curve.filter { $0.x > right },
+    ]
   }
 }
