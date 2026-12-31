@@ -78,6 +78,11 @@ extension QuickLogScreenshotTests {
     let empty = try launchOnFreshSimulator(
       arguments: ["-qaJournal", UUID().uuidString] + Self.english)
     XCTAssertTrue(empty.buttons["logBottle"].waitForExistence(timeout: Self.busyTimeout))
+    XCTAssertTrue(
+      empty.staticTexts[XCUIApplication.emptyLog].waitForExistence(timeout: Self.busyTimeout))
+    XCTAssertFalse(empty.staticTexts["Last feed"].exists, "A band without a feed")
+    XCTAssertFalse(
+      element("recentLine", in: empty).waitForExistence(timeout: 2), "A line without entries")
     try board.add(empty, in: self, "empty")
     tapWhenEnabled(empty.buttons["logAnything"])
     XCTAssertTrue(empty.buttons["logPicker.note"].waitForExistence(timeout: Self.busyTimeout))

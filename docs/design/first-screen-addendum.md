@@ -28,7 +28,7 @@ Bottom: 375 × 667 pt QA frame at rest and nursing, then the unchanged history h
   Mark every full local hour, the window's first instant included. Label odd clock hours: 9 AM, 11 AM, 1 PM at 3 PM;
   7, 9, 11 PM at 12:15 AM. Leave out a label that would touch “now” or pass the left margin, never shift it.
   End with the bold “now” and endpoint dot.
-  Keep the bare axis for an empty window. Plot even one mark at its actual time. Never invent earlier entries.
+  Keep the bare axis for an empty window. An empty log has [no line](main-screen-addendum.md#d-empty-offline-and-feedback). Plot even one mark at its actual time. Never invent earlier entries.
 - Above: bottle, pump and nursing starts. Keep the app’s left and right half circles, solid circle for both,
   outline for unknown. Below: use `glyph-wet`, `glyph-dirty` and `glyph-mixed` from the app.
   History currently uses one diaper outline. Leave that unchanged. Omit notes and growth.

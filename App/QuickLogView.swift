@@ -90,8 +90,12 @@ struct QuickLogView: View {
       SyncRetryNotice(store: store, flow: flow)
     }
     if let summary = store.summary {
-      // The notice alone explains a log with only unreadable entries.
-      if !store.entries.isEmpty || store.newerEntriesMessage == nil { cards(summary) }
+      if !store.entries.isEmpty {
+        cards(summary)
+      } else if store.newerEntriesMessage == nil {
+        // Else the notice alone explains a log with only unreadable entries.
+        EmptyLogPrompt()
+      }
       if summary.lastDiaper != nil {
         EachMinute(store: store) { now in
           if let diaper = diaperCopy(summary, now: now) { LastDiaperBand(copy: diaper) }
@@ -119,10 +123,9 @@ struct QuickLogView: View {
   private var hasRecentLineSlot: Bool { store.summary != nil && !typeSize.isAccessibilitySize }
 
   private func recentLineSlot(_ summary: Summary) -> some View {
-    let unreadable = store.entries.isEmpty && store.newerEntriesMessage != nil
-    return RecentLineSlot(
+    RecentLineSlot(
       store: store,
-      line: unreadable
+      line: store.entries.isEmpty
         ? nil
         : { now in
           RecentLine(

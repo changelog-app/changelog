@@ -70,6 +70,7 @@ Stop at tap time. Keep radial actions on Today and Undo. A failed stop leaves St
 Use one feedback area above Offline, Stop and tabs ([Pebble §§11, 14–16](pebble-spec.md#14-copy)).
 
 - Empty: “Nothing here yet. Your first entry starts the day.” Omit missing diaper, empty charts and duplicate empty text.
+  Center the text in the upper free space, without a Last feed band or six-hour line ([board](bottom-bar-addendum.md)).
   Keep the estimate's first-feed or off state and all configured actions. With entries but no feed, show “No feeds yet.”
 - Keep [Offline](sharing-addendum.md) in Today's footer, above Stop, when shared sync is unavailable. It opens Settings › Caregivers.
   Keep local logging, unsent row indicators and newer-entry notices. Healthy sync stays silent.
