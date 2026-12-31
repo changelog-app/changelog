@@ -292,6 +292,25 @@ class WorkflowInvariantsTest < Minitest::Test
     refute_empty policy(ci.merge("env" => { "COPY" => "${{ toJSON(vars) }}" }), I::CI)
   end
 
+  def test_external_group_job_keeps_apples_key_in_one_fixed_step
+    flow = I.parse(File.read(File.expand_path("../#{I::EXTERNAL}", __dir__))).transform_keys { |key| key == true ? "on" : key }
+    job = flow["jobs"]["send"]
+    check = ->(change) { policy(flow.merge("jobs" => { "send" => job.merge(change) }), I::EXTERNAL) }
+    checkout, send, tell = job["steps"]
+    assert_empty check.call({})
+    [{ "runs-on" => "xcode-27" }, { "environment" => "factory" }, { "if" => "true" },
+     { "permissions" => job["permissions"].merge("actions" => "write") },
+     { "steps" => [checkout, send, tell.merge("env" => tell["env"].merge("KEY" => "${{ secrets.ASC_KEY_P8 }}"))] },
+     { "steps" => [checkout, send.merge("env" => send["env"].merge("GH_TOKEN" => "${{ github.token }}")), tell] },
+     { "steps" => [checkout, send.merge("run" => "#{send['run']}; env"), tell] },
+     { "steps" => [checkout.merge("with" => checkout["with"].merge("ref" => "${{ github.event.workflow_run.head_sha }}")), send, tell] },
+     { "steps" => [*job["steps"], { "run" => "true" }] }].each { |change| refute_empty check.call(change), change.keys.first }
+    [{ "on" => flow["on"].merge("push" => { "branches" => ["main"] }) }, { "on" => flow["on"].merge("workflow_run" => { "workflows" => ["CI"] }) },
+     { "concurrency" => { "group" => "testflight-external", "cancel-in-progress" => true } }].each do |change|
+      refute_empty policy(flow.merge(change), I::EXTERNAL), change.keys.first
+    end
+  end
+
   def test_testflight_builds_only_the_pinned_pickers_commit
     # Owner 2026-12-22: the job that gets a Mac uploads the newest tested app commit (ci_flow.py latest).
     ci = I.parse(File.read(File.expand_path("../#{I::CI}", __dir__)))

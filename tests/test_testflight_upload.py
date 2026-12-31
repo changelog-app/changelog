@@ -41,7 +41,7 @@ elif "-exportArchive" in args:
         sys.exit(70)
     export = Path(args[args.index("-exportPath") + 1]); export.mkdir()
     options = plistlib.loads(Path(args[args.index("-exportOptionsPlist") + 1]).read_bytes())
-    assert options["destination"] == "export" and options["testFlightInternalTestingOnly"]
+    assert options["destination"] == "export" and options["testFlightInternalTestingOnly"] is False
     app = Path(args[args.index("-archivePath") + 1], "Products/Applications/Changelog.app")
     settings = dict(line.split(" = ") for line in Path("config-at-generation").read_text().splitlines())
     info = plistlib.loads(Path(os.environ["APP_INFO_PLIST"]).read_bytes())

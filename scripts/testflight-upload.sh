@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Archive unsigned, then sign at export with a cloud-managed Apple Distribution certificate
-# (App Store Connect API key) and upload for internal TestFlight. App Store profiles need no devices;
+# (App Store Connect API key) and upload to TestFlight. App Store profiles need no devices;
 # archive-time automatic signing wants a Development profile and fails on a team without devices.
 set -euo pipefail
 set +x
@@ -69,7 +69,7 @@ cat > "$dir/ExportOptions.plist" <<PLIST
   <key>destination</key><string>export</string>
   <key>teamID</key><string>$TEAM_ID</string>
   <key>signingStyle</key><string>automatic</string>
-  <key>testFlightInternalTestingOnly</key><true/>
+  <key>testFlightInternalTestingOnly</key><false/>
   <key>manageAppVersionAndBuildNumber</key><false/>
   <key>uploadSymbols</key><true/>
 </dict>
@@ -84,4 +84,4 @@ ipa=("$dir"/export/*.ipa)
 [[ ${#ipa[@]} == 1 ]] || { echo "::error::Expected one exported IPA. Upload stopped."; exit 1; }
 unzip -q "${ipa[0]}" -d "$dir/inspected"
 API_PRIVATE_KEYS_DIR="$dir" python3 -I scripts/testflight_sync_gate.py upload "${ipa[0]}" "$dir/inspected/Payload"
-echo "Uploaded build $BUILD_NUMBER for internal TestFlight testing."
+echo "Uploaded build $BUILD_NUMBER to TestFlight."

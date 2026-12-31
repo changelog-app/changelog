@@ -19,6 +19,13 @@ module FactoryWorkflowInvariants
     "SUPABASE_ACCESS_TOKEN" => "${{ secrets.SUPABASE_ACCESS_TOKEN }}", "SUPABASE_PROJECT_ID" => "${{ vars.SUPABASE_PROJECT_ID }}",
     "HOURS" => "${{ inputs.hours }}", "SINCE" => "${{ inputs.since }}", "UNTIL" => "${{ inputs.until }}"
   }.freeze
+  # Owner 2026-12-31 (from chat): external TestFlight group. Linux only; Apple's key in one fixed step, GitHub's write token
+  # in another, nothing from the triggering run.
+  EXTERNAL = ".github/workflows/testflight-external.yml"
+  EXTERNAL_ENV = {
+    "TESTFLIGHT_EXTERNAL_GROUP" => "${{ vars.TESTFLIGHT_EXTERNAL_GROUP }}", "ASC_APP_ID" => "${{ vars.ASC_APP_ID }}",
+    "ASC_KEY_ID" => "${{ secrets.ASC_KEY_ID }}", "ASC_ISSUER_ID" => "${{ secrets.ASC_ISSUER_ID }}", "ASC_KEY_P8" => "${{ secrets.ASC_KEY_P8 }}"
+  }.freeze
   CONTROLLER = ".github/workflows/factory-controller.yml"
   PLANNER = ".github/workflows/factory-planner.lock.yml"
   REVIEW = ".github/workflows/factory-review.lock.yml"
@@ -59,6 +66,7 @@ module FactoryWorkflowInvariants
     "supabase-deploy.yml" => { "deploy" => %w[supabase SUPABASE_ACCESS_TOKEN SUPABASE_DB_PASSWORD] },
     "supabase-sync-check.yml" => { "check" => %w[supabase SUPABASE_ACCESS_TOKEN] },
     "ci.yml" => { "testflight" => %w[testflight ASC_KEY_ID ASC_ISSUER_ID ASC_KEY_P8] },
+    "testflight-external.yml" => { "send" => %w[testflight ASC_KEY_ID ASC_ISSUER_ID ASC_KEY_P8] },
     "mac-builder.yml" => {
       "build" => %w[factory COPILOT_GITHUB_TOKEN], "push" => %w[factory FACTORY_PRIVACY_DENYLIST],
       "say" => %w[factory FACTORY_PRIVACY_DENYLIST],
@@ -214,6 +222,19 @@ module FactoryWorkflowInvariants
         steps[1].is_a?(Hash) && steps[1].keys.sort == %w[env name run] && steps[1]["run"] == SUPABASE_CHECK_RUN &&
         steps[1]["env"] == SUPABASE_CHECK_ENV
     end
+    if path == EXTERNAL
+      steps = Array(jobs.dig("send", "steps"))
+      raise ArgumentError, "untrusted TestFlight group job" unless
+        events.keys.sort == %w[schedule workflow_dispatch workflow_run] && [nil, {}].include?(events["workflow_dispatch"]) &&
+        events["workflow_run"] == { "workflows" => ["CI"], "types" => ["completed"], "branches" => ["main"] } &&
+        workflow["concurrency"] == { "group" => "testflight-external", "cancel-in-progress" => false } &&
+        jobs.keys == ["send"] && main_only?(jobs["send"]) && jobs.dig("send", "runs-on") == "ubuntu-24.04" &&
+        jobs.dig("send", "permissions") == { "contents" => "read", "issues" => "write" } &&
+        steps.size == 3 && steps.all?(Hash) && steps[0]["uses"].to_s.start_with?("actions/checkout@") &&
+        steps[1].keys.sort == %w[env id name run] && steps[1]["env"] == EXTERNAL_ENV &&
+        steps[1]["run"] == "python3 -m scripts.testflight_external send" &&
+        steps[2]["run"] == "python3 -m scripts.testflight_external tell" && secrets(steps[2]).empty?
+    end
     if path == CI
       raise ArgumentError, "TestFlight variables outside release steps" if testflight_vars?(workflow.except("jobs"))
       raise ArgumentError, "required checks missing or filtered" unless (REQUIRED - jobs.keys).empty? &&
@@ -338,7 +359,7 @@ module FactoryWorkflowInvariants
           refs = ["${{ github.sha }}"] if path == SUPABASE
           refs.concat([nil, "${{ github.sha }}"]) if planner && env == "factory"
           # gh-aw may narrow its config checkout (sparse); that never changes the ref.
-          lean = [CONTROLLER, PROJECT].include?(path) && !allowed.include?("FACTORY_PRIVACY_DENYLIST") &&
+          lean = [CONTROLLER, PROJECT, EXTERNAL].include?(path) && !allowed.include?("FACTORY_PRIVACY_DENYLIST") &&
             options.slice(*LEAN.keys) == LEAN && !options.key?("fetch-depth")
           keys = %w[ref persist-credentials fetch-depth path] + (planner || lean ? LEAN.keys : [])
           raise ArgumentError, "untrusted checkout" unless refs.include?(options["ref"]) &&

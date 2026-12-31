@@ -538,20 +538,30 @@ configured. Never include matched content in reports.
   environments to `main` and default `GITHUB_TOKEN` to read-only. Verify
   effective settings in GitHub. Never use `secrets: inherit` or put secrets
   in prompts, PR jobs, artifacts, command arguments or logs.
-- Signing and publishing: owner decision 2026-12-14. Only CI job
+- Signing and publishing: owner decision 2026-12-14. Two jobs get `ASC_KEY_ID`,
+  `ASC_ISSUER_ID`, `ASC_KEY_P8`; invariants pin both shapes. CI job
   `testflight` (main push, after `ci-ios`, env `testflight` main-only, iOS
-  runner, contents + actions read) gets `ASC_KEY_ID`, `ASC_ISSUER_ID`, `ASC_KEY_P8`;
-  invariants pin that shape. It builds its own SHA or the newest proven
+  runner, contents + actions read) uploads; the other is the next point. It
+  builds its own SHA or the newest proven
   `main` commit the pinned `ci_flow.py latest` step names (owner
   2026-12-22); never a branch or PR ref. PR code never gets signing credentials. Key =
   Admin team key (cloud-managed certificates need Account Holder or Admin):
   can manage the whole team, so revoke on suspicion. `.p8` written mode 600
   under `RUNNER_TEMP`, deleted by trap and `always()` step; never in logs,
   artifacts or arguments beyond its path. Uploads serialize (no cancel);
-  builds internal-only; rollback = expire build in TestFlight. CI checks the
+  rollback = expire build in TestFlight. CI checks the
   distribution entitlements and bundled sync settings before uploading that IPA.
   Only the app links the pinned Supabase SDK. Its publishable key is public;
   row-level security must protect journal data. Never bundle a service-role key.
+- External TestFlight group: owner decision 2026-12-31, off until he sets
+  `TESTFLIGHT_EXTERNAL_GROUP`. `testflight-external.yml` job `send`: Linux, `main`
+  code only, contents read, issues write; Apple's key in one step, GitHub's token in
+  another. Reads groups, builds and review states; submits a build and adds it to that
+  group; never requests testers. The Admin key could do more: the script is the limit,
+  not Apple. Logs hold build numbers, states and Apple's error codes, never key, token,
+  Apple's error text or testers. GitHub prints the group's name as a step variable, so
+  setup says no person's name. People outside the team then run `main` builds that only
+  Apple reviewed.
 
 ## Public-release gate and incident response
 

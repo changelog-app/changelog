@@ -404,6 +404,43 @@ the export compliance question.
 The unsigned `Changelog-unsigned-device` artifact from CI still exists, but
 only as a compile check. Install through TestFlight.
 
+### Send builds to friends
+
+Builds can also go to one group of testers outside your team. This is off
+until step 4.
+
+1. In App Store Connect, open **Apps > Changelog > TestFlight**. If there is
+   no group under **External Testing** yet, create one. Add your friends to it
+   there, by email or with a public link. The factory never reads or changes
+   the list of testers.
+2. Read the privacy policy your friends will get. If they share a log, their
+   entries are stored in your Supabase project.
+3. Open **Test Information**. Fill in the Beta App Description, the Feedback
+   Email and the review contact's first name, last name, phone and email.
+   Without them Apple won't review a build. Add the address of the privacy
+   policy, and turn off **Sign-in required**, because the app works without an
+   account.
+4. In GitHub, open **Settings > Environments > testflight > Environment
+   variables** and add `TESTFLIGHT_EXTERNAL_GROUP` with the exact name of the
+   group. The name shows up in public logs, so don't use a person's name.
+5. To start right away, open **Actions > TestFlight external group** and
+   select **Run workflow**. Otherwise the next check picks it up.
+
+From then on the newest build goes to Apple's review by itself. Once Apple
+approves it, your friends can install it and TestFlight notifies them. Apple
+reviews one build of a version at a time and takes at most six in 24 hours.
+Builds that arrive in between are skipped, and the newest one follows when
+Apple is ready. The factory checks after every merge and a few times a day, so
+a new build can wait some hours before it goes in.
+
+If Apple rejects a build, the group's name doesn't match or Test Information
+is incomplete, the factory opens one issue that says what to do. It closes the
+issue when the problem is gone.
+
+To stop, delete the variable. Your friends keep the builds they already have
+until those expire. To take one away sooner, remove it from the group in App
+Store Connect.
+
 ## Two-caregiver sync
 
 These are the steps only you can do for sync between two phones. Each step says

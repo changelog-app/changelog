@@ -502,7 +502,7 @@ edited) or dispatch. Sweep adds Dependabot triage, repair health and
 repair, decisions and stall notes. `autonomy` (upkeep) runs on sweeps and after completed push CI on `main` only; full
 suite and nightly wake nothing (Actions token), next sweep reads them. Closed PR: no `assignment-plan`, nothing starts
 then. Checkouts leave out `docs/design/mockups/` (79 of 82 MiB; on a slow connection up to 11 min, and passes run one at
-a time). Only `privacy` takes everything, history included. Same in Factory project. Rule: `LEAN` in
+a time). Only `privacy` takes everything, history included. Same in Factory project and `testflight-external.yml`. Rule: `LEAN` in
 `workflow-invariants.rb`. Pushes to `main` run
 only the privacy scan. No self-dispatch. Actions-token runs emit no
 `workflow_run`, so Factory Review (every run) and planner retries end with
@@ -1155,11 +1155,32 @@ export with cloud-managed Apple Distribution via App Store Connect API key
 (no registered devices needed), then inspects the exported IPA. App and widget
 need production push and the shared App Group; only the app needs Sign in with
 Apple. The app's bundled sync settings must match the release environment.
-CI uploads that IPA for internal testing, build number = run number. altool app ID: optional
+CI uploads that IPA, build number = run number. Internal testers get it as before; `testFlightInternalTestingOnly` false
+since 2026-12-31, else no external group takes it. altool app ID: optional
 `vars.ASC_APP_ID`, else App Store Connect API `GET /v1/apps?filter[bundleId]=` with the same key
 (JWT via `openssl`, token on curl stdin); ≠1 exact match → red. Runner literal `xcode-27`
 + Xcode 27.2 (iOS 27 SDK; vars expression 4× unacquired 2026-12-14). Missing setting → `::error::` naming it, red; no
 readiness gate (2026-12-17: unset `ASC_APP_ID` skipped builds 1298–1341 green). Install: [owner setup](OWNER-SETUP.md#install-changelog-with-testflight).
+
+External group (owner 2026-12-31, from chat: friends get every build without a click): `testflight-external.yml`, Linux, env
+`testflight`, after each finished `main` push CI, hourly cron (arrives every 5–8 h) and by hand. Off while
+`vars.TESTFLIGHT_EXTERNAL_GROUP` is unset: one line, green. Each run looks once (`scripts/testflight_external.py`), never waits:
+
+| Newest processed build that isn't internal-only | Run does |
+|---|---|
+| Not submitted | Notification on, What to Test if empty, submit to beta review, then add to group |
+| It or an older one in review | Adds that one to the group if missing. Newest follows after the review, builds in between skipped |
+| Apple's limit: one per version in review, six per 24 h | Nothing, next run |
+| Older than the group's newest | Nothing, never submitted |
+| Approved, in the group | Nothing |
+| Rejected, Test Information missing, no or two groups with the name, unknown refusal | One owner issue |
+
+A build just uploaded is still processing when its own CI ends, so a later run takes it. Owner issue: `needs:decision`,
+marker `testflight-external:v1:<problem>:<build>`, at most one per problem and build, none while that problem has an open
+one; the job closes it once solved (a rejection: once a build is approved). Network errors and Apple outages: one line, next
+run. Never red; `main` and uploads don't depend on it. Apple documents no refusal codes: they come from public projects'
+recorded answers, an unknown one is told once, code in the log. Owner steps: [send builds to friends](OWNER-SETUP.md#send-builds-to-friends).
+
 Xcode (owner decision 2026-12-17: iOS 27 only, iOS 27 SDK; uploads got ITMS-90725 on 26.5):
 every app-running macOS job (shards, `qa-tour`, `testflight`) runs on literal
 `xcode-27` with `DEVELOPER_DIR` = Xcode 27.2; `scripts/require-xcode.sh` fails red when the

@@ -34,6 +34,11 @@ End-to-end red-CI repair unverified. Under the [#152 decision receipt](https://g
 removed. Owner decision 2026-12-14 (Apple Developer Program): CI
 `testflight` job uploads internal TestFlight builds from `main` pushes,
 inactive until env `testflight` holds the App Store Connect key.
+Owner decision 2026-12-31 (from chat): friends get every build too, without a
+click. Uploads are no longer internal-only; `testflight-external.yml` submits
+the newest one to Apple's beta review and adds it to one external group. Off
+until he has read the privacy policy, filled in Test Information and set
+`TESTFLIGHT_EXTERNAL_GROUP`.
 
 Keep the [threat model](../THREAT-MODEL.md) release gate, including
 check-provenance, head-binding and grant-consumption risks.
