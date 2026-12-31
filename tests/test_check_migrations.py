@@ -36,6 +36,7 @@ class CheckMigrationsTests(unittest.TestCase):
     def check(self, base, head, *, passes):
         result = subprocess.run([SCRIPT, base, head], cwd=self.repo, capture_output=True, text=True)
         self.assertEqual(result.returncode == 0, passes, result.stderr)
+        return [line[2:] for line in result.stderr.splitlines() if line.startswith("> ")]
 
     def test_scans_added_blobs_across_push_not_worktree_or_only_last_commit(self):
         path = self.migrations / "002 suspicious\nname.sql"
@@ -113,13 +114,35 @@ class CheckMigrationsTests(unittest.TestCase):
         path = self.migrations / "002_next.sql"
         for sql in ("TRUNCATE first;", "ALTER TABLE first ReNaMe TO another;",
                     "DELETE -- explanatory note\n FrOm first;", "DELETE -- note\rFROM first;",
-                    "DELETE/*note /*nested*/ more*/FROM first;"):
+                    "DELETE/*note /*nested*/ more*/FROM first;",
+                    "do 'begin if now() > ''2027-01-01'' then delete from first; end if; end';",
+                    "select cron.schedule('x', '0 0 * * *', 'delete from first');",
+                    "merge into first using t on true when matched then /* all */ delete;",
+                    "update auth.users set id = id;", "insert into only \"vault\" . secrets default values;"):
             with self.subTest(sql=sql):
                 path.write_text(sql)
                 self.check(self.base, self.commit(), passes=False)
         path.unlink()
         path.symlink_to("../external.sql")
         self.check(self.base, self.commit(), passes=False)
+
+    def test_what_is_meant_needs_exactly_its_lines(self):
+        path, listed = self.migrations / "002_next.sql", self.repo / "supabase/tests/intended_changes.txt"
+        listed.parent.mkdir()
+        path.write_text("-- drop it\nalter table first\n  drop  column id,\n  drop column note;\n"
+                        "TRUNCATE first, auth.t;\n"
+                        "create function f() returns void language sql as 'delete from first where id in ("
+                        + "1, " * 40 + "2)';\nselect 1 from auth.users for update; create table t(first int);\n")
+        found = self.check(self.base, self.commit(), passes=False)
+        self.assertEqual(found, [f"002_next.sql text: {hit}" for hit in (
+            "TRUNCATE first, auth.t", "delete from first where id in (" + "1, " * 22 + "1,",
+            "drop column id, drop column note", "drop column note",
+            "drop it alter table first drop column id, drop column note")])
+        for lines, passes in ((found, True), (found[1:], False), ([*found, "002_next.sql text: drop table t"], False),
+                              ([line.replace("002", "003") for line in found], False)):
+            with self.subTest(lines=lines):
+                listed.write_text("# drop it\n\n002_next.sql public.first lost\n" + "\n".join(lines) + "\n")
+                self.check(self.base, self.commit(), passes=passes)
 
     def test_unavailable_range_fails_closed(self):
         self.check("1" * 40, self.base, passes=False)

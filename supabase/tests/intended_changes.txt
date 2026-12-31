@@ -1,0 +1,6 @@
+# What a migration changes or loses on purpose. One line each, exactly as CI prints it. Lines stay here for good.
+# <migration file> text: <statement>   words that can lose data: scripts/check-migrations.sh
+# <migration file> <change>            what happened to existing data: kept_data.py
+# Anything lost also needs the owner's choice: migrations only add (ADR 0017).
+20261219023000_live_activity_delivery.sql text: then delete
+20261224010000_widget_device_revocation.sql text: then delete
