@@ -106,6 +106,8 @@ public struct Trends: Sendable {
   public let logStart: Date?
   /// The day of the first measurement, whichever fields it has.
   public let firstMeasurement: Date?
+  /// Every weight of the log, oldest first.
+  public let weighings: [Weighing]
   private let days: [Date: Day]
 
   /// `entries` as `Timeline` sorts them, newest first.
@@ -126,6 +128,13 @@ public struct Trends: Sendable {
     self.days = days
     logStart = days.keys.min()
     firstMeasurement = days.filter { $0.value.values.measurements > 0 }.keys.min()
+    weighings = entries.reversed().compactMap { entry in
+      guard case .growth(let date, let measurement) = entry.value,
+        let grams = measurement.weight?.value(in: .grams), grams > 0, grams.isFinite
+      else { return nil }
+      return Weighing(
+        id: entry.id, date: date, day: BirthDate(date, calendar: calendar), grams: grams)
+    }
   }
 
   public func isBeforeLog(_ day: Date) -> Bool { logStart.map { day < $0 } ?? false }

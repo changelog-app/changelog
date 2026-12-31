@@ -227,7 +227,7 @@ struct TrendsText {
   func spokenDay(
     _ day: Date, category: TrendsCategory, values: TrendsValues,
     growth: (field: TrendsGrowthField, entries: [TimelineEntry]) = (.weight, []),
-    beforeFirstEntry: Bool
+    gain: String? = nil, beforeFirstEntry: Bool
   ) -> String {
     var parts = [fullDay(day), "Selected"]
     if beforeFirstEntry {
@@ -237,8 +237,10 @@ struct TrendsText {
     } else {
       parts += spokenValues(category, values: values)
       if category == .growth {
-        let lines = growth.entries.reversed().flatMap(spokenMeasurements)
-        if !lines.contains(where: { $0.hasPrefix(growth.field.title) }) {
+        var lines = growth.entries.reversed().flatMap(spokenMeasurements)
+        if let last = lines.lastIndex(where: { $0.hasPrefix(growth.field.title) }) {
+          if let gain { lines.insert(gain, at: last + 1) }
+        } else {
           parts.append("No \(growth.field.title.lowercased()) reading")
         }
         parts += lines

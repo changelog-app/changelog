@@ -30,7 +30,7 @@ Follow [Pebble](pebble-spec.md) and [Flat](flat-addendum.md). These rules supers
 
 ## Reading the chart
 
-Plot recorded values in Trends only. Growth adds percentiles, reference lines and All time by the [growth percentiles addendum](growth-percentiles-addendum.md). No targets, judgments or advice. Calculate on iPhone from the local log. No new server data. Aggregate once per change, reuse daily values when selecting and load rows lazily.
+Plot recorded values in Trends only. Growth adds percentiles, reference lines and All time by the [growth percentiles addendum](growth-percentiles-addendum.md), for weight also a soft shade until today by [growth chart E](growth-chart-addendum.md#e-what-fits-next-pebble-10-1415) and [ADR 0027](../decisions/0027-weight-band.md). No targets, judgments or advice. Calculate on iPhone from the local log. No new server data. Aggregate once per change, reuse daily values when selecting and load rows lazily.
 
 - Open Feeding for the current calendar week. Respect local first weekday, time zone and calendar month boundaries. Assign finished sessions to their start day, even across midnight or a clock change. Keep the running accessory separate. Exclude active timers from totals and rows.
 - Keep the period when changing category. Switching week/month anchors on the chosen day, otherwise today for the current period or the first visible date for past periods. Disable forward at the current period. Clear day selection on period or category change.

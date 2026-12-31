@@ -150,6 +150,9 @@ whole calendar days since birth, no interpolation. Bottom and top read 1st and 9
 before birth or after day 730 gets none. Birth date and sex live in `birth-details.json` beside the journal,
 never as entries: this phone's own and, apart from them, those of the shared log
 ([ADR 0002](decisions/0002-storage.md#birth-date-and-sex), [sync](sync-design.md#birth-date-and-sex)).
+Weight only: Core's `WeightGain` compares two weighings, `WeightBand` carries the last percentile on to today and holds
+all its limits ([ADR 0027](decisions/0027-weight-band.md)). `GrowthSummary` calculates the band on each draw from the minute
+tick, outside the Trends cache. It reaches only scale and `WeightBandShade`, never a reading or speech.
 New readings use grams and centimeters; Trends and Timeline share one display preference. The app runs the local
 [growth upgrade](decisions/0002-storage.md#growth-and-notes) before edits and
 keeps the original journal for seven days if rewritten. A journal-side receipt

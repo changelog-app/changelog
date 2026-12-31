@@ -1,0 +1,20 @@
+{
+  "area": "GrowthBand",
+  "minutes": 4,
+  "tests": [
+    "QuickLogScreenshotTests/testGrowthBand"
+  ],
+  "paths": [
+    "App/WeightBandShade.swift",
+    "Packages/Core/Sources/Core/WeightBand.swift",
+    "Packages/Core/Sources/Core/WeightGain.swift"
+  ],
+  "light": [
+    "growth-band-light",
+    "growth-gain-light"
+  ],
+  "dark": [
+    "growth-band-dark",
+    "growth-gain-dark"
+  ]
+}

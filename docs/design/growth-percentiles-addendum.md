@@ -120,7 +120,7 @@ Name only fields present. Omit this line if absent. Restore the saved set togeth
 
 Carry into planning: one record per log outside journal entries, independent change stamps, removal wins over older offline writes.
 Bind pending writes to their log. Keep older phones working without losing either field.
-Use both only for percentiles. Calculate on device. Delete with the log.
+Use both only for percentiles and the [weight band](../decisions/0027-weight-band.md) carried on from them. Calculate on device. Delete with the log.
 Name both in privacy copy, threat model and App Store answers.
 
 ## E. How does it read aloud? (§§6, 8, 15)

@@ -9,6 +9,12 @@ struct GrowthChartLayout: Equatable {
     let value: Double
   }
 
+  /// The lower and upper limit of an estimate, both from left to right.
+  struct Shade: Equatable {
+    var low: [Point]
+    var high: [Point]
+  }
+
   struct Input {
     var width: CGFloat
     var height: CGFloat
@@ -18,6 +24,8 @@ struct GrowthChartLayout: Equatable {
     let points: [Point]
     /// The 25th, 50th and 75th percentile from bottom to top, or none.
     var curves: [[Point]] = []
+    /// Drawn below everything. Words keep clear of it.
+    var shade: Shade?
     var pounds = false
     /// The size of a scale label.
     let label: (Double) -> CGSize
@@ -149,6 +157,8 @@ struct GrowthChartLayout: Equatable {
   func x(_ position: Double) -> CGFloat { marks.x(position) }
   var points: [CGPoint] { marks.points }
   var curves: [[CGPoint]] { marks.curves }
+  /// The lower and the upper edge, or nothing.
+  var shade: [[CGPoint]] { marks.shade }
 
   /// In all time a day is too narrow to hit: near a reading, its day.
   func day(at location: CGFloat, nearReadings: Bool) -> Int {

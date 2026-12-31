@@ -18,6 +18,7 @@ struct GrowthChart: View {
       if let selected {
         outline(selected).fill(palette.chipFill)
       }
+      WeightBandShade(edges: layout.shade)
       grid
       lines(layout.curves + leaders).stroke(palette.textSecondary, lineWidth: Size.curveWidth)
       if let selected {
@@ -114,8 +115,8 @@ struct GrowthChart: View {
     if let shown = selected.map({ data.readings[$0] }) ?? data.latest {
       VStack(alignment: .leading, spacing: 0) {
         Text(shown.value).font(Font(fonts.value)).foregroundStyle(palette.textPrimary)
-        if let percentile = shown.percentile {
-          Text(percentile).font(Font(fonts.detail)).foregroundStyle(palette.textSecondary)
+        ForEach(shown.details, id: \.self) {
+          Text($0).font(Font(fonts.detail)).foregroundStyle(palette.textSecondary)
         }
       }
       .lineLimit(1)
@@ -149,6 +150,7 @@ struct GrowthChartPlan {
     let size: CGSize
     let typeSize: DynamicTypeSize
     let bold: Bool
+    let band: WeightBand?
   }
 
   static let dateGap: CGFloat = 6
@@ -170,10 +172,11 @@ struct GrowthChartPlan {
     let size = key.size
     data = GrowthChartData(
       trends: trends, period: key.period, field: key.field, text: text,
-      margin: GrowthChartData.margin(width: size.width, days: key.period.days.count))
+      margin: GrowthChartData.margin(width: size.width, days: key.period.days.count),
+      now: key.today, band: key.band)
     fonts = GrowthChartFonts(
       key.typeSize, bold: key.bold, compact: size.height < GrowthChartLayout.compactHeight
-    ).fitting(data.readings.values.map(\.value), in: size.width)
+    ).fitting(data.readings.values, in: size.width)
     layout = GrowthChartLayout(
       data.input(
         width: size.width, height: size.height, fonts: fonts,

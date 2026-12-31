@@ -34,6 +34,9 @@ extension Pebble.Size {
     static let lineWidth: CGFloat = 3
     static let curveWidth: CGFloat = 1
     static let dot: CGFloat = 11
+    /// The estimate in its middle. It fades to nothing at its limits and at today.
+    static let shadeOpacity: CGFloat = 0.36
+    static let shadeFade: CGFloat = 24
     static let timeWidth: CGFloat = 74
     static let rowDateWidth: CGFloat = 54
   }

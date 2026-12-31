@@ -5,8 +5,11 @@
   /// Synthetic readings for `-qaPercentiles`. Born August 6, 2026, a girl. `unset` has no birth date.
   /// `full`, `noDetails`, `noBirthDate` share their readings, `noSex` has one head size, `loss` the first week,
   /// `typo` 57 g instead of 5700 g.
+  /// `band` meets every limit of the estimate on December 24, `bandWeek` on October 10.
+  /// `weekLoss` lost weight over a week.
   enum QAPercentilesFixture: String {
     case one, three, year, month, unset, ends, full, noDetails, noBirthDate, noSex, loss, typo
+    case band, bandWeek, weekLoss
 
     private struct Stored: Encodable { let own: BirthDetails }
 
@@ -31,6 +34,9 @@
         ]
       case .noSex: [event(10, 22, head: 38.1)]
       case .loss: [event(8, 6, 3.2), event(8, 8, 3.02)]
+      case .band: [event(8, 6, 3.2), event(10, 26, 5.2), event(12, 9, 6.3)]
+      case .bandWeek: [event(8, 6, 3.2), event(9, 15, 4.3), event(10, 5, 4.9)]
+      case .weekLoss: [event(8, 6, 3.4), event(8, 13, 3.2)]
       case .typo:
         [event(8, 6, 3.2), event(10, 1, 4.86), event(11, 2, 0.057), event(11, 6, 5.7)]
       case .ends:

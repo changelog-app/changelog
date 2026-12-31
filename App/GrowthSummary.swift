@@ -44,7 +44,7 @@ struct GrowthSummary: View {
       empty
       if showsStandards { credit(alignment: .center) }
     } else if room.width > 0 {
-      chart(plan, latest: readings.last)
+      chart(plan(band), latest: readings.last)
     }
     if let hint {
       PercentileHintRow(
@@ -60,22 +60,29 @@ struct GrowthSummary: View {
 
   // MARK: Chart
 
-  private var plan: GrowthChartPlan {
+  /// Calculated again on each draw: the day moves on while the log stays the same.
+  private var band: WeightBand? {
+    guard field == .weight, period.contains(now) else { return nil }
+    return text.percentiles?.band(after: trends.weighings, now: now)
+  }
+
+  private func plan(_ band: WeightBand?) -> GrowthChartPlan {
     let key = GrowthChartPlan.Key(
       log: log, period: period, today: text.calendar.startOfDay(for: now), field: field,
       units: text.growthUnits, locale: text.locale,
-      size: CGSize(width: room.width, height: plotHeight), typeSize: typeSize,
-      bold: weight == .bold)
+      size: CGSize(width: room.width, height: plotHeight(noted: band != nil)),
+      typeSize: typeSize, bold: weight == .bold, band: band)
     return cache.plan(key) { GrowthChartPlan(trends: trends, key: key, text: text) }
   }
 
   /// The first row still shows, as far as the screen allows.
-  private var plotHeight: CGFloat {
+  private func plotHeight(noted: Bool) -> CGFloat {
     guard !typeSize.isAccessibilitySize else { return Size.growthPlotLargeHeight }
     let above = 2 * Size.bandHeight + Pebble.Size.minTapTarget + topLabel
     let below =
       GrowthChartPlan.datesHeight(fonts) + Pebble.Size.rowMinHeightTimeline
       + (hint.map { PercentileHintRow.height($0, width: room.width, typeSize) } ?? 0)
+      + (noted ? WeightBandNote.height(width: room.width, typeSize) : 0)
     let left = (room.height - above - below).rounded(.down)
     return min(max(left, Size.growthPlotMinHeight), Size.growthPlotHeight)
   }
@@ -119,6 +126,7 @@ struct GrowthSummary: View {
     if plan.data.hasStandards, plan.layout.credit == nil {
       credit(alignment: .trailing, lines: !plan.data.curves.isEmpty)
     }
+    if plan.data.shade != nil { WeightBandNote() }
   }
 
   // MARK: Source
@@ -186,13 +194,21 @@ struct GrowthSummary: View {
     guard let latest else { return "All days" }
     let value = "\(field.title) \(text.reading(latest.quantity, spoken: true))"
     let words = [value, text.percentile(latest.id, field)].compactMap(\.self)
-    return "All days. \(text.longDate(latest.date)). \(words.joined(separator: ", "))."
+      .joined(separator: ", ")
+    let parts = ["All days", text.longDate(latest.date), words, spokenGain(latest)]
+    return parts.compactMap(\.self).joined(separator: ". ") + "."
+  }
+
+  private func spokenGain(_ reading: TrendsReading?) -> String? {
+    guard field == .weight, let reading else { return nil }
+    return trends.gain(of: reading.id).map { text.gain($0, now: now, spoken: true) }
   }
 
   private func spoken(_ day: Date) -> String {
     text.spokenDay(
       day, category: .growth, values: trends.values(on: day),
       growth: (field, trends.entries(.growth, on: day)),
+      gain: spokenGain(trends.readings(field, on: day).last),
       beforeFirstEntry: trends.isBeforeLog(day))
   }
 
