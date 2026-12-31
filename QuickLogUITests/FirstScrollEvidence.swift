@@ -11,16 +11,16 @@ extension QuickLogScreenshotTests {
       ])
     XCTAssertTrue(app.buttons["logBottle"].waitForExistence(timeout: Self.busyTimeout))
     XCTAssertTrue(settled(app.buttons["logPump"], enabled: true))
-    let line = element("timelineDayLine", in: app)
+    let day = element("timelineDay", in: app)
     let bar = app.otherElements.matching(
       NSPredicate(format: "label BEGINSWITH 'Vertical scroll bar'")
     ).firstMatch
-    XCTAssertFalse(line.exists)
+    XCTAssertFalse(day.exists)
     XCTAssertFalse(bar.exists)
     try shoot(app, named: "first-scroll-rest-light")
 
     drag(app.timelineList, from: 0.6, to: 0.3)
-    XCTAssertTrue(line.waitForExistence(timeout: Self.busyTimeout))
+    XCTAssertTrue(day.waitForExistence(timeout: Self.busyTimeout))
     XCTAssertFalse(bar.exists)
     try shoot(app, named: "first-scroll-part-light")
 

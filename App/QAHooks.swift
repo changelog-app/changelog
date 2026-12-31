@@ -35,6 +35,8 @@
           QAQuickLogBoard(now: updated, light: appearance == "light", page: page)
         } else if UserDefaults.standard.bool(forKey: "qaAroundNowBoard") {
           QAAroundNowBoard(now: updated, light: appearance == "light")
+        } else if UserDefaults.standard.bool(forKey: "qaRecentLineBoard") {
+          QARecentLineBoard(light: appearance == "light")
         } else if UserDefaults.standard.bool(forKey: "qaLockCareTimes") {
           lockTour(updated)
         } else if let content = SyntheticSaveScenario.current?.widgetContent(now: updated) {

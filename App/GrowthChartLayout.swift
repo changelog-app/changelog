@@ -33,6 +33,8 @@ struct GrowthChartLayout: Equatable {
     let reading: CGSize
     var ranks: [CGSize] = []
     var credit: CGSize?
+    /// A reading far smaller than the others stands on the zero line: no scale can lift it.
+    fileprivate(set) var restsOnZero = false
   }
 
   struct Rank: Equatable {
@@ -60,10 +62,18 @@ struct GrowthChartLayout: Equatable {
   private static let tallest: CGFloat = 640
 
   init(_ input: Input) {
+    var input = input
     let scales = GrowthScale.candidates(input)
-    let tightest =
-      scales.first { GrowthMarks(input, height: input.height, scale: $0).fits }?.range ?? 0
-    let near = scales.filter { $0.range <= tightest * 2.001 }
+    func firstFit() -> GrowthScale? {
+      scales.first { GrowthMarks(input, height: input.height, scale: $0).fits }
+    }
+    var fit = firstFit()
+    if fit == nil {
+      input.restsOnZero = true
+      fit = firstFit()
+    }
+    let tightest = fit ?? .holding(input)
+    let near = scales.filter { $0.range <= tightest.range * 2.001 }
     // The same scales with the readings high in the chart.
     let low = near.sorted { ($0.range, $0.bottom) < ($1.range, $1.bottom) }
     var height = input.height
@@ -88,7 +98,10 @@ struct GrowthChartLayout: Equatable {
     let wide = scales.lazy.map { Place(input, height: height, scale: $0, top: true) }
     self =
       Self.best(wide, input)
-      ?? Self(input, Place(input, height: height, scale: near.first ?? .zero, top: true))
+      ?? Self(
+        input,
+        wide.first(where: \.isReadable)
+          ?? Place(input, height: height, scale: tightest, top: true))
   }
 
   /// The first scale with room for all labels. If only a percentile label has none, a few more scales are tried.
@@ -270,9 +283,12 @@ struct GrowthChartLayout: Equatable {
         width: input.reading.width, height: input.reading.height)
     }
 
-    var isClear: Bool {
+    var isClear: Bool { isReadable && marks.clear(labels[2]) }
+
+    /// A first reading on the zero line can't avoid the lowest label. All other words stay clear of it.
+    var isReadable: Bool {
       marks.fits && reading.minY > 0 && !labels.contains { $0.intersects(reading) }
-        && (labels + [reading]).allSatisfy { marks.clear($0) }
+        && (labels.prefix(2) + [reading]).allSatisfy { marks.clear($0) }
     }
   }
 }

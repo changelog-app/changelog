@@ -84,6 +84,12 @@ extension QuickLogScreenshotTests {
     try more.add(hint, in: self, "more-drawer-light")
     hint.terminate()
 
+    let typo = try openGrowthChart("typo")
+    try more.add(typo, in: self, "more-typo-week-light")
+    tapWhenEnabled(typo.buttons["All time"])
+    try more.add(typo, in: self, "more-typo-all-light")
+    typo.terminate()
+
     let small = try openGrowthChart("full", extra: ["-qaSmallPhone", "YES"])
     tapWhenEnabled(small.buttons["All time"])
     try board.add(small, in: self, "states-small-light")

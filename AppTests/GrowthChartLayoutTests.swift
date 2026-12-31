@@ -28,9 +28,10 @@ struct GrowthChartLayoutTests {
   private func chart(
     _ readings: Readings, _ field: TrendsGrowthField = .weight, units: GrowthUnits = .metric,
     span: TrendsPeriod.Span = .allTime, details: Bool = true, estimate: Bool = true,
-    size: CGSize = CGSize(width: 402, height: 270), type: DynamicTypeSize = .large
+    size: CGSize = CGSize(width: 402, height: 270), type: DynamicTypeSize = .large,
+    weights: [Reading]? = nil
   ) -> Chart {
-    let events = readings.weights.map { reading in
+    let events = (weights ?? readings.weights).map { reading in
       let length = Length(value: 40 + reading.kilograms * 3, unit: .centimeters)
       return CareEvent(
         date: date(reading.month, reading.day, reading.hour),
@@ -231,6 +232,36 @@ struct GrowthChartLayoutTests {
     #expect(week.curves.allSatisfy { $0.first!.x <= 0 && $0.last!.x >= week.width })
     #expect(year.curves.allSatisfy { $0.first!.x >= 12 && $0.last!.x >= year.width })
   }
+}
+
+extension GrowthChartLayoutTests {
+  /// 57 g typed instead of 5700 g, or 5700 kg: no scale lifts the small readings off the bottom line.
+  @Test(arguments: 0..<7, [0.01, 1000])
+  func typoStaysInTheChart(index: Int, factor: Double) {
+    var weights = Readings.full.weights
+    let right = weights[index]
+    weights[index] = Reading(right.month, right.day, right.kilograms * factor)
+    for units in [GrowthUnits.metric, .imperial] {
+      for span in [TrendsPeriod.Span.week, .month, .allTime] {
+        for size in [CGSize(width: 375, height: 164), CGSize(width: 402, height: 270)] {
+          for details in [true, false] {
+            let chart = chart(
+              .full, units: units, span: span, details: details, size: size, weights: weights)
+            let layout = chart.layout
+            let name = "\(units) \(span) \(size) \(details)"
+            let marks = layout.points + layout.curves.joined()
+            #expect(marks.allSatisfy { (0...layout.height).contains($0.y) }, "\(name)")
+            #expect(chart.data.points.allSatisfy { $0.value <= layout.scale.top }, "\(name)")
+            #expect(layout.scale.bottom >= 0 && layout.reading.minX == 24, "\(name)")
+            // A small first reading stands right below the zero label.
+            let allowed = ["cut point", "bottom on the path", "bottom on a point"]
+            let found = problems(layout).filter { !allowed.contains($0) }
+            #expect(found.isEmpty, "\(name) \(layout.scale): \(found)")
+          }
+        }
+      }
+    }
+  }
 
   @Test func datesKeepTodayAndNeverTouch() {
     for span in [TrendsPeriod.Span.week, .month, .allTime] {
@@ -243,59 +274,6 @@ struct GrowthChartLayoutTests {
           #expect(left.frame.maxX + 5 < right.frame.minX, "\(span) \(type)")
         }
         #expect(dates.allSatisfy { $0.frame.minX >= 8 && $0.frame.maxX <= 394 })
-      }
-    }
-  }
-}
-
-extension GrowthChartLayoutTests {
-  struct Reading {
-    let month: Int
-    let day: Int
-    let hour: Int
-    let kilograms: Double
-
-    init(_ month: Int, _ day: Int, _ kilograms: Double, hour: Int = 8) {
-      self.month = month
-      self.day = day
-      self.hour = hour
-      self.kilograms = kilograms
-    }
-  }
-
-  enum Readings: CaseIterable {
-    case one, full, loss, year, twoADay, spread, band, bandWeek
-
-    var weights: [Reading] {
-      switch self {
-      case .one: [.init(11, 6, 5.7)]
-      case .full:
-        [
-          .init(8, 6, 3.2), .init(9, 2, 4.13), .init(10, 1, 4.86), .init(10, 26, 5.39),
-          .init(10, 29, 5.47),
-          .init(11, 1, 5.56), .init(11, 6, 5.7),
-        ]
-      case .loss: [.init(8, 6, 3.2), .init(8, 8, 3.02), .init(8, 13, 3.1), .init(8, 18, 3.4)]
-      case .year:
-        [3.2, 4.2, 5.0, 5.7, 6.3, 6.8, 7.2, 7.5, 7.8, 8.1, 8.4, 8.6, 8.8, 9].enumerated()
-          .map { .init(8 + $0.offset, 6, $0.element) }
-      case .twoADay:
-        [
-          .init(11, 2, 5.5), .init(11, 2, 5.62, hour: 20), .init(11, 5, 5.6, hour: 7),
-          .init(11, 5, 5.7, hour: 23),
-        ]
-      case .spread: [.init(8, 7, 3.2), .init(8, 13, 2.0), .init(8, 20, 5.4), .init(8, 27, 3.8)]
-      case .band: [.init(8, 6, 3.2), .init(10, 26, 5.2), .init(12, 9, 6.3)]
-      case .bandWeek: [.init(8, 6, 3.2), .init(9, 15, 4.3), .init(10, 5, 4.9)]
-      }
-    }
-
-    /// Two weeks and six days after the last weighing: an estimate runs on to today.
-    var today: Reading? {
-      switch self {
-      case .band: .init(12, 24, 0)
-      case .bandWeek: .init(10, 11, 0)
-      default: nil
       }
     }
   }
@@ -324,6 +302,22 @@ extension GrowthChartLayoutTests {
         #expect(abs(low.value * pound - 6.208) < 0.002)
         #expect(abs(high.value * pound - 6.862) < 0.002)
       }
+    }
+  }
+
+  /// 43 g or 4300 kg typed between good weighings doesn't rule out the estimate.
+  @Test(arguments: [0.043, 4300], [GrowthUnits.metric, .imperial])
+  func shadeStaysInTheChartWithATypo(kilograms: Double, units: GrowthUnits) {
+    var weights = Readings.band.weights
+    weights.insert(Reading(9, 15, kilograms), at: 1)
+    for size in [CGSize(width: 375, height: 164), CGSize(width: 402, height: 270)] {
+      let layout = chart(.band, units: units, size: size, weights: weights).layout
+      let name = "\(units) \(size) \(layout.scale)"
+      #expect(layout.shade.count == 2, "\(name)")
+      #expect(layout.shade.joined().allSatisfy { (0...layout.height).contains($0.y) }, "\(name)")
+      let allowed = ["cut point", "bottom on the path", "bottom on a point"]
+      let found = problems(layout).filter { !allowed.contains($0) }
+      #expect(found.isEmpty, "\(name): \(found)")
     }
   }
 
