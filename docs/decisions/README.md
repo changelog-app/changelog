@@ -33,3 +33,4 @@ For a new ADR, take the next number, name the file `NNNN-short-slug.md`, and add
 - [0025](0025-ui-test-budget.md): UI test budget
 - [0026](0026-mac-builder-pilot.md): Mac builder pilot
 - [0027](0027-weight-band.md): Weight band for today
+- [0028](0028-encrypted-shared-logs.md): Encrypted shared logs
