@@ -58,14 +58,20 @@ public struct GrowthTable: Sendable {
     return rows[day][field]
   }
 
-  /// From 1 to 99, for kilograms or centimeters. Nil outside the table and for a value the WHO's
+  /// Unrounded, for kilograms or centimeters. Nil outside the table and for a value the WHO's
   /// own limits call impossible.
-  public func percentile(
-    _ field: TrendsGrowthField, _ value: Double, sex: BabySex, day: Int
-  ) -> Int? {
+  func score(_ field: TrendsGrowthField, _ value: Double, sex: BabySex, day: Int) -> Double? {
     guard value > 0, value.isFinite, let score = row(field, sex: sex, day: day)?.score(value),
       field.plausibleScores.contains(score)
     else { return nil }
+    return score
+  }
+
+  /// From 1 to 99. Nil without a score.
+  public func percentile(
+    _ field: TrendsGrowthField, _ value: Double, sex: BabySex, day: Int
+  ) -> Int? {
+    guard let score = score(field, value, sex: sex, day: day) else { return nil }
     let share = 0.5 * erfc(-score / 2.0.squareRoot())
     return min(max(Int((share * 100).rounded()), 1), 99)
   }
@@ -101,10 +107,10 @@ extension GrowthMeasurement {
 
 /// The percentiles of one log. Exists only with a birth date and a sex.
 public struct GrowthPercentiles: Sendable {
-  private let table: GrowthTable
-  private let birthDate: BirthDate
-  private let sex: BabySex
-  private let calendar: Calendar
+  let table: GrowthTable
+  let birthDate: BirthDate
+  let sex: BabySex
+  let calendar: Calendar
   private var found: [UUID: [TrendsGrowthField: Int]] = [:]
 
   public init?(

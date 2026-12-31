@@ -13,7 +13,8 @@ struct GrowthScale: Equatable {
 
   /// From tight to wide. For each range the readings go from low to high in the chart, whole numbers first.
   static func candidates(_ input: GrowthChartLayout.Input) -> [Self] {
-    let values = input.points.map(\.value) + input.curves.joined().map(\.value)
+    let estimate = (input.shade?.low ?? []) + (input.shade?.high ?? [])
+    let values = (input.points + input.curves.joined() + estimate).map(\.value)
     let low = values.min() ?? 0
     let high = values.max() ?? 0
     var scales: [Self] = []
@@ -99,6 +100,8 @@ struct GrowthMarks: Equatable {
   private(set) var points: [CGPoint] = []
   let positions: [Double]
   private(set) var curves: [[CGPoint]] = []
+  /// The lower and the upper edge of the estimate, or nothing.
+  private(set) var shade: [[CGPoint]] = []
   private let width: CGFloat
   private let height: CGFloat
   private let days: Int
@@ -112,6 +115,7 @@ struct GrowthMarks: Equatable {
     positions = input.points.map(\.position)
     points = path(input.points)
     curves = input.curves.map(path)
+    shade = input.shade.map { [path($0.low), path($0.high)] } ?? []
   }
 
   func path(_ points: [GrowthChartLayout.Point]) -> [CGPoint] {
@@ -130,7 +134,7 @@ struct GrowthMarks: Equatable {
   /// Points stay whole between the top and the bottom line.
   var fits: Bool {
     points.allSatisfy { $0.y >= Self.dot + 1 && $0.y <= height - Self.dot - 1 }
-      && curves.allSatisfy { $0.allSatisfy { $0.y >= 1 && $0.y <= height - 1 } }
+      && (curves + shade).allSatisfy { $0.allSatisfy { $0.y >= 1 && $0.y <= height - 1 } }
   }
 
   /// Nothing drawn touches this text. A percentile label keeps nearer to its `own` line than to the others.
@@ -138,11 +142,22 @@ struct GrowthMarks: Equatable {
     let dots = rect.insetBy(dx: -Self.dot - 2, dy: -Self.dot - 2)
     guard !points.contains(where: dots.contains) else { return false }
     let path = rect.insetBy(dx: -Pebble.Size.Trends.lineWidth, dy: -Pebble.Size.Trends.lineWidth)
-    guard !Self.touch(points, path) else { return false }
+    guard !Self.touch(points, path), !isShaded(rect.insetBy(dx: -2, dy: -2)) else { return false }
     return curves.enumerated().allSatisfy { line, curve in
       let space: CGFloat = own == nil ? 2 : line == own ? 1 : 4
       return !Self.touch(curve, rect.insetBy(dx: -space, dy: -space))
     }
+  }
+
+  private func isShaded(_ rect: CGRect) -> Bool {
+    guard shade.count == 2, let first = shade[0].first, let low = shade[0].last,
+      let high = shade[1].last, rect.maxX >= first.x, rect.minX <= low.x
+    else { return false }
+    if (shade + [[low, high]]).contains(where: { Self.touch($0, rect) }) { return true }
+    // No edge touches it: all of it is inside, or nothing.
+    let place = min(max(rect.midX, first.x), low.x)
+    return Self.height(of: shade[1], at: place) < rect.midY
+      && rect.midY < Self.height(of: shade[0], at: place)
   }
 
   func clear(_ leader: GrowthSegment, own: Int, crossing: Crossing) -> Bool {
@@ -164,7 +179,10 @@ struct GrowthMarks: Equatable {
   }
 
   func height(_ line: Int, at place: CGFloat) -> CGFloat {
-    let curve = curves[line]
+    Self.height(of: curves[line], at: place)
+  }
+
+  static func height(of curve: [CGPoint], at place: CGFloat) -> CGFloat {
     guard let next = curve.firstIndex(where: { $0.x >= place }) else { return curve.last?.y ?? 0 }
     guard next > 0, curve[next].x > curve[next - 1].x else { return curve[next].y }
     let (start, end) = (curve[next - 1], curve[next])

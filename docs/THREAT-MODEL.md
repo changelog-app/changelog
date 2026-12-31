@@ -225,7 +225,8 @@ proof of enforcement.
   Someone else can use the phone in between: anything new needs a new Add or Archive answer
   before upload ([sync design §5](sync-design.md#5-deletion-semantics)).
 - Birth date and sex ([#884](https://github.com/changelog-app/changelog/issues/884)): linked to the account through the log, used only for growth
-  percentiles, computed on the phone. No tracking. They leave a phone after “include” on Create or Add, or after a
+  percentiles and the shade for today's weight ([ADR 0027](decisions/0027-weight-band.md)), both computed on the phone. The
+  shade never becomes a number and never reaches list, Today, widgets, Siri, export, backup, server or logs. No tracking. They leave a phone after “include” on Create or Add, or after a
   change in a log already shared; the drawer says so above the picker. Every active member reads and changes them;
   strangers, former members and ended logs can't. The server stores one row per log, not who set it, and deletes
   it with the log. Random change IDs stay in that row, never their old values. Never in entries, widgets, Siri,

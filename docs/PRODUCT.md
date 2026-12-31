@@ -18,7 +18,7 @@ beyond selected backend dependencies.
 - [x] Next-feed estimate using a parent-set interval.
 - [ ] First run on a phone without a log: welcome, practice with the real ring, sample day and widgets, then start, join or bring a log and pick units. Skip on every page after Welcome. Settings › About shows the introduction again ([design](design/first-run-addendum.md)).
 - [x] Raw growth measurements in metric or imperial units. Free-text notes among Today's entries.
-- [ ] Trends: feeding, diapers, pumping and growth by week or month, growth also over all time ([design](design/trends-addendum.md)). Recorded values, plus WHO growth percentiles for the first two years once birth date and sex are set in Settings; both optional ([#884](https://github.com/changelog-app/changelog/issues/884), [design](design/growth-percentiles-addendum.md)).
+- [ ] Trends: feeding, diapers, pumping and growth by week or month, growth also over all time ([design](design/trends-addendum.md)). Recorded values, plus WHO growth percentiles for the first two years once birth date and sex are set in Settings; both optional ([#884](https://github.com/changelog-app/changelog/issues/884), [design](design/growth-percentiles-addendum.md)). Weight also shows the measured gain per day and, inside strict limits, a soft shade for where it may be today, never a number ([ADR 0027](decisions/0027-weight-band.md)).
 - [ ] Two-caregiver sync.
 - [ ] Live Activity: partner's running feed on both Lock Screens.
 - [x] Pumping (amount, duration, time; no timer) and bottle milk type (breast milk / formula).

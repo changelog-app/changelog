@@ -125,6 +125,10 @@ Only while shaded, show and speak this caption once below the dates. Let it wrap
 
 > Shaded: where the weight may be today. An estimate, not a weighing.
 
+[ADR 0027](../decisions/0027-weight-band.md) holds method and limits. Owner's fixes (2026-12-30, #921) win over the preview pictures:
+gain compares with the newest weighing at least 7 days older, otherwise no line, so none in the first week.
+Caption breaks after “today.” when it needs two lines. “25th”, “50th”, “75th” stand outside the shade. Its right end is soft too.
+
 ## Rejected
 
 - Round 1, Latest first: the separate headline took space from the chart.

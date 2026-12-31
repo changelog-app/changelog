@@ -200,10 +200,11 @@ shared growth records in canonical units without rewriting either payload.
 Huckleberry reimport compares legacy pounds with imported grams by exact conversion.
 
 ## Birth date and sex
-[#884](https://github.com/changelog-app/changelog/issues/884): both optional, for growth percentiles only. Kept in `birth-details.json`
+[#884](https://github.com/changelog-app/changelog/issues/884): both optional, for growth percentiles and
+the [weight band](0027-weight-band.md) made from them, nothing else. Kept in `birth-details.json`
 beside the journal, with the journal's file protection. Not a journal entry: older builds would count an unknown
 kind as unreadable and refuse their backups. The file holds this phone's own values and, apart from them, the
-shared log's last known row plus changes waiting for the server. A removal keeps its stamp. Percentiles are
+shared log's last known row plus changes waiting for the server. A removal keeps its stamp. Percentiles and band are
 computed when shown, never stored. Never in the widget snapshot. Erase deletes the file.
 See the [pre-grams reader check](../backup-format.md#downgrade-check) for downgrade limits.
 

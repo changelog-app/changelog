@@ -4,6 +4,9 @@ import Foundation
 enum PercentileText {
   static let ageNote = "Age starts at birth, even for babies born early."
   static let source = "WHO growth standards"
+  static let band = "Shaded: where the weight may be today. An estimate, not a weighing."
+  /// Two sentences on two lines where one line has no room for both.
+  static let bandLines = band.replacingOccurrences(of: "today. ", with: "today.\n")
 
   /// The CDC's file in the app. Read once, on the first use.
   static let table: GrowthTable? = Bundle.main.url(forResource: "who-by-day", withExtension: "csv")
@@ -80,6 +83,25 @@ extension TrendsText {
     }
   }
 
+  /// The measured change per day. Rounded only here: whole grams or tenths of an ounce.
+  func gain(_ gain: WeightGain, now: Date, spoken: Bool = false) -> String {
+    let metric = growthUnits == .metric
+    let size = Weight(value: abs(gain.gramsPerDay), unit: .grams)
+    let amount =
+      metric
+      ? size.value(in: .grams).rounded() : (size.value(in: .pounds) * 160).rounded() / 10
+    let number = amount.formatted(
+      .number.precision(.fractionLength(0...(metric ? 0 : 1))).locale(locale))
+    let loss = gain.gramsPerDay < 0
+    let sign =
+      amount == 0 ? "" : spoken ? (loss ? "Minus " : "Plus ") : (loss ? "\u{2212}" : "+")
+    let name = metric ? "gram" : "ounce"
+    let unit = spoken ? (amount == 1 ? name : "\(name)s") : (metric ? "g" : "oz")
+    let day = dateStyle.month(spoken ? .wide : .abbreviated).day()
+    let old = isYearBack(calendar.startOfDay(for: gain.since), now: now)
+    return "\(sign)\(number) \(unit) a day since \(gain.since.formatted(old ? day.year() : day))"
+  }
+
   // MARK: All time
 
   func allTime(_ period: TrendsPeriod, now: Date, spoken: Bool = false) -> String {
@@ -92,7 +114,11 @@ extension TrendsText {
   }
 
   private func spansYear(_ period: TrendsPeriod, now: Date) -> Bool {
-    calendar.date(byAdding: .year, value: 1, to: period.start).map { $0 <= now } ?? false
+    isYearBack(period.start, now: now)
+  }
+
+  private func isYearBack(_ start: Date, now: Date) -> Bool {
+    calendar.date(byAdding: .year, value: 1, to: start).map { $0 <= now } ?? false
   }
 
   /// The start, then a few days, months or years as far as they fit `width`, then today. `labelWidth` is the

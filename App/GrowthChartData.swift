@@ -7,6 +7,10 @@ struct GrowthChartData {
   struct Reading: Equatable {
     let value: String
     let percentile: String?
+    var gain: String?
+
+    /// Below the value, one line each.
+    var details: [String] { [percentile, gain].compactMap(\.self) }
   }
 
   struct DateLabel: Equatable {
@@ -19,6 +23,8 @@ struct GrowthChartData {
   let period: TrendsPeriod
   let points: [GrowthChartLayout.Point]
   let curves: [[GrowthChartLayout.Point]]
+  /// An estimate: only for the shade and the scale, never for a reading.
+  let shade: GrowthChartLayout.Shade?
   /// The latest reading of each day that has one.
   let readings: [Int: Reading]
   /// The latest of the whole period.
@@ -29,7 +35,8 @@ struct GrowthChartData {
 
   /// Curves go on for `margin` days beyond the period, to the edges of the screen.
   init(
-    trends: Trends, period: TrendsPeriod, field: TrendsGrowthField, text: TrendsText, margin: Int
+    trends: Trends, period: TrendsPeriod, field: TrendsGrowthField, text: TrendsText, margin: Int,
+    now: Date, band: WeightBand? = nil
   ) {
     self.period = period
     self.field = field
@@ -47,7 +54,10 @@ struct GrowthChartData {
         points.append(.init(position: Double(index) + min(max(part, 0), 0.999), value: value))
         let percentile = text.percentile(reading.id, field)
         eligible = eligible || percentile != nil
-        readings[index] = Reading(value: text.reading(reading.quantity), percentile: percentile)
+        let gain = field == .weight ? trends.gain(of: reading.id) : nil
+        readings[index] = Reading(
+          value: text.reading(reading.quantity), percentile: percentile,
+          gain: gain.map { text.gain($0, now: now) })
       }
     }
     self.points = points
@@ -58,6 +68,30 @@ struct GrowthChartData {
     }
     curves =
       eligible ? Self.curves(period: period, field: field, text: text, margin: margin) : []
+    let today = period.days.firstIndex { text.calendar.isDate($0, inSameDayAs: now) }
+    shade = field == .weight ? Self.shade(band, from: points.last, today: today, text: text) : nil
+  }
+
+  /// From nothing at the last weighing to the whole band at noon today.
+  private static func shade(
+    _ band: WeightBand?, from last: GrowthChartLayout.Point?, today: Int?, text: TrendsText
+  ) -> GrowthChartLayout.Shade? {
+    guard let band, let last, let today, today - band.days.count + 1 == Int(last.position)
+    else { return nil }
+    let end = Double(today) + 0.5
+    var shade = GrowthChartLayout.Shade(low: [last], high: [last])
+    for (offset, day) in band.days.enumerated().dropFirst() {
+      let position = last.position.rounded(.down) + Double(offset) + 0.5
+      let share = (position - last.position) / (end - last.position)
+      let ends = [day.lowerBound, day.upperBound].map {
+        text.value(.weight(Weight(value: $0, unit: .grams)))
+      }
+      let middle = (ends[0] + ends[1]) / 2
+      let half = (ends[1] - ends[0]) / 2 * share
+      shade.low.append(.init(position: position, value: middle - half))
+      shade.high.append(.init(position: position, value: middle + half))
+    }
+    return shade
   }
 
   /// How many days the screen shows beyond the period.
@@ -119,15 +153,16 @@ struct GrowthChartData {
   ) -> GrowthChartLayout.Input {
     let shown = Array(readings.values)
     let values = shown.map { fonts.size($0.value, fonts.value) }
-    let details = shown.compactMap { $0.percentile.map { fonts.size($0, fonts.detail) } }
+    let details = shown.flatMap(\.details).map { fonts.size($0, fonts.detail) }
+    let ranked = shown.contains { $0.percentile != nil }
     let line = fonts.detail.lineHeight.rounded(.up)
     return GrowthChartLayout.Input(
       width: width, height: height, grows: grows, days: period.days.count, points: points,
-      curves: curves, pounds: usesPounds,
+      curves: curves, shade: shade, pounds: usesPounds,
       label: { fonts.size(scaleLabel($0), fonts.label) },
       reading: CGSize(
         width: (values + details).map(\.width).max() ?? 0,
-        height: fonts.value.lineHeight.rounded(.up) + line * (details.isEmpty ? 1 : 2)),
+        height: fonts.value.lineHeight.rounded(.up) + line * (ranked ? 2 : 1)),
       ranks: curves.isEmpty ? [] : Self.ranks.map { fonts.size($0, fonts.label) },
       credit: hasStandards ? fonts.size(PercentileText.source, fonts.label) : nil)
   }
@@ -181,7 +216,7 @@ struct GrowthChartData {
 /// The fonts of the chart. The layout measures the same ones the screen shows.
 struct GrowthChartFonts {
   private(set) var value: UIFont
-  let detail: UIFont
+  private(set) var detail: UIFont
   let label: UIFont
   let date: UIFont
 
@@ -204,13 +239,17 @@ struct GrowthChartFonts {
     date = font(compact ? .footnote : .subheadline, medium, upTo: .accessibility2)
   }
 
-  /// A long value in pounds and ounces takes one line at every size.
-  func fitting(_ values: [String], in width: CGFloat) -> Self {
+  /// Each line of the reading takes one line at every size, also a long value in pounds and ounces.
+  func fitting(_ readings: some Collection<GrowthChartData.Reading>, in width: CGFloat) -> Self {
     let room = width - 2 * Pebble.Spacing.readingInset
-    let widest = values.map { size($0, value).width }.max() ?? 0
-    guard widest > room else { return self }
+    func fitted(_ font: UIFont, _ lines: [String]) -> UIFont {
+      let widest = lines.map { size($0, font).width }.max() ?? 0
+      return widest > room
+        ? font.withSize((font.pointSize * room / widest).rounded(.down)) : font
+    }
     var fonts = self
-    fonts.value = value.withSize((value.pointSize * room / widest).rounded(.down))
+    fonts.value = fitted(value, readings.map(\.value))
+    fonts.detail = fitted(detail, readings.flatMap(\.details))
     return fonts
   }
 

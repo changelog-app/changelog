@@ -16,46 +16,6 @@ struct GrowthChartLayoutTests {
       contentsOf: URL(filePath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
         .appending(path: "App/WHOGrowth/who-by-day.csv")))
 
-  struct Reading {
-    let month: Int
-    let day: Int
-    let hour: Int
-    let kilograms: Double
-
-    init(_ month: Int, _ day: Int, _ kilograms: Double, hour: Int = 8) {
-      self.month = month
-      self.day = day
-      self.hour = hour
-      self.kilograms = kilograms
-    }
-  }
-
-  enum Readings: CaseIterable {
-    case one, full, loss, year, twoADay, spread
-
-    var weights: [Reading] {
-      switch self {
-      case .one: [.init(11, 6, 5.7)]
-      case .full:
-        [
-          .init(8, 6, 3.2), .init(9, 2, 4.13), .init(10, 1, 4.86), .init(10, 26, 5.39),
-          .init(10, 29, 5.47),
-          .init(11, 1, 5.56), .init(11, 6, 5.7),
-        ]
-      case .loss: [.init(8, 6, 3.2), .init(8, 8, 3.02), .init(8, 13, 3.1), .init(8, 18, 3.4)]
-      case .year:
-        [3.2, 4.2, 5.0, 5.7, 6.3, 6.8, 7.2, 7.5, 7.8, 8.1, 8.4, 8.6, 8.8, 9].enumerated()
-          .map { .init(8 + $0.offset, 6, $0.element) }
-      case .twoADay:
-        [
-          .init(11, 2, 5.5), .init(11, 2, 5.62, hour: 20), .init(11, 5, 5.6, hour: 7),
-          .init(11, 5, 5.7, hour: 23),
-        ]
-      case .spread: [.init(8, 7, 3.2), .init(8, 13, 2.0), .init(8, 20, 5.4), .init(8, 27, 3.8)]
-      }
-    }
-  }
-
   private struct Chart {
     let data: GrowthChartData
     let layout: GrowthChartLayout
@@ -67,7 +27,7 @@ struct GrowthChartLayoutTests {
 
   private func chart(
     _ readings: Readings, _ field: TrendsGrowthField = .weight, units: GrowthUnits = .metric,
-    span: TrendsPeriod.Span = .allTime, details: Bool = true,
+    span: TrendsPeriod.Span = .allTime, details: Bool = true, estimate: Bool = true,
     size: CGSize = CGSize(width: 402, height: 270), type: DynamicTypeSize = .large
   ) -> Chart {
     let events = readings.weights.map { reading in
@@ -80,7 +40,7 @@ struct GrowthChartLayoutTests {
             headCircumference: Length(value: 30 + reading.kilograms * 1.6, unit: .centimeters))))
     }
     let entries = Timeline(events: events).entries
-    let now = events.last!.date
+    let now = readings.today.map { date($0.month, $0.day, $0.hour) } ?? events.last!.date
     let calendar = Self.calendar
     let text = TrendsText(
       calendar: calendar, locale: Locale(identifier: "en_US"), volumeUnit: .milliliters,
@@ -93,11 +53,13 @@ struct GrowthChartLayoutTests {
       span == .allTime
       ? TrendsPeriod(since: Self.birth.start(in: calendar), through: now, calendar: calendar)
       : TrendsPeriod(span, containing: now, calendar: calendar)
+    let trends = Trends(entries: entries, calendar: calendar)
     let data = GrowthChartData(
-      trends: Trends(entries: entries, calendar: calendar), period: period, field: field,
-      text: text, margin: GrowthChartData.margin(width: size.width, days: period.days.count))
+      trends: trends, period: period, field: field, text: text,
+      margin: GrowthChartData.margin(width: size.width, days: period.days.count), now: now,
+      band: estimate ? text.percentiles?.band(after: trends.weighings, now: now) : nil)
     let fonts = GrowthChartFonts(type, compact: size.height < GrowthChartLayout.compactHeight)
-      .fitting(data.readings.values.map(\.value), in: size.width)
+      .fitting(data.readings.values, in: size.width)
     return Chart(
       data: data,
       layout: GrowthChartLayout(
@@ -136,6 +98,7 @@ struct GrowthChartLayoutTests {
       if layout.curves.contains(where: { samples($0).contains(where: frame.contains) }) {
         found.append("\(name) on a curve")
       }
+      if touches(layout.shade, frame) { found.append("\(name) on the shade") }
       for other in texts[(index + 1)...] where other.1.intersects(frame) {
         found.append("\(name) on \(other.0)")
       }
@@ -144,6 +107,17 @@ struct GrowthChartLayoutTests {
       .insetBy(dx: 5.5, dy: 5.5)
     if !layout.points.allSatisfy(inside.contains) { found.append("cut point") }
     return found
+  }
+
+  private func touches(_ shade: [[CGPoint]], _ frame: CGRect) -> Bool {
+    guard shade.count == 2 else { return false }
+    let area = CGMutablePath()
+    area.addLines(between: shade[0] + shade[1].reversed())
+    return stride(from: frame.minX, through: frame.maxX, by: 2).contains { left in
+      stride(from: frame.minY, through: frame.maxY, by: 2).contains { top in
+        area.contains(CGPoint(x: left, y: top))
+      }
+    }
   }
 
   @Test(arguments: Readings.allCases, TrendsGrowthField.allCases)
@@ -271,5 +245,109 @@ struct GrowthChartLayoutTests {
         #expect(dates.allSatisfy { $0.frame.minX >= 8 && $0.frame.maxX <= 394 })
       }
     }
+  }
+}
+
+extension GrowthChartLayoutTests {
+  struct Reading {
+    let month: Int
+    let day: Int
+    let hour: Int
+    let kilograms: Double
+
+    init(_ month: Int, _ day: Int, _ kilograms: Double, hour: Int = 8) {
+      self.month = month
+      self.day = day
+      self.hour = hour
+      self.kilograms = kilograms
+    }
+  }
+
+  enum Readings: CaseIterable {
+    case one, full, loss, year, twoADay, spread, band, bandWeek
+
+    var weights: [Reading] {
+      switch self {
+      case .one: [.init(11, 6, 5.7)]
+      case .full:
+        [
+          .init(8, 6, 3.2), .init(9, 2, 4.13), .init(10, 1, 4.86), .init(10, 26, 5.39),
+          .init(10, 29, 5.47),
+          .init(11, 1, 5.56), .init(11, 6, 5.7),
+        ]
+      case .loss: [.init(8, 6, 3.2), .init(8, 8, 3.02), .init(8, 13, 3.1), .init(8, 18, 3.4)]
+      case .year:
+        [3.2, 4.2, 5.0, 5.7, 6.3, 6.8, 7.2, 7.5, 7.8, 8.1, 8.4, 8.6, 8.8, 9].enumerated()
+          .map { .init(8 + $0.offset, 6, $0.element) }
+      case .twoADay:
+        [
+          .init(11, 2, 5.5), .init(11, 2, 5.62, hour: 20), .init(11, 5, 5.6, hour: 7),
+          .init(11, 5, 5.7, hour: 23),
+        ]
+      case .spread: [.init(8, 7, 3.2), .init(8, 13, 2.0), .init(8, 20, 5.4), .init(8, 27, 3.8)]
+      case .band: [.init(8, 6, 3.2), .init(10, 26, 5.2), .init(12, 9, 6.3)]
+      case .bandWeek: [.init(8, 6, 3.2), .init(9, 15, 4.3), .init(10, 5, 4.9)]
+      }
+    }
+
+    /// Two weeks and six days after the last weighing: an estimate runs on to today.
+    var today: Reading? {
+      switch self {
+      case .band: .init(12, 24, 0)
+      case .bandWeek: .init(10, 11, 0)
+      default: nil
+      }
+    }
+  }
+}
+
+extension GrowthChartLayoutTests {
+  /// Only a wedge from the last point to noon today, ±5 % there, and all of it on the scale.
+  @Test(arguments: [
+    (Readings.band, TrendsPeriod.Span.allTime, 140), (.band, .month, 23), (.bandWeek, .week, 6),
+  ])
+  func shadeEndsToday(readings: Readings, span: TrendsPeriod.Span, today: Int) throws {
+    for units in [GrowthUnits.metric, .imperial] {
+      let chart = chart(readings, units: units, span: span)
+      let shade = try #require(chart.data.shade)
+      let last = try #require(chart.data.points.last)
+      #expect(shade.low.first == last && shade.high.first == last)
+      let (low, high) = (try #require(shade.low.last), try #require(shade.high.last))
+      #expect(low.position == Double(today) + 0.5 && high.position == low.position)
+      #expect(abs(high.value / low.value - 1.05 / 0.95) < 0.0001)
+      let widths = zip(shade.low, shade.high).map { $1.value - $0.value }
+      #expect(zip(widths, widths.dropFirst()).allSatisfy { $0 < $1 })
+      let scale = chart.layout.scale
+      #expect(low.value >= scale.bottom && high.value <= scale.top)
+      if readings == .band {
+        let pound = units == .metric ? 1 : 0.45359237
+        #expect(abs(low.value * pound - 6.208) < 0.002)
+        #expect(abs(high.value * pound - 6.862) < 0.002)
+      }
+    }
+  }
+
+  @Test func noShadeWithoutAnEstimate() {
+    #expect(chart(.full).data.shade == nil)
+    #expect(chart(.band, details: false).data.shade == nil)
+    #expect(chart(.band, .length).data.shade == nil)
+    #expect(chart(.band, .head).data.shade == nil)
+    // Its week has no weighing.
+    #expect(chart(.band, span: .week).data.shade == nil)
+  }
+
+  /// The estimate changes nothing that is read, only what is drawn.
+  @Test func readingsHoldNoEstimate() {
+    let with = chart(.band).data
+    #expect(with.readings == chart(.band, estimate: false).data.readings)
+    #expect(with.points == chart(.band, estimate: false).data.points)
+    #expect(with.latest?.value == "6.3 kg")
+    #expect(with.latest?.details == ["41st percentile", "+25 g a day since Oct 26"])
+    #expect(with.readings[81]?.gain == "+25 g a day since Aug 6")
+    #expect(with.readings[0]?.gain == nil)
+    #expect(chart(.band, .length).data.readings.values.allSatisfy { $0.gain == nil })
+    #expect(
+      chart(.band, units: .imperial, details: false).data.latest?.details
+        == ["+0.9 oz a day since Oct 26"])
   }
 }
