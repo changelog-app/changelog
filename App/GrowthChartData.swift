@@ -163,7 +163,7 @@ struct GrowthChartData {
       reading: CGSize(
         width: (values + details).map(\.width).max() ?? 0,
         height: fonts.value.lineHeight.rounded(.up) + line * (ranked ? 2 : 1)),
-      ranks: curves.isEmpty ? [] : Self.ranks.map { fonts.size($0, fonts.label) },
+      ranks: curves.isEmpty ? [] : Self.ranks.map(fonts.nameSize),
       credit: hasStandards ? fonts.size(PercentileText.source, fonts.label) : nil)
   }
 
@@ -251,6 +251,11 @@ struct GrowthChartFonts {
     fonts.value = fitted(value, readings.map(\.value))
     fonts.detail = fitted(detail, readings.flatMap(\.details))
     return fonts
+  }
+
+  /// The name of a line as high as it looks, with a point above and below: nothing in it goes below the baseline.
+  func nameSize(_ name: String) -> CGSize {
+    CGSize(width: size(name, label).width, height: label.capHeight.rounded(.up) + 2)
   }
 
   func size(_ text: String, _ font: UIFont) -> CGSize {

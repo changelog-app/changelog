@@ -37,25 +37,22 @@ struct GrowthChartLayout: Equatable {
     fileprivate(set) var restsOnZero = false
   }
 
-  struct Rank: Equatable {
-    var frame: CGRect
-    /// From the label to its line, if the label has no room beside it.
-    var leader: GrowthSegment?
-  }
-
   let width: CGFloat
   let height: CGFloat
   let days: Int
   let scale: GrowthScale
   let scaleLabels: [CGRect]
   let reading: CGRect
-  private(set) var ranks: [Rank?] = []
+  /// The name of each line, in its line. Nil: no free place.
+  private(set) var ranks: [CGRect?] = []
   /// Nil: no room inside the chart.
   private(set) var credit: CGRect?
   private let marks: GrowthMarks
   private let bottomLabels: CGFloat
 
   static let labelGap: CGFloat = 3
+  /// How far a line stops before its name.
+  static let nameGap: CGFloat = 3
   private static let readingTop: CGFloat = 6
   private static let compactReadingTop: CGFloat = 3
   static let compactHeight: CGFloat = 220
@@ -80,45 +77,22 @@ struct GrowthChartLayout: Equatable {
     while true {
       let tried = height
       let found =
-        Self.best(near.lazy.map { Place(input, height: tried, scale: $0, top: true) }, input)
-        ?? Self.best(low.lazy.map { Place(input, height: tried, scale: $0, top: false) }, input)
+        near.lazy.map { Place(input, height: tried, scale: $0, top: true) }.first(where: \.isClear)
+        ?? low.lazy.map { Place(input, height: tried, scale: $0, top: false) }
+        .first(where: \.isClear)
       if let found {
-        let wider =
-          found.isComplete
-          ? nil
-          : Self.best(
-            scales.lazy.filter { $0.range > found.scale.range }
-              .map { Place(input, height: tried, scale: $0, top: true) }, input)
-        self = wider.flatMap { $0.isComplete ? $0 : nil } ?? found
+        self = Self(input, found)
         return
       }
       guard input.grows, height < Self.tallest else { break }
       height += 20
     }
     let wide = scales.lazy.map { Place(input, height: height, scale: $0, top: true) }
-    self =
-      Self.best(wide, input)
-      ?? Self(
-        input,
-        wide.first(where: \.isReadable)
-          ?? Place(input, height: height, scale: tightest, top: true))
+    self = Self(
+      input,
+      wide.first(where: \.isClear) ?? wide.first(where: \.isReadable)
+        ?? Place(input, height: height, scale: tightest, top: true))
   }
-
-  /// The first scale with room for all labels. If only a percentile label has none, a few more scales are tried.
-  private static func best(_ places: some Sequence<Place>, _ input: Input) -> Self? {
-    var first: Self?
-    var tries = 0
-    for place in places where place.isClear {
-      let layout = Self(input, place)
-      if layout.isComplete { return layout }
-      first = first ?? layout
-      tries += 1
-      if tries == 12 { break }
-    }
-    return first
-  }
-
-  private var isComplete: Bool { !ranks.contains(nil) }
 
   private init(_ input: Input, _ found: Place) {
     width = input.width
@@ -137,10 +111,12 @@ struct GrowthChartLayout: Equatable {
       if marks.clear(frame), !taken.contains(where: { $0.intersects(frame) }) { credit = frame }
     }
     if input.ranks.count == 3, marks.curves.count == 3 {
+      ranks = [nil, nil, nil]
       // The middle one has the least room.
       for order in [[1, 2, 0], [0, 2, 1], [2, 1, 0], [0, 1, 2]] {
-        ranks = [nil, nil, nil]
-        for line in order { ranks[line] = rank(line, size: input.ranks[line]) }
+        var placed: [CGRect?] = [nil, nil, nil]
+        for line in order { placed[line] = name(line, size: input.ranks[line], others: placed) }
+        if placed.count(where: { $0 != nil }) > ranks.count(where: { $0 != nil }) { ranks = placed }
         if !ranks.contains(nil) { break }
       }
     }
@@ -188,74 +164,62 @@ struct GrowthChartLayout: Equatable {
     return CGRect(x: left, y: top, width: width, height: bottom - top)
   }
 
-  /// Only labels the outline would touch move.
-  func ranks(selected day: Int?) -> [Rank?] {
+  /// Only names the outline would touch move. Without another free place they go.
+  func ranks(selected day: Int?) -> [CGRect?] {
     guard let day else { return ranks }
     let sides = GrowthSegment.sides(of: outline(day))
-    var moved = self
-    for (line, rank) in ranks.enumerated() {
-      guard let rank, sides.contains(where: { rank.touches($0) }) else { continue }
-      moved.ranks[line] = moved.rank(line, size: rank.frame.size, avoiding: sides) ?? rank
+    let touched = ranks.map { name in name.map { Self.touches(sides, $0) } ?? false }
+    var moved = zip(ranks, touched).map { $1 ? nil : $0 }
+    for (line, frame) in ranks.enumerated() where touched[line] {
+      moved[line] = frame.flatMap { name(line, size: $0.size, others: moved, avoiding: sides) }
     }
-    return moved.ranks
+    return moved
   }
 
-  // MARK: Percentile labels
+  // MARK: Names of the lines
 
-  /// The free place beside its own line nearest to the right end. Too tight: farther away with a leader.
-  private func rank(_ line: Int, size: CGSize, avoiding sides: [GrowthSegment] = []) -> Rank? {
-    let curve = marks.curves[line]
-    guard let first = curve.first, let last = curve.last else { return nil }
-    let left = max(first.x, size.width / 2 + 4)
-    let right = max(min(last.x, width - size.width / 2 - 4), left)
-    let start = min(max(width * 0.82, left), right)
-    let centers = stride(from: left, through: right, by: 4)
-      .sorted { abs($0 - start) < abs($1 - start) }
-    let above = line == 0 ? [false, true] : [true, false]
+  /// The lines, each with a gap where its own name stands.
+  func curves(around names: [CGRect?]) -> [[CGPoint]] {
+    curves.enumerated().flatMap { line, curve in
+      guard names.indices.contains(line), let name = names[line] else { return [curve] }
+      return GrowthMarks.cut(curve, from: name.minX - Self.nameGap, to: name.maxX + Self.nameGap)
+    }
+  }
+
+  static func touches(_ segments: [GrowthSegment], _ name: CGRect) -> Bool {
+    segments.contains { $0.touches(name.insetBy(dx: -2, dy: -1)) }
+  }
+
+  /// The free place in its own line nearest to the right end. Some of the line shows on both sides.
+  private func name(
+    _ line: Int, size: CGSize, others: [CGRect?], avoiding sides: [GrowthSegment] = []
+  ) -> CGRect? {
+    guard let first = curves[line].first, let last = curves[line].last else { return nil }
+    let (edge, end) = (Pebble.Spacing.readingInset, Pebble.Size.Trends.growthInset)
+    let left = max(first.x + end, edge) + size.width / 2
+    let right = min(last.x - end, width - edge) - size.width / 2
     let grid = [0, height / 2, height].map {
       GrowthSegment(start: CGPoint(x: 0, y: $0), end: CGPoint(x: width, y: $0))
     }
-    let others = ranks.enumerated().filter { $0.offset != line }.compactMap(\.element)
-    for crossing in GrowthMarks.Crossing.allCases {
-      for distance: CGFloat in [2, 14, 22, 32, 44, 58, 76, 96]
-
-      where crossing == .nothing || distance > 2 {
-        for center in centers {
-          for high in above {
-            let rank = place(line, size: size, center: center, above: high, distance: distance)
-            let taken = scaleLabels + [reading, credit].compactMap(\.self) + others.map(\.frame)
-            guard rank.frame.minY >= 1, rank.frame.maxY <= height - 1,
-              marks.clear(rank.frame, own: line),
-              !taken.contains(where: { $0.insetBy(dx: -3, dy: -1).intersects(rank.frame) }),
-              !(grid + sides).contains(where: { rank.touches($0, leader: sides.contains($0)) }),
-              !others.compactMap(\.leader).contains(where: { rank.touches($0) }),
-              rank.leader.map({ leader in
-                marks.clear(leader, own: line, crossing: crossing)
-                  && !taken.contains { leader.touches($0) }
-              }) ?? true
-            else { continue }
-            return rank
-          }
-        }
-      }
+    let taken = (scaleLabels + [reading, credit] + others).compactMap(\.self)
+    for center in stride(from: right, through: left, by: -2) {
+      let frame = CGRect(
+        x: center - size.width / 2, y: marks.height(line, at: center) - size.height / 2,
+        width: size.width, height: size.height)
+      guard frame.minY >= 1, frame.maxY <= height - 1, marks.clear(frame, own: line),
+        !taken.contains(where: { $0.insetBy(dx: -3, dy: -1).intersects(frame) }),
+        !Self.touches(grid + sides, frame)
+      else { continue }
+      return frame
     }
     return nil
   }
 
-  private func place(
-    _ line: Int, size: CGSize, center: CGFloat, above: Bool, distance: CGFloat
-  ) -> Rank {
-    let span = (center - size.width / 2)...(center + size.width / 2)
-    let (low, high) = marks.extent(line, in: span)
-    let top = above ? low - distance - size.height : high + distance
-    let frame = CGRect(
-      x: span.lowerBound, y: top, width: size.width, height: size.height)
-    guard distance > 2 else { return Rank(frame: frame) }
-    let end = CGPoint(x: center, y: marks.height(line, at: center))
-    return Rank(
-      frame: frame,
-      leader: GrowthSegment(
-        start: CGPoint(x: center, y: above ? frame.maxY : frame.minY), end: end))
+  // MARK: Shade
+
+  /// How far the shade fades out before its right end. A narrow one stays visible at today.
+  static func shadeFade(width: CGFloat) -> CGFloat {
+    min(Pebble.Size.Trends.shadeFade, width / 4)
   }
 
   /// One try: a scale and a corner for the reading.
@@ -290,12 +254,5 @@ struct GrowthChartLayout: Equatable {
       marks.fits && reading.minY > 0 && !labels.contains { $0.intersects(reading) }
         && (labels.prefix(2) + [reading]).allSatisfy { marks.clear($0) }
     }
-  }
-}
-
-extension GrowthChartLayout.Rank {
-  func touches(_ segment: GrowthSegment, leader checksLeader: Bool = true) -> Bool {
-    segment.touches(frame.insetBy(dx: -2, dy: -1))
-      || checksLeader && leader.map { $0.crosses(segment) } ?? false
   }
 }
