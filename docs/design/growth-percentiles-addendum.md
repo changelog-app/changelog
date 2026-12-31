@@ -4,6 +4,8 @@
 [Owner direction](https://github.com/changelog-app/changelog/issues/884#issuecomment-8203264419): percentiles yes, judgments no.
 For Growth only, these rules supersede the percentile and period rules in [Pebble §10](pebble-spec.md#trends-and-notes)
 and [Trends](trends-addendum.md#reading-the-chart).
+[Growth in Trends](growth-chart-addendum.md) (#916) replaces the headline, key, right axis and setup rule of A, B and E.
+Mockups below still show the old layout.
 
 Dates, readings, curves and percentiles are synthetic layout examples, never reference values. See F for the data source.
 
@@ -21,17 +23,13 @@ All time without a birth date, then two scroll positions at AX5.
 
 Keep the date column and one disclosure per entry. Each measurement gets its own line.
 Put “42nd percentile” beside “Weight 5.7 kg” in secondary text. Keep Weight, Length, Head size in that order.
-Skip missing fields. Name the source only in the chart key.
+Skip missing fields. Name the source only once, in the chart.
 Tap anywhere in the entry to edit the measurement. No percentile in the editor, Timeline, widgets or Siri.
 
-Center the latest reading for the plotted field above the chart, even with a day selected.
-Under “Latest weight · Nov 6” show “42nd percentile”.
-Below the chart keep the period and measurement count. On selection show the day, its latest plotted value, percentile and “All days”.
+Latest reading of the plotted field stands in the chart, percentile below it; with a day selected, that day's latest.
+Below the chart only a selected day has a band: weekday and “All days”.
 Keep every reading in the filtered list. Never average percentiles.
-
-Once after the entries:
-
-> Age starts at birth, even for babies born early.
+The age sentence stays in Settings only.
 
 ## B. How do the lines fit? (§§3, 8, 10)
 
@@ -45,21 +43,21 @@ Switching to another category restores the last Week or Month. Keep the field pi
 
 For each visible date in range, use age in calendar days from birth on that date, never age today.
 Fit the recorded values and all three curves together, then pad both ends and round ticks outward.
-Keep that scale when selecting a day. Reserve 86 pt on the right for “12 lb 8 oz”.
+Keep that scale when selecting a day. Scale values stand inside the chart, no right axis.
 Convert ticks and readings for display only. Changing units in Settings never changes a percentile.
 
 Draw 1 pt `textSecondary` lines behind the 3 pt recorded path and hollow points.
-Use one key below the chart, in bottom-to-top order: “WHO growth standards · 25th, 50th, 75th”.
+Label each line “25th”, “50th”, “75th”. “WHO growth standards” stands once, bottom right in the chart.
 Keep the day outline. No zones, grades, targets, alerts or advice.
 
-Either setting missing: keep all three periods, the close scale and recorded values only. No setup prompt.
+Either setting missing: keep all three periods, the close scale and recorded values only. One [dismissible hint](growth-chart-addendum.md#c-how-do-percentiles-appear-pebble-10-14) names what is missing.
 First weeks: a number from the day of birth on, by whole days. Both ends: “1st percentile” and “99th percentile”,
 also for a value further out ([owner on #884](https://github.com/changelog-app/changelog/issues/884)).
 Before birth, beyond the first two years (day 730) or for an impossible value like 590 cm:
-keep the editable reading and omit its percentile, even in the headline and speech. Never substitute an older reading.
+keep the editable reading and omit its percentile, even in the chart and speech. Never substitute an older reading.
 Other valid fields keep theirs. Stop curves at table boundaries, even in All time.
-With no eligible readings for the plotted field, omit curves and leave only the source in the key if other fields have percentiles.
-Without any percentiles, omit the key and explanatory copy too.
+With no eligible readings for the plotted field, omit curves and leave only the source if other fields have percentiles.
+Without any percentiles, omit the source too.
 
 ## C. What goes in Settings? (§§8, 10, 14)
 
@@ -127,7 +125,7 @@ Name both in privacy copy, threat model and App Store answers.
 
 ## E. How does it read aloud? (§§6, 8, 15)
 
-Use one VoiceOver stop per editable row, one adjustable chart and one static key. Only the key speaks the source, once.
+Use one VoiceOver stop per editable row, one adjustable chart and one static source. Only the source speaks its name and the lines, once.
 Read full localized units. Omit absent clauses. Examples:
 
 - Row: “November 6. Weight 5.7 kilograms, 42nd percentile. Length 59 centimeters, 41st percentile. Head size 39 centimeters, 35th percentile.”
@@ -136,7 +134,7 @@ Read full localized units. Omit absent clauses. Examples:
 
 Keep previous and next day actions and “All days” in every period. Never focus individual line segments.
 At AX5 stack the three choices below the date range. Stack each reading and its percentile beneath the entry date.
-Wrap the chart key and scroll above the timer. Read the shared-log notice before either picker.
+The source moves below the chart if it finds no room inside. Scroll above the timer. Read the shared-log notice before either picker.
 Thin ticks before they collide. Keep 44 pt targets and visible labels for Voice Control.
 Check both palettes with Increase Contrast, VoiceOver, Switch Control and AX5 on device, including removal and a day without readings.
 

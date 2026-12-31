@@ -78,6 +78,8 @@ struct TrendsText {
     day.formatted(dateStyle.weekday(.wide).month(.wide).day())
   }
 
+  func weekdayName(_ day: Date) -> String { day.formatted(dateStyle.weekday(.wide)) }
+
   func shortDate(_ date: Date) -> String {
     date.formatted(dateStyle.month(.abbreviated).day())
   }
@@ -150,16 +152,8 @@ struct TrendsText {
   // MARK: Period
 
   func headline(
-    _ category: TrendsCategory, values: TrendsValues, latest: TrendsReading?,
-    field: TrendsGrowthField, range: String, spoken: Bool = false
+    _ category: TrendsCategory, values: TrendsValues, range: String
   ) -> (value: String, detail: String) {
-    if category == .growth {
-      guard let latest else { return ("No readings", "\(field.title) · \(range)") }
-      return (
-        reading(latest.quantity, spoken: spoken),
-        "Latest \(field.title.lowercased()) · \(shortDate(latest.date))"
-      )
-    }
     guard values.entryCount(category) > 0 else { return (category.nothing, range) }
     switch category {
     case .feeding where values.bottles == 0:
@@ -283,7 +277,8 @@ struct TrendsText {
 
   // MARK: Rows
 
-  func row(_ entry: TimelineEntry) -> Row {
+  /// `showsTime`: a measurement on a day with several. Others always have their time.
+  func row(_ entry: TimelineEntry, showsTime: Bool = false) -> Row {
     let spoken = entry.shownLogTitle(in: volumeUnit, growthUnits: growthUnits, spoken: true)
     switch entry.shownValue {
     case .bottle(_, let amount, let milk):
@@ -307,9 +302,11 @@ struct TrendsText {
     case .diaper(_, let kind): return Row(title: kind.rawValue.capitalized, spoken: spoken)
     case .growth(let date, _):
       let lines = measurements(entry)
+      let clock = showsTime ? time(date) : nil
+      let stamp = [longDate(date), clock].compactMap(\.self).joined(separator: ", ")
       return Row(
         title: lines.map(\.title).joined(separator: ", "), measurements: lines,
-        spoken: ([longDate(date)] + spokenMeasurements(entry)).joined(separator: ". ") + ".")
+        spoken: ([stamp] + spokenMeasurements(entry)).joined(separator: ". ") + ".")
     case .note, .pumping: return Row(title: spoken, spoken: spoken)
     }
   }

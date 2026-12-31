@@ -28,9 +28,9 @@ extension QATourTests {
       XCTAssertTrue(app.navigationBars["Trends"].waitForExistence(timeout: 10))
       try tap(app.buttons["Growth"])
       XCTAssertTrue(addMeasurement.waitForExistence(timeout: 10))
-      let headline = element("trendsHeadline")
-      XCTAssertTrue(headline.waitForExistence(timeout: 10))
-      XCTAssertTrue(headline.label.hasPrefix("No readings"), headline.label)
+      let empty = element("trendsEmpty")
+      XCTAssertTrue(empty.waitForExistence(timeout: 10))
+      XCTAssertTrue(empty.label.hasPrefix("No measurements"), empty.label)
     }
     captureEditor("measurement-editor", flow: "growth") {
       try openEditor(addMeasurement, title: "Growth")

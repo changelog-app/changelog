@@ -4,7 +4,6 @@ import Foundation
 enum PercentileText {
   static let ageNote = "Age starts at birth, even for babies born early."
   static let source = "WHO growth standards"
-  static let lines = "25th, 50th, 75th"
 
   /// The CDC's file in the app. Read once, on the first use.
   static let table: GrowthTable? = Bundle.main.url(forResource: "who-by-day", withExtension: "csv")
@@ -36,6 +35,13 @@ struct TrendsMeasurement: Equatable {
 }
 
 extension TrendsText {
+  /// About the longest line of the first two years.
+  var widestMeasurement: TrendsMeasurement {
+    TrendsMeasurement(
+      title: growthUnits == .metric ? "Head size 44.4 cm" : "Weight 20 lb 14.4 oz",
+      percentile: "42nd percentile")
+  }
+
   struct TimeLabel: Equatable {
     let day: Int
     let text: String
@@ -71,14 +77,6 @@ extension TrendsText {
   func spokenMeasurements(_ entry: TimelineEntry) -> [String] {
     measurements(entry, spoken: true).map { line in
       [line.title, line.percentile].compactMap(\.self).joined(separator: ", ")
-    }
-  }
-
-  /// The latest value of one day and its percentile.
-  func dayValue(_ field: TrendsGrowthField, readings: [TrendsReading]) -> String? {
-    readings.last.map { latest in
-      [reading(latest.quantity), percentile(latest.id, field)].compactMap(\.self)
-        .joined(separator: " · ")
     }
   }
 

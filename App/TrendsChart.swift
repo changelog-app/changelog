@@ -70,26 +70,9 @@ struct TrendsColumn: Identifiable {
 
 /// One position per day, with the days below and the scale on the right.
 struct TrendsChart: View {
-  struct Point: Identifiable {
-    let id: UUID
-    /// In days from the start of the period.
-    let position: Double
-    let value: Double
-  }
-
-  /// One line of the WHO growth standards: positions in days, values on the scale.
-  typealias Curve = [CGPoint]
-
   let period: TrendsPeriod
   let columns: [TrendsColumn]
-  /// Growth only.
-  let points: [Point]
-  /// Growth with percentiles only.
-  var curves: [Curve] = []
   let scale: TrendsScale
-  /// Pounds and ounces instead of a bare number.
-  var showsPounds = false
-  var unit = ""
   let selected: Int?
   let text: TrendsText
   let select: (Int) -> Void
@@ -97,8 +80,6 @@ struct TrendsChart: View {
   @Environment(\.pebblePalette) private var palette
   @Environment(\.dynamicTypeSize) private var typeSize
   @ScaledMetric(relativeTo: .footnote) private var dateWidth = Pebble.Size.Trends.dateWidth
-  @ScaledMetric(relativeTo: .footnote) private var timeLabelWidth =
-    Pebble.Size.Trends.timeLabelWidth
   private typealias Size = Pebble.Size.Trends
   private var count: Int { period.days.count }
   private var stacked: Bool { typeSize.isAccessibilitySize }
@@ -110,7 +91,7 @@ struct TrendsChart: View {
         let dayWidth = geometry.size.width / CGFloat(count)
         VStack(spacing: 0) {
           plot(dayWidth: dayWidth).frame(height: Size.plotHeight)
-          labels(dayWidth: dayWidth).frame(height: labelHeight)
+          dayLabels(dayWidth: dayWidth).frame(height: labelHeight)
         }
         .contentShape(Rectangle())
         .gesture(
@@ -118,20 +99,13 @@ struct TrendsChart: View {
             select(day(at: tap.location.x, dayWidth: dayWidth))
           })
       }
-      if !stacked || !curves.isEmpty { axis }
+      if !stacked { axis }
     }
     .frame(height: Size.plotHeight + labelHeight)
   }
 
-  /// In all time a day is too narrow to hit: near a reading, its day.
   private func day(at location: CGFloat, dayWidth: CGFloat) -> Int {
-    let position = Double(location / dayWidth)
-    let nearest =
-      period.span == .allTime
-      ? points.map(\.position).min { abs($0 - position) < abs($1 - position) }
-        .flatMap { abs($0 - position) * dayWidth <= Pebble.Size.minTapTarget / 2 ? $0 : nil }
-      : nil
-    return min(max(Int(nearest ?? position), 0), count - 1)
+    min(max(Int(location / dayWidth), 0), count - 1)
   }
 
   private func plot(dayWidth: CGFloat) -> some View {
@@ -140,34 +114,12 @@ struct TrendsChart: View {
         RuleMark(y: .value("Grid", line)).foregroundStyle(palette.separator)
           .lineStyle(StrokeStyle(lineWidth: 1))
       }
-      ForEach(points) { point in
-        LineMark(x: .value("Day", point.position), y: .value("Reading", point.value))
-          .foregroundStyle(palette.runBar)
-          .lineStyle(StrokeStyle(lineWidth: Size.lineWidth, lineJoin: .round))
-      }
-      ForEach(points) { point in
-        PointMark(x: .value("Day", point.position), y: .value("Reading", point.value))
-          .symbol {
-            Circle().fill(palette.background)
-              .strokeBorder(palette.runBar, lineWidth: Size.lineWidth)
-              .frame(width: Size.dot, height: Size.dot)
-          }
-      }
     }
     .chartXScale(domain: 0...Double(count), range: .plotDimension(padding: 0))
     .chartYScale(domain: scale.bottom...scale.top, range: .plotDimension(padding: 0))
     .chartXAxis(.hidden)
     .chartYAxis(.hidden)
     .chartLegend(.hidden)
-    .chartBackground { proxy in
-      Path { path in
-        for curve in curves {
-          path.addLines(
-            curve.map { CGPoint(x: $0.x * dayWidth, y: proxy.position(forY: Double($0.y)) ?? 0) })
-        }
-      }
-      .stroke(palette.textSecondary, lineWidth: Size.curveWidth)
-    }
     .chartOverlay { proxy in bars(dayWidth: dayWidth, in: proxy) }
     .background(alignment: .bottomLeading) {
       selection(dayWidth: dayWidth) { $0.fill(palette.chipFill) }
@@ -184,16 +136,15 @@ struct TrendsChart: View {
     dayWidth: CGFloat, style: (RoundedRectangle) -> some View
   ) -> some View {
     if let selected {
-      let width = period.span == .allTime ? max(dayWidth, Size.columnWidth) : dayWidth
       style(RoundedRectangle(cornerRadius: Size.selectionRadius))
-        .frame(width: width, height: selectionHeight(selected))
-        .offset(x: (CGFloat(selected) + 0.5) * dayWidth - width / 2)
+        .frame(width: dayWidth, height: selectionHeight(selected))
+        .offset(x: CGFloat(selected) * dayWidth)
     }
   }
 
   /// A month outlines the column. A week, or a day without one, outlines the full height.
   private func selectionHeight(_ index: Int) -> CGFloat {
-    let total = columns.isEmpty ? 0 : columns[index].total
+    let total = columns[index].total
     guard period.span == .month, total > 0 else { return Size.plotHeight }
     return min(Size.plotHeight, Size.plotHeight * total / scale.top + Size.outline)
   }
@@ -213,34 +164,6 @@ struct TrendsChart: View {
               .position(x: (CGFloat(column.id) + 0.5) * dayWidth, y: (low + high) / 2)
           }
         }
-      }
-    }
-  }
-
-  @ViewBuilder private func labels(dayWidth: CGFloat) -> some View {
-    if period.span == .allTime {
-      timeLabels(dayWidth: dayWidth)
-    } else {
-      dayLabels(dayWidth: dayWidth)
-    }
-  }
-
-  /// The start and today end at the edges, months are centered on their first day.
-  private func timeLabels(dayWidth: CGFloat) -> some View {
-    let width = dayWidth * CGFloat(count)
-    let labels = text.timeLabels(period, width: width, labelWidth: timeLabelWidth)
-    return ZStack {
-      ForEach(labels, id: \.day) { label in
-        let edge: Alignment? =
-          label.day == count - 1 ? .trailing : label.day == 0 ? .leading : nil
-        Text(label.text)
-          .font(Pebble.TypeStyle.meta)
-          .foregroundStyle(palette.textSecondary)
-          .dynamicTypeSize(...DynamicTypeSize.accessibility1)
-          .fixedSize()
-          .frame(width: edge == nil ? nil : width, alignment: edge ?? .center)
-          .position(
-            x: edge == nil ? (CGFloat(label.day) + 0.5) * dayWidth : width / 2, y: labelHeight / 2)
       }
     }
   }
@@ -276,7 +199,7 @@ struct TrendsChart: View {
     VStack(alignment: .trailing, spacing: 0) {
       ForEach(Array(scale.labels.enumerated()), id: \.offset) { index, label in
         if index > 0 { Spacer(minLength: 0) }
-        Text(hasValues ? tick(label, unit: index == 0) : " ")
+        Text(hasValues ? label.formatted(.number.precision(.fractionLength(0...2))) : " ")
           .font(Pebble.TypeStyle.trendsScale)
           .dynamicTypeSize(...DynamicTypeSize.xLarge)
           .lineLimit(1)
@@ -285,21 +208,9 @@ struct TrendsChart: View {
       }
     }
     .foregroundStyle(palette.textSecondary)
-    .frame(
-      width: wideAxis ? Size.poundsAxisWidth : Size.axisWidth, height: Size.plotHeight + 18,
-      alignment: .trailing
-    )
+    .frame(width: Size.axisWidth, height: Size.plotHeight + 18, alignment: .trailing)
     .offset(y: -9)
   }
 
-  private var wideAxis: Bool { showsPounds || !curves.isEmpty || period.span == .allTime }
-
-  /// The unit stands once, at the top, beside the growth curves.
-  private func tick(_ value: Double, unit: Bool) -> String {
-    guard !showsPounds else { return text.tick(value) }
-    let number = value.formatted(.number.precision(.fractionLength(0...2)))
-    return unit && !curves.isEmpty ? [number, self.unit].joined(separator: " ") : number
-  }
-
-  private var hasValues: Bool { !points.isEmpty || columns.contains { $0.total > 0 } }
+  private var hasValues: Bool { columns.contains { $0.total > 0 } }
 }

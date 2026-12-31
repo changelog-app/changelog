@@ -113,13 +113,4 @@ struct PercentileTextTests {
       }
     }
   }
-
-  @Test func scaleHoldsReadingsAndCurves() {
-    for values in [[3.2, 4.4, 5.7, 6.9], [590, 58.4, 62], [5.7], [2, 5.4, 3.8]] {
-      let scale = TrendsScale.fitted(values)
-      #expect(scale.bottom >= 0 && scale.bottom <= values.min()!)
-      #expect(scale.top >= values.max()!)
-      #expect(abs(scale.middle - scale.bottom - (scale.top - scale.middle)) < 0.001)
-    }
-  }
 }

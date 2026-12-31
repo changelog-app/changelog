@@ -182,6 +182,10 @@ targets:
       - App/SyncConfig.swift
       - App/SyncClient.swift
       - App/TimelineRemoval.swift
+      - App/GrowthChartData.swift
+      - App/GrowthChartLayout.swift
+      - App/GrowthChartMarks.swift
+      - App/PercentileHint.swift
       - App/PercentileText.swift
       - App/TrendsScale.swift
       - App/TrendsText.swift

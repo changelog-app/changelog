@@ -1,0 +1,275 @@
+import Core
+import Foundation
+import SwiftUI
+import Testing
+
+struct GrowthChartLayoutTests {
+  private static let calendar = {
+    var calendar = Calendar(identifier: .gregorian)
+    calendar.timeZone = .gmt
+    calendar.firstWeekday = 2
+    return calendar
+  }()
+  private static let birth = BirthDate(text: "2026-08-06")!
+  private static let table = try? GrowthTable(
+    csv: Data(
+      contentsOf: URL(filePath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
+        .appending(path: "App/WHOGrowth/who-by-day.csv")))
+
+  struct Reading {
+    let month: Int
+    let day: Int
+    let hour: Int
+    let kilograms: Double
+
+    init(_ month: Int, _ day: Int, _ kilograms: Double, hour: Int = 8) {
+      self.month = month
+      self.day = day
+      self.hour = hour
+      self.kilograms = kilograms
+    }
+  }
+
+  enum Readings: CaseIterable {
+    case one, full, loss, year, twoADay, spread
+
+    var weights: [Reading] {
+      switch self {
+      case .one: [.init(11, 6, 5.7)]
+      case .full:
+        [
+          .init(8, 6, 3.2), .init(9, 2, 4.13), .init(10, 1, 4.86), .init(10, 26, 5.39),
+          .init(10, 29, 5.47),
+          .init(11, 1, 5.56), .init(11, 6, 5.7),
+        ]
+      case .loss: [.init(8, 6, 3.2), .init(8, 8, 3.02), .init(8, 13, 3.1), .init(8, 18, 3.4)]
+      case .year:
+        [3.2, 4.2, 5.0, 5.7, 6.3, 6.8, 7.2, 7.5, 7.8, 8.1, 8.4, 8.6, 8.8, 9].enumerated()
+          .map { .init(8 + $0.offset, 6, $0.element) }
+      case .twoADay:
+        [
+          .init(11, 2, 5.5), .init(11, 2, 5.62, hour: 20), .init(11, 5, 5.6, hour: 7),
+          .init(11, 5, 5.7, hour: 23),
+        ]
+      case .spread: [.init(8, 7, 3.2), .init(8, 13, 2.0), .init(8, 20, 5.4), .init(8, 27, 3.8)]
+      }
+    }
+  }
+
+  private struct Chart {
+    let data: GrowthChartData
+    let layout: GrowthChartLayout
+  }
+
+  private func date(_ month: Int, _ day: Int, _ hour: Int = 0) -> Date {
+    Self.calendar.date(from: DateComponents(year: 2026, month: month, day: day, hour: hour))!
+  }
+
+  private func chart(
+    _ readings: Readings, _ field: TrendsGrowthField = .weight, units: GrowthUnits = .metric,
+    span: TrendsPeriod.Span = .allTime, details: Bool = true,
+    size: CGSize = CGSize(width: 402, height: 270), type: DynamicTypeSize = .large
+  ) -> Chart {
+    let events = readings.weights.map { reading in
+      let length = Length(value: 40 + reading.kilograms * 3, unit: .centimeters)
+      return CareEvent(
+        date: date(reading.month, reading.day, reading.hour),
+        kind: .growth(
+          GrowthMeasurement(
+            weight: Weight(value: reading.kilograms, unit: .kilograms), length: length,
+            headCircumference: Length(value: 30 + reading.kilograms * 1.6, unit: .centimeters))))
+    }
+    let entries = Timeline(events: events).entries
+    let now = events.last!.date
+    let calendar = Self.calendar
+    let text = TrendsText(
+      calendar: calendar, locale: Locale(identifier: "en_US"), volumeUnit: .milliliters,
+      growthUnits: units,
+      percentiles: details
+        ? GrowthPercentiles(
+          table: Self.table!, details: BirthDetailValues(birthDate: Self.birth, sex: .female),
+          entries: entries, calendar: calendar) : nil)
+    let period =
+      span == .allTime
+      ? TrendsPeriod(since: Self.birth.start(in: calendar), through: now, calendar: calendar)
+      : TrendsPeriod(span, containing: now, calendar: calendar)
+    let data = GrowthChartData(
+      trends: Trends(entries: entries, calendar: calendar), period: period, field: field,
+      text: text, margin: GrowthChartData.margin(width: size.width, days: period.days.count))
+    let fonts = GrowthChartFonts(type, compact: size.height < GrowthChartLayout.compactHeight)
+      .fitting(data.readings.values.map(\.value), in: size.width)
+    return Chart(
+      data: data,
+      layout: GrowthChartLayout(
+        data.input(
+          width: size.width, height: size.height, fonts: fonts, grows: type.isAccessibilitySize)))
+  }
+
+  /// Every point of a line one step at a time, so this check shares nothing with the layout's own.
+  private func samples(_ line: [CGPoint]) -> [CGPoint] {
+    line.prefix(1)
+      + zip(line, line.dropFirst()).flatMap { start, end in
+        let count = max(Int(hypot(end.x - start.x, end.y - start.y)), 1)
+        return (1...count).map { step in
+          let part = CGFloat(step) / CGFloat(count)
+          return CGPoint(
+            x: start.x + (end.x - start.x) * part, y: start.y + (end.y - start.y) * part)
+        }
+      }
+  }
+
+  private func problems(_ layout: GrowthChartLayout) -> [String] {
+    let ranks = layout.ranks.compactMap(\.self)
+    var texts = zip(["top", "middle", "bottom"], layout.scaleLabels).map { ($0, $1) }
+    texts.append(("reading", layout.reading))
+    texts += ranks.enumerated().map { ("rank \($0.offset)", $0.element.frame) }
+    if let credit = layout.credit { texts.append(("credit", credit)) }
+    var found: [String] = []
+    if ranks.count != (layout.curves.isEmpty ? 0 : 3) { found.append("\(ranks.count) ranks") }
+    for (index, (name, frame)) in texts.enumerated() {
+      if frame.minX < 0 || frame.maxX > layout.width { found.append("\(name) outside") }
+      let dot = frame.insetBy(dx: -5.5, dy: -5.5)
+      if layout.points.contains(where: dot.contains) { found.append("\(name) on a point") }
+      if samples(layout.points).contains(where: frame.insetBy(dx: -1.5, dy: -1.5).contains) {
+        found.append("\(name) on the path")
+      }
+      if layout.curves.contains(where: { samples($0).contains(where: frame.contains) }) {
+        found.append("\(name) on a curve")
+      }
+      for other in texts[(index + 1)...] where other.1.intersects(frame) {
+        found.append("\(name) on \(other.0)")
+      }
+    }
+    let inside = CGRect(x: 0, y: 0, width: layout.width, height: layout.height)
+      .insetBy(dx: 5.5, dy: 5.5)
+    if !layout.points.allSatisfy(inside.contains) { found.append("cut point") }
+    return found
+  }
+
+  @Test(arguments: Readings.allCases, TrendsGrowthField.allCases)
+  func nothingTouches(readings: Readings, field: TrendsGrowthField) {
+    for units in [GrowthUnits.metric, .imperial] {
+      for span in [TrendsPeriod.Span.week, .month, .allTime] {
+        for (size, type) in [
+          (CGSize(width: 375, height: 164), DynamicTypeSize.large),
+          (CGSize(width: 402, height: 270), .large), (CGSize(width: 440, height: 270), .xxxLarge),
+          (CGSize(width: 402, height: 316), .accessibility5),
+        ] {
+          for details in [true, false] {
+            let chart = chart(
+              readings, field, units: units, span: span, details: details, size: size, type: type)
+            let found = problems(chart.layout)
+            #expect(
+              found.isEmpty,
+              "\(readings) \(field) \(units) \(span) \(size) \(type) \(details): \(found)")
+            #expect(chart.layout.scaleLabels.allSatisfy { $0.minX == 24 })
+            #expect(chart.layout.reading.minX == 24)
+          }
+        }
+      }
+    }
+  }
+
+  /// The widest value of all days decides, and a line below the percentile stays free.
+  @Test func readingHasRoomForEveryDay() {
+    let chart = chart(.full, units: .imperial)
+    let fonts = GrowthChartFonts(.large)
+    let days = chart.data.readings.values
+    #expect(days.count == 7)
+    for day in days {
+      #expect(fonts.size(day.value, fonts.value).width <= chart.layout.reading.width)
+      #expect(fonts.size(day.percentile!, fonts.detail).width <= chart.layout.reading.width)
+    }
+    let words = fonts.value.lineHeight + 2 * fonts.detail.lineHeight
+    #expect(chart.layout.reading.height >= words)
+  }
+
+  @Test func scaleValuesAreRound() {
+    let metric = chart(.full).layout.scale
+    #expect([metric.bottom, metric.middle, metric.top] == [2.5, 4.5, 6.5])
+    let pounds = chart(.full, units: .imperial, span: .week)
+    for value in [pounds.layout.scale.bottom, pounds.layout.scale.middle, pounds.layout.scale.top] {
+      #expect((value * 8).rounded() == value * 8, "\(value) lb is no whole pair of ounces")
+    }
+    #expect(pounds.data.scaleLabel(12.5) == "12 lb 8 oz")
+    #expect(chart(.full, .head, units: .imperial).data.scaleLabel(15.5) == "15.5 in")
+  }
+
+  /// Heavy at first, then light: only the lower left stays free.
+  @Test func readingMovesDownOnTheSameEdge() {
+    let points = [0.2, 1, 2, 3, 4, 5, 6].map {
+      GrowthChartLayout.Point(position: $0, value: 10 - pow($0, 0.5) * 0.4)
+    }
+    let layout = GrowthChartLayout(
+      .init(
+        width: 402, height: 270, days: 7, points: points,
+        label: { _ in CGSize(width: 40, height: 16) },
+        reading: CGSize(width: 150, height: 78)))
+    #expect(layout.reading.minX == 24)
+    #expect(layout.reading.minY > layout.height / 2)
+    #expect(layout.reading.maxY < layout.scaleLabels[2].minY)
+    #expect(problems(layout).isEmpty)
+  }
+
+  @Test func outlineMovesOnlyTheLabelItTouches() {
+    var moved = 0
+    for span in [TrendsPeriod.Span.week, .month, .allTime] {
+      let layout = chart(.full, span: span).layout
+      for day in 0..<layout.days {
+        let sides = GrowthSegment.sides(of: layout.outline(day))
+        for (before, after) in zip(layout.ranks, layout.ranks(selected: day)) {
+          let touched = sides.contains { before!.touches($0) }
+          #expect((before != after) == touched, "\(span) day \(day)")
+          if touched { moved += 1 }
+          #expect(!sides.contains { after!.touches($0) }, "\(span) day \(day)")
+        }
+      }
+    }
+    #expect(moved > 0)
+  }
+
+  @Test func outlineHoldsTheReadingsOfItsDay() {
+    let layout = chart(.twoADay, span: .week).layout
+    for (point, day) in zip(layout.points, [0, 0, 3, 3]) {
+      #expect(
+        layout.outline(day).insetBy(dx: 0, dy: 5).contains(
+          CGPoint(x: layout.outline(day).midX, y: point.y)))
+    }
+  }
+
+  @Test func tapFindsItsDay() {
+    let week = chart(.full, span: .week).layout
+    #expect(week.day(at: 0, nearReadings: false) == 0)
+    #expect(week.day(at: 402, nearReadings: false) == 6)
+    #expect(week.day(at: week.x(3.5), nearReadings: false) == 3)
+    let all = chart(.full).layout
+    let day = 27  // September 2
+    #expect(all.day(at: all.x(27.3) + 15, nearReadings: true) == day)
+    #expect(all.day(at: all.x(41.5), nearReadings: true) == 41)
+    #expect(all.day(at: 0, nearReadings: true) == 0)
+    #expect(all.day(at: 402, nearReadings: true) == 92)
+  }
+
+  /// The curves run on to both edges of the screen, but not beyond the table.
+  @Test func curvesReachTheEdges() {
+    let week = chart(.full, span: .week).layout
+    let year = chart(.year).layout
+    #expect(week.curves.allSatisfy { $0.first!.x <= 0 && $0.last!.x >= week.width })
+    #expect(year.curves.allSatisfy { $0.first!.x >= 12 && $0.last!.x >= year.width })
+  }
+
+  @Test func datesKeepTodayAndNeverTouch() {
+    for span in [TrendsPeriod.Span.week, .month, .allTime] {
+      for type in [DynamicTypeSize.large, .xxxLarge, .accessibility5] {
+        let chart = chart(.full, span: span, type: type)
+        let dates = chart.data.dates(
+          now: date(11, 6, 12), layout: chart.layout, fonts: GrowthChartFonts(type))
+        #expect(dates.count >= 2 && (type != .large || dates.contains { $0.text == "Today" }))
+        for (left, right) in zip(dates, dates.dropFirst()) {
+          #expect(left.frame.maxX + 5 < right.frame.minX, "\(span) \(type)")
+        }
+        #expect(dates.allSatisfy { $0.frame.minX >= 8 && $0.frame.maxX <= 394 })
+      }
+    }
+  }
+}
