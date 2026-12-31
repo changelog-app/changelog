@@ -406,9 +406,10 @@ cases and why yours wins. Never ask the owner those; validation code
 - `decided`: only then. One object per point, with exactly these strings:
   `point` (one line), `source` and `quote`. `source`: the URL of his comment
   above, or the path of an ADR (`docs/decisions/NNNN-name.md`). `quote`: his
-  words from there, copied exactly, whole sentences, at least three words. A
-  script checks each. It refuses the issue text, an edited comment, everything
-  after `Decided by factory` in a comment, a bare letter, and a sentence of an
+  words from there, copied exactly: one or more whole sentences, from the first
+  word (`(from chat):` may stay out) to the full stop, at least three words. A
+  script checks each. It refuses part of a sentence, the issue text, an edited
+  comment, everything after `Decided by factory` in a comment, a bare letter, and a sentence of an
   ADR that doesn't say itself that the owner decided it, with the date or a
   link to his answer (like `Owner decision 2026-12-31`: quote that part too).
   Such a plan has exactly one line right after the critic line:

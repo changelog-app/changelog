@@ -547,9 +547,9 @@ class FollowupTests(unittest.TestCase):
     private = issue | {"body": issue["body"].replace("[ ] Data", "[x] Data")}
     said = {"id": 5, "user": {"login": "kivarsha", "id": 49215128}, "created_at": "2026-01-02T00:00:00Z", "updated_at": "2026-01-02T00:00:00Z",
             "issue_url": f"https://api.github.com/repos/{REPO}/issues/7",
-            "body": ("Owner, 2026-01-02 (from chat), \"yes for both\": names go to the\nserver, **encrypted**.\n\n> Keep all entries forever.\n\n"
+            "body": ("Owner, 2026-01-02 (from chat): Names go to the\nserver, **encrypted**. Never\nsend notes to it.\n\n- Birth date: only if both agree\n- No photos\n\n> Keep all entries forever.\n\n"
                      "Decided by factory: the server keeps entries for 30 days.")}
-    words, link = "names go to the server, encrypted.", f"https://github.com/{REPO}/issues/7#issuecomment-5"
+    words, link = "Names go to the server, encrypted.", f"https://github.com/{REPO}/issues/7#issuecomment-5"
     adr = "docs/decisions/0014-decision-inbox.md"
 
     def decide(self, said, *, issue=None, quote=words, source=link, critic="no must-fix", shown=None, plan=None):
@@ -565,6 +565,11 @@ class FollowupTests(unittest.TestCase):
 
     def test_a_privacy_idea_asks_nothing_if_the_owner_decided_it_already(self):
         self.assertEqual(self.decide(self.said), "")
+        for quote in ("Never send notes to it.", "Names go to the server, encrypted. Never send notes to it.", "Birth date: only if both agree",
+                      self.said["body"].split("\n\n")[0]):
+            with self.subTest(quote):
+                self.assertEqual(self.decide(self.said, quote=quote), "")
+                self.assertEqual(self.decide(self.said | {"body": self.said["body"].replace("\n", "\r\n")}, quote=quote), "")  # Written on the web.
         someone = {"login": "someone", "id": 5}
         for name, change in {
                 "someone else": {"user": someone}, "his old name, taken by someone": {"user": self.said["user"] | {"id": 5}}, "deleted account": {"user": None},
@@ -575,7 +580,8 @@ class FollowupTests(unittest.TestCase):
             with self.subTest(name):
                 self.assertEqual(self.decide(self.said | change), "decided_source")
         for name, quote in {"a quote in it": "Keep all entries forever.", "the factory's part": "the server keeps entries for 30 days.",
-                            "not in it": "names go to the server, readable.", "too short": "names go"}.items():
+                            "not in it": "Names go to the server, readable.", "too short": "No photos",
+                            "without its start": "send notes to it.", "without its end": "Names go to the server", "the middle": "only if both"}.items():
             with self.subTest(name):
                 self.assertEqual(self.decide(self.said, quote=quote), "decided_source")
         self.assertEqual(self.decide(None), "decided_source")

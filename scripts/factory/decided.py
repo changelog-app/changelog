@@ -4,6 +4,7 @@ The plan quotes his words for each privacy point (`Plan.decided`). Here the quot
 Never his: the idea's own text (every idea would decide its own privacy), factory calls, what he quotes, a bare letter.
 """
 
+from bisect import bisect_left
 import json
 import re
 
@@ -19,6 +20,9 @@ ADR = re.compile(r"docs/decisions/\d{4}-[a-z0-9-]+\.md")
 CALL = re.compile(r"(?i)decided by (?:the )?factory|summary for the build")
 # An ADR also says what the factory chose. His part names him with a date, or with a link to his answer. On `words`, joined.
 RECORD = re.compile(r"\bowner (?:(?:decisions?|answer|choice|chose|approval|direction|request) (?:\w+ ){0,6}?)?(?:20\d\d \d\d \d\d|https github com)\b")
+WORD = re.compile(r"[^\W_]+")
+# Where a sentence can begin: a paragraph, list item or heading, after a full stop, after `(from chat):`. Not at a mere line break.
+START = re.compile(r"""\n[ \t]*\n|\n[ \t]*(?=(?:[-*+]|\d+[.)]|\#+)[ \t])|[.!?]["'”’)\]*_`]*(?=\s)|\(from chat\)[:,]""")
 LINE = re.compile(r"(?m)^Owner decisions this plan relies on: (.+)$")
 BLAME = """query($owner:String!,$name:String!,$path:String!){repository(owner:$owner,name:$name){ref(qualifiedName:"refs/heads/main"){target{
 ... on Commit{file(path:$path){object{... on Blob{text isTruncated}}} blame(path:$path){ranges{startingLine endingLine commit{
@@ -26,15 +30,17 @@ author{user{databaseId}} associatedPullRequests(first:10){nodes{mergedAt author{
 
 
 def words(text):
-    return re.findall(r"[^\W_]+", text.casefold())
+    return [word.casefold() for word in WORD.findall(text)]
 
 
 def found(quote, text):
-    """Numbers of the lines that have these words, all of them in this order. Markup and line breaks don't matter."""
-    want, have = words(quote), [(word, n) for n, line in enumerate(text.split("\n"), 1) for word in words(line)]
-    for i in range(len(have) - len(want) + 1) if len(want) > 2 else ():
-        if [word for word, _ in have[i:i + len(want)]] == want:
-            return {n for _, n in have[i:i + len(want)]}
+    """Numbers of the lines that have these words, all of them in this order, in whole sentences: without its "never" one says the opposite.
+    Markup and line breaks don't matter."""
+    want, have, at = words(quote), words(text), [m.start() for m in WORD.finditer(text)]
+    edges = {0, len(have), *(bisect_left(at, m.end()) for m in START.finditer(text))}
+    for i in sorted(edges) if len(want) > 2 else ():
+        if have[i:i + len(want)] == want and i + len(want) in edges:
+            return {text.count("\n", 0, place) + 1 for place in at[i:i + len(want)]}
     return set()
 
 
@@ -49,7 +55,7 @@ def said(repo, number, published, one, comments):
                 and c["issue_url"] == f"https://api.github.com/repos/{repo}/issues/{number}" and immutable(c)
                 and timestamp(c["created_at"]) < timestamp(published["created_at"])
                 and decides(c["body"]) and parse_answer(c["body"]) == "custom"):
-            return bool(found(one.quote, re.sub(r"(?m)^\s*>.*$", "", CALL.split(c["body"])[0])))
+            return bool(found(one.quote, re.sub(r"(?m)^[ \t]*>.*$", "", CALL.split(c["body"].replace("\r", ""))[0])))
     return False
 
 

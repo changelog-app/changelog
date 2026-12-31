@@ -102,7 +102,7 @@ class AssignmentTests(unittest.TestCase):
         for box in ("Data", *boxes):
             item["body"] = item["body"].replace(f"[ ] {box}", f"[x] {box}")
         entries[1]["body"] = "<!-- factory-input:v2:%s:%s -->" % revision(item)
-        entries[0]["body"] = entries[0]["body"].replace('"risk"', '"decided": [{"point": "Names", "quote": "names may be sent", "source": '
+        entries[0]["body"] = entries[0]["body"].replace('"risk"', '"decided": [{"point": "Names", "quote": "Yes, names may be sent.", "source": '
                                                         f'"https://github.com/{REPO}/issues/1#issuecomment-5"' + '}], "risk"')
         entries.append(comment(5, 1, "Yes, names may be sent.", OWNER) | dict.fromkeys(("created_at", "updated_at"), "2025-12-31T00:00:00Z"))
         return read, item, entries

@@ -86,7 +86,7 @@ builder and critic read it), unless another capital A to E stands on its own: co
 answer) asks again. One more letter from him costs less than a wrong build. Else the question stays open, and own words count again only after the note that says so. `assign` takes own words
 given on the idea (`source`), not only from the hub (`inbox`).
 
-Owner 2026-12-31, from chat: "yes for both", to "May it skip that when all your decisions are already written down?" about ideas with the Data or
+Owner 2026-12-31, [from chat](https://github.com/changelog-app/changelog/pull/958#issuecomment-8266562599): "yes for both", to "May it skip that when all your decisions are already written down?" about ideas with the Data or
 privacy box; he only hears about truly new privacy questions. Until then each new plan had to invent one: #938 asked again what he had answered on an
 earlier plan. Box ticked, every privacy point decided by him, nothing new → the plan goes ahead. Something new, or in doubt → it asks. Money or
 billing always asks; the other owner classes stay. Not on the planner's word: it quotes him per point, a script proves the words are his, the plan
