@@ -626,7 +626,7 @@ def collect():
     root = Path(__file__).resolve().parents[2]  # This checkout of main.
     plan = "\n\n".join(found) or ("No linked plan found. Judge the diff against the pull request description and these "
                                   "repository rules (AGENTS.md on main):\n\n"
-                                  + (root / "AGENTS.md").read_text(encoding="utf-8")[:RULES_CAP])
+                                  + fit((root / "AGENTS.md").read_text(encoding="utf-8"), RULES_CAP))
     # Owner 2026-12-24: his chat answers posted for him, and factory calls, count on a PR without an idea too. Other
     # comments from his account may come from the PR's own author session, so they decide nothing.
     thread = api(f"repos/{repo}/issues/{n}/comments?per_page=100", paginate=True)

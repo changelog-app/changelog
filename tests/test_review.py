@@ -464,6 +464,11 @@ class ReviewTests(unittest.TestCase):
         pr["changed_files"] = 5
         rows += [row("€" * 2_000, 49215128) for _ in range(10)]
         self.assertNotIn("NOT SHOWN", collect("review"))
+        # A cut reply says so. It is a claim: less of it proves less, so delivery can still be confirmed.
+        self.assertNotIn("TRUNCATED", collect("review"))
+        rows.append(row("y" * 2_001, 49215128))
+        self.assertIn("\n\n> " + "y" * 2_000 + "\n> \n> [TRUNCATED here: 1 more characters not shown;", text := collect("review"))
+        self.assertIn("\npartial=false\n", text)
 
     def test_a_line_that_looks_like_a_secret_reaches_the_critic(self):
         # #771, #929: GitHub left out the job output with a token header line, and the critic reviewed an empty diff.
