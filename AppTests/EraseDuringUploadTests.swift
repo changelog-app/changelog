@@ -10,7 +10,7 @@
     func eraseStartedDuringTheEnrollmentCheckSendsNoEntry(erasing: Bool) async throws {
       let id = UUID().uuidString
       let caregiver = UUID()
-      let scope = SyncScope(accountID: UUID(), logID: UUID(), practice: false)
+      let scope = SyncScope(accountID: UUID(), logID: UUID())
       let config = URLSessionConfiguration.ephemeral
       config.protocolClasses = [EnrolledServer.self]
       let transport = SupabaseSyncTransport(

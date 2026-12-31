@@ -70,7 +70,7 @@
       let live = PracticeLiveSync(publishKnown: publishKnown) { _, _ in server }
       let flow = makeFlow(
         live, directory: directory, user: signedIn ? member.user : nil, journal: journal)
-      let store = QuickLogStore(journal: try flow.selectedJournal(), publisher: publisher)
+      let store = QuickLogStore(journal: flow.selectedJournal(), publisher: publisher)
       store.sharing = flow
       live.store = store
       let launch = Launch(flow: flow, store: store, live: live)
@@ -91,17 +91,15 @@
     func withSharedPhone(
       _ test: (CaregiverFlow.LiveMembership, URL, ListenerProbe) async throws -> Void
     ) async throws {
-      try await SyncPolicy.$realDataOverride.withValue(true) {
-        let directory = URL.cachesDirectory.appending(path: UUID().uuidString)
-        defer { try? FileManager.default.removeItem(at: directory) }
-        let member = CaregiverFlow.LiveMembership(user: UUID(), log: UUID(), join: UUID())
-        let server = ListenerProbe()
-        let first = try launch(member, in: directory, server: server)
-        try await enroll(first.flow, member)
-        try first.flow.scope().file.write(
-          CaregiverMembershipRecord(logID: member.log, joinID: member.join, completed: true))
-        try await test(member, directory, server)
-      }
+      let directory = URL.cachesDirectory.appending(path: UUID().uuidString)
+      defer { try? FileManager.default.removeItem(at: directory) }
+      let member = CaregiverFlow.LiveMembership(user: UUID(), log: UUID(), join: UUID())
+      let server = ListenerProbe()
+      let first = try launch(member, in: directory, server: server)
+      try await enroll(first.flow, member)
+      try first.flow.scope().file.write(
+        CaregiverMembershipRecord(logID: member.log, joinID: member.join, completed: true))
+      try await test(member, directory, server)
     }
 
     @Test func saveOutsideTheAppUploadsInTimeFromIOS() async throws {
@@ -297,16 +295,14 @@
     }
 
     @Test func phoneThatDoesNotShareAsksForNoTime() async throws {
-      try await SyncPolicy.$realDataOverride.withValue(true) {
-        let directory = URL.cachesDirectory.appending(path: UUID().uuidString)
-        defer { try? FileManager.default.removeItem(at: directory) }
-        let member = CaregiverFlow.LiveMembership(user: UUID(), log: UUID(), join: UUID())
-        let server = ListenerProbe()
-        let phone = try launch(member, in: directory, server: server)
-        _ = try await phone.save(.wet, in: directory)
-        try await phone.wake()
-        #expect(phone.time.asked == 0 && server.pages == 0 && server.uploads.isEmpty)
-      }
+      let directory = URL.cachesDirectory.appending(path: UUID().uuidString)
+      defer { try? FileManager.default.removeItem(at: directory) }
+      let member = CaregiverFlow.LiveMembership(user: UUID(), log: UUID(), join: UUID())
+      let server = ListenerProbe()
+      let phone = try launch(member, in: directory, server: server)
+      _ = try await phone.save(.wet, in: directory)
+      try await phone.wake()
+      #expect(phone.time.asked == 0 && server.pages == 0 && server.uploads.isEmpty)
     }
   }
 #endif

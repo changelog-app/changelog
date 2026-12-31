@@ -62,7 +62,7 @@ struct ErasePhoneControl<Content: View>: View {
       let message: String
       do {
         let removal = try await erase()
-        message = removal.message(isOwner: owner, practice: !SyncPolicy.realDataEnabled)
+        message = removal.message(isOwner: owner)
       } catch AccountRequestError.finishAccountRecovery {
         message =
           "Open Settings > Account to resolve the account deletion request before erasing this iPhone."

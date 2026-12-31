@@ -81,6 +81,37 @@ struct PushDevicesTests {
     #expect(binding == nil)
   }
 
+  /// Practice sharing is gone. What it registered carries no `real` and never counts as current.
+  @Test func leftoverPracticeRegistrationIsRemoved() async throws {
+    let member = PushDevices.Member(user: UUID(), log: UUID(), join: UUID())
+    let device = UUID()
+    let old = try JSONDecoder().decode(
+      PushDevices.Binding.self,
+      from: Data(
+        """
+        {"device":"\(device)","member":{"user":"\(member.user)","log":"\(member.log)",\
+        "join":"\(member.join)"}}
+        """.utf8))
+    var binding: PushDevices.Binding? = old
+    var calls: [String] = []
+    let devices = PushDevices(
+      load: { binding }, save: { binding = $0 },
+      connect: { _ in
+        PushDevices.Connection(
+          register: { row, _ in
+            #expect(row.device != device)
+            calls.append("register")
+          },
+          remove: { row in
+            #expect(row.device == device && row.user == member.user)
+            calls.append("remove")
+          })
+      })
+    try await devices.update(member: member, token: Data([1]), eligible: { member })
+    #expect(calls == ["remove", "register"])
+    #expect(binding?.member == member)
+  }
+
   @Test func failedRemovalKeepsBindingAndBlocksNextAccountRegistration() async throws {
     let old = PushDevices.Member(user: UUID(), log: UUID(), join: UUID())
     let new = PushDevices.Member(user: UUID(), log: UUID(), join: UUID())

@@ -5,15 +5,16 @@ import Testing
 #if DEBUG
   @MainActor
   struct CaregiverFlowTests {
-    @Test(.practiceSync, arguments: [JoinChoice.archive, .add])
+    @Test(arguments: [JoinChoice.archive, .add])
     func spentInviteHoldsHistoryUntilChoice(_ choice: JoinChoice) async throws {
       let directory = try FileManager.default.url(
         for: .cachesDirectory, in: .userDomainMask, appropriateFor: nil, create: true
       ).appending(path: UUID().uuidString)
       defer { try? FileManager.default.removeItem(at: directory) }
-      let real = Journal(url: directory.appending(path: "private/events.jsonl"))
-      let journal = try SharingJournal.select(directory: directory, realJournal: real)
+      let journal = Journal(url: directory.appending(path: "private/events.jsonl"))
       _ = try await journal.prepareSharing()
+      try await journal.append(CareEvent(kind: .bottle(amount: nil)))
+      try await journal.append(CareEvent(kind: .diaper(.wet)))
       let recoveryKey = UUID()
       let hub = InMemoryMembershipHub()
       let ownerID = UUID()
@@ -33,7 +34,8 @@ import Testing
         state: .signedIn, authenticate: {}, logout: {}, deleteRemote: {}, cleanup: { _ in })
       func launch() -> CaregiverFlow {
         CaregiverFlow(
-          account: account, client: guest, directory: directory, project: "test", realJournal: real,
+          account: account, client: guest, directory: directory, project: "test",
+          realJournal: journal,
           recoveryKey: { _, _, _ in recoveryKey })
       }
 
@@ -41,10 +43,10 @@ import Testing
       let flow = launch()
       await flow.refresh()
       #expect(flow.liveMembership == nil)
-      expectChoice(flow)
+      expectChoice(flow, history: 2)
       await flow.scan(invite.code)
       #expect(flow.message == "This scan wasn’t used because your sharing status changed.")
-      expectChoice(flow)
+      expectChoice(flow, history: 2)
       #expect(try await journal.load() == original)
       await flow.choose(choice)
       expectJoined(flow, choice)
@@ -55,7 +57,6 @@ import Testing
       expectJoined(resumed, choice)
       try await checkScope(resumed, journal: journal, userID: userID, logID: logID)
       #expect(try await journal.load() == (choice == .add ? original : [entry]))
-      #expect(!(FileManager.default.fileExists(atPath: directory.appending(path: "private").path)))
     }
 
     @Test(arguments: [ExitPath.leave, .remove, .end, .delete])
@@ -77,8 +78,7 @@ import Testing
       let guest = launch(user)
       try await join(owner, guest)
       let binding = try #require(guest.liveMembership)
-      let folder = binding.practice ? "MembershipPracticeJournal" : "private"
-      let file = directory.appending(path: "\(user.uuidString)/\(folder)/events.jsonl")
+      let file = directory.appending(path: "\(user.uuidString)/private/events.jsonl")
       let bytes = try Data(contentsOf: file)
       offline = true
       await guest.checkMembership()
@@ -87,7 +87,7 @@ import Testing
       offline = false
       let ownerJoin = try #require(owner.enrollment)
       switch path {
-      case .leave: await guest.confirm(.leave, enrollment: binding.join)
+      case .leave: await guest.confirm(.leave, enrollment: binding.enrollment)
       case .remove:
         let target = try #require(owner.roster?.last?.removalTarget)
         await owner.confirm(.remove(target), enrollment: ownerJoin)
@@ -120,7 +120,7 @@ import Testing
       let root = directory.appending(path: id.uuidString)
       let file = CaregiverMembershipFile(directory: root, project: "test", userID: id)
       return CaregiverFlow(
-        account: account, client: hub.endpoint(userID: id, practice: !SyncPolicy.realDataEnabled),
+        account: account, client: hub.endpoint(userID: id),
         directory: root, project: "test",
         realJournal: Journal(url: root.appending(path: "private/events.jsonl")),
         recoveryKey: { marker, _, _ in marker },
@@ -170,10 +170,7 @@ import Testing
       #expect(try #require(remaining.last?.removalTarget).joinID != stale.joinID)
     }
 
-    func join(
-      _ owner: CaregiverFlow, _ guest: CaregiverFlow,
-      history: Int = SyncPolicy.realDataEnabled ? 0 : 2
-    ) async throws {
+    func join(_ owner: CaregiverFlow, _ guest: CaregiverFlow, history: Int = 0) async throws {
       owner.startCreate()
       await owner.submit(name: "Owner")
       await owner.makeInvite()
@@ -193,9 +190,7 @@ import Testing
       try expectRoster(guest, ownerDevice: false)
     }
 
-    private func expectChoice(
-      _ flow: CaregiverFlow, history: Int = SyncPolicy.realDataEnabled ? 0 : 2
-    ) {
+    private func expectChoice(_ flow: CaregiverFlow, history: Int = 0) {
       guard case .choice(let summary) = flow.page else {
         Issue.record("Missing history choice")
         return
@@ -351,7 +346,7 @@ import Testing
       try await resumed.restoreForPush()
       #expect(resumed.liveMembership == nil)
       await resumed.refresh()
-      await checkSecondDeviceRole(resumed, owner: ownerDevice, enrollment: binding.join)
+      await checkSecondDeviceRole(resumed, owner: ownerDevice, enrollment: binding.enrollment)
       expectChoice(resumed)
       await resumed.choose(.archive)
       #expect(resumed.liveMembership == binding)

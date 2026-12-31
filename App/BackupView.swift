@@ -294,10 +294,9 @@ extension BackupContent {
 
 extension BackupContent {
   private func loadArchives() async {
-    guard let directory = store.accountFiles?.directory else { return }
+    guard store.accountFiles != nil else { return }
     do {
-      let journal = try SharingJournal.select(
-        directory: directory, realJournal: store.sharingSourceJournal)
+      let journal = store.sharingSourceJournal
       archives = try await journal.archivedLogIDs()
       archiveJournal = journal
     } catch {

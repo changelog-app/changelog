@@ -161,7 +161,7 @@
       }
       try await withPhones(before: addOther) { owner, partner in
         func content(_ phone: SharedPhone) async throws -> WidgetContent? {
-          try await phone.journal.uploadSummary(phone.scope, sending: [])?.content
+          try await phone.journal.uploadSummary(phone.scope, sending: []).content
         }
         // Just joined: the conflict is known, but no read with a cursor has come in yet.
         #expect(try await content(partner) == nil)

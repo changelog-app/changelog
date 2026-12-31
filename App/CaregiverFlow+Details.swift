@@ -42,7 +42,6 @@ extension CaregiverFlow {
     _ answer: BirthDetailsAnswer?, name: String? = nil, _ scope: Scope, logID: UUID? = nil,
     changed: Bool = false
   ) async throws -> BirthDetailsDecision? {
-    guard SyncPolicy.realDataEnabled else { return .skip }
     if let answer, !answer.includes { return .skip }
     let values = try await selectedJournal().birthDetails().details.values
     try check(scope)
@@ -85,8 +84,7 @@ extension CaregiverFlow {
   }
 
   func answerHolds(_ record: CaregiverMembershipRecord, _ scope: Scope) async throws -> Bool {
-    guard SyncPolicy.realDataEnabled else { return true }
-    let journal = try selectedJournal()
+    let journal = selectedJournal()
     let syncScope = binding(scope, record).scope
     let holdsHere = try await journal.birthDetailsAnswerHolds(
       joinID: record.joinID, scope: syncScope)
@@ -105,8 +103,7 @@ extension CaregiverFlow {
   func keepDetails(
     _ decision: BirthDetailsDecision, _ record: CaregiverMembershipRecord, _ scope: Scope
   ) async throws {
-    guard SyncPolicy.realDataEnabled else { return }
-    let journal = try selectedJournal()
+    let journal = selectedJournal()
     let syncScope = binding(scope, record).scope
     switch decision {
     case .skip: try await journal.skipBirthDetails(joinID: record.joinID, scope: syncScope)

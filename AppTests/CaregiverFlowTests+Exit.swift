@@ -28,7 +28,7 @@
       let exit: CaregiverFlow.Exit =
         path == .remove ? .remove(target) : (path == .leave ? .leave : .end)
       pair.interrupt(client, path: path, reply: reply, log: binding.log)
-      await phone.confirm(exit, enrollment: binding.join)
+      await phone.confirm(exit, enrollment: binding.enrollment)
 
       if reply == .lostBeforeCommit {
         #expect(phone.liveMembership == binding && !phone.sharingEnded)
@@ -50,6 +50,41 @@
       #expect(try pair.entries() == before)
     }
 
+    /// The question stays open while sharing moves on to another log with the same caregiver ID.
+    @Test(arguments: [ExitPath.leave, .end, .remove])
+    func questionAboutOneLogNeverEndsTheNext(_ path: ExitPath) async throws {
+      let pair = try ExitPair(makeJoinID: Self.fixedJoinIDs())
+      defer { pair.cleanUp() }
+      try await join(pair.owner, pair.guest)
+      let phone = path == .leave ? pair.guest : pair.owner
+      let asked = try #require(phone.enrollment)
+      let target = try #require(pair.owner.roster?.last?.removalTarget)
+      await pair.owner.confirm(.end, enrollment: try #require(pair.owner.enrollment))
+      await pair.guest.refresh()
+      try await join(pair.owner, pair.guest)
+      let binding = try #require(phone.liveMembership)
+      #expect(binding.join == asked.join && binding.log != asked.log)
+      #expect(pair.owner.roster?.last?.removalTarget == target)
+
+      pair.ownerClient.beforeExit = { Issue.record("Unexpected owner exit") }
+      pair.guestClient.beforeExit = { Issue.record("Unexpected guest exit") }
+      let exit: CaregiverFlow.Exit =
+        path == .remove ? .remove(target) : (path == .leave ? .leave : .end)
+      await phone.confirm(exit, enrollment: asked)
+      #expect(phone.liveMembership == binding && !phone.sharingEnded)
+      #expect(phone.roster?.count == 2)
+    }
+
+    /// Two people, who keep their caregiver IDs in every log.
+    private static func fixedJoinIDs() -> () -> UUID {
+      let ids = [UUID(), UUID()]
+      var next = 0
+      return {
+        defer { next += 1 }
+        return ids[next % 2]
+      }
+    }
+
     @Test func onlyShownOwnerCanEndAndSignOutKeepsEnrollment() async throws {
       let pair = try ExitPair()
       defer { pair.cleanUp() }
@@ -57,7 +92,7 @@
       let binding = try #require(pair.owner.liveMembership)
       pair.ownerClient.beforeExit = { Issue.record("Unexpected owner exit") }
       pair.guestClient.beforeExit = { Issue.record("Unexpected guest exit") }
-      await pair.owner.confirm(.end, enrollment: UUID())
+      await pair.owner.confirm(.end, enrollment: .init(log: binding.log, join: UUID()))
       await pair.guest.confirm(.end, enrollment: try #require(pair.guest.enrollment))
       try await pair.owner.account.signOut()
       await pair.owner.refresh()
@@ -80,12 +115,12 @@
     let ownerKey = UUID()
     let guestKey = UUID()
 
-    init() throws {
+    init(makeJoinID: @escaping () -> UUID = { UUID() }) throws {
       let directory = try FileManager.default.url(
         for: .cachesDirectory, in: .userDomainMask, appropriateFor: nil, create: true
       ).appending(path: UUID().uuidString)
       root = directory
-      hub = InMemoryMembershipHub()
+      hub = InMemoryMembershipHub(makeJoinID: makeJoinID)
       ownerClient = HistoryClient(hub.endpoint(userID: UUID()))
       guestClient = HistoryClient(hub.endpoint(userID: UUID()))
       func phone(_ client: HistoryClient, _ key: UUID) -> CaregiverFlow {
@@ -152,8 +187,8 @@
       let phone = path == .end ? owner : guest
       let old = path == .end ? ownerBinding : guestBinding
       let next = try #require(phone.enrollment)
-      #expect(next != old.join && !phone.sharingEnded)
-      #expect(try phone.scope().file.read()?.joinID == next)
+      #expect(next.join != old.join && !phone.sharingEnded)
+      #expect(try phone.scope().file.read()?.joinID == next.join)
       if path == .end {
         guard case .choice = phone.page, phone.liveMembership == nil else {
           Issue.record("A new log needs a fresh choice")
@@ -161,7 +196,7 @@
         }
       } else {
         // Same log, nothing new on this phone: no question.
-        #expect(phone.liveMembership?.join == next)
+        #expect(phone.liveMembership?.enrollment == next)
       }
     }
 

@@ -3,9 +3,9 @@ import Foundation
 import Supabase
 
 extension PostgrestClient {
-  func membershipStatus(logID: UUID, practice: Bool) async throws -> MembershipStatus {
+  func membershipStatus(logID: UUID) async throws -> MembershipStatus {
     let params: [String: AnyJSON] = [
-      "log_id": .string(logID.uuidString), "practice": .bool(practice),
+      "log_id": .string(logID.uuidString), "practice": false,
     ]
     return try await rpc("membership_status", params: params).execute().value
   }
@@ -14,10 +14,9 @@ extension PostgrestClient {
 struct PostgrestMembership: MembershipTransport {
   let database: PostgrestClient
   let caller: UUID
-  let practice: Bool
 
   func membership(logID: UUID) async throws -> MembershipStatus {
-    try await database.membershipStatus(logID: logID, practice: practice)
+    try await database.membershipStatus(logID: logID)
   }
 
   func leave(logID: UUID, joinID: UUID) async throws {
@@ -42,7 +41,7 @@ struct PostgrestMembership: MembershipTransport {
 
   func endSharing(logID: UUID) async throws {
     let params: [String: AnyJSON] = [
-      "log_id": .string(logID.uuidString), "practice": .bool(practice),
+      "log_id": .string(logID.uuidString), "practice": false,
     ]
     func end() async throws {
       let _: Date = try await database.rpc("end_sharing", params: params).execute().value
@@ -75,7 +74,7 @@ struct PostgrestMembership: MembershipTransport {
   private func deleteLog(logID: UUID, leftover: Bool) async throws {
     struct Deleted: Decodable { let id: UUID }
     let query = database.from("logs").delete().eq("id", value: logID).eq("owner_id", value: caller)
-    _ = leftover ? query.or(Self.leftover) : query.eq("practice", value: practice)
+    _ = leftover ? query.or(Self.leftover) : query.eq("practice", value: false)
     let deleted: [Deleted] = try await query.select("id").execute().value
     guard deleted.map(\.id) == [logID] else { throw MembershipError.forbidden }
   }

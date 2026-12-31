@@ -46,7 +46,7 @@ final class SettingsSyncSetup {
   func confirmOff(_ item: Off, flow: CaregiverFlow) async {
     resetExit()
     guard flow.liveMembership == item.member else { return }
-    await flow.confirm(item.owner ? .end : .leave, enrollment: item.member.join)
+    await flow.confirm(item.owner ? .end : .leave, enrollment: item.member.enrollment)
     if flow.liveMembership == item.member {
       failure =
         flow.membershipFailure == nil

@@ -4,7 +4,7 @@ extension Journal {
   fileprivate func withEnrollment<T: Sendable>(
     _ scope: SyncScope, author: UUID, operation: @Sendable (isolated Journal) throws -> T
   ) throws -> T {
-    if !scope.practice { _ = try realEnrollment(scope, author: author) }
+    _ = try realEnrollment(scope, author: author)
     return try operation(self)
   }
 }
@@ -68,17 +68,8 @@ actor LiveSyncEngine {
     try await withJournal { try $0.loadWithNewerEntries() }
   }
 
-  func widgetState() async throws -> (events: [CareEvent], hasPendingUploads: Bool) {
-    try await withJournal { [scope, author] in try $0.scopedWidgetState(scope, author: author) }
-  }
-
   func knownWidget() async throws -> (times: WidgetSnapshot, shared: UUID?)? {
     try await withJournal { [scope] in try $0.knownWidget(scope) }
-  }
-
-  func appendPractice(_ event: CareEvent) async throws -> AppendOutcome {
-    guard !sharingEnded, event.by == author else { throw SyncFailure.unauthorized }
-    return try await withJournal { [scope] in try $0.appendPractice(event, scope: scope) }
   }
 
   private func checkActive() throws {
@@ -147,7 +138,7 @@ actor LiveSyncEngine {
 
   func runPass(only eligible: Set<UUID>?) async throws -> SyncStateSnapshot {
     guard try await canSynchronize() else { return try await snapshot() }
-    if !scope.practice, let failure = try await refresh() {
+    if let failure = try await refresh() {
       lastError = failure
       return try await snapshot()
     }
@@ -166,7 +157,7 @@ actor LiveSyncEngine {
       errorCode = SyncFailure.classify(error, fallback: .invalidResponse)
     }
     // Read our own entries back too: only then does this phone know everything the server has.
-    if scope.practice || (!ids.isEmpty && errorCode == nil), let failure = try await refresh() {
+    if !ids.isEmpty, errorCode == nil, let failure = try await refresh() {
       errorCode = failure
     }
     if !catchUpFailed {
@@ -263,7 +254,6 @@ extension LiveSyncEngine {
   /// Entries go first and never fail with this. A request that hangs holds the next pass only until
   /// `detailsLimit`. A later pass tries again: the server decides about each change once.
   private func exchangeBirthDetails() async throws {
-    guard !scope.practice else { return }
     let exchange = Task { try await readAndSendBirthDetails() }
     let limit = Task { [detailsLimit] in
       try await Task.sleep(for: detailsLimit)

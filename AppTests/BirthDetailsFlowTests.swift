@@ -10,13 +10,11 @@
     private var both: BirthDetailValues { BirthDetailValues(birthDate: birth, sex: .female) }
 
     private func real(_ body: @MainActor (Setup) async throws -> Void) async throws {
-      try await SyncPolicy.$realDataOverride.withValue(true) {
-        let setup = try Setup()
-        defer { setup.cleanUp() }
-        try await setup.real.changeBirthDetails(.birthDate(birth))
-        try await setup.real.changeBirthDetails(.sex(.female))
-        try await body(setup)
-      }
+      let setup = try Setup()
+      defer { setup.cleanUp() }
+      try await setup.real.changeBirthDetails(.birthDate(birth))
+      try await setup.real.changeBirthDetails(.sex(.female))
+      try await body(setup)
     }
 
     private func logDetails(_ flow: CaregiverFlow) async throws -> BirthDetailValues? {
@@ -297,9 +295,9 @@
       ).appending(path: UUID().uuidString)
       real = Journal(url: directory.appending(path: "private/events.jsonl"))
       let ownerID = UUID()
-      hub.seed(logID: log, practice: false, ownerID: ownerID)
-      owner = hub.endpoint(userID: ownerID, practice: false)
-      client = HistoryClient(hub.endpoint(userID: UUID(), practice: false))
+      hub.seed(logID: log, ownerID: ownerID)
+      owner = hub.endpoint(userID: ownerID)
+      client = HistoryClient(hub.endpoint(userID: UUID()))
     }
 
     func cleanUp() { try? FileManager.default.removeItem(at: directory) }

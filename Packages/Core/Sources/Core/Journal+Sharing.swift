@@ -1,38 +1,5 @@
 import Foundation
 
-public enum SharingJournal {
-  private static let practiceJournals = PracticeJournals()
-
-  /// Membership never uses the transport demo's journal: that session automatically uploads.
-  public static func select(directory: URL, realJournal: Journal) throws -> Journal {
-    guard directory.isFileURL else { throw JournalError.invalidLocation }
-    if SyncPolicy.realDataEnabled { return realJournal }
-    let url = directory.resolvingSymlinksInPath().standardizedFileURL
-      .appendingPathComponent("MembershipPracticeJournal/events.jsonl")
-    guard url.resolvingSymlinksInPath() != realJournal.url.resolvingSymlinksInPath() else {
-      throw JournalError.invalidLocation
-    }
-    return practiceJournals.journal(at: url)
-  }
-}
-
-// Scenes, backup sheets and the join flow must serialize reads and staged writes on one actor.
-private final class PracticeJournals: @unchecked Sendable {
-  private struct Slot { weak var journal: Journal? }
-  private let lock = NSLock()
-  private var slots: [URL: Slot] = [:]
-
-  func journal(at url: URL) -> Journal {
-    lock.withLock {
-      if let existing = slots[url]?.journal { return existing }
-      slots = slots.filter { $0.value.journal != nil }
-      let journal = Journal(practiceURL: url, readBack: nil)
-      slots[url] = Slot(journal: journal)
-      return journal
-    }
-  }
-}
-
 public enum JoinChoice: String, Codable, Sendable { case add, archive }
 
 public struct JoinSummary: Codable, Equatable, Sendable {
@@ -71,6 +38,11 @@ public struct JoinReceipt: Codable, Sendable {
   var removedRoots: Set<UUID>?
   /// Set when this enrollment already has an archive from an earlier choice.
   var archiveID: UUID?
+
+  /// The answer to one log. An account can keep its caregiver ID across logs.
+  func isAnswer(for scope: SyncScope, as joinID: UUID) -> Bool {
+    accountID == scope.accountID && logID == scope.logID && enrollmentID == joinID
+  }
 }
 
 extension Journal {
@@ -80,9 +52,7 @@ extension Journal {
   }
 
   func requireSharing() throws {
-    guard isolatedPractice || SyncPolicy.realDataEnabled else {
-      throw SyncSessionError.realDataBlocked
-    }
+    guard !isolatedPractice else { throw SyncSessionError.realDataBlocked }
   }
 
   /// The marker belongs to this file, not this installation or account. A restored v1 file
@@ -119,9 +89,6 @@ extension Journal {
   func verifiedSharingIdentity(upgradeWrite: StagedWrite? = nil) throws -> UUID {
     try prepareFile()
     let previous = try verifiedSidecar(sharingMarker)
-    if previous == nil, isolatedPractice {
-      try seedPracticeIfEmpty(SyncSession.practiceSeedLines())
-    }
     try upgradeToV2(using: upgradeWrite ?? staged)
     let bytes = try verifiedJournalBytes()
     guard !(try Self.replay(bytes)).lines.contains(where: \.legacy) else {
@@ -140,21 +107,27 @@ extension Journal {
       entries: Timeline(events: load(), now: now()).entries.filter { !$0.value.isRunning })
   }
 
-  public func joinReceipt(
-    logID: UUID, joinID: UUID, scope: SyncScope? = nil
-  ) throws -> JoinReceipt? {
+  /// For syncing. Refuses the answer to another log.
+  public func joinReceipt(logID: UUID, joinID: UUID, scope: SyncScope) throws -> JoinReceipt? {
+    guard scope.logID == logID else { throw SyncSessionError.realDataBlocked }
+    let receipt = try storedReceipt(joinID, account: scope.accountID)
+    guard receipt?.logID ?? logID == logID else { throw JournalError.restoreConflict }
+    return receipt
+  }
+
+  /// For joining. The answer to another log under the same caregiver ID is none for this one.
+  public func joinAnswer(joinID: UUID, scope: SyncScope) throws -> JoinReceipt? {
+    let receipt = try storedReceipt(joinID, account: scope.accountID)
+    return receipt?.logID == scope.logID ? receipt : nil
+  }
+
+  private func storedReceipt(_ joinID: UUID, account: UUID) throws -> JoinReceipt? {
     try requireSharing()
-    guard (scope?.practice ?? true) == isolatedPractice, scope?.logID ?? logID == logID else {
-      throw SyncSessionError.realDataBlocked
-    }
     guard try existingSharingDirectory(),
       let bytes = try verifiedSidecar(receiptURL(joinID))
     else { return nil }
     let receipt = try JSONDecoder().decode(JoinReceipt.self, from: bytes)
-    guard receipt.logID == logID,
-      receipt.accountID == (isolatedPractice ? nil : scope?.accountID),
-      receipt.enrollmentID == (isolatedPractice ? nil : joinID),
-      (receipt.removedRoots == nil) == isolatedPractice
+    guard receipt.accountID == account, receipt.enrollmentID == joinID, receipt.removedRoots != nil
     else { throw JournalError.restoreConflict }
     return receipt
   }
@@ -162,9 +135,10 @@ extension Journal {
   /// Add can change the count during merge. Archive starts only once the file has moved.
   @discardableResult
   public func checkJoinHistory(
-    logID: UUID, joinID: UUID, summary: JoinSummary?, scope: SyncScope? = nil
+    logID: UUID, joinID: UUID, summary: JoinSummary?, scope: SyncScope
   ) throws -> JoinReceipt? {
-    let receipt = try joinReceipt(logID: logID, joinID: joinID, scope: scope)
+    guard scope.logID == logID else { throw SyncSessionError.realDataBlocked }
+    let receipt = try joinAnswer(joinID: joinID, scope: scope)
     if let receipt {
       let comparesAgain = receipt.summary?.missing != nil
       if receipt.completed || (receipt.choice == .add && receipt.summary != nil && !comparesAgain) {
@@ -186,59 +160,49 @@ extension Journal {
   /// The archive file is the durable cutoff: a retry can neither archive a second time nor
   /// mistake newly saved entries for pre-join history.
   @discardableResult
+  // swiftlint:disable:next function_parameter_count
   public func finishJoin(
     logID: UUID, joinID: UUID, choice: JoinChoice, summary: JoinSummary?, lines: [String],
-    scope: SyncScope? = nil
+    scope: SyncScope
   ) throws -> Int? {
-    guard (scope?.practice ?? true) == isolatedPractice, scope?.logID ?? logID == logID else {
-      throw SyncSessionError.realDataBlocked
-    }
+    guard scope.logID == logID else { throw SyncSessionError.realDataBlocked }
     try prepareSharing()
     guard lines.allSatisfy({ Self.remoteID($0) != nil }) else { throw JournalError.corrupted }
     let receiptURL = receiptURL(joinID)
     var receipt: JoinReceipt
     let prior = try checkJoinHistory(
       logID: logID, joinID: joinID, summary: summary, scope: scope)
-    if !isolatedPractice, let scope {
-      guard try birthDetailsAnswerHolds(joinID: joinID, scope: scope) else {
-        throw BirthDetailsChanged()
-      }
+    guard try birthDetailsAnswerHolds(joinID: joinID, scope: scope) else {
+      throw BirthDetailsChanged()
     }
     if let previous = prior {
       guard previous.choice == choice else { throw JournalError.restoreConflict }
       receipt = previous
-      if !previous.completed, !isolatedPractice {
+      if !previous.completed {
         receipt.removedRoots?.formUnion(try privateRoots(choice, scope: scope))
         try record(receipt, at: receiptURL)
       }
     } else {
       receipt = JoinReceipt(
         logID: logID, choice: choice, summary: summary, completed: false, conflictCount: nil,
-        accountID: isolatedPractice ? nil : scope?.accountID,
-        enrollmentID: isolatedPractice ? nil : joinID,
-        removedRoots: isolatedPractice ? nil : try startSharing(choice, as: joinID, scope: scope),
+        accountID: scope.accountID, enrollmentID: joinID,
+        removedRoots: try startSharing(choice, as: joinID, scope: scope),
         archiveID: try verifiedSidecar(archiveURL(joinID)) == nil ? nil : UUID())
       try record(receipt, at: receiptURL)
     }
     if !receipt.completed {
       if choice == .archive { try archiveOnce(receipt.archiveID ?? joinID) }
-      if let scope { try clearCheckpoint(scope) }
-      if isolatedPractice {
-        try staged.replace(
-          sharingDirectory.appendingPathComponent("confirmed-ids.json"), with: Data("[]".utf8))
-      }
+      try startCheckpoint(scope, isNew: isNew(scope))
     }
-    let conflicts =
-      try scope.map { try mergeScoped(lines, scope: $0, author: joinID) }
-      ?? mergeConfirmed(lines).conflictCount
+    let conflicts = try mergeScoped(lines, scope: scope, author: joinID)
     if receipt.completed { return receipt.conflictCount }
-    if !isolatedPractice, let scope, choice == .archive {
+    if choice == .archive {
       try trimArchive(archiveURL(receipt.archiveID ?? joinID), scope: scope, lines: lines)
     }
     receipt.completed = true
     receipt.conflictCount = choice == .add ? conflicts : nil
     try record(receipt, at: receiptURL)
-    if !isolatedPractice, let scope { try finishReturn(scope) }
+    try finishReturn(scope)
     return receipt.conflictCount
   }
 

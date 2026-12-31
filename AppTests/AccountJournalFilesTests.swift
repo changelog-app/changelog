@@ -26,11 +26,9 @@ struct AccountJournalFilesTests {
     #expect(await original.save(.diaper(.wet)))
     await publisher.finishPublication()
     #expect(try CareWidgetFile.read(in: widget) != nil)
-    let practiceEvents = [CareEvent(kind: .diaper(.wet))]
-    let member = CareWidgetFile.Member(user: UUID(), log: UUID(), join: UUID())
-    #expect(
-      try CareWidgetFile.writePractice(
-        practiceEvents, for: member, hasPendingUploads: true, in: widget))
+    let leftover = widget.appending(
+      path: "Library/Application Support/WidgetSnapshot/practice.json")
+    try Data("{}".utf8).write(to: leftover)
     let offline = UnconfiguredAccountService {
       try await original.cleanUpAccount(eraseThisIPhone: true)
     }
@@ -43,7 +41,7 @@ struct AccountJournalFilesTests {
     try LocalErase.verifyAbsent([folder, push])
     await publisher.finishPublication()
     #expect(try CareWidgetFile.read(in: widget) == nil)
-    #expect(try CareWidgetFile.fallback(for: member, in: widget) == nil)
+    #expect(!FileManager.default.fileExists(atPath: leftover.path))
     #expect(await reopened.save(.diaper(.dirty)))
     #expect(reopened.entries.count == 1)
     await publisher.finishPublication()
@@ -156,21 +154,20 @@ struct AccountJournalFilesTests {
     }
   }
 
-  @Test(.practiceSync, arguments: [false, true])
+  @Test(arguments: [false, true])
   func eraseControlsArchiveRetention(erase: Bool) async throws {
     let directory = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
     defer { try? FileManager.default.removeItem(at: directory) }
     let real = Journal(url: directory.appending(path: "CareJournal/events.jsonl"))
-    let sharing = try SharingJournal.select(directory: directory, realJournal: real)
     let joinID = UUID()
-    let logID = UUID()
-    _ = try await sharing.prepareSharing()
-    try await sharing.finishJoin(
-      logID: logID, joinID: joinID, choice: .archive, summary: sharing.joinSummary(), lines: [])
-    let checkpoint = directory.appending(
-      path: "MembershipPracticeJournal", directoryHint: .isDirectory
-    )
-    .appending(path: "live-\(UUID().uuidString)-\(logID.uuidString).json")
+    let scope = SyncScope(accountID: UUID(), logID: UUID())
+    try await real.append(CareEvent(kind: .diaper(.wet)))
+    _ = try await real.prepareSharing()
+    try await real.finishJoin(
+      logID: scope.logID, joinID: joinID, choice: .archive, summary: real.joinSummary(), lines: [],
+      scope: scope)
+    let checkpoint = directory.appending(path: "CareJournal", directoryHint: .isDirectory)
+      .appending(path: "live-real-\(scope.accountID.uuidString)-\(scope.logID.uuidString).json")
     try Data("{}".utf8).write(to: checkpoint)
     let cache = directory.appending(path: "CaregiverMembership")
     try FileManager.default.createDirectory(at: cache, withIntermediateDirectories: true)
@@ -178,9 +175,26 @@ struct AccountJournalFilesTests {
       erase: erase, journal: real, widgetPublisher: .disabled)
     #expect(!FileManager.default.fileExists(atPath: cache.path))
     #expect(!FileManager.default.fileExists(atPath: checkpoint.path))
-    #expect(try await sharing.archivedLogIDs() == (erase ? [] : [joinID]))
-    let receipt = try await sharing.joinReceipt(logID: logID, joinID: joinID)
-    #expect(receipt?.completed == (erase ? nil : true))
+    #expect(try await real.archivedLogIDs() == (erase ? [] : [joinID]))
+  }
+
+  /// Practice sharing is gone. What it left stays hidden on the phone until someone erases it.
+  @Test(arguments: [false, true])
+  func leftoverPracticeSharingFilesGoOnlyWithErase(erase: Bool) async throws {
+    let directory = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: directory) }
+    let real = Journal(url: directory.appending(path: "CareJournal/events.jsonl"))
+    let entry = CareEvent(kind: .diaper(.wet))
+    try await real.append(entry)
+    let folder = directory.appending(path: "MembershipPracticeJournal")
+    let leftover = Journal(practiceURL: folder.appending(path: "events.jsonl"), readBack: nil)
+    let typed = CareEvent(kind: .note("Typed while practicing"))
+    try await leftover.append(typed)
+    try await AccountJournalFiles(directory: directory).cleanUp(
+      erase: erase, journal: real, widgetPublisher: .disabled)
+    #expect(try await real.load().map(\.id) == (erase ? [] : [entry.id]))
+    #expect(FileManager.default.fileExists(atPath: folder.path) == !erase)
+    if !erase { #expect(try await leftover.load().map(\.id) == [typed.id]) }
   }
 
   @Test(arguments: [false, true])

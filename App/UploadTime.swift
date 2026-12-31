@@ -84,14 +84,6 @@ extension PracticeLiveSync {
   }
 }
 
-extension PracticeLiveSync {
-  func timerEvents(_ events: [CareEvent], state: SyncStateSnapshot) -> [CareEvent] {
-    // The practice journal can retain old enrollments and offline samples.
-    // Only confirmed or upload-eligible events belong to this enrollment.
-    events.filter { state.pendingIDs.contains($0.id) || state.status(for: $0.id) == .synced }
-  }
-}
-
 extension QuickLogStore {
   /// An open Timeline shows a shortcut's entry as waiting now, not once the network answers.
   func showSaved(_ snapshot: RestoredSnapshot, author: UUID) {

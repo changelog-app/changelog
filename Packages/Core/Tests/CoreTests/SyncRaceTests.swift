@@ -14,7 +14,7 @@
       timeIntervalSince1970: (Date.now.timeIntervalSince1970 - 3600).rounded())
 
     func scope(_ enrollment: UUID) -> SyncScope {
-      SyncScope(accountID: enrollment, logID: log, practice: false)
+      SyncScope(accountID: enrollment, logID: log)
     }
 
     func share(

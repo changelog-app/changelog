@@ -1,4 +1,7 @@
 import { createHandler } from "./index.ts";
+import examples from "../../tests/examples/encrypted_log.json" with {
+  type: "json",
+};
 
 function assert(ok: unknown): asserts ok {
   if (!ok) throw new Error("Unexpected widget summary result");
@@ -223,6 +226,87 @@ Deno.test("database errors and invalid times stay private", async () => {
     await empty(
       await createHandler(env, () => Promise.resolve(upstream))(request(keyA)),
       502,
+    );
+  }
+});
+
+// The answers the app's tests read too (encrypted_examples.test.sql has the database's side).
+const widgetBox = "\\x01" + "dd".repeat(8220);
+const askBox = (upstream: Response, version = "v=2") =>
+  createHandler(env, async (input, init) => {
+    const rpc = new Request(input, init);
+    assert(rpc.url === `${project}/rest/v1/rpc/read_widget_box`);
+    assert(rpc.headers.get("apikey") === "sb_secret_" + "synthetic");
+    assert(
+      !rpc.headers.has("x-widget-key") && !rpc.headers.has("Authorization"),
+    );
+    assert(
+      JSON.stringify(await rpc.json()) === JSON.stringify({ key_hash: hashA }),
+    );
+    return upstream;
+  })(
+    new Request(`${project}/functions/v1/widget-summary?${version}`, {
+      headers: { "x-widget-key": keyA },
+    }),
+  );
+
+Deno.test("v=2 gives the newest upload and the box that covers it, as in the examples", async () => {
+  const widget = examples.examples.filter((example) => "widget" in example);
+  assert(widget.length === 5);
+  for (const example of widget) {
+    const { status } = example.widget!;
+    const text = JSON.stringify(example.answer)
+      .replace("<widget box>", JSON.stringify(widgetBox).slice(1, -1));
+    const response = await askBox(
+      // Until the switch the database refuses the function to everyone.
+      status === 502
+        ? Response.json({ code: "42501" }, { status: 403 })
+        : Response.json(JSON.parse(text)),
+    );
+    if (status !== 200) {
+      await empty(response, status);
+      continue;
+    }
+    assert(response.status === 200);
+    assert(response.headers.get("Cache-Control") === "no-store");
+    assert(response.headers.get("Content-Type") === "application/json");
+    assert(await response.text() === text);
+  }
+});
+
+Deno.test("v=2 passes on nothing else, and no answer it can't trust", async () => {
+  const whole = { upload_id: phone, uploaded_at_ms: 5, box: widgetBox };
+  const answer = await askBox(Response.json({ ...whole, log_id: phone }));
+  assert(await answer.text() === JSON.stringify(whole));
+  for (
+    const broken of [
+      [],
+      "text",
+      {},
+      { ...whole, upload_id: "1" },
+      { ...whole, uploaded_at_ms: null },
+      { ...whole, uploaded_at_ms: "5" },
+      { ...whole, box: undefined },
+      { ...whole, box: '{"feeds":1}' },
+      { ...whole, box: widgetBox + "dd" },
+      { ...whole, box: widgetBox.replace("x01", "x02") },
+      { ...whole, upload_id: null },
+    ]
+  ) await empty(await askBox(Response.json(broken)), 502);
+});
+
+Deno.test("only v=2 asks for a box; every other question stays the old one", async () => {
+  for (const version of ["", "v=1", "v=3", "v=02", "v="]) {
+    const response = await createHandler(env, (input, init) => {
+      assert(new Request(input, init).url.endsWith("/rpc/read_widget"));
+      return Promise.resolve(Response.json([{ ...times(100), content }]));
+    })(
+      new Request(`${project}/functions/v1/widget-summary?${version}`, {
+        headers: { "x-widget-key": keyA },
+      }),
+    );
+    assert(
+      await response.text() === JSON.stringify({ ...times(100), content }),
     );
   }
 });

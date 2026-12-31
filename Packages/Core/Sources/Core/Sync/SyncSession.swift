@@ -1,16 +1,5 @@
 import Foundation
 
-/// Real entries sync once this phone creates or joins a shared log. Every phone starts off.
-public enum SyncPolicy {
-  #if DEBUG
-    /// Tests turn this off to cover the practice code that remains until its cleanup.
-    @TaskLocal public static var realDataOverride: Bool = true
-    public static var realDataEnabled: Bool { realDataOverride }
-  #else
-    public static let realDataEnabled = true
-  #endif
-}
-
 public enum SyncSessionError: Error, Equatable { case realDataBlocked }
 
 public actor SyncSession {
@@ -20,7 +9,6 @@ public actor SyncSession {
   public nonisolated let caregiverID: UUID
   private let transport: any SyncTransport
   private let live: LiveSyncEngine?
-  private let isPractice: Bool
   private var cursor: SyncCursor?
   private var failed: Set<UUID> = []
   private var catchUpFailed = false
@@ -50,7 +38,6 @@ public actor SyncSession {
     self.journal = Journal(
       practiceURL: directory.appendingPathComponent("PracticeJournal/events.jsonl"),
       readBack: readBack)
-    self.isPractice = isPractice
     self.transport = transport
     self.caregiverID = caregiverID
     self.live = nil
@@ -59,14 +46,10 @@ public actor SyncSession {
   private init(
     journal: Journal, transport: any LiveSyncTransport, scope: SyncScope, caregiverID: UUID
   ) throws {
-    guard journal.isolatedPractice == scope.practice, scope.practice || SyncPolicy.realDataEnabled
-    else {
-      throw SyncSessionError.realDataBlocked
-    }
+    guard !journal.isolatedPractice else { throw SyncSessionError.realDataBlocked }
     self.journal = journal
     self.transport = transport
     self.caregiverID = caregiverID
-    self.isPractice = journal.isolatedPractice
     self.live = LiveSyncEngine(
       journal: journal, scope: scope, transport: transport, author: caregiverID)
   }
@@ -109,7 +92,7 @@ public actor SyncSession {
     guard !prepared else { return }
     if let live {
       try await live.prepare()
-    } else if isPractice {
+    } else {
       try await journal.seedPracticeIfEmpty(Self.practiceSeedLines())
     }
     prepared = true
@@ -135,7 +118,7 @@ public actor SyncSession {
     return SyncDiagnostics(pendingCount: state.pendingCount, status: state.aggregate)
   }
 
-  /// Route live UI reads and writes through the same sign-out barrier as network callbacks.
+  /// Route live UI reads through the same sign-out barrier as network callbacks.
   public func liveEvents() async throws -> [CareEvent] {
     try await liveHistory().events
   }
@@ -145,20 +128,10 @@ public actor SyncSession {
     return try await live.history()
   }
 
-  public func practiceWidgetState() async throws -> (events: [CareEvent], hasPendingUploads: Bool) {
-    guard let live, isPractice else { throw SyncSessionError.realDataBlocked }
-    return try await live.widgetState()
-  }
-
   /// For `WidgetSnapshot.showing(server:known:shared:local:phone:)`.
   public func knownWidget() async throws -> (times: WidgetSnapshot, shared: UUID?)? {
-    guard let live, !isPractice else { throw SyncSessionError.realDataBlocked }
+    guard let live else { throw SyncSessionError.realDataBlocked }
     return try await live.knownWidget()
-  }
-
-  public func appendPractice(_ event: CareEvent) async throws -> AppendOutcome {
-    guard let live, isPractice else { throw SyncSessionError.realDataBlocked }
-    return try await live.appendPractice(event)
   }
 
   public func invalidate() async {

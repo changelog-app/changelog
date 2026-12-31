@@ -33,7 +33,7 @@ extension PushDevices {
         let member = binding.member
         let access = try WidgetCredentials.provision(
           device: binding.device, user: member.user, log: member.log, join: member.join,
-          endpoint: url.appending(path: "functions/v1/widget-summary"), practice: member.practice)
+          endpoint: url.appending(path: "functions/v1/widget-summary"), practice: false)
         let digest = hex(Data(SHA256.hash(data: access.key)))
         try await database.rpc(
           "register_widget_key",

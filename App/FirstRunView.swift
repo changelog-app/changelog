@@ -104,8 +104,7 @@ private struct FirstRunWarning: View {
   private var text: String {
     switch warning.subject {
     case .phone:
-      PhoneRemoval.unconfirmed.message(
-        isOwner: warning.wasOwner, practice: !SyncPolicy.realDataEnabled)
+      PhoneRemoval.unconfirmed.message(isOwner: warning.wasOwner)
     case .account:
       "Journal erased from this iPhone. "
         + "Changelog couldn't confirm the server deleted your account."

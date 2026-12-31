@@ -21,7 +21,7 @@ import re
 import subprocess
 import sys
 
-from instant_join import PSQL, connect
+from sessions import PSQL, connect
 
 HERE = Path(__file__).parent
 MARKERS = ("rows", "keys", "ran", "objects")
@@ -168,6 +168,16 @@ SAMPLES = {
     "select cron.alter_job(jobid, active := false) from cron.job where jobname = 'push-sweep'":
         ["job push-sweep redefined"],
     "select cron.unschedule(jobid) from cron.job where schedule = '* * * * *'": ["job push-sweep lost"],
+    # The switch to encrypted logs. It takes no row away: a retired nonce is the key of its row, so that one shows as
+    # lost and added. Once the switch is a migration, these are its lines in intended_changes.txt.
+    "\\ir encrypted_switch.psql\nselect 1": [
+        "membership_private.caregivers insert ran", "membership_private.caregivers rows added",
+        "membership_private.device_recovery rows added", "membership_private.device_recovery rows lost",
+        "membership_private.device_recovery update ran", "membership_private.recovery update ran",
+        "membership_private.recovery.nonce_hash changed", "public.invites update ran", "public.invites.expires_at changed",
+        "public.logs policy owner_delete redefined", "public.logs policy owner_read redefined", "public.logs update ran",
+        "public.logs.ended_at changed", "public.members policy leave_or_remove redefined",
+        "public.members policy member_read redefined", "public.members update ran", "public.members.status changed"],
 }
 
 

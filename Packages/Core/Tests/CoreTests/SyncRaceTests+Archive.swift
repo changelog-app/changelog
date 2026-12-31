@@ -13,7 +13,7 @@
         try await phone.append(event(12, .diaper(.wet), by: mine))
         let running = try await phone.load().dropLast()
         let next = UUID()
-        let nextScope = SyncScope(accountID: mine, logID: UUID(), practice: false)
+        let nextScope = SyncScope(accountID: mine, logID: UUID())
         func archive() async throws {
           try await phone.finishJoin(
             logID: nextScope.logID, joinID: next, choice: .archive, summary: phone.joinSummary(),

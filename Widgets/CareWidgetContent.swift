@@ -9,12 +9,12 @@ enum CareEstimateText {
 }
 
 enum CareWidgetContent {
-  case empty, emptyDemo, unavailable, practiceUnavailable, demoMode
+  case empty, emptyDemo, unavailable, demoMode
   case ready(WidgetSnapshot)
 
   var practice: Bool {
     switch self {
-    case .emptyDemo, .practiceUnavailable, .demoMode: true
+    case .emptyDemo, .demoMode: true
     case .ready(let snapshot): snapshot.practice == true
     case .empty, .unavailable: false
     }
@@ -33,9 +33,7 @@ enum CareWidgetContent {
   }
 
   var unavailable: Bool {
-    switch self {
-    case .unavailable, .practiceUnavailable: true
-    default: false
-    }
+    if case .unavailable = self { return true }
+    return false
   }
 }

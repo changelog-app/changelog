@@ -33,13 +33,19 @@ extension Journal {
   }
 
   private func stoppedSharing(_ scope: SyncScope) throws -> StoppedSharing? {
-    guard !scope.practice, try existingSharingDirectory(),
+    guard try existingSharingDirectory(),
       let bytes = try verifiedSidecar(stoppedURL(scope))
     else { return nil }
     return try JSONDecoder().decode(StoppedSharing.self, from: bytes)
   }
 
-  /// An answer covers one unbroken stretch: this account, this log, until sharing stops here.
+  /// This phone never shared this log, or an unfinished sign-in is all it knows of it.
+  func isNew(_ scope: SyncScope) throws -> Bool {
+    try stoppedSharing(scope).map { $0.signIn == .first } ?? true
+  }
+
+  /// An answer covers one unbroken stretch: this account, this log, this caregiver ID, until
+  /// sharing stops here.
   /// Sign-out, Leave, End and removal end it. A relaunch or an outage doesn't.
   /// - Parameter account: Someone still signed in keeps their own stretch.
   public func stopSharing(except account: UUID? = nil) throws {
@@ -59,7 +65,7 @@ extension Journal {
         let stopped = StoppedSharing(
           choice: receipt.choice, conflictCount: receipt.conflictCount,
           removedRoots: receipt.removedRoots ?? [], events: events)
-        let scope = SyncScope(accountID: account, logID: receipt.logID, practice: false)
+        let scope = SyncScope(accountID: account, logID: receipt.logID)
         try staged.replace(stoppedURL(scope), with: JSONEncoder().encode(stopped))
       }
       try keepSharedBirthDetails(receipt)
@@ -73,8 +79,8 @@ extension Journal {
   public func returnToLog(
     joinID: UUID, scope: SyncScope, lines: [String]? = nil
   ) throws -> SharingReturn {
-    try requireScope(scope)
-    try stopSharing { $0.enrollmentID != joinID }
+    try requireSharing()
+    try stopSharing { !$0.isAnswer(for: scope, as: joinID) }
     try forgetSignIn(scope)
     guard let stopped = try stoppedSharing(scope) else { return .first }
     return try resume(stopped, as: joinID, scope: scope, lines: lines)
@@ -87,9 +93,9 @@ extension Journal {
   public func returnBySignIn(
     joinID: UUID, scope: SyncScope, lines: [String]
   ) throws -> SharingReturn {
-    try requireScope(scope)
+    try requireSharing()
     try prepareSharing()
-    try stopSharing { $0.enrollmentID != joinID }
+    try stopSharing { !$0.isAnswer(for: scope, as: joinID) }
     var stopped =
       try stoppedSharing(scope)
       ?? StoppedSharing(
@@ -144,8 +150,8 @@ extension Journal {
   }
 
   /// What the choice is about: the whole journal, or after a stop the entries the log lacks.
-  func joinSummary(_ scope: SyncScope?) throws -> JoinSummary {
-    guard let scope, let stopped = try stoppedSharing(scope), stopped.inLog != nil else {
+  func joinSummary(_ scope: SyncScope) throws -> JoinSummary {
+    guard let stopped = try stoppedSharing(scope), stopped.inLog != nil else {
       return try joinSummary()
     }
     return try summary(stopped)
@@ -170,17 +176,17 @@ extension Journal {
 
   /// Entries whose removal stays on this phone. After a stop, a removal still reaches an entry
   /// the log has; one removed before this log was ever shared never leaves.
-  func privateRoots(_ choice: JoinChoice, scope: SyncScope?) throws -> Set<UUID> {
-    let stopped = try scope.flatMap(stoppedSharing)
+  func privateRoots(_ choice: JoinChoice, scope: SyncScope) throws -> Set<UUID> {
+    let stopped = try stoppedSharing(scope)
     return try (stopped?.removedRoots ?? [])
       .union(removedRoots(choice, inLog: stopped?.inLog ?? []))
   }
 
   /// One stretch at a time: starting one ends any other on this phone.
   func startSharing(
-    _ choice: JoinChoice, as joinID: UUID, scope: SyncScope?
+    _ choice: JoinChoice, as joinID: UUID, scope: SyncScope
   ) throws -> Set<UUID> {
-    try stopSharing { $0.enrollmentID != joinID }
+    try stopSharing { !$0.isAnswer(for: scope, as: joinID) }
     return try privateRoots(choice, scope: scope)
   }
 

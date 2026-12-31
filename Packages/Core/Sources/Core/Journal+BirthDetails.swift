@@ -75,10 +75,10 @@ extension Journal {
   public func includeBirthDetails(
     _ values: BirthDetailValues, seeing row: BirthDetailsRow, joinID: UUID, scope: SyncScope
   ) throws -> Bool {
-    try requireScope(scope)
+    try requireSharing()
     // An earlier shared log's details become this phone's own first.
-    try stopSharing { $0.enrollmentID != joinID }
-    guard !scope.practice, try !hasJoined(joinID, scope) else { return false }
+    try stopSharing { !$0.isAnswer(for: scope, as: joinID) }
+    guard try !hasJoined(joinID, scope) else { return false }
     var stored = try storedBirthDetails()
     guard stored.include(values, seeing: row, in: .init(scope, joinID), now: now()) else {
       return false
@@ -89,14 +89,14 @@ extension Journal {
 
   /// Drops an answer before joining finished. This phone's own details stay.
   public func skipBirthDetails(joinID: UUID, scope: SyncScope) throws {
-    try requireScope(scope)
+    try requireSharing()
     guard try !hasJoined(joinID, scope) else { return }
     try update { $0.skip(in: .init(scope, joinID)) }
   }
 
   /// An "include" while joining hasn't finished.
   public func hasOpenBirthDetailsAnswer(joinID: UUID, scope: SyncScope) throws -> Bool {
-    try requireScope(scope)
+    try requireSharing()
     return try !hasJoined(joinID, scope)
       && storedBirthDetails().waiting(in: .init(scope, joinID)) != nil
   }
@@ -107,20 +107,20 @@ extension Journal {
   public func birthDetailsAnswerHolds(
     joinID: UUID, scope: SyncScope, seeing row: BirthDetailsRow? = nil
   ) throws -> Bool {
-    try requireScope(scope)
+    try requireSharing()
     return try hasJoined(joinID, scope)
       || storedBirthDetails().answerHolds(in: .init(scope, joinID), seeing: row)
   }
 
   private func hasJoined(_ joinID: UUID, _ scope: SyncScope) throws -> Bool {
-    try joinReceipt(logID: scope.logID, joinID: joinID, scope: scope)?.completed == true
+    try joinAnswer(joinID: joinID, scope: scope)?.completed == true
   }
 
   /// Drops the answer and any unfinished Add it belongs to, so that both are asked again.
   public func dropBirthDetailsAnswer(joinID: UUID, scope: SyncScope) throws {
     try skipBirthDetails(joinID: joinID, scope: scope)
     for (file, receipt) in try joinReceipts()
-    where receipt.enrollmentID == joinID && !receipt.completed {
+    where receipt.isAnswer(for: scope, as: joinID) && !receipt.completed {
       try FileManager.default.removeItem(at: file)
     }
   }
@@ -140,7 +140,7 @@ extension Journal {
   /// An "include" ends with the stretch it was given for, also if joining never got to a receipt.
   func dropOpenBirthDetailsAnswer(where stops: (JoinReceipt) -> Bool) throws {
     guard let enrollment = try storedBirthDetails().shared?.enrollment,
-      try !joinReceipts().contains(where: { $0.receipt.enrollmentID == enrollment.id }),
+      try !joinReceipts().contains(where: { BirthDetailsEnrollment($0.receipt) == enrollment }),
       stops(
         JoinReceipt(
           logID: enrollment.logID, choice: .add, summary: nil, completed: false,

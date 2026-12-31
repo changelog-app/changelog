@@ -58,7 +58,7 @@ extension CaregiverFlow {
     if let pendingReturn { return await chooseAfterReturn(choice, pendingReturn, answer) }
     await run("Couldn’t finish joining. Your entries are safe on this iPhone.") {
       let scope = try self.scope()
-      let journal = try self.selectedJournal()
+      let journal = self.selectedJournal()
       guard var record = try scope.file.read(), record.logID == self.record?.logID,
         record.joinID == self.record?.joinID,
         !record.completed, record.choice == nil || record.choice == choice
@@ -97,7 +97,7 @@ extension CaregiverFlow {
       try scope.file.write(record)
       self.record = record
       self.enableSync(scope, record)
-      if SyncPolicy.realDataEnabled { await self.refreshJournal() }
+      await self.refreshJournal()
       try self.check(scope)
       if self.isOwner {
         self.page = .owner
@@ -130,10 +130,10 @@ extension CaregiverFlow {
     else { throw MembershipError.unavailable }
   }
 
-  func confirm(_ action: Exit, enrollment: UUID) async {
+  func confirm(_ action: Exit, enrollment: Enrollment) async {
     await run("Couldn’t update sharing. Refresh to check it.") {
       let scope = try self.scope()
-      guard let record = self.record, record.joinID == enrollment,
+      guard let record = self.record, self.enrollment == enrollment,
         self.binding(scope, record) != self.endedMembership, self.disconnectingUser != scope.user
       else {
         throw MembershipError.forbidden
@@ -142,7 +142,7 @@ extension CaregiverFlow {
       switch (action, self.page) {
       case (.leave, .choice), (.leave, .resuming), (.leave, .joined):
         guard !self.isOwner else { throw MembershipError.forbidden }
-        try? await scope.client.leave(logID: record.logID, joinID: enrollment)
+        try? await scope.client.leave(logID: record.logID, joinID: record.joinID)
       case (.end, .owner) where self.isOwner:
         try? await scope.client.endSharing(logID: record.logID)
       case (.delete, .owner):
@@ -161,7 +161,7 @@ extension CaregiverFlow {
         self.membershipFailure = .check(SyncFailure.classify(error))
         throw error
       }
-      guard self.record?.logID == record.logID, self.enrollment == enrollment else { return }
+      guard self.enrollment == enrollment else { return }
       if case .remove(let target) = action {
         guard self.isOwner, let roster = self.roster else { throw MembershipError.unavailable }
         if roster.contains(where: { $0.joinID == target.joinID }) {
@@ -202,9 +202,6 @@ extension CaregiverFlow {
     membershipFailure = nil
     isOwner = status == .owner
     switch status {
-    case .owner where record.wasOwner == true && !SyncPolicy.realDataEnabled:
-      enableSync(scope, record)
-      page = .owner
     case .pending:
       roster = nil
       eligibleMembership = nil

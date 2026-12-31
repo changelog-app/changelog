@@ -174,7 +174,8 @@ catch-up share one reader (`PostgrestClient.events`): everything new, then one a
 A running timer stays on this phone, unmarked and not counted as waiting.
 `CaregiverFlow` pairs membership and in-memory roster with `PracticeLiveSync`
 diagnostics. Account, log and enrollment must match. Create and Join both require
-a completed receipt. A separate checkpoint tracks confirmed entries. Merges refresh
+a completed receipt. An account can keep its caregiver ID across logs: `joinReceipt` (sync) refuses
+the answer to another log, `joinAnswer` (joining) reports none yet, so the next log asks for itself. A separate checkpoint tracks confirmed entries. Merges refresh
 the store, local widget snapshot and timers. Remote widget reads return times and, while it covers
 the whole log, the [content a widget shows](sync-design.md#94-widget-content) (#731).
 Settings, Caregivers and About read `SharingStatus`, never Today’s session.
@@ -198,7 +199,7 @@ author. `Journal+Arrival` keeps timers running here and holds back entries that 
 like someone else’s. `Journal+Return` decides whether coming back to a log asks again
 ([§5](sync-design.md#5-deletion-semantics)).
 A phone from practice sharing opens as not sharing, with its own entries in app and widget.
-The practice code underneath (`SyncPolicy.realDataOverride` off, tests only) waits for its cleanup.
+`Journal.isolatedPractice` marks the demo's journal: sharing refuses it.
 
 `supabase/functions/apns-selftest` probes Apple with a zero device token,
 a temporary broadcast channel and a dummy authorization code.

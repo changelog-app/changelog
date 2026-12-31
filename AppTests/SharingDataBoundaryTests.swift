@@ -5,60 +5,47 @@ import Testing
 #if DEBUG
   @MainActor
   struct SharingDataBoundaryTests {
-    @Test(arguments: [false, true])
-    func bulkWritesRespectEnrolledScope(real: Bool) async throws {
-      try await SyncPolicy.$realDataOverride.withValue(real) {
-        let directory = URL.cachesDirectory.appending(path: UUID().uuidString)
-        defer { try? FileManager.default.removeItem(at: directory) }
-        let suite = UUID().uuidString
-        let defaults = try #require(UserDefaults(suiteName: suite))
-        defer { defaults.removePersistentDomain(forName: suite) }
-        defaults.set(VolumeUnit.milliliters.rawValue, forKey: "bottleVolumeUnit")
-        defaults.set(GrowthUnits.metric.rawValue, forKey: "growthUnits")
+    @Test func bulkWritesAreRefusedWhileSharing() async throws {
+      let directory = URL.cachesDirectory.appending(path: UUID().uuidString)
+      defer { try? FileManager.default.removeItem(at: directory) }
+      let suite = UUID().uuidString
+      let defaults = try #require(UserDefaults(suiteName: suite))
+      defer { defaults.removePersistentDomain(forName: suite) }
+      defaults.set(VolumeUnit.milliliters.rawValue, forKey: "bottleVolumeUnit")
+      defaults.set(GrowthUnits.metric.rawValue, forKey: "growthUnits")
 
-        let (store, flow) = phone(in: directory)
-        let existing = CareEvent(kind: .note("Before enrollment"))
-        try await store.journal.append(existing)
-        await store.refresh()
-        let incoming = CareEvent(kind: .note("From backup"))
-        let backup = Backup(
-          events: [incoming], volumeUnit: .fluidOunces, growthUnits: .imperial)
-        let csv = """
-          Type,Start,End,Duration,Start Condition,Start Location,End Condition,Notes,Logged By
-          Diaper,2026-01-05 15:20,,,,,Pee:large,,
-          """
-        let file = try HuckleberryCSV.parse(Data(csv.utf8), timeZone: .gmt)
-        let preview = try await store.previewImport(file)
-        try #require(preview.count == 1)
+      let (store, flow) = phone(in: directory)
+      let existing = CareEvent(kind: .note("Before enrollment"))
+      try await store.journal.append(existing)
+      await store.refresh()
+      let incoming = CareEvent(kind: .note("From backup"))
+      let backup = Backup(
+        events: [incoming], volumeUnit: .fluidOunces, growthUnits: .imperial)
+      let csv = """
+        Type,Start,End,Duration,Start Condition,Start Location,End Condition,Notes,Logged By
+        Diaper,2026-01-05 15:20,,,,,Pee:large,,
+        """
+      let file = try HuckleberryCSV.parse(Data(csv.utf8), timeZone: .gmt)
+      let preview = try await store.previewImport(file)
+      try #require(preview.count == 1)
 
-        flow.startCreate()
-        await flow.submit(name: "Sample")
-        let member = try #require(flow.liveMembership)
-        #expect(member.practice == !real)
-        try #require(store.phase == .ready)
+      flow.startCreate()
+      await flow.submit(name: "Sample")
+      let member = try #require(flow.liveMembership)
+      try #require(store.phase == .ready)
 
-        if real {
-          await #expect(throws: BackupStoreError.self) {
-            try await store.restore(backup, defaults: defaults)
-          }
-          await #expect(throws: BackupStoreError.self) {
-            try await store.confirmImport(preview)
-          }
-          #expect(try await store.journal.load().map(\.id) == [existing.id])
-          #expect(store.entries.map(\.id) == [existing.id])
-          #expect(defaults.string(forKey: "bottleVolumeUnit") == VolumeUnit.milliliters.rawValue)
-          #expect(defaults.string(forKey: "growthUnits") == GrowthUnits.metric.rawValue)
-        } else {
-          #expect(try await store.restore(backup, defaults: defaults) == 1)
-          #expect(try await store.confirmImport(preview) == 1)
-          let events = try await store.journal.load()
-          #expect(events.count == 3)
-          #expect(events.contains { $0.id == incoming.id })
-          #expect(store.summary?.lastDiaper != nil)
-        }
-        #expect(store.phase == .ready)
-        #expect(flow.liveMembership == member)
+      await #expect(throws: BackupStoreError.self) {
+        try await store.restore(backup, defaults: defaults)
       }
+      await #expect(throws: BackupStoreError.self) {
+        try await store.confirmImport(preview)
+      }
+      #expect(try await store.journal.load().map(\.id) == [existing.id])
+      #expect(store.entries.map(\.id) == [existing.id])
+      #expect(defaults.string(forKey: "bottleVolumeUnit") == VolumeUnit.milliliters.rawValue)
+      #expect(defaults.string(forKey: "growthUnits") == GrowthUnits.metric.rawValue)
+      #expect(store.phase == .ready)
+      #expect(flow.liveMembership == member)
     }
 
     enum Exit: CaseIterable {
@@ -79,117 +66,111 @@ import Testing
       }
     }
 
-    @Test(arguments: Exit.allCases, [false, true])
-    func accountExitRemovesScopedCheckpoint(exit: Exit, real: Bool) async throws {
-      try await SyncPolicy.$realDataOverride.withValue(real) {
-        let directory = URL.cachesDirectory.appending(path: UUID().uuidString)
-        defer { try? FileManager.default.removeItem(at: directory) }
-        let hub = InMemoryMembershipHub()
-        var deletions = 0
-        let (store, flow) = phone(in: directory, hub: hub) { deletions += 1 }
-        let sharing = try SharingJournal.select(directory: directory, realJournal: store.journal)
-        let beforeJoin = CareEvent(kind: .note("Archive on this phone"))
-        try await sharing.append(beforeJoin)
-        let log = await beginJoin(flow, hub: hub, practice: !real)
-        await flow.choose(.archive)
-        let member = try #require(flow.liveMembership)
-        try #require(member.log == log && member.practice == !real)
-        let receipt = try await sharing.joinReceipt(
-          logID: member.log, joinID: member.join, scope: member.scope)
-        try #require(receipt?.completed == true)
-        let archived = try await sharing.archivedEvents(logID: member.join)
-        try #require(archived.map(\.id) == [beforeJoin.id])
+    @Test(arguments: Exit.allCases)
+    func accountExitRemovesScopedCheckpoint(exit: Exit) async throws {
+      let directory = URL.cachesDirectory.appending(path: UUID().uuidString)
+      defer { try? FileManager.default.removeItem(at: directory) }
+      let hub = InMemoryMembershipHub()
+      var deletions = 0
+      let (store, flow) = phone(in: directory, hub: hub) { deletions += 1 }
+      let sharing = store.journal
+      let beforeJoin = CareEvent(kind: .note("Archive on this phone"))
+      try await sharing.append(beforeJoin)
+      let log = await beginJoin(flow, hub: hub)
+      await flow.choose(.archive)
+      let member = try #require(flow.liveMembership)
+      try #require(member.log == log)
+      let receipt = try await sharing.joinReceipt(
+        logID: member.log, joinID: member.join, scope: member.scope)
+      try #require(receipt?.completed == true)
+      let archived = try await sharing.archivedEvents(logID: member.join)
+      try #require(archived.map(\.id) == [beforeJoin.id])
 
-        let retained = CareEvent(kind: .note("Keep unless erased"))
-        try await store.journal.append(retained)
-        await store.refresh()
-        try #require(store.entries.map(\.id) == [retained.id])
-        let folder = real ? "CareJournal" : "MembershipPracticeJournal"
-        let prefix = real ? "live-real" : "live"
-        let checkpoint = directory.appending(
-          path: "\(folder)/\(prefix)-\(member.user.uuidString)-\(member.log.uuidString).json")
-        let cache = CaregiverMembershipFile(
-          directory: directory, project: "test", userID: member.user)
-        try #require(try !LocalErase.isAbsent(checkpoint))
-        try #require(try cache.read()?.completed == true)
+      let retained = CareEvent(kind: .note("Keep unless erased"))
+      try await store.journal.append(retained)
+      await store.refresh()
+      try #require(store.entries.map(\.id) == [retained.id])
+      let checkpoint = directory.appending(
+        path: "CareJournal/live-real-\(member.user.uuidString)-\(member.log.uuidString).json")
+      let cache = CaregiverMembershipFile(
+        directory: directory, project: "test", userID: member.user)
+      try #require(try !LocalErase.isAbsent(checkpoint))
+      try #require(try cache.read()?.completed == true)
 
-        try await exit.run(flow.account)
+      try await exit.run(flow.account)
 
-        #expect(deletions == (exit.deletesAccount ? 1 : 0))
-        #expect(flow.account.state == .signedOut)
-        #expect(flow.liveMembership == nil)
-        #expect(try LocalErase.isAbsent(checkpoint))
-        #expect(try cache.read() == nil)
-        if exit.erasesPhone {
-          #expect(store.entries.isEmpty)
-          try LocalErase.verifyAbsent(try #require(store.accountFiles).storeURLs)
-          #expect(try await sharing.archivedLogIDs().isEmpty)
-        } else {
-          #expect(store.entries.map(\.id) == [retained.id])
-          #expect(try await store.journal.load().map(\.id) == [retained.id])
-          #expect(try await sharing.archivedEvents(logID: member.join) == archived)
-        }
-        let remainingReceipt = try await sharing.joinReceipt(
-          logID: member.log, joinID: member.join, scope: member.scope)
-        // Signing out ends this stretch of sharing, and its answer with it.
-        #expect(remainingReceipt?.completed == (exit.erasesPhone || real ? nil : true))
+      #expect(deletions == (exit.deletesAccount ? 1 : 0))
+      #expect(flow.account.state == .signedOut)
+      #expect(flow.liveMembership == nil)
+      #expect(try LocalErase.isAbsent(checkpoint))
+      #expect(try cache.read() == nil)
+      if exit.erasesPhone {
+        #expect(store.entries.isEmpty)
+        try LocalErase.verifyAbsent(try #require(store.accountFiles).storeURLs)
+        #expect(try await sharing.archivedLogIDs().isEmpty)
+      } else {
+        #expect(store.entries.map(\.id) == [retained.id])
+        #expect(try await store.journal.load().map(\.id) == [retained.id])
+        #expect(try await sharing.archivedEvents(logID: member.join) == archived)
       }
+      let remainingReceipt = try await sharing.joinReceipt(
+        logID: member.log, joinID: member.join, scope: member.scope)
+      // Signing out ends this stretch of sharing, and its answer with it.
+      #expect(remainingReceipt == nil)
     }
 
     @Test(arguments: [Exit.signOut, .erasePhone])
     func realAddExclusionsAcrossAccountExit(exit: Exit) async throws {
-      try await SyncPolicy.$realDataOverride.withValue(true) {
-        let directory = URL.cachesDirectory.appending(path: UUID().uuidString)
-        defer { try? FileManager.default.removeItem(at: directory) }
-        let hub = InMemoryMembershipHub()
-        let user = UUID()
-        let (store, flow) = phone(in: directory, hub: hub, user: user)
-        let original = CareEvent(kind: .note("Removed before sharing"))
-        let remove = CareEvent(
-          kind: .correction(entryID: original.id, replacement: nil, observed: [original.id]))
-        try await store.journal.append(original)
-        try await store.journal.append(remove)
-        let log = await beginJoin(flow, hub: hub, practice: false)
-        await flow.choose(.add)
-        let member = try #require(flow.liveMembership)
-        try #require(member.user == user && member.log == log && !member.practice)
-        let receipt = try await store.journal.joinReceipt(
-          logID: log, joinID: member.join, scope: member.scope)
-        try #require(receipt?.completed == true && receipt?.choice == .add)
+      let directory = URL.cachesDirectory.appending(path: UUID().uuidString)
+      defer { try? FileManager.default.removeItem(at: directory) }
+      let hub = InMemoryMembershipHub()
+      let user = UUID()
+      let (store, flow) = phone(in: directory, hub: hub, user: user)
+      let original = CareEvent(kind: .note("Removed before sharing"))
+      let remove = CareEvent(
+        kind: .correction(entryID: original.id, replacement: nil, observed: [original.id]))
+      try await store.journal.append(original)
+      try await store.journal.append(remove)
+      let log = await beginJoin(flow, hub: hub)
+      await flow.choose(.add)
+      let member = try #require(flow.liveMembership)
+      try #require(member.user == user && member.log == log)
+      let receipt = try await store.journal.joinReceipt(
+        logID: log, joinID: member.join, scope: member.scope)
+      try #require(receipt?.completed == true && receipt?.choice == .add)
 
-        try await exit.run(flow.account)
-        let (reopened, restarted) = phone(
-          in: directory, hub: hub, user: user, state: .signedOut)
-        let journal = reopened.journal
-        #expect(
-          try await journal.joinReceipt(logID: log, joinID: member.join, scope: member.scope)
-            == nil)
-        let transport = UploadRecorder()
-        let live = PracticeLiveSync(makeTransport: { scope, author in
-          #expect(scope == member.scope && author == member.join)
-          return transport
-        })
-        live.store = reopened
-        await restarted.signIn()
-        if exit.erasesPhone {
-          try LocalErase.verifyAbsent(try #require(reopened.accountFiles).storeURLs)
-          try await verifyFreshChoice(
-            restarted, journal: journal, hub: hub, member: member,
-            transport: transport)
-          #expect(await live.fetch(flow: restarted) == .noData)
-          #expect(await transport.uploads.isEmpty)
-        } else {
-          // Nothing new since: sharing resumes, and so does what stays private.
-          try #require(restarted.liveMembership == member)
-          try await appendUndoAndEdit(
-            to: journal, original: original, remove: remove, by: member.join)
-          let fresh = CareEvent(kind: .diaper(.wet), by: member.join)
-          try await journal.append(fresh)
-          _ = await live.fetch(flow: restarted)
-          #expect(await transport.uploads == [fresh.id])
-        }
-        await live.stop()
+      try await exit.run(flow.account)
+      let (reopened, restarted) = phone(
+        in: directory, hub: hub, user: user, state: .signedOut)
+      let journal = reopened.journal
+      #expect(
+        try await journal.joinReceipt(logID: log, joinID: member.join, scope: member.scope)
+          == nil)
+      let transport = UploadRecorder()
+      let live = PracticeLiveSync(makeTransport: { scope, author in
+        #expect(scope == member.scope && author == member.join)
+        return transport
+      })
+      live.store = reopened
+      await restarted.signIn()
+      if exit.erasesPhone {
+        try LocalErase.verifyAbsent(try #require(reopened.accountFiles).storeURLs)
+        try await verifyFreshChoice(
+          restarted, journal: journal, hub: hub, member: member,
+          transport: transport)
+        #expect(await live.fetch(flow: restarted) == .noData)
+        #expect(await transport.uploads.isEmpty)
+      } else {
+        // Nothing new since: sharing resumes, and so does what stays private.
+        try #require(restarted.liveMembership == member)
+        try await appendUndoAndEdit(
+          to: journal, original: original, remove: remove, by: member.join)
+        let fresh = CareEvent(kind: .diaper(.wet), by: member.join)
+        try await journal.append(fresh)
+        _ = await live.fetch(flow: restarted)
+        #expect(await transport.uploads == [fresh.id])
       }
+      await live.stop()
     }
 
     private func verifyFreshChoice(
@@ -243,7 +224,7 @@ import Testing
         storeURLs: files.storeURLs, drainWrites: { await sharing?.drainForErase() })
       let flow = CaregiverFlow(
         account: account,
-        client: hub.endpoint(userID: user, practice: !SyncPolicy.realDataEnabled),
+        client: hub.endpoint(userID: user),
         directory: directory, project: "test", realJournal: journal, recoveryKey: { id, _, _ in id }
       )
       store.sharing = flow
@@ -254,10 +235,10 @@ import Testing
     private static let invite = String(repeating: "A", count: 32)
 
     private func beginJoin(
-      _ flow: CaregiverFlow, hub: InMemoryMembershipHub, practice: Bool, lines: [String] = []
+      _ flow: CaregiverFlow, hub: InMemoryMembershipHub, lines: [String] = []
     ) async -> UUID {
       let log = UUID()
-      hub.seed(logID: log, practice: practice, ownerID: UUID(), lines: lines)
+      hub.seed(logID: log, ownerID: UUID(), lines: lines)
       hub.seedInvite(code: Self.invite, expiresAt: .distantFuture, logID: log)
       await flow.refresh()
       await flow.scan(Self.invite)
@@ -275,7 +256,7 @@ import Testing
       let hub = InMemoryMembershipHub()
       let user = UUID()
       let (_, flow) = phone(in: directory, hub: hub, user: user)
-      _ = await beginJoin(flow, hub: hub, practice: false)
+      _ = await beginJoin(flow, hub: hub)
       await flow.choose(.add)
       let member = try #require(flow.liveMembership)
       try await flow.account.signOut()
@@ -283,7 +264,7 @@ import Testing
       let (_, guest) = phone(in: directory, hub: hub)
       let theirs = CareEvent(kind: .note("Sample note"), by: UUID())
       let line = try #require(String(data: JSONEncoder().encode(theirs), encoding: .utf8))
-      _ = await beginJoin(guest, hub: hub, practice: false, lines: [line])
+      _ = await beginJoin(guest, hub: hub, lines: [line])
       await guest.choose(.archive)
       #expect(guest.liveMembership != nil)
       try await guest.account.signOut()

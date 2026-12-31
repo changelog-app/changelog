@@ -364,6 +364,6 @@
         recoveryKey: { marker, _, _ in marker })
     }
 
-    func journal(_ flow: CaregiverFlow) throws -> Journal { try flow.selectedJournal() }
+    func journal(_ flow: CaregiverFlow) throws -> Journal { flow.selectedJournal() }
   }
 #endif

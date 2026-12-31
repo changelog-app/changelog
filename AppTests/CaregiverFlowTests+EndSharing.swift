@@ -10,7 +10,7 @@
       let server = EndServer()
       let database = PostgrestClient(
         url: url, fetch: { try await server.respond(to: $0, logID: logID) }, retryEnabled: false)
-      let endpoint = PostgrestMembership(database: database, caller: UUID(), practice: true)
+      let endpoint = PostgrestMembership(database: database, caller: UUID())
       try await endpoint.endSharing(logID: logID)
       #expect(await server.attempts == 2)
     }
@@ -24,7 +24,7 @@
         #expect(request.httpMethod == "POST")
         let body = try #require(request.httpBody)
         let params = try JSONDecoder().decode([String: AnyJSON].self, from: body)
-        #expect(params == ["log_id": .string(logID.uuidString), "practice": .bool(true)])
+        #expect(params == ["log_id": .string(logID.uuidString), "practice": .bool(false)])
         attempts += 1
         if attempts == 1 { throw URLError(.networkConnectionLost) }
         let response = try #require(

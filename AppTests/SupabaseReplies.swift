@@ -11,7 +11,7 @@ import XCTest
 final class SupabaseReplies: URLProtocol {
   static let scope = SyncScope(
     accountID: UUID(uuidString: "00000000-0000-4000-8000-000000000001")!,
-    logID: UUID(uuidString: "00000000-0000-4000-8000-000000000010")!, practice: false)
+    logID: UUID(uuidString: "00000000-0000-4000-8000-000000000010")!)
   static let secondID = UUID(uuidString: "20000000-0000-4000-8000-000000000002")!
   static let caregiverID = UUID(uuidString: "10000000-0000-4000-8000-000000000001")!
   static let batchIDs = (1...4).map { "20000000-0000-4000-8000-00000000000\($0)" }

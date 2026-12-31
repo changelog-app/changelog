@@ -270,6 +270,20 @@ proof of enforcement.
   ([list](sync-design.md#12-free-plan-behavior-and-limits)). Phone over a limit keeps logging, entries wait,
   sync warning shows. Stored entries stay. Live updates announce inserts and updates only. Removing a member
   expires the log's unused invites. Residual: no limit on how often an account asks.
+- Encrypted shared logs ([ADR 0028](decisions/0028-encrypted-shared-logs.md)): tables and functions are on the server
+  since 2026-12-31, closed until the switch. No role may call or read them or make a log an encrypted one,
+  `service_role` included; `widget-summary?v=2` gives nothing out. What the server will hold then:
+  - Unreadable: entries, names, birth date, sex, widget content. A table takes only version 1 and a fixed size. That
+    keeps a readable line out, it doesn't prove encryption.
+  - Readable: account, who is in which log since when and as what, uploader, time and size step of each
+    upload, who stored a log's first widget box, invites, devices, push tokens. Times tell when a family is awake.
+  - One random caregiver ID per account outlives its logs, until the account is deleted
+    ([#937 choice A](https://github.com/changelog-app/changelog/issues/937#issuecomment-8255798120)). It tells that
+    this account shared once. No client can read or choose it. Deletions aren't announced to anyone.
+  - Removed, left or deleted: no reading, writing, widget or push, also for a request already waiting and
+    a live connection already open. Realtime asks the read rule for each row. Tests: two sessions at once, in both orders.
+  - Clients can't read who uploaded, nor any widget box but their own phone's through its key. Accepted: whoever
+    knows a log's ID can tell from `start_log` that it still exists.
 - APNs key theft: attacker pushes to app users (no data access). Sign in with
   Apple key theft: attacker revokes users' Apple tokens. Both: revoke at Apple,
   replace.

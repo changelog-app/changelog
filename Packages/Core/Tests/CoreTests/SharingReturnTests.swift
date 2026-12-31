@@ -9,7 +9,7 @@ struct SharingReturnTests {
   private let log = UUID()
   private let mine = UUID()
   private let store = RealStore()
-  private var scope: SyncScope { SyncScope(accountID: account, logID: log, practice: false) }
+  private var scope: SyncScope { SyncScope(accountID: account, logID: log) }
 
   private func share(_ journal: Journal, _ choice: JoinChoice = .add) async throws -> SyncSession {
     let lines = await store.rows.map(\.line)
@@ -62,7 +62,7 @@ struct SharingReturnTests {
       try await journal.append(own)
       // Someone else signs in on this phone and shares another log.
       let guest = UUID()
-      let other = SyncScope(accountID: UUID(), logID: UUID(), practice: false)
+      let other = SyncScope(accountID: UUID(), logID: UUID())
       let theirs = CareEvent(kind: .note("Sample note"), by: UUID())
       let line = try #require(String(data: Journal.line(for: theirs), encoding: .utf8))
       try await journal.finishJoin(
@@ -184,7 +184,7 @@ struct SharingReturnTests {
       let journal = Journal(url: url)
       let shared = try await sharedThenSignedOut(journal)
       // Someone else shares an empty log on this phone and archives everything here.
-      let other = SyncScope(accountID: UUID(), logID: UUID(), practice: false)
+      let other = SyncScope(accountID: UUID(), logID: UUID())
       try await journal.finishJoin(
         logID: other.logID, joinID: UUID(), choice: .archive, summary: journal.joinSummary(),
         lines: [], scope: other)
@@ -243,7 +243,7 @@ struct SharingReturnTests {
 struct SignInReturnTests {
   private let mine = UUID()
   private let store = RealStore()
-  private let scope = SyncScope(accountID: UUID(), logID: UUID(), practice: false)
+  private let scope = SyncScope(accountID: UUID(), logID: UUID())
   private let shared = CareEvent(kind: .diaper(.wet), by: UUID())
 
   private func line(_ event: CareEvent) throws -> String {

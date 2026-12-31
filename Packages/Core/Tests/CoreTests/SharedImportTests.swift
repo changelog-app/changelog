@@ -42,21 +42,19 @@
     ) async throws {
       let file = try file()
       let partnersFile = try self.file(partnersRows, timeZone: partnersZone)
-      try await SyncPolicy.$realDataOverride.withValue(true) {
-        try await withJournalFile { first in
-          try await withJournalFile { second in
-            let owner = try await SharedPhone(
-              at: first, store: store, logID: logID, clock: noon + (ownerFirst ? 0 : 7200)
-            ) { try await add(file, to: $0) }
-            try await owner.live.synchronize()
-            let partner = try await SharedPhone(
-              at: second, store: store, logID: logID, clock: noon + 3600
-            ) {
-              try await add(partnersFile, to: $0)
-              try await before($0)
-            }
-            try await body(owner, partner)
+      try await withJournalFile { first in
+        try await withJournalFile { second in
+          let owner = try await SharedPhone(
+            at: first, store: store, logID: logID, clock: noon + (ownerFirst ? 0 : 7200)
+          ) { try await add(file, to: $0) }
+          try await owner.live.synchronize()
+          let partner = try await SharedPhone(
+            at: second, store: store, logID: logID, clock: noon + 3600
+          ) {
+            try await add(partnersFile, to: $0)
+            try await before($0)
           }
+          try await body(owner, partner)
         }
       }
     }

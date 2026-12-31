@@ -57,12 +57,7 @@ struct FeedTimerPlan {
   struct Existing: Equatable {
     let activityID: String
     let sessionID: String
-    let byID: String
     let staleDate: Date?
-
-    // Local journals have no enrolled caregiver. Their session UUID doubles as
-    // the local author marker, so a practice replay never touches a private timer.
-    var isPrivate: Bool { sessionID.lowercased() == byID.lowercased() }
   }
 
   /// Sessions that were running while Live Activity was off. They stay hidden until they close.
@@ -88,9 +83,8 @@ struct FeedTimerPlan {
   var start: [Timeline.Session] = []
 
   init(
-    projection: Projection, existing: [Existing], practiceAuthor: UUID?,
-    localStarts: Set<UUID> = [], replace: UUID? = nil, now: Date, skipped: Set<UUID> = [],
-    sharedReal: Bool = false, merged: Bool = false
+    projection: Projection, existing: [Existing], localStart: UUID? = nil,
+    replace: UUID? = nil, now: Date, skipped: Set<UUID> = [], merged: Bool = false
   ) {
     let open = projection.open
     let sessions = Dictionary(uniqueKeysWithValues: open.map { ($0.id, $0) })
@@ -101,8 +95,7 @@ struct FeedTimerPlan {
       UUID(uuidString: $0.sessionID).map(projection.reopened.contains) == true
     }
     let resuming = Set(resumed.map(\.activityID))
-    for timer in resumed + existing.filter({ !resuming.contains($0.activityID) })
-    where timer.isPrivate == (practiceAuthor == nil) || sharedReal {
+    for timer in resumed + existing.filter({ !resuming.contains($0.activityID) }) {
       guard let id = UUID(uuidString: timer.sessionID), !projection.closed.contains(id),
         id != replace, !skipped.contains(id),
         seen.insert(id).inserted
@@ -116,11 +109,10 @@ struct FeedTimerPlan {
         end.append(timer.activityID)
       }
     }
-    let restoreLocal = practiceAuthor == nil && !merged
     start = open.filter {
-      let local = !sharedReal || $0.by == nil || $0.by == projection.realAuthor
+      let local = $0.by == nil || $0.by == projection.realAuthor
       return !seen.contains($0.id) && !skipped.contains($0.id)
-        && ((restoreLocal && local) || localStarts.contains($0.id))
+        && ((!merged && local) || $0.id == localStart)
         && now.timeIntervalSince($0.start) < 8 * 60 * 60
     }
   }
