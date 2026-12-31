@@ -994,8 +994,9 @@ one set of merge rules (§3).
 | Projects | 2 active | 1 |
 | Pausing | after 7 days without sufficient database activity; resume within 1 year | accepted |
 
-Limits per account, in `20261231120000_account_limits.sql`. Number and size only, never content. Over a limit
-already: everything stored stays.
+Limits per account, in `20261231120000_account_limits.sql`. Number and size only, never content. The
+migration changed nothing stored, and entries over a limit stay. Phones and unused codes over a limit make
+room with the next new one.
 
 | What | Limit | Then |
 |---|---|---|
