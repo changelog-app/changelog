@@ -407,12 +407,12 @@ only as a compile check. Install through TestFlight.
 ### Send builds to friends
 
 Builds can also go to one group of testers outside your team. This is off
-until step 4.
+until step 4, so leave that step until you want the first build to go out.
 
 1. In App Store Connect, open **Apps > Changelog > TestFlight**. If there is
-   no group under **External Testing** yet, create one. Add your friends to it
-   there, by email or with a public link. The factory never reads or changes
-   the list of testers.
+   no group under **External Testing** yet, create one. Invite your friends
+   there by email. Apple also offers a public link, but anyone who gets hold of
+   that link can join. The factory never reads or changes the list of testers.
 2. Read the privacy policy your friends will get. If they share a log, their
    entries are stored in your Supabase project.
 3. Open **Test Information**. Fill in the Beta App Description, the Feedback
