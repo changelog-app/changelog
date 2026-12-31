@@ -48,18 +48,18 @@ extension ShippedFlowsTests {
     tour.step("account-diagnostics", audit: true) {
       try tour.press(app.navigationBars["Account"].buttons.firstMatch)
       // Reopening Settings must retain the session created on the Account page.
-      try tour.press(app.buttons["settingsDone"])
+      try tour.press(app.buttons["todayTab"])
       try tour.press(app.buttons["settings"])
       let row = tour.element("diagnosticsAccount")
       let scroll = app.scrollViews["settingsScroll"]
-      for _ in 0..<8 where !row.isHittable { scroll.swipeUp() }
+      for _ in 0..<8 where !app.canTap(row) { scroll.swipeUp() }
       try tour.require(row)
       try tour.check(row.isHittable && row.label == "Account", "Account row missing from About")
       try tour.check(
         row.value as? String == "Signed in with Apple", "Diagnostics account state incorrect")
     }
     tour.step("account-sign-out") {
-      try tour.press(app.buttons["settingsDone"])
+      try tour.press(app.buttons["todayTab"])
       try openAccount(tour)
       try pressControl("accountSignOut", in: tour)
       try requireAccountState("Not signed in", in: tour)
@@ -307,7 +307,7 @@ extension ShippedFlowsTests {
   private func pressControl(_ id: String, in tour: QATour) throws {
     let control = tour.element(id)
     let scroll = tour.app.scrollViews.firstMatch
-    for _ in 0..<5 where !control.isHittable { scroll.swipeUp() }
+    for _ in 0..<5 where !tour.app.canTap(control) { scroll.swipeUp() }
     try tour.press(control)
   }
 

@@ -8,7 +8,7 @@ extension XCUIApplication {
     launch()
     guard !launchArguments.contains("-qaJournal") else { return }
     let introduction = buttons["firstRunNext"]
-    let today = tabBars.buttons["Today"]
+    let today = buttons["todayTab"]
     let deadline = Date.now.addingTimeInterval(30)
     while !introduction.exists, !today.exists, Date.now < deadline {
       _ = XCTWaiter.wait(for: [XCTestExpectation(description: "App opens")], timeout: 0.2)
@@ -31,7 +31,7 @@ extension XCUIApplication {
       XCTAssertTrue(heading.waitForExistence(timeout: 30), "No page \(page)")
       tapAtRest(skip)
     }
-    XCTAssertTrue(tabBars.buttons["Today"].waitForExistence(timeout: 30), "Today did not open")
+    XCTAssertTrue(buttons["todayTab"].waitForExistence(timeout: 30), "Today did not open")
   }
 
   /// A page of the introduction slides in with buttons of its own. An early tap hits nothing, or "Continue" for "Skip".

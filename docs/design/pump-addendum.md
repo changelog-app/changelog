@@ -27,24 +27,19 @@ Replaces "Log buttons" in §10 and §11, and the "log buttons are not capsules" 
 | Grid | Up to 2 columns × 2 rows, a third full-width row once Growth is on (#839), 12 pt gaps, 16 pt side margins. A hidden button's partner spans its row. Two or fewer shown share one row |
 | Button | `Capsule()`, height 60, `.pebbleRaised` (§4). Leading glyph 26, gap 10, label `logButtonLabel` |
 | Row 1 | Bottle, Diaper by default. Order and visibility follow Settings › Log buttons ([settings addendum](settings-addendum.md) §2, §7); hidden buttons: [quick-log addendum](quick-log-addendum.md) §5.1 |
-| Row 2 (lowest without Growth) | **Nursing** left, **Pump** right by default. Slots follow the user's order (settings addendum §2, §7). Stop nursing replaces Nursing in place; nothing moves while it runs |
-| Stop | Nursing's slot becomes its Stop even when its button is hidden: `stopFill`, then the **nursing glyph** (24, in `stopLabel`) and "Stop nursing" (`logButtonLabel` size, `stopLabel` color). `stop.fill` is not used here. |
-| Block height | 204 pt for three rows, 132 pt for two, 60 pt for one. Pinned 24 pt above the tab bar |
+| Row 2 (lowest without Growth) | **Nursing** left, **Pump** right by default. Slots follow the user's order (settings addendum §2, §7). While nursing runs, Nursing leaves the grid; three left form one row |
+| Stop | Above the tabs on every page, with Switch ([bottom bar §C](bottom-bar-addendum.md#c-what-stays-reachable-pebble-11-1516)), also when Nursing is hidden: `stopFill`, then the **nursing glyph** (24, in `stopLabel`) and "Stop nursing" (`logButtonLabel` size, `stopLabel` color). `stop.fill` is not used here. |
+| Block height | 204 pt for three rows, 132 pt for two, 60 pt for one. Ends 8 pt above the footer |
 | Pinning | Reserve the measured dock height plus `Pebble.Spacing.sectionGapToday`. Use `.safeAreaInset(edge: .bottom)` with `.scrollEdgeEffectStyle(.soft, for: .bottom)` (§10). At AX sizes, give the pinned timer controls their own space below the scroll view. Every row must scroll fully clear of the dock |
 
-Row 2 states (default order):
-
-| Running | Left slot | Right slot |
-|---|---|---|
-| Nothing | Nursing | Pump |
-| Nursing | **Stop nursing** | Pump |
+Default order: idle Bottle, Diaper / Nursing, Pump. Nursing runs: Bottle, Diaper, Pump in one row.
 
 Behavior:
 - **Nursing** opens the Nursing sheet ([quick log §4.4](quick-log-addendum.md#44-taps-d19)).
 - **Pump** opens the Pump sheet at once (section 7). Long press opens its [ring](quick-log-addendum.md#32-rings-per-kind).
 - **Stop** ends nursing at the tap time (§16 rule, unchanged).
 - **Slot swap:** in light and dark, use a spring (0.35 s, damping 0.9) with an opacity transition per slot. Swap without animation with Reduce Motion, VoiceOver or Switch Control.
-- **VoiceOver order:** slot order, row by row (Bottle, Diaper, then the left and right slots by default). After a non-radial start saves, post `.layoutChanged` for the visible Stop once it joins a window. Pinning chooses the tray over the grid. Label: "Stop nursing", never just "Stop".
+- **VoiceOver order:** slot order, row by row (Bottle, Diaper, then the left and right slots by default). After a non-radial start saves, post `.layoutChanged` for the visible Stop once it joins a window. Label: "Stop nursing", never just "Stop".
 - **AX sizes** (§15): pin Stop nursing and Switch above the tab bar. Stack them when they do not fit side by side. The other shown buttons and available starts stay in the scroll view, in slot order.
 - **Glyphs:** the table gives base sizes. Scale Today glyphs up to the caps in Pebble spec §8.
 - **Large non-AX sizes** (xLarge to xxxLarge): labels may wrap to 2 lines. The height grows from 60 to fit, and both slots in a row share the height.
@@ -74,8 +69,8 @@ Behavior:
 
 ## 5. Timeline
 
-The [main screen addendum](main-screen-addendum.md) replaces this section's running row and accessory:
-one nursing band with Switch at the top of Today, one full-width Stop nursing, no Pump beside it.
+[Main screen](main-screen-addendum.md) and [bottom bar](bottom-bar-addendum.md) replace this section's running row, Switch and accessory:
+one nursing band at the top of Today, Stop nursing and Switch above the tabs, no Pump beside them.
 The rest is history.
 
 - **Running row:** nursing only. Show chip, title, elapsed time and start time.
@@ -203,7 +198,7 @@ The edit drawer accepts an unchanged legacy amount, even above the limit, so oth
 - Sizes: 21 in Today chips, 18 in Timeline chips, 26 on log buttons.
 - Check it against Bottle and Nursing at minimum brightness on device.
 - Sheets use `xmark`, `minus`, `plus` and `checkmark`. Undo uses `arrow.uturn.backward`.
-- Stop in layout B and in the accessory uses `glyph-nurse`, not `stop.fill` (change to §9 "Stop").
+- Stop uses `glyph-nurse`, not `stop.fill` (change to §9 "Stop").
 
 ## 13. Contrast (new pairs)
 

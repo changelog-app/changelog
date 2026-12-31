@@ -35,8 +35,8 @@ Never truncate the basis. One button,
 
 Keep Off linked directly to Settings and hide the card during nursing (§11).
 For other states, replace §11’s noninteractive box with the sheet above.
-“Estimate settings” dismisses it and opens Settings at Next feed estimate.
-Close or swipe down returns to the card. Keep Today’s Settings gear.
+“Estimate settings” dismisses it and opens the Settings tab at Next feed estimate, focus on the switch.
+Close or swipe down returns to the card.
 Keep the sheet open and its content shown when text size changes or the app
 goes inactive.
 Close it when nursing starts, the estimate turns off, or the journal is erased.

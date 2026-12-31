@@ -31,9 +31,9 @@ extension ShippedFlowsTests {
     try tour.press(tour.app.buttons["settings"])
     let option = tour.app.buttons[unit]
     let scroll = tour.app.scrollViews["settingsScroll"]
-    for _ in 0..<4 where !option.isHittable { scroll.swipeUp() }
+    for _ in 0..<4 where !tour.app.canTap(option) { scroll.swipeUp() }
     try tour.press(option)
     try tour.check(option.isSelected, "Bottle volume option did not stay selected")
-    try tour.press(tour.app.buttons["settingsDone"])
+    try tour.press(tour.app.buttons["todayTab"])
   }
 }

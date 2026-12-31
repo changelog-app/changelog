@@ -115,7 +115,7 @@ extension ShippedFlowsTests {
   private func selectWidgetVolume(_ unit: String, _ tour: QATour) throws {
     try tour.press(tour.app.buttons["settings"])
     try tour.pressSettingsAction(unit)
-    try tour.press(tour.app.buttons["settingsDone"])
+    try tour.press(tour.app.buttons["todayTab"])
   }
 
   @MainActor
@@ -144,7 +144,6 @@ extension ShippedFlowsTests {
     try tour.press(tour.tab("Trends"))
     XCUIDevice.shared.press(.home)
     app.open(try XCTUnwrap(URL(string: "changelog://today?extra=1")))
-    try tour.require(app.navigationBars["Trends"])
     try tour.check(tour.tab("Trends").isSelected, "Unexpected widget URL changed tabs")
     let url = try XCTUnwrap(URL(string: "changelog://today"))
     XCUIDevice.shared.press(.home)
@@ -152,11 +151,11 @@ extension ShippedFlowsTests {
     try tour.require(app.buttons["logBottle"])
     try tour.check(tour.tab("Today").isSelected, "Widget URL did not select Today")
     try tour.press(app.buttons["settings"])
-    let done = app.buttons["settingsDone"]
-    try tour.require(done)
+    let settings = app.scrollViews["settingsScroll"]
+    try tour.require(settings)
     XCUIDevice.shared.press(.home)
     app.open(url)
-    try tour.check(done.waitForNonExistence(timeout: 10), "Widget URL left Settings open")
+    try tour.check(settings.waitForNonExistence(timeout: 10), "Widget URL left Settings open")
     try tour.press(app.buttons["logBottle"])
     try tour.press(app.buttons["Milliliters"])
     app.enterAmount("120")
@@ -177,20 +176,19 @@ extension ShippedFlowsTests {
     let gear = app.buttons["settings"]
     let enabled = app.switches["estimateEnabled"]
     let interval = app.buttons["feedInterval"]
-    let done = app.buttons["settingsDone"]
 
     customize(tour)
     settingsAndBottleAtChangingTextSizes(tour)
     tour.launch("light", interval: nil, hour: "12")
     tour.step("settings-gear") {
-      try tour.require(app.navigationBars["Today"])
+      try tour.require(app.buttons["logBottle"])
       try tour.require(gear)
-      try tour.check(gear.isHittable && gear.label == "Settings", "Settings gear unavailable")
+      try tour.check(gear.isHittable && gear.label == "Settings", "Settings tab unavailable")
       try tour.check(!tour.element("versionFooter").exists, "Version is still on Today")
     }
     tour.step("settings-open") {
       try tour.press(gear)
-      try tour.require(app.navigationBars["Settings"])
+      try tour.require(app.scrollViews["settingsScroll"])
       try tour.require(enabled)
       if interval.exists { try tour.pressSettingsAction("estimateEnabled") }
     }
@@ -217,7 +215,7 @@ extension ShippedFlowsTests {
       try tour.check(
         (interval.value as? String)?.contains("Estimates the next feed") == false,
         "Automatic explanation still spoken after fixed override")
-      try tour.press(app.buttons["settingsDone"])
+      try tour.press(app.buttons["todayTab"])
       try tour.require(tour.labeled("Next feed estimate: after the first feed"))
       try tour.press(app.buttons["logBottle"])
       app.chooseMilk("Formula")
@@ -247,7 +245,7 @@ extension ShippedFlowsTests {
     tour.step("settings-text-size") {
       try tour.requireProbe("size=large;")
       try tour.press(app.buttons["settings"])
-      try tour.require(app.navigationBars["Settings"])
+      try tour.require(app.scrollViews["settingsScroll"])
       try tour.pressSettingsAction("settingsCaregivers")
       let caregivers = app.navigationBars["Caregivers"]
       try tour.require(caregivers)
@@ -256,10 +254,10 @@ extension ShippedFlowsTests {
         try tour.require(caregivers)
       }
       try tour.press(caregivers.buttons.firstMatch)
-      try tour.require(app.navigationBars["Settings"])
+      try tour.require(app.scrollViews["settingsScroll"])
     }
     tour.step("bottle-text-size") {
-      if app.navigationBars["Settings"].exists { try tour.press(app.buttons["settingsDone"]) }
+      if app.scrollViews["settingsScroll"].exists { try tour.press(app.buttons["todayTab"]) }
       try changeTextSize("large", in: tour)
       try tour.press(app.buttons["logBottle"])
       app.enterAmount("75")
@@ -287,7 +285,7 @@ extension ShippedFlowsTests {
     let app = tour.app
     let estimate = app.buttons["nextFeedEstimate"]
     tour.step("estimate-off-tap") {
-      if fromSettings { try tour.press(app.buttons["settingsDone"]) }
+      if fromSettings { try tour.press(app.buttons["todayTab"]) }
       try tour.require(estimate)
       try tour.reveal([estimate])
       try tour.check(
@@ -296,7 +294,7 @@ extension ShippedFlowsTests {
       try tour.check(
         estimate.frame.height >= 44 && estimate.frame.width >= 44, "Tap target too small")
       try tour.press(estimate)
-      try tour.require(app.navigationBars["Settings"])
+      try tour.require(app.scrollViews["settingsScroll"])
       try tour.require(
         app.staticTexts.matching(NSPredicate(format: "label ==[c] %@", "Next feed estimate"))
           .firstMatch)
@@ -320,7 +318,7 @@ extension QATourTests {
       ])
     step("settings", flow: "settings") {
       press(app.buttons["settings"])
-      XCTAssertTrue(app.navigationBars["Settings"].waitForExistence(timeout: 10))
+      XCTAssertTrue(app.scrollViews["settingsScroll"].waitForExistence(timeout: 10))
       XCTAssertTrue(app.buttons["settingsAccount"].isHittable)
       XCTAssertGreaterThanOrEqual(app.buttons["settingsAccount"].frame.height, 56)
       XCTAssertEqual(app.buttons["nightPalette"].label, "Night palette")
@@ -336,7 +334,7 @@ extension QATourTests {
       let copy = app.buttons["copyDiagnostics"]
       let scroll = app.scrollViews["settingsScroll"]
       XCTAssertTrue(scroll.waitForExistence(timeout: 10))
-      for _ in 0..<12 where !copy.isHittable { scroll.swipeUp() }
+      for _ in 0..<12 where !app.canTap(copy) { scroll.swipeUp() }
       press(copy)
       XCTAssertTrue(element("versionFooter").exists)
       XCTAssertFalse(element("diagnosticsSync").exists)
@@ -359,7 +357,7 @@ extension QATourTests {
       let scroll = app.scrollViews["settingsScroll"]
       let backup = element("lastBackupShared")
       XCTAssertTrue(scroll.waitForExistence(timeout: 10))
-      for _ in 0..<12 where !backup.isHittable { scroll.swipeUp() }
+      for _ in 0..<12 where !app.canTap(backup) { scroll.swipeUp() }
       XCTAssertTrue(backup.isHittable)
       XCTAssertEqual(backup.label, "Last backup shared")
       XCTAssertFalse((backup.value as? String ?? "").isEmpty)

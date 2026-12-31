@@ -5,12 +5,10 @@ struct FeedCard: View {
   let store: QuickLogStore
   let summary: Summary
   let now: Date
-  let switchSide: (UUID, Side) -> Void
   let editRunning: (UUID) -> Void
 
   @Environment(\.pebblePalette) private var palette
   @AppStorage("bottleVolumeUnit") private var unit = VolumeUnit.milliliters
-  @Environment(\.dynamicTypeSize) private var typeSize
   @ScaledMetric(relativeTo: .largeTitle) private var lastValueSize: CGFloat = 48
 
   var body: some View {
@@ -40,27 +38,10 @@ struct FeedCard: View {
     .buttonStyle(.plain)
     .accessibilityHint("Opens the entry")
     .accessibilityIdentifier("runningFeed")
-    let start = Text(started)
+    Text(started)
       .font(Pebble.TypeStyle.rowSubtitle)
       .foregroundStyle(palette.textSecondary)
       .accessibilityHidden(true)
-    if typeSize.isAccessibilitySize {
-      start
-    } else {
-      let control = NursingSwitchButton(current: summary.openSide) { side in
-        switchSide(open.id, side)
-      }
-      ViewThatFits(in: .horizontal) {
-        HStack(spacing: 12) {
-          start
-          control
-        }
-        VStack(spacing: 4) {
-          start
-          control
-        }
-      }
-    }
   }
 
   @ViewBuilder private var lastFeed: some View {

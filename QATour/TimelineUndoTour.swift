@@ -23,7 +23,7 @@ extension QATour {
           scroll.swipeUp()
         }
         try check(last.isHittable, "Last row cannot be reached")
-        try check(last.frame.minY >= app.navigationBars.firstMatch.frame.maxY, "Row top clipped")
+        try check(last.frame.minY >= app.pageTop, "Row top clipped")
         try check(last.frame.maxY <= banner.frame.minY, "Feedback covers the last row")
         try check(banner.isHittable && reason.isHittable, "Undo failure feedback is offscreen")
         try check(undo.isHittable, "Undo is no longer visible")

@@ -81,6 +81,7 @@ struct PebbleRoot: View {
   @Environment(\.dynamicTypeSize) private var systemTypeSize
   @State var routing = MainScreenRouting()
   @State private var clearance = ListClearance()
+  @State var footerSpace = FooterSpace()
   @State private var radial = RadialInteraction()
   @State private var stopAccessibilityFocus = StopAccessibilityFocus()
   @State var account = AccountHolder()
@@ -137,7 +138,7 @@ struct PebbleRoot: View {
         if firstRun.isShown {
           FirstRunView(progress: firstRun, store: store, flow: caregiverFlow)
         } else {
-          tabs(palette, hour: TimelineHour(containing: now, calendar: .current))
+          tabs(TimelineHour(containing: now, calendar: .current))
         }
       }
       .fontDesign(.rounded)
@@ -161,7 +162,7 @@ struct PebbleRoot: View {
     }
     .onChange(of: firstRun.isShown) { _, shown in
       // A widget or Siri may have asked for a drawer meanwhile. That moment is gone.
-      if !shown { LogSheetRequest.shared.pending = nil }
+      if shown { routing.startOver() } else { LogSheetRequest.shared.pending = nil }
     }
     .task(id: scenePhase) {
       guard scenePhase == .active else { return }
@@ -226,7 +227,7 @@ struct PebbleRoot: View {
       }
     }
     .onReceive(openToday) { _ in
-      routing.openToday()
+      routing.open(.today)
     }
     .onChange(of: routing.page, initial: true) { old, new in
       if old != new { store.updateUndoPresentation(visible: false, assistiveTechnology: false) }
@@ -255,35 +256,51 @@ struct PebbleRoot: View {
     .onChange(of: store.banner) { announceBannerFailure() }
   }
 
-  private func tabs(_ palette: PebblePalette, hour: TimelineHour) -> some View {
+  private func tabs(_ hour: TimelineHour) -> some View {
     TabView(selection: Binding(get: { routing.page }, set: { routing.select($0) })) {
-      Tab("Today", systemImage: "clock", value: MainPage.today) {
-        navigation(palette) {
-          withPinnedStop(includesSwitch: true) {
+      Tab(value: MainPage.today) {
+        page(hour.pageTitle) {
+          navigation {
             QuickLogView(
-              store: store, account: account, hour: hour, radial: radial, routing: routing,
-              clearance: clearance)
+              store: store, flow: caregiverFlow, hour: hour, radial: radial, routing: routing,
+              clearance: clearance
+            )
+            .radialHost(radial)
           }
-          .radialHost(radial)
+          .environment(\.idlePageHeight, footerSpace.idleHeight)
         }
-        .environment(\.ownsStopFocus, routing.page == .today)
       }
-      Tab("Trends", systemImage: "chart.bar", value: MainPage.trends) {
-        navigation(palette) {
-          withPinnedStop(includesSwitch: false) {
-            EachMinute(store: store) { TrendsScreen(store: store, now: $0) }
+      Tab(value: MainPage.trends) {
+        page(MainPage.trends.title) {
+          navigation {
+            EachMinute(store: store) { TrendsScreen(store: store, now: $0, routing: routing) }
           }
+          .id(store.eraseGeneration)
         }
-        .environment(\.ownsStopFocus, routing.page == .trends)
-        .id(store.eraseGeneration)
+      }
+      Tab(value: MainPage.settings) {
+        page(MainPage.settings.title) {
+          SettingsView(store: store, account: account, routing: routing)
+            .id(routing.settings.number)
+        }
       }
     }
+    .onGeometryChange(for: FooterSpace.self) {
+      FooterSpace(page: $0.size.height, hasHomeIndicator: $0.safeAreaInsets.bottom > 0)
+    } action: {
+      footerSpace.page = $0.page
+      footerSpace.hasHomeIndicator = $0.hasHomeIndicator
+    }
+    .overlay(alignment: .bottom) {
+      PinnedFooter(
+        store: store, routing: routing, flow: caregiverFlow, radial: radial, space: $footerSpace
+      )
+      .ignoresSafeArea(.keyboard, edges: .bottom)
+    }
     .disabled(account.service?.isErasing == true)
-    .tabBarMinimizeBehavior(.never)
-    .modifier(
-      StopAccessory(
-        store: store, routing: routing, clearance: clearance, radial: radial, typeSize: typeSize)
-    )
     .overlay { RadialOverlay(radial: radial) }
+    .onChange(of: isLogBusy, initial: true) { routing.logBusy = $1 }
+    .onChange(of: routing.sheetCloses) { UIApplication.shared.closeSheets() }
+    .onChange(of: routing.linksOpened) { announcePage(hour) }
   }
 }

@@ -19,7 +19,7 @@ extension Pebble.Size {
     static let growthInset: CGFloat = 12
     static let hintHeight: CGFloat = 56
     /// The band with Stop nursing above the tab bar
-    static let stopReserve: CGFloat = 56
+    static let stopReserve: CGFloat = 76
     static let axisWidth: CGFloat = 39
     static let dateWidth: CGFloat = 24
     static let dayLabelHeight: CGFloat = 30

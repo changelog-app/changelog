@@ -4,6 +4,7 @@ import SwiftUI
 struct TrendsScreen: View {
   let store: QuickLogStore
   let now: Date
+  let routing: MainScreenRouting
   @State private var navigation = TrendsNavigation()
   @State private var cache = TrendsCache()
   @State private var adding = false
@@ -22,13 +23,9 @@ struct TrendsScreen: View {
     content
       .navigationTitle("Trends")
       .navigationBarTitleDisplayMode(.inline)
-      .toolbar {
-        ToolbarItem(placement: .topBarTrailing) {
-          Button("Add measurement", systemImage: "plus") { adding = true }
-            .disabled(store.phase != .ready)
-            .accessibilityIdentifier("addMeasurement")
-        }
-      }
+      .toolbarVisibility(.hidden, for: .navigationBar)
+      .fadesUnderStatusBar()
+      .onChange(of: routing.addRequests) { if routing.page == .trends { adding = true } }
       .safeAreaInset(edge: .bottom, spacing: 0) { JournalFeedback(store: store) }
       .onGeometryChange(for: CGSize.self) {
         $0.size

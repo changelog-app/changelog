@@ -176,8 +176,8 @@ class TourCase: XCTestCase {
   @MainActor
   func press(_ target: XCUIElement) {
     let scroll = app.journalScroll
-    for _ in 0..<6 where !(target.exists && target.isHittable) { drag(scroll, from: 0.7, to: 0.3) }
-    for _ in 0..<12 where !(target.exists && target.isHittable) { drag(scroll, from: 0.3, to: 0.7) }
+    for _ in 0..<6 where !app.canTap(target) { drag(scroll, from: 0.7, to: 0.3) }
+    for _ in 0..<12 where !app.canTap(target) { drag(scroll, from: 0.3, to: 0.7) }
     target.tap()
   }
 

@@ -18,7 +18,7 @@ extension QuickLogScreenshotTests {
     drag(app.timelineList, from: 0.75, to: 0.25)
     let day = element("timelineDay", in: app)
     XCTAssertTrue(day.exists)
-    XCTAssertGreaterThan(day.frame.minY, app.navigationBars.firstMatch.frame.maxY)
+    XCTAssertGreaterThan(day.frame.minY, app.pageTop)
     XCTAssertFalse(element("timelineDayLine", in: app).exists)
     try shoot(app, named: "recent-line-days-light")
     try checkRecentLineAtLargeText(in: app)
@@ -32,7 +32,9 @@ extension QuickLogScreenshotTests {
     try shoot(fiveNursing, named: "recent-line-five-nursing-light")
     let fiveRest = try launchRecentLine(buttons)
     finishRecentFeed(in: fiveRest)
-    XCTAssertFalse(element("recentLine", in: fiveRest).exists)
+    XCTAssertTrue(
+      element("recentLine", in: fiveRest).waitForExistence(timeout: Self.busyTimeout),
+      "Start and Stop may not change whether the line shows")
     try shoot(fiveRest, named: "recent-line-five-light")
 
     let small = ["-qaSmallPhone", "YES", "-quickLogButtons", "<7b7d>"]
@@ -51,20 +53,20 @@ extension QuickLogScreenshotTests {
   @MainActor
   private func checkRecentLineAtLargeText(in app: XCUIApplication) throws {
     notify_post("com.kivarsha.changelog.qa-text-size.accessibility1")
-    tapWhenEnabled(app.tabBars.buttons["Today"])
+    tapWhenEnabled(app.buttons["todayTab"])
     let dayLine = app.descendants(matching: .any).matching(identifier: "timelineDayLine")
       .matching(NSPredicate(format: "label CONTAINS 'December 15'")).firstMatch
-    let bottom = app.tabBars.firstMatch.frame.minY
+    let bottom = app.bottomBar.frame.minY
     for _ in 0..<10 where !(dayLine.exists && dayLine.frame.maxY < bottom) {
       drag(app.timelineList, from: 0.7, to: 0.5)
     }
     XCTAssertTrue(dayLine.exists, "The newest day has no line at large text")
-    XCTAssertGreaterThan(dayLine.frame.minY, app.navigationBars.firstMatch.frame.maxY)
+    XCTAssertGreaterThan(dayLine.frame.minY, app.pageTop)
     XCTAssertFalse(element("recentLine", in: app).exists)
     try shoot(app, named: "recent-line-large-text-light")
 
     notify_post("com.kivarsha.changelog.qa-text-size.large")
-    tapWhenEnabled(app.tabBars.buttons["Today"])
+    tapWhenEnabled(app.buttons["todayTab"])
     XCTAssertTrue(element("recentLine", in: app).waitForExistence(timeout: Self.busyTimeout))
     XCTAssertFalse(dayLine.exists)
   }

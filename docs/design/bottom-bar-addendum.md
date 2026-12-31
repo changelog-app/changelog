@@ -10,6 +10,9 @@ keep the tabs fixed on Settings, keep the six-hour line the same size while nurs
 | Main | <img src="mockups/bottom-bar/fixed-main-light.png" width="300" alt="Today, Trends and Settings in light mode"> | <img src="mockups/bottom-bar/fixed-main-dark.png" width="300" alt="Today, Trends and Settings in dark mode"> |
 | Fit and access | <img src="mockups/bottom-bar/fixed-cases-light.png" width="300" alt="Small phone, empty log, offline, nursing, AX5 and Log in light mode"> | <img src="mockups/bottom-bar/fixed-cases-dark.png" width="300" alt="Small phone, empty log, offline, nursing, AX5 and Log in dark mode"> |
 
+**Built:** own three tabs in system glass, system bar hidden. The system bar centers itself and changes its width with a
+bottom accessory, so tabs would move and cover +. `TabView` still keeps each page. Values: `bottomBar` in `pebble-tokens.json`.
+
 Read across, then down. [Main captures](https://github.com/changelog-app/changelog/actions/runs/52867055003), synthetic logs, independent clocks.
 The boards join native bar, selection, gear and + crops. Use system glass in the app.
 

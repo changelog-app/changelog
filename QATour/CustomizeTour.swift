@@ -98,7 +98,7 @@ extension ShippedFlowsTests {
       try tour.press(app.buttons["settings"])
       let shortcuts = app.buttons["settingsTimeShortcuts"]
       let scroll = app.scrollViews["settingsScroll"]
-      for _ in 0..<4 where !shortcuts.isHittable { scroll.swipeUp() }
+      for _ in 0..<4 where !app.canTap(shortcuts) { scroll.swipeUp() }
       try tour.check(
         shortcuts.value as? String == "5 minutes, 15 minutes, 30 minutes ago. Ring on.",
         "Wrong shortcut summary")
@@ -147,7 +147,7 @@ extension ShippedFlowsTests {
       try tour.check(
         (bottle.value as? String)?.contains("60, 100, 120") == true,
         "Bottle shortcuts did not save")
-      try tour.press(app.buttons["settingsDone"])
+      try tour.press(app.buttons["todayTab"])
       let log = app.buttons["logBottle"]
       try tour.require(log)
       pressAndDragRadial(log, in: app, radius: 66, degrees: 0)
@@ -163,14 +163,14 @@ extension ShippedFlowsTests {
   private func toggleLogButton(_ kind: String, in tour: QATour) throws {
     let control = tour.app.switches["logButton\(kind)"]
     let scroll = tour.app.scrollViews.firstMatch
-    for _ in 0..<4 where !control.isHittable { scroll.swipeUp() }
+    for _ in 0..<4 where !tour.app.canTap(control) { scroll.swipeUp() }
     try tour.press(control)
   }
 
   @MainActor
   private func exitLogButtons(in tour: QATour) throws {
     try tour.press(tour.app.navigationBars["Log buttons"].buttons.firstMatch)
-    try tour.press(tour.app.buttons["settingsDone"])
+    try tour.press(tour.app.buttons["todayTab"])
   }
 
   @MainActor

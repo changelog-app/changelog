@@ -10,20 +10,27 @@ enum RecentLineForm: Equatable {
   /// The line needs this much more room to come back, so it doesn't flicker at the limit.
   static let spare: CGFloat = 8
 
-  /// `height`: the list between the bars, without a message. Nursing is no input, so Start and Stop
-  /// keep the size.
+  /// `height`: the list above the footer, without a message and as if no feed ran. `buttonRows`: without a
+  /// feed too. So Start and Stop keep the size, and Start never brings a line that Stop would take away.
   init?(height: CGFloat, buttonRows: Int, typeSize: DynamicTypeSize) {
     guard height > 0, !typeSize.isAccessibilitySize else { return nil }
-    self = buttonRows <= 2 && height >= Self.fullHeight(typeSize) ? .full : .small
+    let full = Self.fullHeight(typeSize)
+    let least = full - Self.smallSaves + CGFloat(max(0, buttonRows - 2)) * Self.buttonRow
+    guard height >= least else { return nil }
+    self = buttonRows <= 2 && height >= full ? .full : .small
   }
+
+  /// The small line and tighter gaps need this much less.
+  private static let smallSaves: CGFloat = 53
+  private static let buttonRow: CGFloat = 64
 
   /// Where the full line fits at rest under two rows of buttons. Measured at each text size.
   private static func fullHeight(_ typeSize: DynamicTypeSize) -> CGFloat {
     switch typeSize {
-    case ...DynamicTypeSize.large: 670
-    case .xLarge: 708
-    case .xxLarge: 746
-    default: 782
+    case ...DynamicTypeSize.large: 663
+    case .xLarge: 701
+    case .xxLarge: 739
+    default: 775
     }
   }
 

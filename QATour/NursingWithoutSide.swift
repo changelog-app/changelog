@@ -56,7 +56,7 @@ extension QATourTests {
       expectSidePill("Switch to right")
     }
     step("nursing-last-feed-order", flow: "nursing") {
-      app.tabBars.buttons["Today"].tap()
+      app.buttons["todayTab"].tap()
       expectSidePill("Switch to right")
       press(picker)
       expectSidePill("Switch to left")

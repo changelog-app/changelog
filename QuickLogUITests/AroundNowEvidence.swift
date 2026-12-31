@@ -70,7 +70,7 @@ extension QuickLogScreenshotTests {
         let interval = app.buttons["feedInterval"]
         XCTAssertTrue(interval.waitForExistence(timeout: Self.busyTimeout))
         let settings = app.scrollViews["settingsScroll"]
-        for _ in 0..<4 where !interval.isHittable { drag(settings, from: 0.6, to: 0.45) }
+        for _ in 0..<4 where !app.canTap(interval) { drag(settings, from: 0.6, to: 0.45) }
         try shoot(app, named: "around-now-settings-light")
       }
       app.terminate()

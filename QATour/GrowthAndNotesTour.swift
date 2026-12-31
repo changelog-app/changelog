@@ -24,8 +24,8 @@ extension QATourTests {
   @MainActor
   private func metricGrowth() {
     step("growth-open", flow: "growth") {
-      app.tabBars.buttons["Trends"].tap()
-      XCTAssertTrue(app.navigationBars["Trends"].waitForExistence(timeout: 10))
+      app.buttons["trendsTab"].tap()
+      XCTAssertTrue(app.buttons["trendsTab"].wait(for: \.isSelected, toEqual: true, timeout: 10))
       try tap(app.buttons["Growth"])
       XCTAssertTrue(addMeasurement.waitForExistence(timeout: 10))
       let empty = element("trendsEmpty")
@@ -85,13 +85,13 @@ extension QATourTests {
   @MainActor
   private func displayUnits() {
     step("growth-list", flow: "growth") {
-      try tap(app.tabBars.buttons["Trends"])
+      try tap(app.buttons["trendsTab"])
       try checkRows("trendsRow", metric: true)
       try checkInputDefault("Metric")
     }
     step("growth-list-imperial", flow: "growth") {
       try chooseGrowthUnits("Pounds and inches")
-      try tap(app.tabBars.buttons["Trends"])
+      try tap(app.buttons["trendsTab"])
       try checkRows("trendsRow", metric: false)
       try checkInputDefault("Imperial")
     }
@@ -101,7 +101,7 @@ extension QATourTests {
     }
     step("timeline-growth-metric", flow: "growth") {
       try chooseGrowthUnits("Kilograms and centimeters")
-      try tap(app.tabBars.buttons["Trends"])
+      try tap(app.buttons["trendsTab"])
       try checkRows("trendsRow", metric: true)
       app.showEntries()
       try checkRows("timelineRow", metric: true)
@@ -141,14 +141,14 @@ extension QATourTests {
 
   @MainActor
   private func chooseGrowthUnits(_ units: String) throws {
-    try tap(app.tabBars.buttons["Today"])
+    try tap(app.buttons["todayTab"])
     try tap(app.buttons["settings"])
     let choice = app.buttons[units]
     let scroll = app.scrollViews["settingsScroll"]
     try require(scroll.waitForExistence(timeout: 10), "Settings did not open")
-    for _ in 0..<12 where !choice.isHittable { scroll.swipeUp() }
+    for _ in 0..<12 where !app.canTap(choice) { scroll.swipeUp() }
     try tap(choice)
-    try tap(app.buttons["settingsDone"])
+    try tap(app.buttons["todayTab"])
   }
 
   @MainActor
@@ -158,7 +158,7 @@ extension QATourTests {
     let originalRow = row("timelineRow", labeled: "Note: \(original)")
     let editedRow = row("timelineRow", labeled: "Note: \(edited)")
     captureEditor("note-editor", flow: "note") {
-      app.tabBars.buttons["Today"].tap()
+      app.buttons["todayTab"].tap()
       try tap(app.buttons["logAnything"])
       let note = app.buttons["logPicker.note"]
       try require(note.waitForExistence(timeout: 10), "Note tile did not open")
@@ -195,7 +195,7 @@ extension QATourTests {
         XCTAssertTrue(editedRow.waitForNonExistence(timeout: 10), "Deleted note still appears")
         XCTAssertTrue(app.buttons["entryUndo"].waitForExistence(timeout: 10))
       })
-    app.tabBars.buttons["Today"].tap()
+    app.buttons["todayTab"].tap()
   }
 
   @MainActor

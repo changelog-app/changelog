@@ -9,7 +9,7 @@ extension ShippedFlowsTests {
     let confirm = app.buttons["huckleberryConfirm"]
     let cancel = app.buttons["huckleberryCancel"]
     func openPreview() throws {
-      if !app.buttons["settingsDone"].isHittable { try tour.press(app.buttons["settings"]) }
+      if !app.scrollViews["settingsScroll"].exists { try tour.press(app.buttons["settings"]) }
       try tour.pressSettingsAction("huckleberryImport")
       try tour.require(count)
     }
@@ -27,7 +27,7 @@ extension ShippedFlowsTests {
     }
     tour.step("huckleberry-cancel") {
       try pressPreviewButton(cancel)
-      try tour.press(app.buttons["settingsDone"])
+      try tour.press(app.buttons["todayTab"])
       tour.app.showEntries()
       try tour.require(tour.row("Diaper, dirty"))
       try tour.check(tour.rows("").count == 1, "Preview or cancel changed the journal")

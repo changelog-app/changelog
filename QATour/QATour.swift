@@ -97,11 +97,9 @@ final class QATour {
       try require(feed)
       try check(feed.label.contains("Bottle"), "Expected a bottle in Last feed")
 
-      let bar = app.navigationBars["Today"]
-      let tabs = app.tabBars.firstMatch
-      try require(bar)
+      let tabs = app.bottomBar
       try require(tabs)
-      let top = bar.frame.maxY
+      let top = app.pageTop
       let bottom = tabs.frame.minY
       let reachable = ["logBottle", "logDiaper", "logNursing", "logPump"].contains { id in
         let button = app.buttons[id]
@@ -187,7 +185,7 @@ final class QATour {
 }
 
 extension QATour {
-  func tab(_ title: String) -> XCUIElement { app.tabBars.buttons[title] }
+  func tab(_ title: String) -> XCUIElement { app.buttons["\(title.lowercased())Tab"] }
 
   func element(_ id: String) -> XCUIElement {
     app.descendants(matching: .any).matching(identifier: id).firstMatch
@@ -228,7 +226,7 @@ extension QATour {
     let target = element(id)
     let scroll = app.scrollViews["settingsScroll"]
     try require(scroll)
-    for _ in 0..<4 where !target.isHittable { scroll.swipeUp() }
+    for _ in 0..<4 where !app.canTap(target) { scroll.swipeUp() }
     try press(target)
   }
 
@@ -237,8 +235,8 @@ extension QATour {
     try require(scroll)
     for attempt in 0...8 {
       let screen = app.frame
-      let top = max(app.navigationBars.firstMatch.frame.maxY, screen.minY)
-      var bottom = min(app.tabBars.firstMatch.frame.minY, screen.maxY)
+      let top = max(app.pageTop, screen.minY)
+      var bottom = min(app.bottomBar.frame.minY, screen.maxY)
       if clearingLogTray {
         let tray = element("pinnedTray")
         if tray.exists { bottom = min(bottom, tray.frame.minY) }

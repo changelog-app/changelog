@@ -8,6 +8,9 @@ final class SettingsSyncSetup {
     didSet { if destination != .account { awaitingSignIn = false } }
   }
   private var awaitingSignIn = false
+
+  init(destination: Destination? = nil) { self.destination = destination }
+
   struct Off {
     let member: CaregiverFlow.LiveMembership
     let owner: Bool

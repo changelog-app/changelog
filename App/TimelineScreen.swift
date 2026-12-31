@@ -118,10 +118,10 @@ struct TimelineScreen<Header: View>: View {
       .onScrollGeometryChange(for: Bool.self) {
         $0.contentOffset.y + $0.contentInsets.top <= 1
       } action: { _, atTop in
-        clearance.scroll(atTop: atTop)
         updateSpace { $0.scroll(atTop: atTop) }
         recentLine.scroll(atTop: atTop)
       }
+      .fadesUnderStatusBar()
       .modifier(AmountSlideFeedback(slide: amountSlide))
       .revealNewestFailure(store, using: scroll, row: Self.top)
       .onChange(of: dayFocusRequest) { _, day in

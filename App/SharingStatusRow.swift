@@ -10,51 +10,6 @@ extension CaregiverFlow {
   }
 }
 
-/// Settings, Offline beside it, and + stay in the bar at every depth of Today.
-struct MainToolbar: ViewModifier {
-  let store: QuickLogStore
-  let flow: CaregiverFlow?
-  let openSettings: () -> Void
-  let openPicker: () -> Void
-  let openCaregivers: () -> Void
-  @Environment(PracticeLiveSync.self) private var live
-
-  func body(content: Content) -> some View {
-    content.toolbar {
-      ToolbarItem(placement: .topBarLeading) {
-        Button(action: openSettings) {
-          Label("Settings", systemImage: "gearshape")
-            .labelStyle(.iconOnly)
-        }
-        .accessibilityIdentifier("settings")
-        .accessibilityShowsLargeContentViewer { Label("Settings", systemImage: "gearshape") }
-      }
-      if flow?.displayStatus(live: live).showsOfflineIcon == true {
-        ToolbarItem(placement: .topBarLeading) {
-          Button(action: openCaregivers) {
-            Label("Offline, newer entries may be missing", systemImage: "icloud.slash")
-              .labelStyle(.iconOnly)
-          }
-          .accessibilityIdentifier("offlineSync")
-          .accessibilityShowsLargeContentViewer { Label("Offline", systemImage: "icloud.slash") }
-        }
-      }
-      ToolbarItem(placement: .topBarTrailing) {
-        Button(action: openPicker) {
-          Label("Log", systemImage: "plus")
-            .labelStyle(.iconOnly)
-            .frame(width: Pebble.Size.navButton, height: Pebble.Size.navButton)
-        }
-        .accessibilityLabel("Log")
-        .accessibilityHint("Choose what to log")
-        .accessibilityIdentifier("logAnything")
-        .accessibilityShowsLargeContentViewer { Label("Log", systemImage: "plus") }
-        .disabled(store.phase != .ready)
-      }
-    }
-  }
-}
-
 struct SyncRetryNotice: View {
   let store: QuickLogStore
   let flow: CaregiverFlow?
@@ -159,7 +114,7 @@ struct SharingStatusRow: View {
     SettingsTray(title: "Sharing") {
       if status.showsProblem, let member = flow.liveMembership {
         NavigationLink {
-          CaregiverLiveStatus(flow: flow, member: member, store: store)
+          CaregiverLiveStatus(flow: flow, member: member, store: store).clearOfFooter()
         } label: {
           status.row { SettingsChevron() }
         }

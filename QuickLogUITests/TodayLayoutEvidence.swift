@@ -23,13 +23,10 @@ extension QuickLogScreenshotTests {
       let frame = buttons.firstMatch.frame
       XCTAssertGreaterThanOrEqual(frame.width, 44, id)
       XCTAssertGreaterThanOrEqual(frame.height, 44, id)
-      XCTAssertLessThanOrEqual(frame.maxY, app.tabBars.firstMatch.frame.minY, id)
+      XCTAssertLessThanOrEqual(frame.maxY, app.bottomBar.frame.minY, id)
     }
   }
 
   @MainActor
-  func dockTop(_ app: XCUIApplication) -> CGFloat {
-    let tray = element("pinnedTray", in: app)
-    return tray.exists ? tray.frame.minY : app.tabBars.firstMatch.frame.minY
-  }
+  func dockTop(_ app: XCUIApplication) -> CGFloat { app.dockTop }
 }

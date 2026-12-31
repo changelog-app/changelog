@@ -12,11 +12,12 @@ extension QuickLogScreenshotTests {
     file: StaticString = #filePath, line: UInt = #line
   ) {
     XCTAssertTrue(scroll.waitForExistence(timeout: Self.busyTimeout), file: file, line: line)
-    for _ in 0..<14 where !(control.exists && control.isHittable) {
+    let app = XCUIApplication()
+    for _ in 0..<14 where !app.canTap(control) {
       drag(scroll, from: 0.8, to: 0.3)
     }
     XCTAssertTrue(
-      control.exists && control.isHittable, "Nobody can reach \(control)", file: file, line: line)
+      app.canTap(control), "Nobody can reach \(control)", file: file, line: line)
   }
 
   // MARK: Settings and the pages it opens
@@ -31,9 +32,10 @@ extension QuickLogScreenshotTests {
     tapWhenEnabled(app.buttons[id])
   }
 
+  /// To Today. Settings stays where it is behind its tab.
   @MainActor
   func closeSettings(in app: XCUIApplication) {
-    tapWhenEnabled(app.buttons["settingsDone"])
+    tapWhenEnabled(app.buttons["todayTab"])
     XCTAssertTrue(
       app.scrollViews["settingsScroll"].waitForNonExistence(timeout: Self.busyTimeout))
   }
@@ -104,11 +106,7 @@ extension QuickLogScreenshotTests {
   func revealRow(_ row: XCUIElement, in app: XCUIApplication) {
     func shown() -> Bool {
       guard row.exists, row.isHittable else { return false }
-      let dock = app.buttons["stopNursing"]
-      let docked = dock.exists && dock.frame.minY > row.frame.midY
-      let bottom = min(app.tabBars.firstMatch.frame.minY, docked ? dock.frame.minY : .infinity)
-      return row.frame.minY >= app.navigationBars.firstMatch.frame.maxY
-        && row.frame.maxY <= bottom - 8
+      return row.frame.minY >= app.pageTop && row.frame.maxY <= app.dockTop - 8
     }
     let upward = Array(repeating: (from: CGFloat(0.3), to: CGFloat(0.7)), count: 3)
     let downward = Array(repeating: (from: CGFloat(0.6), to: CGFloat(0.4)), count: 14)

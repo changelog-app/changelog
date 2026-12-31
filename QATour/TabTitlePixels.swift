@@ -1,7 +1,7 @@
 import UIKit
 import XCTest
 
-/// Measures timer bands and title ink that XCUI does not expose.
+/// Measures timer bands that XCUI does not expose.
 @MainActor
 struct TabTitlePixels {
   private struct RGB {
@@ -30,30 +30,6 @@ struct TabTitlePixels {
     self.context = context
     self.screen = screen
     scale = CGFloat(image.width) / screen.width
-  }
-
-  func assertTextPrimary(in frame: CGRect, mode: String, title: String, tour: QATour) throws {
-    // Independent expectations from Pebble's sRGB textPrimary tokens.
-    let expected: RGB
-    switch mode {
-    case "dark": expected = RGB(red: 0xF5, green: 0xEA, blue: 0xDB)
-    default: expected = RGB(red: 0x2E, green: 0x24, blue: 0x18)
-    }
-    let left = max(0, column(frame.minX))
-    let right = min(context.width, column(frame.maxX))
-    let top = max(0, row(frame.minY))
-    let bottom = min(context.height, row(frame.maxY))
-    try tour.check(left < right && top < bottom, "No pixels in the \(title) frame.")
-    var matchCount = 0
-    for pixelRow in top..<bottom {
-      for pixelColumn in left..<right {
-        let difference = rgb(pixelColumn, pixelRow).differences(from: expected)
-        if max(difference.red, difference.green, difference.blue) <= 6 {
-          matchCount += 1
-        }
-      }
-    }
-    try tour.check(matchCount >= 12, "\(title) does not render in \(mode) Pebble textPrimary.")
   }
 
   func assertTimerBand(at centerY: CGFloat, tour: QATour) throws {

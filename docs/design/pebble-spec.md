@@ -22,7 +22,7 @@ Target: iPhone only, iOS 27 or later, SwiftUI, Liquid Glass system bars. All siz
 1. **Group controls in bands.** Put records directly on the page. Lead with the time and glyph.
 2. **Flat in every mode.** Use tonal fills and spacing. Keep outlines for contrast and selection. Exception: Quick log widget keys (§11).
 3. **What is happening now comes first.** A running feed is the first thing on Today. The next-feed estimate comes after it, never before.
-4. **One Stop per screen, low in reach.** On Today it is a log button while that button is fully visible, else it is in the bottom accessory, above the tab bar. Trends always uses the accessory.
+4. **One Stop per screen, low in reach.** Stop nursing and Switch stand right above the tabs on every page, never in the grid or the summary ([bottom bar §C](bottom-bar-addendum.md#c-what-stays-reachable-pebble-11-1516)).
 5. **No color-only signals.** Write out attribution and estimates. Use labeled icons for sync exceptions.
 6. **Saved only after the local write succeeds.** No success banner or haptic before that.
 7. **Estimates are never alarms.** Draw them dashed and label them "Next feed estimate" (Lock Screen: gallery and VoiceOver only, §11). Never count down, change color or notify.
@@ -65,7 +65,7 @@ Names match `pebble-tokens.json > color`. Use one `PebblePalette` instance per m
 
 Other colors:
 - The Delete account confirmation uses `stopLabel` on `stopFill` at both contrast settings.
-- `tabSelectedFill` is the selected-tab highlight used in the mockups. With the native tab bar, set only `.tint(palette.tabSelected)` and let the system draw the selection.
+- `tabSelectedFill` is the capsule behind the selected tab. All three tabs use `tabSelected` for symbol and label.
 - `mockGlassBar` is how the mockups fake the Liquid Glass bar. Use the native bar.
 
 ## 4. Depth
@@ -145,9 +145,10 @@ Pebble's capsule and tray rules:
 | Estimate box padding | 12 vertical, 16 horizontal; icon (22) to text gap 12 |
 | Log buttons | See pump addendum for grid dimensions. Scale Today log glyphs from 26 to 44 and Stop glyphs from 24 to 40. |
 | Switch pill | Min height 44, horizontal padding 16, glyph 17 → 28 with Dynamic Type, gap 7. |
-| Bottom accessory | height 60, capsule; inner padding 7; two buttons of height 46 with gap 8 |
+| Stop and Switch tray | min height 60, radius 30; inner padding 7; two buttons, gap 8 |
+| Bottom bar | `bottomBar` in `pebble-tokens.json`; same places on every page |
 | Banner | min height 56; padding 8 top and bottom, 16 leading, 10 trailing; above the tab bar |
-| Nav buttons (top right) | 44 × 44 circle |
+| Nav buttons (sheets, pages behind Settings) | 44 × 44 circle |
 | Minimum tap target | 44 × 44 everywhere |
 
 ## 9. Symbols
@@ -166,9 +167,9 @@ Pebble's capsule and tray rules:
 | Sync failed / save failed | `exclamationmark.circle` |
 | Retry | `arrow.counterclockwise` |
 | Caregivers (Settings): invite a partner or scan their QR | `person.2` |
-| Add entry (Today nav) | `plus` |
+| + beside the tabs | `plus` |
 | Disclosure | `chevron.right` |
-| Tabs | Today `clock`, Trends `chart.bar` |
+| Tabs | Today `clock`, Trends `chart.bar`, Settings `gearshape`, all filled |
 
 The custom glyphs are 24 × 24 outline paths with a 1.8 stroke and round caps and joins. Two ways to use them:
 - **Preferred:** turn them into custom SF Symbols with the SF Symbols app's template, so they follow Dynamic Type and weight.
@@ -203,23 +204,20 @@ Every log button opens its sheet; a running Nursing button stops the feed
 
 Top to bottom inside a `ScrollView`, 16 pt side margins:
 
-1. **Nav bar.** Inline "Today" (or "Tonight" from 8 PM to 6 AM).
-   Settings (`gearshape`) leads; Add entry (`plus`) trails, at every depth.
-   Show one offline button when the shared log is unreachable.
-   Inline title: owner decision 2026-12-16 ([#346 choice A](https://github.com/changelog-app/changelog/issues/346)).
+1. **No title row.** Content starts at the safe area; entries fade before the status bar clock
+   ([bottom bar §B](bottom-bar-addendum.md#b-what-replaces-the-toolbar-pebble-811)). VoiceOver names the page Today, or Tonight from 8 PM to 6 AM.
 2. **Running-feed card** (recessed, radius 34):
    - Header row: a 40 pt chip with the side glyph, then "Nursing, left side" (`cardTitle`).
    - Timer row, baseline aligned: "8m 42s" in `timerValue` with the units at 0.42 size, then "elapsed" (`timerElapsedLabel`, `textSecondary`), 10 pt apart.
    - Footer row:
-     - Leading, filling the space: "Started 2:32 PM" (`rowSubtitle`, `textSecondary`, up to 2 lines).
-     - Trailing: "Switch to right" (raised capsule, 44 tall), or "Set side" if no side is set.
+     - "Started 2:32 PM" (`rowSubtitle`, `textSecondary`, up to 2 lines). Switch, or "Set side", stands beside Stop above the tabs.
 3. **Record tray** (recessed, radius 34). Two rows:
    - Bottle: chip with the bottle glyph, "Bottle, 120 mL" (`rowTitle`), "2h 5min ago, by Partner" (`rowSubtitle`), and a trailing `chevron.right` in `textSecondary`.
    - Diaper: the same layout, "Diaper, wet", "45min ago, by Partner".
    - Tapping a row opens that entry for editing.
-4. **Log buttons**, pinned with `.safeAreaInset(edge: .bottom)` so they stay 24 pt above the tab bar. Three equal raised buttons, 106 tall, 12 apart, each a glyph above a label:
+4. **Log buttons**, pinned with `.safeAreaInset(edge: .bottom)` so they stay 24 pt above the tab bar (now in the list, [main screen §A](main-screen-addendum.md#a-what-moves)). Three equal raised buttons, 106 tall, 12 apart, each a glyph above a label:
    - **Bottle** (bottle glyph).
-   - **Stop nursing**: `stopFill`, label on two lines "Stop" / "nursing" in `stopLabel` color, `stop.fill` glyph. It replaces the Nursing button while a feed runs.
+   - **Nursing**. Leaves the grid while a feed runs; three buttons left form one row.
    - **Diaper** (diaper glyph).
 
 The content scrolls under the log buttons. There are no other bottom controls on Today.
@@ -245,7 +243,7 @@ The content scrolls under the log buttons. There are no other bottom controls on
 
 ### Entries on Today, with a feed running
 
-"Add entry" opens the six-kind picker ([quick log §6](quick-log-addendum.md#6--to-log-anything-d10)).
++ opens the six-kind picker ([quick log §6](quick-log-addendum.md#6--to-log-anything-d10)).
 Show no day-level sync summary. Mark unsent entries in their rows only.
 Tap any entry, including the running feed, to edit it.
 Swipe a finished entry left to delete it, without confirmation
@@ -267,7 +265,7 @@ for the last row above Undo, including at the largest text size.
 
 Inside a plain `List`, one row per entry, 16 pt margins, 10 pt gaps:
 
-1. **Nav bar.** Today's own.
+1. **No title row.** As above.
 2. **Running feed.** Only in the summary at the top of Today, never again as a row.
 3. **Estimate.** Only in the summary.
 4. **Day summary** (`meta`, `textSecondary`): "Sunday, 14 December. 3 feeds, 3 diapers, 1 in progress."
@@ -275,7 +273,7 @@ Inside a plain `List`, one row per entry, 16 pt margins, 10 pt gaps:
 5. **One record tray** (recessed, radius 34) holding:
    - Section headers ("AFTERNOON", "MORNING", or at night "AFTER MIDNIGHT", "SUNDAY EVENING").
    - Rows, newest first: a 34 pt chip, title (`rowTitleTimeline`, for example "Diaper, wet" or "Nursing, right, 14min"), "by Partner" or "by you" (`rowSubtitleTimeline`), and a trailing time "1:56 PM" (`rowTrailingTime`, `textSecondary`). Rows open the edit drawer on tap. Finished rows show Delete on a left swipe.
-6. **Bottom accessory** (see section 11).
+6. **Stop and Switch** (see section 11).
 
 Section rules:
 - Morning is 5:00 to 11:59, Afternoon 12:00 to 4:59 PM, Evening 5:00 to 11:59 PM, and After midnight 12:00 to 4:59 AM.
@@ -285,7 +283,7 @@ Section rules:
 
 [Trends addendum](trends-addendum.md) owns the Trends screen: categories, week and month, chart, entries.
 
-**Trends nav bar.** Inline "Trends". Add measurement (`plus`) trails.
+**No title row.** Categories start at the safe area. + beside the tabs opens Add measurement in every category.
 
 [Recorded choice A](https://github.com/changelog-app/changelog/issues/233#issuecomment-7732022835):
 Growth category shows recorded weight, length and head circumference. Per the [owner answer on #353](https://github.com/changelog-app/changelog/issues/353#issuecomment-7804667656),
@@ -306,8 +304,7 @@ the text in a banner, save announcement or Lock Screen surface.
 
 See the [Settings addendum](settings-addendum.md) for tray order, rows, controls and staged features.
 
-The top-left gear opens a Pebble sheet, not a tab. Label it "Settings"
-(`settings`). Done (`settingsDone`) closes it. Never cover content when the app goes inactive (#802).
+Third tab, "Settings" (`settings`). No Done, no title row, no +. Never cover content when the app goes inactive (#802).
 Use the active palette and stack controls at accessibility sizes through AX5.
 Changelog preferences live here; iOS Settings keeps permissions such as
 notifications and Siri.
@@ -382,11 +379,10 @@ confirmation. Use the active Pebble palette throughout.
 - Tap other states for [estimate details](feed-estimate-addendum.md). Never set an alarm or reminder.
 - Hide the box and dismiss details while nursing. When idle, show the off or no-feed copy below if needed.
 
-### Bottom accessory (Trends, and Today once Stop leaves the grid; only while a feed runs)
-- Attach `.tabViewBottomAccessory { ... }` to the `TabView`.
-- Content: one full-width "Stop nursing" (`stopFill`, `stopLabel`, `stop.fill` glyph). Never two active copies.
-- Set `.tabBarMinimizeBehavior(.never)` while a feed is running, so the accessory stays above the tab bar instead of moving inline.
-- If your SDK shows an empty accessory when there is no content, use `.safeAreaInset(edge: .bottom)` on those tab roots instead.
+### Stop and Switch (every page, only while a feed runs)
+- One tray right above the tabs, also on pages behind Settings: "Stop nursing" (`stopFill`, `stopLabel`, nursing glyph) left, Switch or "Set side" right.
+- Never two active copies. A hold on Stop opens its ring on Today only.
+- With Offline or Stop showing, the footer has the page's background. The bar alone floats over the rows.
 
 ### Saved banner
 - A raised rounded rectangle (radius 22, min height 56), above the tab bar.
@@ -407,19 +403,19 @@ confirmation. Use the active Pebble palette throughout.
 - Keep other log controls enabled while the journal is readable, including Stop and Switch. No success haptic for a failed save.
 
 ### Nav buttons
-- 44 pt glass circles in the toolbar (`ToolbarItem(placement: .topBarTrailing)`).
-- Label "Log" on Today's `plus`.
+- 44 pt glass circles, only in sheets and on pages behind Settings. Today, Trends and Settings have none.
 
 ### Offline button
-- One system toolbar button, `icloud.slash`, beside Settings on Today. Tap to open Caregivers.
+- One row, `icloud.slash` and "Offline", in Today's footer above Stop and the tabs. Tap to open Settings › Caregivers.
 - Show when the last sync pass or membership check found the shared log offline or unavailable.
   A socket-only error after a good pass does not show it.
 - Clear it automatically after a successful sync. Never show it on a phone that does not share.
 
 ### Tab bar
-- Native `TabView` with the `Tab` API: Today and Trends.
-  The Today gear opens Settings ([#345](https://github.com/changelog-app/changelog/issues/345)).
-- Use `.tint(palette.tabSelected)`. Keep native glass and system styling for inactive tabs.
+- Today, Trends, Settings in one glass capsule, + in a glass circle to the right ([bottom bar](bottom-bar-addendum.md)).
+  `TabView` keeps the pages; its own bar is hidden, because it can't leave the same room for + on every page.
+- Tabs never move. Settings leaves the + slot empty. No minimizing.
+- + : "Log" (`logAnything`) on Today, "Add measurement" (`addMeasurement`) on Trends.
 
 ### Home Screen widget
 Care times uses the [12-hour day line](widgets-addendum.md#5-care-times-per-family)
@@ -480,7 +476,7 @@ Voice: plain, short and calm. No exclamation marks. Never cute about the baby, a
 - Timer: "8m 42s" plus "elapsed". From one hour: "1h 05m" plus "elapsed".
 - Running subtitle: "Started 2:32 PM".
 - Side pill: "Set side" when no side is set; "Switch to right" / "Switch to left" otherwise.
-- Stop button: "Stop" / "nursing" on two lines. In the accessory: "Stop nursing".
+- Stop button: "Stop nursing".
 - Records: "Bottle, 120 mL" (unit follows the user setting: mL or fl oz); "Diaper, wet" / "Diaper, dirty" / "Diaper, mixed"; "2h 5min ago, by Partner"; "45min ago, by you".
 - Idle card: "Last feed"; "Ended 12min ago"; "3min, nursing, right side"; "At 3:20 AM." Show "under 1 min" below 60 seconds.
 - Log buttons: "Bottle", "Nursing", "Diaper".
@@ -541,13 +537,13 @@ Measured with the WCAG 2.x formula on the token colors. Targets are this product
 | Log button glyph | 3:1 | 5.9 | 8.9 |
 | Stop or Delete account label on Stop fill | 4.5:1 | 6.1 | 9.3 |
 | Estimate outline on background | 3:1 | 3.2 | 3.3 |
-| Inactive tab label on mock glass bar | 4.5:1 | 7.2 | 7.7 |
+| Tab label on mock glass bar (`tabInactive`, mockup) | 4.5:1 | 7.2 | 7.7 |
 
 Check tab visibility and selected tint in both modes. Check glare on a real phone at low brightness, including a cold launch.
 
 ### Targets
 - 44 × 44 minimum everywhere.
-- The smallest controls are the Switch pill and nav buttons (44) and the accessory buttons (46 tall).
+- The smallest controls are the nav buttons (44) and the Stop and Switch buttons.
 - Rows are full-width tap targets.
 
 ### Dynamic Type
@@ -558,9 +554,9 @@ All text uses text styles. At accessibility sizes (`dynamicTypeSize.isAccessibil
   - Then show records and the estimate.
 - **Today glyphs:** scale card, tray and action glyphs with Dynamic Type. Cap them to leave room for their labels.
 - **Tray rows:** subtitles wrap, and the chip stays. Timeline trailing times move under the title.
-- **Bottom accessory:** pin Switch and Stop above the tab bar. Stack them when they do not fit side by side. Wrap the full Switch label onto two lines when needed; never truncate it. Keep controls tappable without scrolling.
-- **AX tray:** Today and Trends use `surfaceRecessed`, radius 34, inset by `screenMargin`. Leave gaps and corners clear. No bar backing.
-- **Tab bar:** native, with Large Content Viewer.
+- **Stop and Switch:** above the tabs on every page. Stack them at accessibility sizes. Wrap the full Switch label onto two lines when needed; never truncate it. Keep controls tappable without scrolling.
+- **AX tray:** all pages use `surfaceRecessed`, radius 34, inset by `screenMargin`. Leave gaps and corners clear. No bar backing.
+- **Bottom bar:** labels keep their size; tabs and + have the Large Content Viewer.
 - **Undo removal:** Keep the banner, Undo button and reason in the footer. The last row must scroll fully above them at AX5.
 - Check the glyph caps and pinned controls at AX5 on the smallest supported iPhone, with nursing running.
 
@@ -570,7 +566,7 @@ All text uses text styles. At accessibility sizes (`dynamicTypeSize.isAccessibil
 - Running card: one combined element with the label shown in section 11. Switch and Stop are separate buttons.
 - Don't announce every second. The elapsed value is read on focus.
 - Estimate box: combine both lines into one element. Hide the decorative clock from VoiceOver.
-- Today's icon-only + is labelled "Log".
+- + is labelled "Log" on Today, "Add measurement" on Trends. Voice Control also takes "Plus".
 - Section headers get `.accessibilityAddTraits(.isHeader)`.
 - Offline button label: "Offline, newer entries may be missing". Hint: "Opens Caregivers".
 - Add "Not synced yet" to the unsent Timeline row's spoken text. Do not make the row icon a separate focus stop.

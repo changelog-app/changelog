@@ -1,0 +1,16 @@
+{
+  "area": "BottomBar",
+  "minutes": 4,
+  "tests": [
+    "QuickLogScreenshotTests/testBottomBarMain"
+  ],
+  "paths": [
+    "App/BottomBar.swift"
+  ],
+  "light": [
+    "bottom-bar-main-light"
+  ],
+  "dark": [
+    "bottom-bar-main-dark"
+  ]
+}

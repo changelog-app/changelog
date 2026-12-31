@@ -51,7 +51,7 @@ final class QATourTests: TourCase {
   private func home() {
     step("home", flow: "quick-log") {
       XCTAssertTrue(app.buttons["logBottle"].waitForExistence(timeout: 15), "Quick log did not open")
-      XCTAssertTrue(app.navigationBars["Today"].exists || app.navigationBars["Tonight"].exists)
+      XCTAssertTrue(app.buttons["todayTab"].isSelected)
       try assertPalette(mode)
     }
   }
@@ -163,7 +163,7 @@ final class QATourTests: TourCase {
       let around = app.buttons["nextFeedEstimate"]
       XCTAssertTrue(around.waitForExistence(timeout: 15), "Estimate missing with a 3 h interval")
       XCTAssertTrue(around.label.hasPrefix("Next feed estimate: around"))
-      for _ in 0..<4 where !around.isHittable { app.scrollViews.firstMatch.swipeUp() }
+      for _ in 0..<4 where !app.canTap(around) { app.scrollViews.firstMatch.swipeUp() }
       around.tap()
       XCTAssertTrue(app.navigationBars["Next feed estimate"].waitForExistence(timeout: 10))
     }
@@ -209,7 +209,7 @@ final class QATourTests: TourCase {
       app.buttons["entryUndo"].tap()
       wait(for: rows, count: before + 1, "Undo did not restore the entry")
     }
-    app.tabBars.buttons["Today"].tap()
+    app.buttons["todayTab"].tap()
   }
 }
 
