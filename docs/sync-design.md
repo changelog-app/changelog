@@ -12,7 +12,7 @@ checked against official docs on 2026-12-15; sources at the end.
 | Topic | Owner decision |
 |---|---|
 | Backend | Supabase Free: Postgres + RLS, Realtime, Auth, Edge Functions. No card, no paid plan |
-| Encryption | No app-level end-to-end encryption |
+| Encryption | None yet. Encrypted shared logs come with the switch ([ADR 0028](decisions/0028-encrypted-shared-logs.md)); the server has room for them, closed (§7.1) |
 | Quiet-week pause | Accepted (no keep-awake job) |
 | Running timers | Stay on the device that started them. No pushed Live Activity on other devices (owner 2026-12-23, [#662](https://github.com/changelog-app/changelog/issues/662#issuecomment-8019061330)) |
 | Server deploys | Automatic after merge to `main`; no reviewer gate; post-merge privacy scan stays |
@@ -500,6 +500,24 @@ create table membership_private.stored (
   user_id uuid primary key references auth.users on delete cascade,
   rows bigint not null, bytes bigint not null  -- written by this account, still stored (§12)
 );
+-- encrypted logs, closed until the switch (§7.1). A box: version 1, then bytes only the log's key opens
+alter table logs add key_check bytea;     -- 32 bytes. Set = encrypted: no practice, never ended
+alter table members add name_box bytea;   -- 285 bytes. With it display_name is '-'
+create table uploads (
+  log_id uuid references logs on delete cascade, id uuid,
+  box bytea not null,                     -- 2077, 8221, 32797, 131101 or 524317 bytes
+  created_by uuid not null, created_at timestamptz not null,
+  primary key (log_id, id), unique (log_id, created_at)
+);
+create table widget_boxes (
+  log_id uuid primary key, box bytea not null,  -- 8221 bytes
+  through uuid not null,                  -- newest upload it covers
+  created_by uuid not null,               -- who stored the log's first one: it counts for them
+  foreign key (log_id, through) references uploads on delete cascade
+);
+create table membership_private.caregivers (
+  user_id uuid primary key references auth.users on delete cascade, caregiver_id uuid not null unique
+);
 create table push_jobs (
   event_id uuid primary key, log_id uuid not null references logs on delete cascade,
   source_event_id uuid, unique (log_id, source_event_id),
@@ -640,6 +658,75 @@ journal can start or join a new log without restoring the old membership.
 The owner can still select the log row for `DELETE ... RETURNING`.
 Keep the log and events until the owner deletes the log or their account
 ([#518 choice A](https://github.com/changelog-app/changelog/issues/518#issuecomment-7906721756)).
+
+### 7.1 Encrypted logs
+
+In the database since `20270102000000_encrypted_logs.sql`, closed: no role may call or read any of it,
+`service_role` neither. The switch opens it
+([ADR 0028](decisions/0028-encrypted-shared-logs.md#the-switch), `supabase/tests/encrypted_switch.psql`).
+Contract for the app: the functions here, field by field with every refusal in
+[`encrypted_log.json`](../supabase/tests/examples/encrypted_log.json). Its database and function tests compare each
+example with the real answer; the app's tests read the same file. Answers are JSON, bytes are `\x` + hex, both ways.
+Box sizes in bytes: upload 2077, 8221, 32797, 131101, 524317; name 285; widget 8221.
+
+| Function | Answer |
+|---|---|
+| `start_log(log_id, key_check, name_box, device_nonce)` | A log |
+| `join_log(code, name_box, device_nonce)` | A log |
+| `my_logs()` | List of logs, newest first |
+| `my_log_by_nonce(device_nonce)` | A log or `null` |
+| `look_at_invite(code)` | `log_id`, `key_check`, `name_box`: own one if already in the log, else `null` |
+| `log_status(log_id)` | `log_id`, `status`: `owner`, `active`, `removed` |
+| `log_people(log_id)` | `log_id`, `people`: `user_id`, `caregiver_id`, `role` (`owner`, `member`), `name_box`. Owner first, then by join date |
+| `add_upload(log_id, id, box, seen, widget_box)` | `log_id`, `id`, `upload`: `stored`, `there`; `widget_box`: `taken`, `not_taken` |
+| `put_widget_box(log_id, through, box)` | `log_id`, `widget_box`: `taken`, `covered`, `behind` |
+| `GET uploads` | `log_id`, `id`, `box`, `created_at`. No other column is readable |
+| `widget-summary?v=2` | `upload_id`, `uploaded_at_ms`, `box`; each can be `null`. 401: no phone in an encrypted log has this key. Any other status: no answer. Both without a body |
+
+A log = `log_id`, `key_check`, `caregiver_id` (own), `started_at_ms`, `others`: `user_id` and `name_box` of the other
+people.
+
+These requests stay as they are for readable logs, with `practice` false:
+
+| Request | Answer |
+|---|---|
+| `DELETE logs?id=eq.<log>&select=id` | End sharing. The row, or an empty list: not there, or not the owner |
+| `DELETE members?…&select=user_id,caregiver_id` | Leave, Remove. The same way |
+| `create_invite(log_id, practice)` | `code`: 32 hex characters, `expires_at` |
+| `return_to_log(log_id, device_nonce, practice)` | Own caregiver ID as a string. `22023`: not in the log, or the nonce belongs to another |
+| `members_on_several_devices(log_id, practice)` | List of account IDs |
+| Device registration | None. `42501` unless the caregiver ID is the current one |
+
+Refusals: go by `code` in the body, not by the HTTP status or the message. Before the switch the message is Postgres' own.
+
+| Code | Means | Try again |
+|---|---|---|
+| `42501` | No Apple account, not active in this encrypted log, or before the switch | After asking `log_status` |
+| `22023` | Code unknown, used, expired or of a readable log | With a new code. A lost answer may have used it: `my_log_by_nonce` |
+| `23505` | Log ID or phone nonce belongs to another log | Look up first |
+| `23514` | Not a box of version 1, wrong size, key check not 32 bytes | Never |
+| `22004` | ID or nonce missing | Never |
+| `54000` | Account at a limit (§12) | Slower |
+
+- **Order.** `add_upload` and `put_widget_box` lock log row, own member row, then a queue per log, and check
+  membership again. `created_at` = clock, at least 1 µs after the newest. So `(log_id, created_at)` is unique, only
+  grows, and nothing commits behind a row already read. Who waits for a deletion or for their own removal
+  holds up nobody. No upload waits for a phone that registers.
+- **Same ID again:** nothing stored, nobody marked, widget box not taken, whatever is in the request.
+- **Widget box:** taken only if `seen` is the upload right before this one, null for the first, and not if the account
+  has room for the upload but not for the log's first box. `behind` before
+  `covered`: `through` must be the newest upload.
+- **Marks:** each stored upload one for phones, each widget box taken one for widgets. No age, no content (§9.2).
+- **Join** locks log row, own member row, account, code. A removal takes the member, then the log's codes. Code and nonce
+  are used only if everything worked.
+- **Caregiver ID:** ADR 0028, "Who logged it, after sharing again". The account's row is the lock: started and joined at
+  once still gives one ID.
+- **Start** again with the same ID, account, key check and nonce → the log it started, with who is in it by now. A late
+  start of a second log on the same phone → `23505`.
+- A readable log that has ended counts as one of the 50 an account may own until its rows go, 30 days after the switch.
+- **After the switch** older apps get answers they know: `membership_for_caregiver` no row, `membership_status`
+  `removed`, `account_logs` no log. What writes is refused with `42501`. A request that was waiting meanwhile meets
+  a trigger that refuses it. Readable rows stay, out of reach for everyone but Delete account.
 
 ## 8. Realtime and transport
 
@@ -1017,7 +1104,11 @@ room with the next new one.
 
 150 MB: an import of three years in boxes of 128 KiB, then 25 saves a day of 2 KiB for more than four years.
 The counter reads only the author and the payload's length. Another table joins with two triggers
-(`count_stored`), its columns as arguments.
+(`count_stored`), its columns as arguments. `uploads` and `widget_boxes` do. A log has one widget box: it counts for
+who stored the first, replacing it is free. If that first one doesn't fit anymore, the upload is stored without it.
+
+Room in an encrypted log: 25 saves a day of 2 KiB = 9,125 rows, 19 MB a year. Three years imported = about 27,000
+entries, 411 uploads of 100 lines. A line has about 210 bytes, so 32 KiB each, 13 MB. In the next size, 54 MB. Both fit.
 
 `54000` on an upload = `SyncFailure.invalidResponse`: entries stay in the journal as waiting, Settings shows
 "Couldn’t sync", next try after 1 s, doubling to 60 s; 10 s without a live connection. Others' entries still
@@ -1069,7 +1160,8 @@ check):
 - Deno binary pinned by SHA-256. CI and deploy use the same SHA-256-pinned
   Supabase CLI. No additional trusted action.
 - `supabase start` (local stack), `supabase db reset`, `supabase test db`
-  (pgTAP in `supabase/tests/database/`): RLS allow and deny cases for every table
+  (pgTAP in `supabase/tests/database/`; what the switch to encrypted logs removes is in `before_switch/` there, and
+  `readable_races.py`): RLS allow and deny cases for every table
   and RPC, invite expiry and single use, events append-only, function-only tables
   unreadable. `access.test.sql` lists every policy, grant, client-callable function and live table;
   anything in the database but not on the list fails, and the other way round.
@@ -1081,6 +1173,11 @@ check):
   `supabase/tests/intended_changes.txt`. Check the full PR, merge-group
   or push range. For a push with no prior SHA, check the entire tree. Locally,
   `scripts/check.sh BASE HEAD` selects the same committed range explicitly.
+- `supabase/tests/instant_join.py`: upgrade from an old version with rows in it, then two sessions at once:
+  `readable_races.py`, `encrypted_races.py`.
+- `encrypted_switch.psql`: the switch's server step, not a migration. Deploy reads only `migrations/` and
+  `functions/`. Tests of encrypted logs run it first, in a transaction that is taken back; `encrypted_switch.test.sql`
+  runs it over readable logs, `kept_data.py` over the made-up rows.
 - `supabase/tests/kept_data.py`, started by `instant_join.py`: database at the base's migrations, made-up
   rows in every table (`synthetic_rows.psql`), then one new migration after the other. Fails if a row or value
   is lost or different, a row is added, a column, constraint, index, trigger, policy, view, type or job is lost

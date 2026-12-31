@@ -1,21 +1,19 @@
 begin;
-create extension if not exists pgtap with schema extensions;
-set local search_path = public, extensions;
-select no_plan();
+\ir ../encrypted_log.psql
 
 select gen_random_uuid() as owner, gen_random_uuid() as partner,
        gen_random_uuid() as owner_cg, gen_random_uuid() as partner_cg,
        gen_random_uuid() as log, gen_random_uuid() as phone,
        gen_random_uuid() as partner_phone, gen_random_uuid() as replacement,
-       gen_random_uuid() as timer, gen_random_uuid() as job \gset
+       gen_random_uuid() as timer, gen_random_uuid() as job, gen_random_uuid() as upload \gset
 insert into auth.users(id) values (:'owner'), (:'partner');
-insert into logs(id, owner_id, practice) values (:'log', :'owner', true);
-insert into members(log_id, user_id, caregiver_id, display_name, role, status) values
-  (:'log', :'owner', :'owner_cg', 'Owner', 'owner', 'active'),
-  (:'log', :'partner', :'partner_cg', 'Partner', 'member', 'active');
+insert into logs(id, owner_id, key_check) values (:'log', :'owner', sha256('key'));
+insert into members(log_id, user_id, caregiver_id, display_name, name_box, role, status) values
+  (:'log', :'owner', :'owner_cg', '-', pg_temp.box(285), 'owner', 'active'),
+  (:'log', :'partner', :'partner_cg', '-', pg_temp.box(285), 'member', 'active');
 insert into devices(id, log_id, user_id, widget_key_hash) values
   (:'partner_phone', :'log', :'partner', sha256('partner-key'::bytea));
-insert into summary(log_id, last_feed_at_ms, hlc_w, hlc_c) values (:'log', 42, 100, 1);
+insert into uploads values (:'log', :'upload', pg_temp.box(2077), :'owner', now());
 
 select ok(not has_function_privilege('anon', 'revoke_widget_device(uuid,bytea)', 'execute')
           and not has_function_privilege('authenticated', 'revoke_widget_device(uuid,bytea)', 'execute')
@@ -52,13 +50,12 @@ insert into push_deliveries(event_id, device_id, kind) values
   (:'job', :'phone', 'background'), (:'job', :'partner_phone', 'background');
 
 set local role service_role;
-select is((select last_feed_at_ms from read_widget_summary(sha256('owner-key'::bytea))),
-  42::bigint, 'committed registration makes the digest revocable even without a client reply');
+select is(read_widget_box(sha256('owner-key'::bytea))->>'upload_id', :'upload', 'committed registration makes the digest revocable even without a client reply');
 select is(revoke_widget_device(:'phone', sha256('incorrect'::bytea)), false, 'wrong key cannot delete');
 select is(revoke_widget_device(:'partner_phone', sha256('owner-key'::bytea)), false,
   'known key cannot delete a different device');
 select is(revoke_widget_device(:'phone', sha256('owner-key'::bytea)), true, 'matching pair deletes its device');
-select is_empty($$select * from read_widget_summary(sha256('owner-key'::bytea))$$, 'deleted key cannot read');
+select is(read_widget_box(sha256('owner-key'::bytea)), null, 'deleted key cannot read');
 select is(revoke_widget_device(:'phone', sha256('owner-key'::bytea)), false, 'repeat reports no match');
 select ok(not exists(select from devices where id = :'phone')
           and not exists(select from activity_tokens where device_id = :'phone')
@@ -70,7 +67,7 @@ select ok(exists(select from devices where id = :'partner_phone')
           and exists(select from push_jobs where event_id = :'job')
           and exists(select from logs where id = :'log')
           and (select count(*) from members where log_id = :'log') = 2
-          and (select last_feed_at_ms from summary where log_id = :'log') = 42,
+          and read_widget_box(sha256('partner-key'::bytea))->>'upload_id' = :'upload',
           'partner rows and shared log data are intact');
 reset role;
 

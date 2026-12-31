@@ -76,6 +76,7 @@ insert into allowed values
   ('policy', 'members.member_read: select to authenticated', '((user_id = auth.uid()) OR is_member(log_id))'),
   ('policy', 'members.own_name: update to authenticated', '(user_id = auth.uid()) with check (user_id = auth.uid())'),
   ('policy', 'summary.member_read: select to authenticated', 'is_member(log_id)'),
+  ('policy', 'uploads.member_read: select to authenticated', 'is_member(log_id)'),
   ('table', 'authenticated activity_tokens',
    'delete, insert(device_id), insert(session_id), insert(token), select, update(token)'),
   ('table', 'authenticated birth_details', 'select'),
@@ -138,6 +139,34 @@ select is(pg_temp.noticed(change), expected, 'noticed: ' || change) from (values
   ('alter publication supabase_realtime add table members', 'live updates'),
   ('alter publication supabase_realtime set (publish = ''insert'')', 'live updates')
 ) t(change, expected);
+
+-- What the switch to encrypted logs opens and closes. Its migration brings this into the list above.
+\ir ../encrypted_switch.psql
+create temporary table opened(kind text, name text, detail text);
+insert into opened values
+  ('policy', 'logs.owner_delete: delete to authenticated', '((owner_id = auth.uid()) AND (key_check IS NOT NULL))'),
+  ('policy', 'logs.owner_read: select to authenticated', '((owner_id = auth.uid()) AND (key_check IS NOT NULL))'),
+  ('policy', 'members.leave_or_remove: delete to authenticated',
+   '((name_box IS NOT NULL) AND (role = ''member''::text) AND ((user_id = auth.uid()) OR (EXISTS ( SELECT FROM logs l WHERE ((l.id = members.log_id) AND (l.owner_id = auth.uid()))))))'),
+  ('policy', 'members.member_read: select to authenticated',
+   '((name_box IS NOT NULL) AND ((user_id = auth.uid()) OR is_member(log_id)))'),
+  ('table', 'authenticated events', 'select'),
+  ('table', 'authenticated members', 'delete, select'),
+  ('table', 'authenticated uploads', 'select(box), select(created_at), select(id), select(log_id)'),
+  ('live updates', 'uploads', 'insert, update');
+insert into opened select 'function', 'authenticated ' || name, 'as owner' from unnest(array[
+  'add_upload(uuid,uuid,bytea,uuid,bytea)', 'join_log(text,bytea,uuid)', 'log_people(uuid)', 'log_status(uuid)',
+  'look_at_invite(text)', 'my_log_by_nonce(uuid)', 'my_logs()', 'put_widget_box(uuid,uuid,bytea)',
+  'start_log(uuid,bytea,bytea,uuid)']) name;
+create temporary table closed(name text);
+insert into closed select 'authenticated ' || name from unnest(array[
+  'accept_invite(text,text,uuid,boolean)', 'add_events(uuid,text[],uuid,jsonb,bigint,integer)',
+  'approve_member(uuid,uuid)', 'create_log(text,uuid,boolean)', 'end_sharing(uuid,boolean)',
+  'invite_member_name(text,boolean)', 'log_roster(uuid,boolean)', 'put_birth_details(uuid,jsonb)',
+  'put_summary(uuid,jsonb,bigint,integer)']) name;
+select set_eq('select * from access except select * from allowed', 'select * from opened', 'the switch opens this');
+select set_eq('select name from (select * from allowed except select * from access) gone where name not in (select name from opened)',
+              'select name from closed', 'and closes this');
 
 select * from finish();
 rollback;

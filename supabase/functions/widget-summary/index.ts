@@ -26,6 +26,21 @@ async function digest(key: string) {
     Array.from(hash, (b) => b.toString(16).padStart(2, "0")).join("");
 }
 
+const uuid = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
+
+// An encrypted log: its newest upload, and the box a phone made for the widgets
+// if it covers that one. Nobody here can open it.
+function boxed(raw: unknown) {
+  const { upload_id, uploaded_at_ms, box } = raw as Fields;
+  const usable = upload_id === null
+    ? uploaded_at_ms === null && box === null
+    : typeof upload_id === "string" && uuid.test(upload_id) &&
+      Number.isSafeInteger(uploaded_at_ms) &&
+      (box === null ||
+        (typeof box === "string" && /^\\x01[0-9a-f]{16440}$/.test(box)));
+  if (usable) return { upload_id, uploaded_at_ms, box };
+}
+
 type Fields = Record<string, unknown>;
 
 // Built from named fields only, so nothing else in the database can leave it.
@@ -126,17 +141,20 @@ export function createHandler(env: Env, fetcher = fetch) {
       const key_hash = await digest(request.headers.get("x-widget-key") ?? "");
       if (!key_hash) return reply(401);
       const device_id = revoke ? request.headers.get("x-device-id") ?? "" : "";
-      if (
-        revoke &&
-        !/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(device_id)
-      ) return reply(400);
+      if (revoke && !uuid.test(device_id)) return reply(400);
       const keys = JSON.parse(env("SUPABASE_SECRET_KEYS") ?? "{}");
       const apikey = keys && typeof keys === "object" && !Array.isArray(keys) &&
         Object.values(keys).find((key): key is string =>
           typeof key === "string" && key.startsWith("sb_secret_")
         );
       if (!apikey) return reply(500);
-      const rpc = revoke ? "revoke_widget_device" : "read_widget";
+      const encrypted = !revoke &&
+        new URL(request.url).searchParams.get("v") === "2";
+      const rpc = revoke
+        ? "revoke_widget_device"
+        : encrypted
+        ? "read_widget_box"
+        : "read_widget";
       const response = await fetcher(
         new URL(`/rest/v1/rpc/${rpc}`, env("SUPABASE_URL")),
         {
@@ -156,6 +174,11 @@ export function createHandler(env: Env, fetcher = fetch) {
         if (rows === true) return reply(204);
         if (rows === false) return reply(404);
         return reply(502);
+      }
+      if (encrypted) {
+        if (rows === null) return reply(401);
+        const answer = boxed(rows);
+        return answer ? reply(200, JSON.stringify(answer)) : reply(502);
       }
       if (!Array.isArray(rows) || rows.length > 1) return reply(502);
       if (!rows.length) return reply(401);

@@ -1,0 +1,377 @@
+{
+  "about": "What the server answers about encrypted shared logs (ADR 0028), made-up data. supabase/tests/database/encrypted_examples.test.sql and supabase/functions/widget-summary/index_test.ts compare every answer with the real one. Replace <key check>, <name of Anna>, <name of Ben>, <upload box> and <widget box> in the text before parsing: \\\\x followed by 32 times 11, by 01 and 284 times a0 or b0, by 01 and 2076 times cc, by 01 and 8220 times dd.",
+  "accounts": {
+    "Anna": "00000000-0000-4000-8000-000000000001",
+    "Ben": "00000000-0000-4000-8000-000000000002",
+    "Cleo": "00000000-0000-4000-8000-000000000003",
+    "without Apple": "00000000-0000-4000-8000-000000000004"
+  },
+  "examples": [
+    {
+      "name": "start_log: started",
+      "by": "Anna",
+      "call": "start_log",
+      "with": {"log_id": "10000000-0000-4000-8000-000000000001", "key_check": "<key check>", "name_box": "<name of Anna>", "device_nonce": "20000000-0000-4000-8000-000000000001"},
+      "answer": {"log_id": "10000000-0000-4000-8000-000000000001", "key_check": "<key check>", "caregiver_id": "40000000-0000-4000-8000-000000000001", "started_at_ms": 1798761600123, "others": []}
+    },
+    {
+      "name": "start_log: same request again",
+      "by": "Anna",
+      "call": "start_log",
+      "with": {"log_id": "10000000-0000-4000-8000-000000000001", "key_check": "<key check>", "name_box": "<name of Anna>", "device_nonce": "20000000-0000-4000-8000-000000000001"},
+      "answer": {"log_id": "10000000-0000-4000-8000-000000000001", "key_check": "<key check>", "caregiver_id": "40000000-0000-4000-8000-000000000001", "started_at_ms": 1798761600123, "others": []}
+    },
+    {
+      "name": "start_log: log ID or phone already used",
+      "by": "Anna",
+      "call": "start_log",
+      "with": {"log_id": "10000000-0000-4000-8000-000000000002", "key_check": "<key check>", "name_box": "<name of Anna>", "device_nonce": "20000000-0000-4000-8000-000000000001"},
+      "refusal": {"code": "23505", "details": null, "hint": null, "message": "Already used"}
+    },
+    {
+      "name": "start_log: ID or nonce missing",
+      "by": "Anna",
+      "call": "start_log",
+      "with": {"log_id": null, "key_check": "<key check>", "name_box": "<name of Anna>", "device_nonce": "20000000-0000-4000-8000-000000000002"},
+      "refusal": {"code": "22004", "details": null, "hint": null, "message": "Missing value"}
+    },
+    {
+      "name": "start_log: key check isn't 32 bytes",
+      "by": "Anna",
+      "call": "start_log",
+      "with": {"log_id": "10000000-0000-4000-8000-000000000002", "key_check": "\\x11", "name_box": "<name of Anna>", "device_nonce": "20000000-0000-4000-8000-000000000002"},
+      "refusal": {"code": "23514", "details": null, "hint": null, "message": "Invalid key check"}
+    },
+    {
+      "name": "start_log: name isn't a box",
+      "by": "Anna",
+      "call": "start_log",
+      "with": {"log_id": "10000000-0000-4000-8000-000000000002", "key_check": "<key check>", "name_box": "Anna", "device_nonce": "20000000-0000-4000-8000-000000000002"},
+      "refusal": {"code": "23514", "details": null, "hint": null, "message": "Invalid box"}
+    },
+    {
+      "name": "start_log: account owns 50 logs",
+      "by": "Anna",
+      "call": "start_log",
+      "with": {"log_id": "10000000-0000-4000-8000-000000000002", "key_check": "<key check>", "name_box": "<name of Anna>", "device_nonce": "20000000-0000-4000-8000-000000000002"},
+      "refusal": {"code": "54000", "details": null, "hint": null, "message": "This account has reached its limit"}
+    },
+    {
+      "name": "start_log: no Apple account",
+      "by": "without Apple",
+      "call": "start_log",
+      "with": {"log_id": "10000000-0000-4000-8000-000000000002", "key_check": "<key check>", "name_box": "<name of Anna>", "device_nonce": "20000000-0000-4000-8000-000000000002"},
+      "refusal": {"code": "42501", "details": null, "hint": null, "message": "Sign in with Apple required"}
+    },
+    {
+      "name": "look_at_invite: new to the log",
+      "by": "Ben",
+      "call": "look_at_invite",
+      "with": {"code": "0123456789abcdef0123456789abcdef"},
+      "answer": {"log_id": "10000000-0000-4000-8000-000000000001", "key_check": "<key check>", "name_box": null}
+    },
+    {
+      "name": "look_at_invite: already in the log",
+      "by": "Anna",
+      "call": "look_at_invite",
+      "with": {"code": "0123456789abcdef0123456789abcdef"},
+      "answer": {"log_id": "10000000-0000-4000-8000-000000000001", "key_check": "<key check>", "name_box": "<name of Anna>"}
+    },
+    {
+      "name": "look_at_invite: unknown, used or expired",
+      "by": "Ben",
+      "call": "look_at_invite",
+      "with": {"code": "ffffffffffffffffffffffffffffffff"},
+      "refusal": {"code": "22023", "details": null, "hint": null, "message": "Invalid invite"}
+    },
+    {
+      "name": "look_at_invite: no Apple account",
+      "by": "without Apple",
+      "call": "look_at_invite",
+      "with": {"code": "0123456789abcdef0123456789abcdef"},
+      "refusal": {"code": "42501", "details": null, "hint": null, "message": "Sign in with Apple required"}
+    },
+    {
+      "name": "join_log: nonce missing",
+      "by": "Ben",
+      "call": "join_log",
+      "with": {"code": "0123456789abcdef0123456789abcdef", "name_box": "<name of Ben>", "device_nonce": null},
+      "refusal": {"code": "22004", "details": null, "hint": null, "message": "Missing value"}
+    },
+    {
+      "name": "join_log: name isn't a box",
+      "by": "Ben",
+      "call": "join_log",
+      "with": {"code": "0123456789abcdef0123456789abcdef", "name_box": "Ben", "device_nonce": "20000000-0000-4000-8000-000000000003"},
+      "refusal": {"code": "23514", "details": null, "hint": null, "message": "Invalid box"}
+    },
+    {
+      "name": "join_log: joined",
+      "by": "Ben",
+      "call": "join_log",
+      "with": {"code": "0123456789abcdef0123456789abcdef", "name_box": "<name of Ben>", "device_nonce": "20000000-0000-4000-8000-000000000003"},
+      "answer": {"log_id": "10000000-0000-4000-8000-000000000001", "key_check": "<key check>", "caregiver_id": "40000000-0000-4000-8000-000000000002", "started_at_ms": 1798761600123, "others": [{"user_id": "00000000-0000-4000-8000-000000000001", "name_box": "<name of Anna>"}]}
+    },
+    {
+      "name": "join_log: already in the log, code used up",
+      "by": "Ben",
+      "call": "join_log",
+      "with": {"code": "00000000000000000000000000000002", "name_box": "<name of Ben>", "device_nonce": "20000000-0000-4000-8000-000000000004"},
+      "answer": {"log_id": "10000000-0000-4000-8000-000000000001", "key_check": "<key check>", "caregiver_id": "40000000-0000-4000-8000-000000000002", "started_at_ms": 1798761600123, "others": [{"user_id": "00000000-0000-4000-8000-000000000001", "name_box": "<name of Anna>"}]}
+    },
+    {
+      "name": "join_log: unknown, used or expired",
+      "by": "Ben",
+      "call": "join_log",
+      "with": {"code": "0123456789abcdef0123456789abcdef", "name_box": "<name of Ben>", "device_nonce": "20000000-0000-4000-8000-000000000003"},
+      "refusal": {"code": "22023", "details": null, "hint": null, "message": "Invalid invite"}
+    },
+    {
+      "name": "join_log: phone belongs to another log",
+      "by": "Ben",
+      "call": "join_log",
+      "with": {"code": "00000000000000000000000000000003", "name_box": "<name of Ben>", "device_nonce": "20000000-0000-4000-8000-000000000003"},
+      "refusal": {"code": "23505", "details": null, "hint": null, "message": "Already used"}
+    },
+    {
+      "name": "join_log: 200 phones on this log",
+      "by": "Ben",
+      "call": "join_log",
+      "with": {"code": "00000000000000000000000000000004", "name_box": "<name of Ben>", "device_nonce": "20000000-0000-4000-8000-000000000005"},
+      "refusal": {"code": "54000", "details": null, "hint": null, "message": "This account has reached its limit"}
+    },
+    {
+      "name": "join_log: no Apple account",
+      "by": "without Apple",
+      "call": "join_log",
+      "with": {"code": "0123456789abcdef0123456789abcdef", "name_box": "<name of Ben>", "device_nonce": "20000000-0000-4000-8000-000000000003"},
+      "refusal": {"code": "42501", "details": null, "hint": null, "message": "Sign in with Apple required"}
+    },
+    {
+      "name": "my_logs: one log",
+      "by": "Anna",
+      "call": "my_logs",
+      "with": {},
+      "answer": [{"log_id": "10000000-0000-4000-8000-000000000001", "key_check": "<key check>", "caregiver_id": "40000000-0000-4000-8000-000000000001", "started_at_ms": 1798761600123, "others": [{"user_id": "00000000-0000-4000-8000-000000000002", "name_box": "<name of Ben>"}]}]
+    },
+    {
+      "name": "my_logs: none",
+      "by": "Cleo",
+      "call": "my_logs",
+      "with": {},
+      "answer": []
+    },
+    {
+      "name": "my_logs: no Apple account",
+      "by": "without Apple",
+      "call": "my_logs",
+      "with": {},
+      "refusal": {"code": "42501", "details": null, "hint": null, "message": "Sign in with Apple required"}
+    },
+    {
+      "name": "my_log_by_nonce: found",
+      "by": "Ben",
+      "call": "my_log_by_nonce",
+      "with": {"device_nonce": "20000000-0000-4000-8000-000000000003"},
+      "answer": {"log_id": "10000000-0000-4000-8000-000000000001", "key_check": "<key check>", "caregiver_id": "40000000-0000-4000-8000-000000000002", "started_at_ms": 1798761600123, "others": [{"user_id": "00000000-0000-4000-8000-000000000001", "name_box": "<name of Anna>"}]}
+    },
+    {
+      "name": "my_log_by_nonce: none",
+      "by": "Ben",
+      "call": "my_log_by_nonce",
+      "with": {"device_nonce": "20000000-0000-4000-8000-000000000009"},
+      "answer": null
+    },
+    {
+      "name": "my_log_by_nonce: no Apple account",
+      "by": "without Apple",
+      "call": "my_log_by_nonce",
+      "with": {"device_nonce": "20000000-0000-4000-8000-000000000003"},
+      "refusal": {"code": "42501", "details": null, "hint": null, "message": "Sign in with Apple required"}
+    },
+    {
+      "name": "log_status: owner",
+      "by": "Anna",
+      "call": "log_status",
+      "with": {"log_id": "10000000-0000-4000-8000-000000000001"},
+      "answer": {"log_id": "10000000-0000-4000-8000-000000000001", "status": "owner"}
+    },
+    {
+      "name": "log_status: active",
+      "by": "Ben",
+      "call": "log_status",
+      "with": {"log_id": "10000000-0000-4000-8000-000000000001"},
+      "answer": {"log_id": "10000000-0000-4000-8000-000000000001", "status": "active"}
+    },
+    {
+      "name": "log_status: removed, left, deleted or never in it",
+      "by": "Anna",
+      "call": "log_status",
+      "with": {"log_id": "10000000-0000-4000-8000-000000000009"},
+      "answer": {"log_id": "10000000-0000-4000-8000-000000000009", "status": "removed"}
+    },
+    {
+      "name": "log_status: no Apple account",
+      "by": "without Apple",
+      "call": "log_status",
+      "with": {"log_id": "10000000-0000-4000-8000-000000000001"},
+      "refusal": {"code": "42501", "details": null, "hint": null, "message": "Sign in with Apple required"}
+    },
+    {
+      "name": "log_people: owner first, then as they joined",
+      "by": "Ben",
+      "call": "log_people",
+      "with": {"log_id": "10000000-0000-4000-8000-000000000001"},
+      "answer": {"log_id": "10000000-0000-4000-8000-000000000001", "people": [
+        {"user_id": "00000000-0000-4000-8000-000000000001", "caregiver_id": "40000000-0000-4000-8000-000000000001", "role": "owner", "name_box": "<name of Anna>"},
+        {"user_id": "00000000-0000-4000-8000-000000000002", "caregiver_id": "40000000-0000-4000-8000-000000000002", "role": "member", "name_box": "<name of Ben>"}]}
+    },
+    {
+      "name": "log_people: not in this log",
+      "by": "Cleo",
+      "call": "log_people",
+      "with": {"log_id": "10000000-0000-4000-8000-000000000001"},
+      "refusal": {"code": "42501", "details": null, "hint": null, "message": "Active membership required"}
+    },
+    {
+      "name": "put_widget_box: behind, the log is empty",
+      "by": "Ben",
+      "call": "put_widget_box",
+      "with": {"log_id": "10000000-0000-4000-8000-000000000001", "through": "30000000-0000-4000-8000-000000000001", "box": "<widget box>"},
+      "answer": {"log_id": "10000000-0000-4000-8000-000000000001", "widget_box": "behind"}
+    },
+    {
+      "name": "add_upload: stored, first one, widget box taken",
+      "by": "Anna",
+      "call": "add_upload",
+      "with": {"log_id": "10000000-0000-4000-8000-000000000001", "id": "30000000-0000-4000-8000-000000000001", "box": "<upload box>", "seen": null, "widget_box": "<widget box>"},
+      "answer": {"log_id": "10000000-0000-4000-8000-000000000001", "id": "30000000-0000-4000-8000-000000000001", "upload": "stored", "widget_box": "taken"}
+    },
+    {
+      "name": "add_upload: there already",
+      "by": "Anna",
+      "call": "add_upload",
+      "with": {"log_id": "10000000-0000-4000-8000-000000000001", "id": "30000000-0000-4000-8000-000000000001", "box": "<upload box>", "seen": null, "widget_box": "<widget box>"},
+      "answer": {"log_id": "10000000-0000-4000-8000-000000000001", "id": "30000000-0000-4000-8000-000000000001", "upload": "there", "widget_box": "not_taken"}
+    },
+    {
+      "name": "add_upload: stored, widget box not taken: not seen the newest, none sent, or no room for it",
+      "by": "Ben",
+      "call": "add_upload",
+      "with": {"log_id": "10000000-0000-4000-8000-000000000001", "id": "30000000-0000-4000-8000-000000000002", "box": "<upload box>", "seen": null, "widget_box": "<widget box>"},
+      "answer": {"log_id": "10000000-0000-4000-8000-000000000001", "id": "30000000-0000-4000-8000-000000000002", "upload": "stored", "widget_box": "not_taken"}
+    },
+    {
+      "name": "add_upload: ID missing",
+      "by": "Ben",
+      "call": "add_upload",
+      "with": {"log_id": "10000000-0000-4000-8000-000000000001", "id": null, "box": "<upload box>", "seen": null, "widget_box": null},
+      "refusal": {"code": "22004", "details": null, "hint": null, "message": "Missing value"}
+    },
+    {
+      "name": "add_upload: not a box, or a size there isn't",
+      "by": "Ben",
+      "call": "add_upload",
+      "with": {"log_id": "10000000-0000-4000-8000-000000000001", "id": "30000000-0000-4000-8000-000000000003", "box": "{\"v\":2,\"type\":\"note\"}", "seen": null, "widget_box": null},
+      "refusal": {"code": "23514", "details": null, "hint": null, "message": "Invalid box"}
+    },
+    {
+      "name": "add_upload: account is full",
+      "by": "Ben",
+      "call": "add_upload",
+      "with": {"log_id": "10000000-0000-4000-8000-000000000001", "id": "30000000-0000-4000-8000-000000000003", "box": "<upload box>", "seen": null, "widget_box": null},
+      "refusal": {"code": "54000", "details": null, "hint": null, "message": "This account has reached its limit"}
+    },
+    {
+      "name": "add_upload: not in this log",
+      "by": "Cleo",
+      "call": "add_upload",
+      "with": {"log_id": "10000000-0000-4000-8000-000000000001", "id": "30000000-0000-4000-8000-000000000003", "box": "<upload box>", "seen": null, "widget_box": null},
+      "refusal": {"code": "42501", "details": null, "hint": null, "message": "Active membership required"}
+    },
+    {
+      "name": "uploads: two rows, oldest first",
+      "about": "GET /rest/v1/uploads?select=log_id,id,box,created_at&log_id=eq.<log>&order=created_at. Not a function: a read of the table. created_at has microseconds, is unique within a log and only grows. The columns named here are all a client may read.",
+      "by": "Ben",
+      "read": "uploads",
+      "answer": [
+        {"log_id": "10000000-0000-4000-8000-000000000001", "id": "30000000-0000-4000-8000-000000000001", "box": "<upload box>", "created_at": "2027-01-01T00:00:01.234567+00:00"},
+        {"log_id": "10000000-0000-4000-8000-000000000001", "id": "30000000-0000-4000-8000-000000000002", "box": "<upload box>", "created_at": "2027-01-01T00:00:02+00:00"}]
+    },
+    {
+      "name": "uploads: none, or not in this log",
+      "by": "Cleo",
+      "read": "uploads",
+      "answer": []
+    },
+    {
+      "name": "widget-summary: newer upload than the box covers",
+      "widget": {"key": "a phone of Ben", "status": 200},
+      "answer": {"upload_id": "30000000-0000-4000-8000-000000000002", "uploaded_at_ms": 1798761602000, "box": null}
+    },
+    {
+      "name": "put_widget_box: behind",
+      "by": "Anna",
+      "call": "put_widget_box",
+      "with": {"log_id": "10000000-0000-4000-8000-000000000001", "through": "30000000-0000-4000-8000-000000000001", "box": "<widget box>"},
+      "answer": {"log_id": "10000000-0000-4000-8000-000000000001", "widget_box": "behind"}
+    },
+    {
+      "name": "put_widget_box: account is full and the log has no widget box yet",
+      "by": "Ben",
+      "call": "put_widget_box",
+      "with": {"log_id": "10000000-0000-4000-8000-000000000001", "through": "30000000-0000-4000-8000-000000000002", "box": "<widget box>"},
+      "refusal": {"code": "54000", "details": null, "hint": null, "message": "This account has reached its limit"}
+    },
+    {
+      "name": "put_widget_box: taken",
+      "by": "Anna",
+      "call": "put_widget_box",
+      "with": {"log_id": "10000000-0000-4000-8000-000000000001", "through": "30000000-0000-4000-8000-000000000002", "box": "<widget box>"},
+      "answer": {"log_id": "10000000-0000-4000-8000-000000000001", "widget_box": "taken"}
+    },
+    {
+      "name": "put_widget_box: covered",
+      "by": "Ben",
+      "call": "put_widget_box",
+      "with": {"log_id": "10000000-0000-4000-8000-000000000001", "through": "30000000-0000-4000-8000-000000000002", "box": "<widget box>"},
+      "answer": {"log_id": "10000000-0000-4000-8000-000000000001", "widget_box": "covered"}
+    },
+    {
+      "name": "put_widget_box: not a box, or another size",
+      "by": "Ben",
+      "call": "put_widget_box",
+      "with": {"log_id": "10000000-0000-4000-8000-000000000001", "through": "30000000-0000-4000-8000-000000000002", "box": "<upload box>"},
+      "refusal": {"code": "23514", "details": null, "hint": null, "message": "Invalid box"}
+    },
+    {
+      "name": "put_widget_box: not in this log",
+      "by": "Cleo",
+      "call": "put_widget_box",
+      "with": {"log_id": "10000000-0000-4000-8000-000000000001", "through": "30000000-0000-4000-8000-000000000002", "box": "<widget box>"},
+      "refusal": {"code": "42501", "details": null, "hint": null, "message": "Active membership required"}
+    },
+    {
+      "name": "widget-summary: a box that covers the newest upload",
+      "about": "GET /functions/v1/widget-summary?v=2 with x-widget-key, the phone's 32 random bytes as base64url without padding. Every answer of this function that isn't 200 has no body.",
+      "widget": {"key": "a phone of Ben", "status": 200},
+      "answer": {"upload_id": "30000000-0000-4000-8000-000000000002", "uploaded_at_ms": 1798761602000, "box": "<widget box>"}
+    },
+    {
+      "name": "widget-summary: nothing uploaded yet",
+      "widget": {"key": "a phone in an empty log", "status": 200},
+      "answer": {"upload_id": null, "uploaded_at_ms": null, "box": null}
+    },
+    {
+      "name": "widget-summary: phone removed, log deleted or key unknown",
+      "widget": {"key": "unknown", "status": 401},
+      "answer": null
+    },
+    {
+      "name": "widget-summary: no answer from the database",
+      "about": "Read any status but 200 and 401 the same way: no answer.",
+      "widget": {"key": "a phone of Ben", "status": 502},
+      "answer": null
+    }
+  ]
+}

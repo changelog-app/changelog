@@ -10,7 +10,7 @@ select relation, op, format(template, relation, col) as statement
 from (values ('logs', 'practice'), ('members', 'status'), ('events', 'type'),
              ('summary', 'hlc_c'), ('birth_details', 'sex'), ('devices', 'apns_token'), ('activity_tokens', 'token'),
              ('invites', 'expires_at'), ('push_jobs', 'state'), ('push_deliveries', 'state'),
-             ('la_sessions', 'state'), ('apns_token_cache', 'jwt')) t(relation, col)
+             ('la_sessions', 'state'), ('apns_token_cache', 'jwt'), ('uploads', 'box'), ('widget_boxes', 'box')) t(relation, col)
 cross join (values ('select', 'select * from public.%1$I'), ('insert', 'insert into public.%1$I default values'),
                    ('update', 'update public.%1$I set %2$I = %2$I'), ('delete', 'delete from public.%1$I'),
                    ('truncate', 'truncate public.%1$I')) v(op, template);
@@ -59,7 +59,7 @@ select throws_ok('select invite_member_name(''synthetic'', true)', '42501', null
                  'account without a linked Apple identity cannot preview invites');
 select throws_ok(statement, '42501', null, 'authenticated denied ' || op || ' on ' || relation)
 from denied_operations
-where relation in ('invites', 'push_jobs', 'push_deliveries', 'la_sessions', 'apns_token_cache')
+where relation in ('invites', 'push_jobs', 'push_deliveries', 'la_sessions', 'apns_token_cache', 'uploads', 'widget_boxes')
    or op = 'truncate'
    or (relation = 'logs' and op in ('insert', 'update'))
    or (relation = 'members' and op in ('insert', 'update'))
