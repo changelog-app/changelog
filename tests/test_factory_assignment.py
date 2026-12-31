@@ -115,9 +115,11 @@ class AssignmentTests(unittest.TestCase):
 
     @patch.object(decided, "his", return_value=OWNER["id"])
     def test_a_decision_he_took_back_stops_the_start_and_says_so(self, _):
-        for change in ("edited", "deleted"):
+        for change in ("edited", "deleted", "an ADR"):
             read, item, entries = self.privacy()
-            if change == "edited":
+            if change == "an ADR":  # Its passage isn't on `main` anymore.
+                entries[0]["body"] = entries[0]["body"].replace(f"https://github.com/{REPO}/issues/1#issuecomment-5", "docs/decisions/0014-decision-inbox.md")
+            elif change == "edited":
                 entries[-1]["updated_at"] = "2026-01-04T00:00:00Z"
             else:
                 entries.pop()

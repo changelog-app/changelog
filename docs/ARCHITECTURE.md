@@ -636,12 +636,12 @@ direction or a reversal (ADR 0020). Stall notes go on the stalled item, other fa
 bot log, no @mention (owner 2026-12-22). Labels show status, never authorization
 ([receipt checks](THREAT-MODEL.md#credentials-and-admission)); kickoff names choice + receipt link. One rule for the boxes, `planner.owes_question`: Money or billing always asks. Data or privacy asks too, unless his
 decisions on every privacy point are written down (owner 2026-12-31). High risk alone does not ask (owner 2026-12-22). Authentication box alone: factory decides (owner 2026-12-22 23:50Z); plan critic, build critic and trusted checks unchanged.
-Decided already = plan's JSON `decided`, per privacy point `source` + `quote` (his exact words, whole sentences, ≥3 words). `decided.check` proves each before the plan is
-published, by the route or by recovery. Counts: his own comment on this idea (numeric ID, unedited, older than the plan), up to `Decided by factory`; or
-an ADR sentence that names his decision with date or link, if its lines on `main` came with his commit in his own pull request, merged before the plan (GitHub blame).
-Never: the idea's text, factory calls, coordinator notes, text he quotes, a bare letter, answers on other ideas. Plan shows them in one line,
+Decided already = plan's JSON `decided`, per privacy point `source` + `quote` (one whole passage, word for word, list and lead-in included: a part can say the opposite). `decided.check` proves each before the plan is
+published, by the route or by recovery. Counts: his own comment on this idea (numeric ID, unedited, older than the plan), up to the passage with `Decided by factory`; or
+an ADR passage that names his decision with date or link, if its lines on `main` came with his commit in his own pull request, merged before the plan (GitHub blame).
+Never: the idea's text, factory calls, coordinator notes, a comment that quotes someone or strikes words out, a question, a bare answer, answers on other ideas. Plan shows them in one line,
 `Owner decisions this plan relies on:`, with links. `plan-critic` must have run; a point without his decision → `Must-fix: Ask the owner:`. Fails → `decided_source` or
-`decided_line` retry. Comment edited or deleted before the build → `assignment.Withdrawn`: no start, one note on the idea. Owner classes
+`decided_line` retry. Comment edited or deleted, or ADR passage changed, before the build → `assignment.Withdrawn`: no start, one note on the idea. Owner classes
 (`decision_class`, owner 2026-12-22, narrowing 2026-12-15): `product` = brand-new product direction (never layout,
 visuals or UX), `privacy` (or where real data lives), `money` (or recurring cost), `health-wording`,
 `irreversible-data`, `rigor` (lowering checks, tests or review), `reversal` (undoing an owner answer or owner ADR).

@@ -547,9 +547,10 @@ class FollowupTests(unittest.TestCase):
     private = issue | {"body": issue["body"].replace("[ ] Data", "[x] Data")}
     said = {"id": 5, "user": {"login": "kivarsha", "id": 49215128}, "created_at": "2026-01-02T00:00:00Z", "updated_at": "2026-01-02T00:00:00Z",
             "issue_url": f"https://api.github.com/repos/{REPO}/issues/7",
-            "body": ("Owner, 2026-01-02 (from chat): Names go to the\nserver, **encrypted**. Never\nsend notes to it.\n\n- Birth date: only if both agree\n- No photos\n\n> Keep all entries forever.\n\n"
-                     "Decided by factory: the server keeps entries for 30 days.")}
-    words, link = "Names go to the server, encrypted.", f"https://github.com/{REPO}/issues/7#issuecomment-5"
+            "body": ("Owner, 2026-01-02 (from chat): names go to the\nserver, **encrypted**.\n\nNever share more, e.g. nicknames with the server.\n\n"
+                     "Do not:\n\n- send notes to the server.\n\n- send photos to the server.\n\nMay a widget show names? No.\n\n"
+                     "How long do they stay?\n\nDecided by factory: the server keeps entries for 30 days.\n\nSo they stay there.")}
+    words, link = "Owner, 2026-01-02 (from chat): names go to the server, encrypted.", f"https://github.com/{REPO}/issues/7#issuecomment-5"
     adr = "docs/decisions/0014-decision-inbox.md"
 
     def decide(self, said, *, issue=None, quote=words, source=link, critic="no must-fix", shown=None, plan=None):
@@ -565,8 +566,8 @@ class FollowupTests(unittest.TestCase):
 
     def test_a_privacy_idea_asks_nothing_if_the_owner_decided_it_already(self):
         self.assertEqual(self.decide(self.said), "")
-        for quote in ("Never send notes to it.", "Names go to the server, encrypted. Never send notes to it.", "Birth date: only if both agree",
-                      self.said["body"].split("\n\n")[0]):
+        for quote in ("Never share more, e.g. nicknames with the server.", "May a widget show names? No.",
+                      "Do not: - send notes to the server. - send photos to the server."):
             with self.subTest(quote):
                 self.assertEqual(self.decide(self.said, quote=quote), "")
                 self.assertEqual(self.decide(self.said | {"body": self.said["body"].replace("\n", "\r\n")}, quote=quote), "")  # Written on the web.
@@ -575,17 +576,21 @@ class FollowupTests(unittest.TestCase):
                 "someone else": {"user": someone}, "his old name, taken by someone": {"user": self.said["user"] | {"id": 5}}, "deleted account": {"user": None},
                 "edited": {"updated_at": "2026-01-03T00:00:00Z"}, "another issue": {"issue_url": f"https://api.github.com/repos/{REPO}/issues/8"},
                 "another comment": {"id": 6}, "newer than the plan": dict.fromkeys(("created_at", "updated_at"), "2026-01-06T00:00:00Z"),
-                "a factory call": {"body": f"Decided by factory: {self.words}"}, "the coordinator's note": {"body": f"Coordinator: {self.words}"},
-                "a summary": {"body": f"Summary for the build\n\n{self.words}"}}.items():
+                "crossed": {"body": f"❌ {self.words}"}, "below a heading": {"body": f"## Never!\n\n{self.words}"}}.items():
             with self.subTest(name):
                 self.assertEqual(self.decide(self.said | change), "decided_source")
-        for name, quote in {"a quote in it": "Keep all entries forever.", "the factory's part": "the server keeps entries for 30 days.",
-                            "not in it": "Names go to the server, readable.", "too short": "No photos",
-                            "without its start": "send notes to it.", "without its end": "Names go to the server", "the middle": "only if both"}.items():
+        for body in (f"Decided by factory: {self.words}", f"Coordinator: {self.words}", f"Summary for the build\n\n{self.words}", self.words[:-1] + "?",
+                     f"~~{self.words}~~", f"> Names stay readable.\n{self.words}", "A (from chat)", "Yes, both."):
+            with self.subTest(body):  # Quoted exactly.
+                self.assertEqual(self.decide(self.said | {"body": body}, quote=body), "decided_source")
+        for name, quote in {"the factory's part": "Decided by factory: the server keeps entries for 30 days.", "below that": "So they stay there.",
+                            "not in it": self.words.replace("encrypted", "readable"), "after e.g.": "nicknames with the server.",
+                            "an item": "send notes to the server.", "a later item": "send photos to the server.", "the lead-in with one": "Do not: send notes to the server.",
+                            "a question of two": "May a widget show names?", "a question": "How long do they stay?", "two passages": f"{self.words} Never share more, "
+                            "e.g. nicknames with the server."}.items():
             with self.subTest(name):
                 self.assertEqual(self.decide(self.said, quote=quote), "decided_source")
         self.assertEqual(self.decide(None), "decided_source")
-        self.assertEqual(self.decide(self.said | {"body": "A (from chat)"}, quote="A (from chat)"), "decided_source")
         self.assertEqual(self.decide(self.said, source=self.link.replace("/7#", "/8#")), "decided_source")
 
     def test_a_decided_plan_shows_the_decisions_and_had_its_critic(self):
@@ -603,18 +608,19 @@ class FollowupTests(unittest.TestCase):
                 parse_plan(json.dumps(example() | {"decided": wrong}))
 
     def test_an_adr_counts_only_where_it_records_the_owners_decision(self):
-        text = "# Names\n\nOwner decision 2026-01-01 ([from chat](https://github.com/x)): names go\nto the server.\nThey stay 30 days."
+        text = "# Names\n\nOwner decision 2026-01-01 ([from chat](https://github.com/x)): names go\nto the server.\n\nThey stay 30 days.\n\n"
+        call = "Decided by factory after the owner decision 2026-01-01: they stay 30 days."
         his, bot = 49215128, 368122559
 
-        def decide(quote="Owner decision 2026-01-01 ([from chat](https://github.com/x)): names go to the server.", source=self.adr, by=his, pull=his,
+        def decide(quote="# Names Owner decision 2026-01-01 ([from chat](https://github.com/x)): names go to the server.", source=self.adr, by=his, pull=his,
                    merged="2026-01-02T00:00:00Z", rest=his):
             def commit(author, opener, at):
                 return {"author": {"user": {"databaseId": author}}, "associatedPullRequests": {"nodes": [
                     {"mergedAt": at, "author": {"databaseId": opener}}]}}
-            target = {"file": {"object": {"text": text, "isTruncated": False}}, "blame": {"ranges": [
+            target = {"file": {"object": {"text": text + call, "isTruncated": False}}, "blame": {"ranges": [
                 {"startingLine": 1, "endingLine": 3, "commit": commit(his, his, "2026-01-02T00:00:00Z")},
                 {"startingLine": 4, "endingLine": 4, "commit": commit(by, pull, merged)},
-                {"startingLine": 5, "endingLine": 5, "commit": commit(rest, rest, merged)}]}}
+                {"startingLine": 5, "endingLine": 8, "commit": commit(rest, rest, merged)}]}}
             with patch.object(decided, "run", return_value=json.dumps({"data": {"repository": {"ref": {"target": target}}}})):
                 return self.decide(None, quote=quote, source=source,
                                    shown=f"Owner decisions this plan relies on: [names](https://github.com/{REPO}/blob/main/{source})")
@@ -623,7 +629,8 @@ class FollowupTests(unittest.TestCase):
         self.assertEqual(decide(rest=bot), "")  # A line that isn't quoted may be anyone's.
         for name, change in {"a build's commit": {"by": bot}, "a build's pull request": {"pull": bot}, "deleted account": {"pull": None},
                              "not merged": {"merged": None}, "merged after the plan": {"merged": "2026-01-06T00:00:00Z"},
-                             "no word of him": {"quote": "They stay 30 days."}, "not in it": {"quote": "Owner decision 2026-01-01: names stay here."},
+                             "no word of him": {"quote": "They stay 30 days."}, "a factory call": {"quote": call}, "not in it": {"quote": "Owner decision 2026-01-01: names stay here."},
+                             "without its heading": {"quote": "Owner decision 2026-01-01 ([from chat](https://github.com/x)): names go to the server."},
                              "no such file": {"source": "docs/decisions/9999-names.md"}, "no ADR": {"source": "docs/PRODUCT.md"}}.items():
             with self.subTest(name):
                 self.assertEqual(decide(**change), "decided_source")

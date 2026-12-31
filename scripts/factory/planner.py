@@ -67,8 +67,8 @@ ADVICE = {PlanReason.BUILDER_FILES: (
     "owner's own decision for every privacy point"),
     PlanReason.DECIDED_SOURCE: (
     "decided_source: an entry of decided is not proven to be the owner's. Its source must be his own unedited comment on this idea or an ADR, "
-    "its quote his exact words from there, from the first word of a sentence to its end, for an ADR with the part that names him and the date. "
-    "No such words: leave decided out and ask him"),
+    "its quote one whole passage from there, word for word, from one blank line to the next, with the heading or list next to it. In an ADR the "
+    "passage names him and the date. No such passage: leave decided out and ask him"),
     PlanReason.DECIDED_LINE: (
     "decided_line: a plan with decided needs one line, Owner decisions this plan relies on, with a link to every source, and an answer from "
     "plan-critic. No answer: leave decided out and ask him")}

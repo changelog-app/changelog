@@ -405,13 +405,15 @@ cases and why yours wins. Never ask the owner those; validation code
   `decision_needed` `false`, and prove each point in `decided`.
 - `decided`: only then. One object per point, with exactly these strings:
   `point` (one line), `source` and `quote`. `source`: the URL of his comment
-  above, or the path of an ADR (`docs/decisions/NNNN-name.md`). `quote`: his
-  words from there, copied exactly: one or more whole sentences, from the first
-  word (`(from chat):` may stay out) to the full stop, at least three words. A
-  script checks each. It refuses part of a sentence, the issue text, an edited
-  comment, everything after `Decided by factory` in a comment, a bare letter, and a sentence of an
-  ADR that doesn't say itself that the owner decided it, with the date or a
-  link to his answer (like `Owner decision 2026-12-31`: quote that part too).
+  above, or the path of an ADR (`docs/decisions/NNNN-name.md`). `quote`: one
+  whole passage from there, copied exactly, signs too, never shortened: from its
+  first word to the blank line after it. Part of the passage are also: a heading
+  right above it, a text above it that ends without a full stop (like `Do not:`),
+  and a list below it with every item. A script checks each. It refuses part of
+  a passage, a question, the issue text, an edited comment, one that quotes
+  someone (`>`) or strikes words out, a passage with `Decided by factory` and
+  all after it, a bare answer (`A`, `Yes, both.`), and a passage of an ADR that doesn't say itself that the owner decided
+  it, with the date or a link to his answer (like `Owner decision 2026-12-31`).
   Such a plan has exactly one line right after the critic line:
   `Owner decisions this plan relies on: ` + one Markdown link per source. Its
   text: what he decided, in a few words. Its target: the comment's URL, or
@@ -466,7 +468,8 @@ design exists). Check each `Decided by factory` choice against the product
 doc, ADRs, design docs and recorded owner answers. A draft with `decided`
 claims that the owner settled every privacy point already, so nobody asks him.
 Look for one he didn't: data, a recipient, a reader or a storage time in the
-draft that no quote covers; a quote that says less than its point; a newer
+draft that no quote covers; a quote that says less than its point, or says it
+of something else; a sentence next to his decision that isn't his; a newer
 comment of his that says otherwise. Each one, also in doubt, is a bullet
 `Must-fix: Ask the owner: ` + the point, before all others. Must-fix when the draft asks
 the owner an engineering, architecture, sequencing, test-strategy or design
