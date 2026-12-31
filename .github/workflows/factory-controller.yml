@@ -1396,7 +1396,7 @@ jobs:
       github.ref == 'refs/heads/main' &&
       (needs.wake.outputs.sweep == 'true' ||
        github.event_name == 'issue_comment' || github.event_name == 'issues' ||
-       github.event.workflow_run.name == 'Factory Planner')
+       github.event.workflow_run.path == '.github/workflows/factory-planner.lock.yml')
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     # pull-requests: write = the one 24 h reminder on a Dependabot or privacy-revert PR ask (owner 2026-12-23).

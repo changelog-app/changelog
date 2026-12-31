@@ -161,7 +161,7 @@ and design labels (`shelved` last), then recovery plans it in the same pass
 with a fresh retry budget. Other reopen: left shelved. Weekly digest counts
 shelved ideas.
 
-Planner: after 30 minutes without a plan, max two retries per issue
+Planner: after 30 minutes without a plan and no run at work, max two retries per issue
 revision, shared with invalid-output retries. Amendment (owner 2026-12-28,
 from chat; replaces just-in-time planning, coordinator 2026-12-15): open native
 `blocked_by` holds only the build. Stale plans, the old reason: planner reads what lands first,

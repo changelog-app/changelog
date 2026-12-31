@@ -66,6 +66,34 @@ class AdmissionTests(unittest.TestCase):
         self.assertEqual(dedupe["permissions"], {"contents": "read", "issues": "read"})
         self.assertNotIn("COPILOT_GITHUB_TOKEN", json.dumps(dedupe))
 
+    def test_a_plan_posted_by_an_agent_that_then_failed_is_routed(self):
+        # #938 (2026-12-31): posted four seconds before the time was over. Nothing checked or labeled it.
+        from tests.test_assignment_isolation import WORKFLOWS
+
+        rule = load_workflow(WORKFLOWS / "factory-planner.lock.yml")["jobs"]["route"]["if"].strip("${} ")
+        self.assertIn("!cancelled()", rule)  # Without it GitHub skips the job when any job before it failed.
+        for agent, comment, scan, posted, routed in (
+                ("failure", "11", "success", "success", True), ("success", "11", "success", "success", True),
+                ("success", "", "success", "success", True),  # No plan: its code goes into the retry.
+                ("failure", "", "success", "success", False), ("failure", "11", "failure", "skipped", False),
+                ("skipped", "", "skipped", "skipped", False)):
+            said = {"needs.agent.result": agent, "needs.detection.result": scan, "needs.safe_outputs.result": posted,
+                    "needs.detection.outputs.detection_success": "true" if scan == "success" else "",
+                    "needs.safe_outputs.outputs.comment_id": comment}
+            with self.subTest(agent=agent, comment=comment, scan=scan):
+                python = re.sub(r"needs\.[\w.]+", lambda m: repr(said[m[0]]), rule.replace("!cancelled()", "True"))
+                self.assertIs(eval(python.replace("&&", "and").replace("||", "or")), routed)
+
+    def test_the_time_the_planner_has_fits_everything_that_counts_on_it(self):
+        from scripts import mac_builder
+        from tests.test_assignment_isolation import WORKFLOWS
+
+        agent = load_workflow(WORKFLOWS / "factory-planner.lock.yml")["jobs"]["agent"]
+        minutes = next(step["timeout-minutes"] for step in agent["steps"] if step.get("id") == "agentic_execution")
+        self.assertIn(f"This run ends after {minutes} minutes", (WORKFLOWS / "factory-planner.md").read_text())
+        self.assertGreaterEqual(agent["timeout-minutes"], minutes + 10)  # What it wrote is saved after its time is over.
+        self.assertGreaterEqual(mac_builder.PLANNING, timedelta(minutes=minutes + 15))
+
     def test_both_identities_must_be_explicitly_allowed(self):
         allowed = frozenset({"kivarsha", "trusted-collaborator"})
         self.assertTrue(admitted("KIVARSHA", "trusted-collaborator", allowed))
@@ -667,7 +695,7 @@ class RecoveryTests(unittest.TestCase):
         self.now = datetime(2026, 1, 1, tzinfo=timezone.utc)
         self.issue = FollowupTests.issue | {"labels": [], "assignees": [],
                                             "created_at": (self.now - timedelta(minutes=30)).isoformat()}
-        self.comments, self.writes, self.blockers, self.events = [], [], [], []
+        self.comments, self.writes, self.blockers, self.events, self.runs = [], [], [], [], []
         self.path = f"repos/{REPO}/issues/7"
 
     def api(self, path, *, paginate=False):
@@ -675,6 +703,8 @@ class RecoveryTests(unittest.TestCase):
             return self.blockers
         if path == self.path + "/events?per_page=100":
             return self.events
+        if path == f"repos/{REPO}/{recovery.WORKFLOW}/runs?per_page=100":
+            return {"workflow_runs": self.runs}
         self.assertEqual((path, paginate), (self.path + "/comments?per_page=100", True))
         return self.comments.copy()
 
@@ -704,6 +734,26 @@ class RecoveryTests(unittest.TestCase):
         for self.blockers in ([idea], [idea, task | {"state": "closed"}]):
             self.comments = []
             self.assertEqual(self.reconcile(), ["issues/7/comments", recovery.WORKFLOW + "/dispatches"])
+
+    def test_a_run_at_work_is_never_lost_and_never_gets_a_second_one(self):
+        # #938 (2026-12-31): revived, planned at once, and a retry started next to it a minute later.
+        from tests.test_assignment_isolation import WORKFLOWS
+
+        named = load_workflow(WORKFLOWS / "factory-planner.lock.yml")["run-name"]
+        def run(number, status):
+            return {"status": status, "display_title": re.sub(r"\$\{\{.*\}\}", str(number), named)}
+        spent = [self.comment(n, "%s%d:%s:%s -->" % (recovery.PREFIX, n, *followup.revision(self.issue)), timedelta(hours=2)) for n in (1, 2)]
+        plan = [self.comment(11, FollowupTests.valid_body, timedelta(hours=1))]
+        self.now += timedelta(hours=3)
+        for comments, then in (([], ["issues/7/comments", recovery.WORKFLOW + "/dispatches"]),
+                               (spent, ["issues/7/comments", "issues/7/labels"]),  # Its last try is no failure yet.
+                               (plan, ["issues/7/comments", "issues/7/labels"])):  # `route` is about to publish it.
+            for status in ("queued", "pending", "in_progress"):
+                self.comments, self.runs = list(comments), [run(70, "completed"), run(7, status)]
+                with self.subTest(comments=len(comments), status=status):
+                    self.assertEqual(self.reconcile(), [])
+            self.runs = [run(70, "in_progress"), run(7, "completed")]
+            self.assertEqual(self.reconcile(), then)
 
     def test_missing_plan_retries_twice_per_revision_then_marks_failed(self):
         self.now -= timedelta(seconds=1)

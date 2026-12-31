@@ -293,6 +293,8 @@ class ShelvingTests(unittest.TestCase):
             return [dict(c) for c in self.comments]
         if path == "repos/org/repo/issues/9/dependencies/blocked_by?per_page=100":
             return []
+        if path == "repos/org/repo/actions/workflows/factory-planner.lock.yml/runs?per_page=100":
+            return {"workflow_runs": []}
         raise AssertionError(path)
 
     def write(self, path, method, body):

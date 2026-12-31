@@ -1,4 +1,5 @@
 ---
+run-name: Factory Planner, idea ${{ github.event.issue.number || inputs.issue_number }}  # `planner_recovery.working` reads it.
 on:
   issues:
     types: [opened, labeled]
@@ -59,7 +60,7 @@ safe-outputs:
   add-comment:
     target: ${{ github.event.issue.number || inputs.issue_number }}
     max: 1
-timeout-minutes: 15  # Took up to 9.7 min before it also read what lands first.
+timeout-minutes: 35  # Of 15, six of 22 runs used all: large ideas also read what lands first. Prompt names it, `mac_builder.PLANNING` counts on it.
 observability:
   otlp: false
 concurrency:
@@ -194,7 +195,11 @@ jobs:
           steps.daily-ai-credits-workflow-guardrail.outcome == 'failure')
         run: ':'
   route:
-    needs: [safe_outputs]
+    needs: [agent, safe_outputs]
+    # Also a plan the agent posted before it ran out of time (#938): checked and routed like any other.
+    if: >-
+      !cancelled() && needs.safe_outputs.result == 'success' &&
+      (needs.agent.result == 'success' || needs.safe_outputs.outputs.comment_id != '')
     runs-on: ubuntu-latest
     environment: factory
     timeout-minutes: 5
@@ -280,6 +285,13 @@ exactly one line right after the first line: `Critic (plan-critic): ` + at
 most 40 words naming what changed, or `no must-fix`. If the sub-agent errors
 or returns nothing, write `Critic (plan-critic): unavailable` and publish
 anyway.
+
+This run ends after 35 minutes, done or not; the first warning comes around
+minute 28. `plan-critic` answers within a minute. Idea not small → call it
+about halfway: draft as soon as you have read what lands first, name open
+points in the draft, look them up after its answer. A warning and no critic yet
+→ call it next, with the draft as it is, then publish. Little time is never a
+reason to leave it out; `unavailable` is only for a call that failed.
 
 ${{ steps.sanitized.outputs.text }}
 ${{ needs.deduplicate.outputs.canary }}
