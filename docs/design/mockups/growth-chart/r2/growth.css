@@ -1,0 +1,84 @@
+* { box-sizing:border-box }
+body { width:402px; height:874px; overflow:hidden }
+main {
+  display:grid; grid-template-columns:repeat(3,402px); place-items:center;
+  grid-auto-rows:874px; width:1206px; background:var(--separator);
+  transform-origin:top left; transform:scale(.33333333)
+}
+.phone {
+  transform:scale(.98); border-radius:28px; font:550 17px/22px var(--font-rounded);
+  font-variant-numeric:tabular-nums
+}
+.content { height:610px; background:var(--background) }
+.real-tabs { top:auto; bottom:0; height:148px; background-position-y:-726px }
+.real-tabs::after { content:""; position:absolute; bottom:0; width:100%; height:22px; background:var(--background) }
+nav, header, header div, header strong, .picker, aside, article, footer {
+  display:flex; align-items:center; justify-content:space-between
+}
+nav, footer, aside { background:var(--surface-recessed) }
+nav, header, .picker { height:48px; padding:0 24px }
+nav, .picker, small, time, .note { color:var(--text-secondary); font-size:15px }
+nav b, .picker b { color:var(--text-primary); line-height:44px; border-bottom:3px solid var(--run-bar) }
+b, strong { font-weight:700 }
+header { padding:0 16px; gap:10px; font-size:16px }
+header strong { flex:1 }
+header div { border-radius:var(--radius-pill); background:var(--surface-recessed); padding:3px; font-size:14px }
+header div > * { padding:3px 10px }
+header div b { background:var(--surface-raised); border-radius:inherit }
+i, aside { font-style:normal; color:var(--log-button-glyph) }
+i { font-size:26px }
+.picker { justify-content:center; gap:24px }
+.plot { position:relative; margin:28px 0 34px }
+svg { overflow:visible; fill:none; stroke:var(--text-secondary); stroke-width:1 }
+.grid { stroke:var(--separator) }
+rect { stroke:var(--text-primary); stroke-width:2 }
+circle, polyline { stroke:var(--run-bar); stroke-width:3; stroke-linejoin:round }
+circle { fill:var(--background) }
+.band { stroke:none; fill:var(--run-bar); opacity:.32; filter:blur(2px) }
+.plot span, .source {
+  position:absolute; color:var(--text-secondary); font-size:14px; line-height:18px;
+  white-space:nowrap; transform:translate(-50%,-50%)
+}
+.plot .scale { left:12px; transform:translateY(calc(-100% - 3px)) }
+.rank { font-weight:650; padding:0 3px; background:var(--background) }
+.source { right:12px; bottom:4px; transform:none; font-size:13px }
+.reading { position:absolute; top:6px; left:24px }
+.reading strong { display:block; font-size:30px; line-height:34px }
+.reading small { display:block; font-size:16px; line-height:20px }
+.note { margin:0 24px 10px; line-height:20px; text-wrap:balance }
+.preview .phone:has(.note) article { min-height:70px }
+aside { padding:4px 12px 4px 24px; gap:12px; font-size:16px; min-height:56px }
+aside span { flex:1 }
+aside b { font-size:26px; width:44px; line-height:44px; text-align:center; font-weight:500 }
+footer, article { min-height:58px; padding:8px 24px; gap:12px }
+footer { font-weight:700; min-height:44px }
+footer i { font-size:17px }
+article { justify-content:flex-start; border-top:1px solid var(--separator) }
+article i, article small { margin-left:auto }
+article small + i { margin-left:0 }
+time { min-width:60px }
+.empty { margin:64px 24px; text-align:center }
+.empty strong { display:block; font-size:24px; margin-bottom:12px }
+.compact { width:375px; height:667px }
+.compact .content { width:375px; height:403px }
+.compact .real-full, .compact .real-tabs { transform-origin:left; transform:scaleX(.93284) }
+.preview .compact nav, .preview .compact header { display:none }
+.compact nav, .compact header, .compact .picker { height:44px }
+.compact .plot { margin:22px 0 28px }
+.compact .reading { top:3px }
+.compact .reading strong { font-size:23px; line-height:26px }
+.compact .reading small { font-size:14px; line-height:17px }
+.compact article, .preview .phone.compact article { min-height:44px; padding:2px 16px; gap:6px; font-size:16px }
+.compact .note { margin:0 16px 5px; font-size:14px; line-height:17px }
+.compact .plot span, .compact .source { font-size:12px; line-height:14px }
+.ax nav, .ax header { display:none }
+.ax .picker { height:78px; font-size:32px; line-height:34px; text-align:center; gap:18px }
+.ax .plot { margin:44px 0 60px }
+.ax .plot span, .ax .source { font-size:26px; line-height:32px }
+.ax .reading strong { font-size:48px; line-height:54px }
+.ax .reading small, .ax .note, .ax aside, .ax time, .ax article small { font-size:32px; line-height:38px }
+.ax article { display:block; position:relative; font-size:40px; line-height:48px; padding-block:16px }
+.ax time, .ax article small { display:block }
+.ax article i { position:absolute; right:20px; top:24px; font-size:40px }
+.continuation .picker, .continuation .plot { display:none }
+.continuation .note { margin-top:14px }
