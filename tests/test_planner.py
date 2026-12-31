@@ -10,11 +10,12 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
+from scripts.factory import decided
 from scripts.factory import planner_followup as followup
 from scripts.factory import planner_recovery as recovery
 from scripts.factory import upcoming
 from scripts.factory.planner import (
-    OWNER_DECISIONS, InvalidPlan, PlanReason, admitted, admitted_issue, check_plan, form_requires_decision, parse_comment, parse_plan,
+    OWNER_DECISIONS, InvalidPlan, PlanReason, admitted, admitted_issue, check_files, check_plan, owes_question, parse_comment, parse_plan,
     sensitive_areas,
     recommendation_letter,
 )
@@ -133,16 +134,17 @@ class PlanTests(unittest.TestCase):
         form = ("### Problem\nx\n### Desired outcome\nx\n### Acceptance criteria\nx\n"
                 "### Sensitive areas\n- [ ] Data or privacy\n- [ ] Money or billing\n"
                 "- [ ] Authentication or authorization\n")
-        self.assertFalse(form_requires_decision(form))
+        plan = parse_plan(json.dumps(example()))
+        self.assertFalse(owes_question(plan, form))
         for area, ask in (("Data or privacy", True), ("Money or billing", True), ("Authentication or authorization", False)):
             with self.subTest(area=area):
                 checked = form.replace(f"[ ] {area}", f"[x] {area}")
-                self.assertIs(form_requires_decision(checked), ask)
+                self.assertIs(owes_question(plan, checked), ask)
                 self.assertEqual(sensitive_areas(checked), {area})
         both = form.replace("[ ] Authentication", "[x] Authentication").replace("[ ] Data", "[x] Data")
-        self.assertTrue(form_requires_decision(both))
+        self.assertTrue(owes_question(plan, both))
         with self.assertRaisesRegex(InvalidPlan, "^bad_form$"):
-            form_requires_decision(form.replace("### Sensitive areas", "### Other"))
+            owes_question(plan, form.replace("### Sensitive areas", "### Other"))
 
     def test_valid_routine_and_decision_plans(self):
         plan = parse_plan(json.dumps(example()))
@@ -208,21 +210,21 @@ class PlanTests(unittest.TestCase):
         for kind, question in examples.items():
             with self.subTest(kind=kind):
                 plan = parse_plan(json.dumps(decision | {"decision_class": kind, "question": question}))
-                check_plan(plan, sensitive=False)
+                check_plan(plan, FollowupTests.issue["body"])
                 self.assertTrue(plan.decision_needed)
         detail = decision | {"decision_class": "engineering", "question": "Retry the upload 3 or 5 times?"}
         with self.assertRaises(InvalidPlan) as error:
             parse_plan(json.dumps(detail))
         self.assertIs(error.exception.reason, PlanReason.PLANNER_DECIDES)
         with self.assertRaises(InvalidPlan) as error:  # New plans must name the class.
-            check_plan(parse_plan(json.dumps(decision)), sensitive=False)
+            check_plan(parse_plan(json.dumps(decision)), FollowupTests.issue["body"])
         self.assertIs(error.exception.reason, PlanReason.PLANNER_DECIDES)
         retired = parse_plan(json.dumps(decision | {"decision_class": "architecture"}))  # Published before 2026-12-22.
         for plan, reason in ((retired, PlanReason.PLANNER_DECIDES),
                              (parse_plan(json.dumps(decision | {"decision_class": "privacy", "context": ""})),
                               PlanReason.DECISION_CONTEXT)):
             with self.assertRaises(InvalidPlan) as error:
-                check_plan(plan, sensitive=False)
+                check_plan(plan, FollowupTests.issue["body"])
             self.assertIs(error.exception.reason, reason)
         decided = example() | {"decision_class": "", "architecture": "Decided by factory: 3 retries (ADR 0013, retry cap)."}
         self.assertFalse(parse_plan(json.dumps(decided)).decision_needed)
@@ -375,8 +377,8 @@ class FollowupTests(unittest.TestCase):
     valid_body = comment_body(json.dumps(example()))
 
     def invoke(self, event, body, *, issue=None, replacement=None, preflight=False, comment_id="42", spent=0):
-        comment = {"body": body, "user": {"id": followup.ACTION_BOT_ID}, "created_at": "time",
-                   "updated_at": "time", "issue_url": f"https://api.github.com/repos/{REPO}/issues/7"}
+        comment = {"body": body, "user": {"id": followup.ACTION_BOT_ID}, "created_at": "2026-01-05T00:00:00Z",
+                   "updated_at": "2026-01-05T00:00:00Z", "issue_url": f"https://api.github.com/repos/{REPO}/issues/7"}
         issue = self.issue if issue is None else issue
         markers = [{"user": {"id": followup.ACTION_BOT_ID}, "body": f"{recovery.PREFIX}{n}:{':'.join(followup.revision(issue))} -->"}
                    for n in range(1, spent + 1)]
@@ -452,7 +454,7 @@ class FollowupTests(unittest.TestCase):
             with self.subTest(line):
                 self.assertEqual(self.invoke(self.original_event, plan(line))[::3], (0, []))
         # A repair of a red `main` that needs one goes to a person as a whole: `assignment.failing` reads it from the plan.
-        followup.check_files(self.issue | {"user": {"id": 368122559}, "body": "<!-- factory-main-red:"}, plan("`.github/workflows/ci.yml`"))
+        check_files(self.issue | {"user": {"id": 368122559}, "body": "<!-- factory-main-red:"}, plan("`.github/workflows/ci.yml`"))
 
     def test_small_idea_leaves_the_critic_out_without_a_flag(self):
         def critic(line, plan=None, issue=None):
@@ -540,6 +542,85 @@ class FollowupTests(unittest.TestCase):
                 result, output, summary, writes = self.invoke(self.original_event | {"issue": issue}, body, issue=issue)
                 self.assertEqual((result, output, summary), (1, "", f"Planner verification failed: {reason}\n"))
                 self.assertEqual(len(writes), 3 if retryable else 1)
+
+    # Owner 2026-12-31 (ADR 0014): #938 asked again what he had answered. A privacy idea asks nothing if all of it is decided.
+    private = issue | {"body": issue["body"].replace("[ ] Data", "[x] Data")}
+    said = {"id": 5, "user": {"login": "kivarsha", "id": 49215128}, "created_at": "2026-01-02T00:00:00Z", "updated_at": "2026-01-02T00:00:00Z",
+            "issue_url": f"https://api.github.com/repos/{REPO}/issues/7",
+            "body": ("Owner, 2026-01-02 (from chat), \"yes for both\": names go to the\nserver, **encrypted**.\n\n> Keep all entries forever.\n\n"
+                     "Decided by factory: the server keeps entries for 30 days.")}
+    words, link = "names go to the server, encrypted.", f"https://github.com/{REPO}/issues/7#issuecomment-5"
+    adr = "docs/decisions/0014-decision-inbox.md"
+
+    def decide(self, said, *, issue=None, quote=words, source=link, critic="no must-fix", shown=None, plan=None):
+        """What becomes of a plan that relies on this comment: "" or the reason it was refused for."""
+        data = example() | {"decided": [{"point": "Names on the server", "source": source, "quote": quote}]} | (plan or {})
+        shown = f"Owner decisions this plan relies on: [names, encrypted]({source})" if shown is None else shown
+        body = comment_body(json.dumps(data)).replace("\n", f"\nCritic (plan-critic): {critic}\n{shown}\n", 1)
+        issue = issue or self.private
+        with patch.object(decided, "api", return_value=[said] if said else []):
+            result, output, summary, _ = self.invoke({"issue": issue, "sender": {"login": "allowed"}}, body, issue=issue)
+        self.assertEqual((result, "input_hash=" in output), (1, False) if summary else (0, True))
+        return summary.removeprefix("Planner verification failed: ").strip()
+
+    def test_a_privacy_idea_asks_nothing_if_the_owner_decided_it_already(self):
+        self.assertEqual(self.decide(self.said), "")
+        someone = {"login": "someone", "id": 5}
+        for name, change in {
+                "someone else": {"user": someone}, "his old name, taken by someone": {"user": self.said["user"] | {"id": 5}}, "deleted account": {"user": None},
+                "edited": {"updated_at": "2026-01-03T00:00:00Z"}, "another issue": {"issue_url": f"https://api.github.com/repos/{REPO}/issues/8"},
+                "another comment": {"id": 6}, "newer than the plan": dict.fromkeys(("created_at", "updated_at"), "2026-01-06T00:00:00Z"),
+                "a factory call": {"body": f"Decided by factory: {self.words}"}, "the coordinator's note": {"body": f"Coordinator: {self.words}"},
+                "a summary": {"body": f"Summary for the build\n\n{self.words}"}}.items():
+            with self.subTest(name):
+                self.assertEqual(self.decide(self.said | change), "decided_source")
+        for name, quote in {"a quote in it": "Keep all entries forever.", "the factory's part": "the server keeps entries for 30 days.",
+                            "not in it": "names go to the server, readable.", "too short": "names go"}.items():
+            with self.subTest(name):
+                self.assertEqual(self.decide(self.said, quote=quote), "decided_source")
+        self.assertEqual(self.decide(None), "decided_source")
+        self.assertEqual(self.decide(self.said | {"body": "A (from chat)"}, quote="A (from chat)"), "decided_source")
+        self.assertEqual(self.decide(self.said, source=self.link.replace("/7#", "/8#")), "decided_source")
+
+    def test_a_decided_plan_shows_the_decisions_and_had_its_critic(self):
+        for change in ({"shown": ""}, {"shown": "Owner decisions this plan relies on: names, encrypted"}, {"critic": "unavailable"},
+                       {"critic": "not run, small idea: one label"}):
+            with self.subTest(change):
+                self.assertEqual(self.decide(self.said, **change), "decided_line")
+
+    def test_money_and_an_undecided_privacy_idea_still_ask(self):
+        money = {"body": self.private["body"].replace("[ ] Money", "[x] Money")}
+        self.assertEqual(self.decide(self.said, issue=self.private | money), "sensitive_no_decision")
+        self.assertEqual(self.decide(self.said, plan={"decided": []}), "sensitive_no_decision")
+        for wrong in ("yes", ["yes"], [{"point": "Names"}], [{"point": "Names", "source": self.link, "quote": 1}]):
+            with self.subTest(wrong), self.assertRaisesRegex(InvalidPlan, "^bad_field$"):
+                parse_plan(json.dumps(example() | {"decided": wrong}))
+
+    def test_an_adr_counts_only_where_it_records_the_owners_decision(self):
+        text = "# Names\n\nOwner decision 2026-01-01 ([from chat](https://github.com/x)): names go\nto the server.\nThey stay 30 days."
+        his, bot = 49215128, 368122559
+
+        def decide(quote="Owner decision 2026-01-01 ([from chat](https://github.com/x)): names go to the server.", source=self.adr, by=his, pull=his,
+                   merged="2026-01-02T00:00:00Z", rest=his):
+            def commit(author, opener, at):
+                return {"author": {"user": {"databaseId": author}}, "associatedPullRequests": {"nodes": [
+                    {"mergedAt": at, "author": {"databaseId": opener}}]}}
+            target = {"file": {"object": {"text": text, "isTruncated": False}}, "blame": {"ranges": [
+                {"startingLine": 1, "endingLine": 3, "commit": commit(his, his, "2026-01-02T00:00:00Z")},
+                {"startingLine": 4, "endingLine": 4, "commit": commit(by, pull, merged)},
+                {"startingLine": 5, "endingLine": 5, "commit": commit(rest, rest, merged)}]}}
+            with patch.object(decided, "run", return_value=json.dumps({"data": {"repository": {"ref": {"target": target}}}})):
+                return self.decide(None, quote=quote, source=source,
+                                   shown=f"Owner decisions this plan relies on: [names](https://github.com/{REPO}/blob/main/{source})")
+
+        self.assertEqual(decide(), "")
+        self.assertEqual(decide(rest=bot), "")  # A line that isn't quoted may be anyone's.
+        for name, change in {"a build's commit": {"by": bot}, "a build's pull request": {"pull": bot}, "deleted account": {"pull": None},
+                             "not merged": {"merged": None}, "merged after the plan": {"merged": "2026-01-06T00:00:00Z"},
+                             "no word of him": {"quote": "They stay 30 days."}, "not in it": {"quote": "Owner decision 2026-01-01: names stay here."},
+                             "no such file": {"source": "docs/decisions/9999-names.md"}, "no ADR": {"source": "docs/PRODUCT.md"}}.items():
+            with self.subTest(name):
+                self.assertEqual(decide(**change), "decided_source")
 
 
 class UpcomingTests(unittest.TestCase):
@@ -660,12 +741,12 @@ class UpcomingTests(unittest.TestCase):
 
     def test_the_owners_comments_and_what_fails_on_main_reach_the_planner(self):
         # #857: cause and fix stood on the idea before its plan. Neither the planner nor the builder saw them.
-        rows = [{"user": user, "body": body, "created_at": at} for user, body, at in (
+        rows = [{"user": user, "body": body, "created_at": at, "updated_at": at if at != "7" else "9", "html_url": f"link{at}"} for user, body, at in (
             (self.OWNER, "Cause: the text is too long.", "1"), ({"login": "someone", "id": 5}, "Do this instead.", "2"),
             (self.BOT, "Bot line.", "3"), (None, "Deleted account.", "4"), (self.OWNER, "/replan", "5"),
             (self.OWNER, "Posted for him. <!-- factory-x:v1 -->", "6"), (self.OWNER, "No longer parked.", "7"),
             (self.OWNER, "Coordinator: on hold.", "8"))]
-        said = "1:\nCause: the text is too long.\n\n7:\nNo longer parked."
+        said = "link1, 1:\nCause: the text is too long.\n\nlink7, 7, edited:\nNo longer parked."
         red, normal = {"number": 1, "user": {"id": upcoming.APP_ID}, "labels": [], "body": "<!-- factory-main-red:"}, {
             "number": 1, "user": self.OWNER, "labels": [], "body": "<!-- factory-main-red:"}
         with patch.object(upcoming, "comments", return_value=rows), patch.object(upcoming, "failing") as failing:
@@ -816,6 +897,19 @@ class RecoveryTests(unittest.TestCase):
         self.comments = [self.comment(11, FollowupTests.bad_body, timedelta(hours=1))] * 2
         with self.assertRaises(ValueError):
             self.reconcile()
+
+    def test_partial_publish_of_a_decided_privacy_plan_goes_on_or_is_planned_again(self):
+        self.issue["body"] = FollowupTests.private["body"]
+        said = FollowupTests.said | dict.fromkeys(("created_at", "updated_at"), "2025-12-01T00:00:00Z")
+        body = comment_body(json.dumps(example() | {"decided": [
+            {"point": "Names", "source": FollowupTests.link, "quote": FollowupTests.words}]})).replace(
+            "\n", f"\nCritic (plan-critic): no must-fix\nOwner decisions this plan relies on: [names]({FollowupTests.link})\n", 1)
+        for comments, then in (([said], ["issues/7/comments", "issues/7/labels"]),
+                               ([], ["issues/comments/11", "issues/7/comments", recovery.WORKFLOW + "/dispatches"])):
+            self.comments = [self.comment(11, body, timedelta(minutes=30))]
+            with self.subTest(then=then), patch.object(decided, "api", return_value=comments):
+                self.assertEqual(self.reconcile(), then)
+        self.assertEqual(self.writes[-1][1]["inputs"]["reason"], "decided_source")
 
     def test_partial_publish_with_a_file_the_builder_may_not_change_is_planned_again(self):
         plan = FollowupTests.valid_body.replace("\n", "\n- `.github/agent-qa/areas.json`\n", 1)

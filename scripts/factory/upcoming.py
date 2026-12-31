@@ -12,6 +12,7 @@ import secrets
 
 from scripts.factory.assignment import STOP, WAITS, Reads, failing
 from scripts.factory.canary import red_idea
+from scripts.factory.decisions import immutable
 from scripts.factory.design import TASK, comments, labels
 from scripts.factory.owner_identity import APP_ID, is_owner
 from scripts.factory.planner import PLAN_HEADER, ROOT
@@ -104,7 +105,7 @@ def own(repo, idea):
     """(the owner's comments on this idea, what fails on `main` if it is a repair of that). The builder reads only comments newer than
     the plan, so the older ones have to be in it. The lines are those of the builder's brief, from the same rule: `fix`, because without
     a plan there is no Mac to hold back yet. A public repository's annotations and logs need no right of their own."""
-    said = [f"{c['created_at']}:\n{c['body']}" for c in comments(repo, idea["number"])
+    said = [f"{c['html_url']}, {c['created_at']}{'' if immutable(c) else ', edited'}:\n{c['body']}" for c in comments(repo, idea["number"])
             if is_owner(c.get("user") or {}) and decides(c["body"])]
     why, lines = failing(Reads(repo), idea, frozenset(), fix=True) if red_idea(idea) else ("", "Nothing, this idea is no repair.")
     return cut("\n\n".join(said) or "None.", newest=True), cut(lines or f"No error line: {WAITS[why or 'unclear']}.")

@@ -73,7 +73,7 @@ owner reply on the idea after the card answers it (letter, `ok`/👍, `no`/👎,
 `#<source>` parsing. Notes go on the idea. Same receipts (`source` kind); old `inbox` receipts stay valid; card marker
 v3. Owner classes narrow: `product` = a brand-new product direction (design and UX are the factory's,
 [ADR 0020](0020-factory-designer.md)); `architecture` retired (factory decides, one-way doors too); `reversal` added
-(undoing an owner answer or owner ADR). High risk alone no longer asks; checked Data or privacy and Money or billing boxes still do. Owner 2026-12-23
+(undoing an owner answer or owner ADR). High risk alone no longer asks; checked Data or privacy and Money or billing boxes still do (privacy: until 2026-12-31, below). Owner 2026-12-23
 02:35Z (coordinator relay): asks post without @mention (card + `needs:decision`; he checks that view); an ask still
 open with no owner comment 24 h after its `needs:decision` label event gets one `@owner` reminder on the item
 (`factory-ask-reminder:v1:<event id>`, never repeated; `decisions.remind`). Applies to idea cards, Dependabot-major
@@ -85,3 +85,12 @@ Decided by factory 2026-12-30 (#884: his answer was over 1000 chars, refused; a 
 builder and critic read it), unless another capital A to E stands on its own: could be a second option, so also an article ("A test …", as in #884's
 answer) asks again. One more letter from him costs less than a wrong build. Else the question stays open, and own words count again only after the note that says so. `assign` takes own words
 given on the idea (`source`), not only from the hub (`inbox`).
+
+Owner 2026-12-31, from chat: "yes for both", to "May it skip that when all your decisions are already written down?" about ideas with the Data or
+privacy box; he only hears about truly new privacy questions. Until then each new plan had to invent one: #938 asked again what he had answered on an
+earlier plan. Box ticked, every privacy point decided by him, nothing new → the plan goes ahead. Something new, or in doubt → it asks. Money or
+billing always asks; the other owner classes stay. Not on the planner's word: it quotes him per point, a script proves the words are his, the plan
+critic looks for a point no quote covers ([what counts](../ARCHITECTURE.md), `scripts/factory/decided.py`).
+Decided by factory: the idea's own text is no source, else every idea would decide its own privacy. Answers on other ideas neither, unless an ADR records them.
+An ADR line a build wrote is no source: it could write there that he decided. A comment he edits or deletes before the build stops the start, with a note:
+the build reads only his newer comments.

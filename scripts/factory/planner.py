@@ -14,9 +14,6 @@ _LOGIN = re.compile(r"[A-Za-z0-9](?:[A-Za-z0-9-]{0,37}[A-Za-z0-9])?\Z")
 _MAX_PLAN_BYTES = 16384
 _LENSES = ("architecture", "design", "security", "test")
 _SENSITIVE_OPTIONS = ("Data or privacy", "Money or billing", "Authentication or authorization")
-# Owner 2026-12-22 23:50Z: an Authentication box alone no longer asks him; the factory decides it ("Decided by
-# factory") and keeps the sensitive builder. Privacy and money stay owner classes.
-_OWNER_OPTIONS = ("Data or privacy", "Money or billing")
 PLAN_FAILED_LABEL = "factory:plan-failed"
 PLAN_FAILED_MARKER = "<!-- factory-plan-failed:v1:"
 ACTION_BOT_ID = 41898282
@@ -56,13 +53,24 @@ class PlanReason(StrEnum):
     PLANNER_DECIDES = "planner_decides"
     DESIGN_SHOTS = "design_shots"
     BUILDER_FILES = "builder_files"
+    DECIDED_SOURCE = "decided_source"
+    DECIDED_LINE = "decided_line"
     VERIFICATION_ERROR = "verification_error"
 
 
 # What a retry tells the planner beyond the code.
 ADVICE = {PlanReason.BUILDER_FILES: (
     "builder_files: the plan had a file in backticks that the Mac builder may not change, under .github/ or scripts/factory/ or a .git* file. "
-    "Take each one out. If the idea needs it, write the line By a person, with the path but no backticks")}
+    "Take each one out. If the idea needs it, write the line By a person, with the path but no backticks"),
+    PlanReason.SENSITIVE_NO_DECISION: (
+    "sensitive_no_decision: a checked Money or billing box always asks. A checked Data or privacy box asks too, unless decided names the "
+    "owner's own decision for every privacy point"),
+    PlanReason.DECIDED_SOURCE: (
+    "decided_source: an entry of decided is not proven to be the owner's. Its source must be his own unedited comment on this idea or an ADR, "
+    "its quote his exact words from there, for an ADR with the part that names him and the date. No such words: leave decided out and ask him"),
+    PlanReason.DECIDED_LINE: (
+    "decided_line: a plan with decided needs one line, Owner decisions this plan relies on, with a link to every source, and an answer from "
+    "plan-critic. No answer: leave decided out and ask him")}
 
 
 class InvalidPlan(ValueError):
@@ -109,9 +117,11 @@ def sensitive_areas(body: str) -> set[str]:
     return checked
 
 
-def form_requires_decision(body: str) -> bool:
-    """A checked owner-class box (privacy, money) forces an ask; Authentication alone does not."""
-    return bool(sensitive_areas(body) & set(_OWNER_OPTIONS))
+def owes_question(plan, body: str) -> bool:
+    """A checked owner-class box without a question for him. Money always asks. Privacy doesn't if the plan names his decisions (owner
+    2026-12-31), which `decided.check` proves before the plan is published. Authentication is the factory's (owner 2026-12-22 23:50Z)."""
+    areas = sensitive_areas(body)
+    return not plan.decision_needed and ("Money or billing" in areas or "Data or privacy" in areas and not plan.decided)
 
 
 def admitted(actor: str, author: str, allowed_logins: frozenset[str]) -> bool:
@@ -149,6 +159,14 @@ DECISION_WORDS, CONTEXT_WORDS, CONTEXT_LINES = 110, 90, 4
 
 
 @dataclass(frozen=True)
+class Decided:
+    """A privacy point of the plan and the owner's words that settle it. `source`: URL of his comment, or path of an ADR."""
+    point: str
+    source: str
+    quote: str
+
+
+@dataclass(frozen=True)
 class Plan:
     architecture: str
     design: str
@@ -166,6 +184,7 @@ class Plan:
     needs_design: bool = False
     # ((approved mockup path, PR screenshot stem), ...): the build critic compares each pair.
     design_shots: tuple[tuple[str, str], ...] = ()
+    decided: tuple[Decided, ...] = ()
 
 
 def recommendation_letter(plan):
@@ -214,7 +233,7 @@ def parse_plan(raw: str) -> Plan:
     keys = {*_LENSES, "risk", "decision_needed", "question", "options", "recommendation"}
     # `decision_class`, `context`, `needs_design` and `design_shots` are optional so older plans still parse;
     # check_plan requires the class and context, check_design the shots.
-    optional = {"decision_class", "context", "needs_design", "design_shots"}
+    optional = {"decision_class", "context", "needs_design", "design_shots", "decided"}
     if not isinstance(data, dict) or not keys <= set(data) <= keys | optional:
         raise InvalidPlan(PlanReason.BAD_KEYS)
     shots = data.get("design_shots", {})
@@ -223,6 +242,9 @@ def parse_plan(raw: str) -> Plan:
                        for k, v in shots.items())
             or len(set(shots.values())) != len(shots)):
         raise InvalidPlan(PlanReason.DESIGN_SHOTS)
+    decided = data.get("decided", [])
+    if not isinstance(decided, list) or not all(isinstance(d, dict) and set(d) == {"point", "source", "quote"} for d in decided):
+        raise InvalidPlan(PlanReason.BAD_FIELD)
     kind = data.get("decision_class", "")
     design = data.get("needs_design", False)
     if type(kind) is not str or len(kind) > 40 or type(design) is not bool:
@@ -261,7 +283,8 @@ def parse_plan(raw: str) -> Plan:
         raise InvalidPlan(PlanReason.BAD_DECISION)
     return Plan(**lenses, risk=risk, decision_needed=needed, question=question, options=options,
                 recommendation=recommendation, decision_class=kind, context=context, needs_design=design,
-                design_shots=tuple(sorted(shots.items())))
+                design_shots=tuple(sorted(shots.items())),
+                decided=tuple(Decided(**{key: _text(value) for key, value in d.items()}) for d in decided))
 
 
 def parse_comment(body: str) -> Plan:
@@ -277,8 +300,15 @@ def parse_comment(body: str) -> Plan:
     return parse_plan(blocks[0])
 
 
-def check_plan(plan, sensitive):
-    if sensitive and not plan.decision_needed:
+def critic_ran(body, small=False):
+    """Fail open: a missing or unavailable plan-critic line only flags the issue. A `small` idea leaves the critic out
+    on purpose (ADR 0015); the same line on any other idea is flagged."""
+    lines = re.findall(r"(?m)^Critic \(plan-critic\): (.+)$", body)
+    return len(lines) == 1 and lines[0].strip() != "unavailable" and (small or not lines[0].startswith("not run"))
+
+
+def check_plan(plan, body):
+    if owes_question(plan, body):
         raise InvalidPlan(PlanReason.SENSITIVE_NO_DECISION)
     if plan.decision_needed and plan.recommendation not in tuple("ABC"[:len(plan.options)]):
         raise InvalidPlan(PlanReason.RECOMMENDATION_LETTER)

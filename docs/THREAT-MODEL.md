@@ -477,7 +477,10 @@ labels trigger reconciliation, not an atomic stop.
 Issue-form headings and checkboxes show input shape, not proof of which UI
 created the issue. Assignment accepts only allowlisted authors; rechecks
 input hash, last edit and labels; decisions also need source plan and exact
-controller receipt (Actions bot, unedited, bound to plan + card). Only the
+controller receipt (Actions bot, unedited, bound to plan + card). A privacy idea
+without a question needs his quoted words for every privacy point, proven by
+`decided.check` (owner 2026-12-31, [ADR 0014](decisions/0014-decision-inbox.md)).
+Residual: whether the quotes cover every point is the plan critic's judgment. Only the
 controller writes receipts, after verified owner emoji on the card or an
 owner reply on the same source issue newer than the card (owner 2026-12-22:
 cards live on the idea; #79 hub closed). Free-text reply → quoted custom
