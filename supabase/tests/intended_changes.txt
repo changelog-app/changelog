@@ -1,6 +1,9 @@
 # What a migration changes or loses on purpose. One line each, exactly as CI prints it. Lines stay here for good.
 # <migration file> text: <statement>   words that can lose data: scripts/check-migrations.sh
 # <migration file> <change>            what happened to existing data: kept_data.py
-# Anything lost also needs the owner's choice: migrations only add (ADR 0017).
+# Losing existing data also needs the owner's choice: migrations only add (ADR 0017).
 20261219023000_live_activity_delivery.sql text: then delete
 20261224010000_widget_device_revocation.sql text: then delete
+20261231120000_account_limits.sql text: delete from cron.job_run_details where coalesce(end_time, start_time) < now() - interval '7 days'$$)
+20261231120000_account_limits.sql text: delete from public.devices d where d.id in (select o.id from public.devices o where o.user_id = new.user_id and o.id <> new.id order by num_nonnulls(o.apns_token, o.widget_token) > 0 desc, o.updated_at desc, o.id offset 39)
+20261231120000_account_limits.sql text: delete from public.invites i where i.id in (select o.id from public.invites o where o.log_id = new.log_id and o.consumed_by is null and o.id <> new.id order by o.expires_at desc, o.id offset 19)

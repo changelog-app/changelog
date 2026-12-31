@@ -34,10 +34,10 @@ git diff --raw --no-abbrev --no-renames -z "$base" "$2" -- supabase/migrations/ 
       while (/(?=\b((?:drop|truncate|rename|delete$gap(?:from)|then$gap(?:delete)\b(?!$gap(?:from)\b))\b[^;]*
           |(?:update|into)$gap(?:only$gap)?$supabase[^;]*))/gix) {
         (my $hit = $1) =~ s/\s+/ /g;
-        print "$ENV{FILE} text: ", substr($hit, 0, 100) =~ s/ $//r, "\n";
+        print "$ENV{FILE} text: ", $hit =~ s/ $//r, "\n";
       }
-    ' | LC_ALL=C sort -u)"
-    meant="$(awk -v file="${path##*/}" '$1 == file && $2 == "text:"' <<< "$listed" | LC_ALL=C sort -u)"
+    ' | LC_ALL=C sort)"
+    meant="$(awk -v file="${path##*/}" '$1 == file && $2 == "text:"' <<< "$listed" | LC_ALL=C sort)"
     if [[ "$found" != "$meant" ]]; then
       printf 'Migrations only add. %s (<) differs from what is in the file (>):\n' "$list" >&2
       diff <(printf '%s\n' "$meant") <(printf '%s\n' "$found") | grep '^[<>] .' >&2 || true

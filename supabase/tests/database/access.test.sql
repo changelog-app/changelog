@@ -88,8 +88,8 @@ insert into allowed values
   ('table', 'authenticated summary', 'select'),
   ('open schema', 'anon public', 'usage'),
   ('open schema', 'authenticated public', 'usage'),
-  ('live updates', 'birth_details', 'insert, update, delete, truncate'),
-  ('live updates', 'events', 'insert, update, delete, truncate');
+  ('live updates', 'birth_details', 'insert, update'),
+  ('live updates', 'events', 'insert, update');
 insert into allowed select 'function', 'authenticated ' || name, 'as owner' from unnest(array[
   'accept_invite(text,text,uuid,boolean)', 'account_logs(boolean)', 'approve_member(uuid,uuid)',
   'create_invite(uuid,boolean)', 'create_log(text,uuid,boolean)', 'end_sharing(uuid,boolean)',

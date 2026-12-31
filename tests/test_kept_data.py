@@ -34,7 +34,7 @@ class KeptDataTests(unittest.TestCase):
               mock.patch.object(kept_data, "psql", side_effect=[
                   "", *(reply for name in sorted(after) for reply in (before, "", after[name]))]),
               mock.patch.object(subprocess, "run") as cli):
-            Path(temp, "intended_changes.txt").write_text("# comment\n\n  \n001_a.sql public.logs lost\n" + listed)
+            Path(temp, "intended_changes.txt").write_text("# comment\n#\n\n  \n001_a.sql public.logs lost\n" + listed)
             for name in after:
                 Path(temp, name).write_text("select 1;")
             try:

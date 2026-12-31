@@ -132,13 +132,13 @@ class CheckMigrationsTests(unittest.TestCase):
         path.write_text("-- drop it\nalter table first\n  drop  column id,\n  drop column note;\n"
                         "TRUNCATE first, auth.t;\n"
                         "create function f() returns void language sql as 'delete from first where id in ("
-                        + "1, " * 40 + "2)';\nselect 1 from auth.users for update; create table t(first int);\n")
+                        + "1, " * 40 + "2)';\ntruncate first;\ntruncate first;\nselect 1 from auth.users for update; create table t(first int);\n")
         found = self.check(self.base, self.commit(), passes=False)
         self.assertEqual(found, [f"002_next.sql text: {hit}" for hit in (
-            "TRUNCATE first, auth.t", "delete from first where id in (" + "1, " * 22 + "1,",
+            "TRUNCATE first, auth.t", "delete from first where id in (" + "1, " * 40 + "2)'",
             "drop column id, drop column note", "drop column note",
-            "drop it alter table first drop column id, drop column note")])
-        for lines, passes in ((found, True), (found[1:], False), ([*found, "002_next.sql text: drop table t"], False),
+            "drop it alter table first drop column id, drop column note", "truncate first", "truncate first")])
+        for lines, passes in ((found, True), (found[1:], False), (found[:-1], False), ([*found, "002_next.sql text: drop table t"], False),
                               ([line.replace("002", "003") for line in found], False)):
             with self.subTest(lines=lines):
                 listed.write_text("# drop it\n\n002_next.sql public.first lost\n" + "\n".join(lines) + "\n")
