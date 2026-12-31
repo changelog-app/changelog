@@ -82,13 +82,16 @@ struct GrowthChartLayoutTests {
   }
 
   private func problems(_ layout: GrowthChartLayout) -> [String] {
-    let ranks = layout.ranks.compactMap(\.self)
     var texts = zip(["top", "middle", "bottom"], layout.scaleLabels).map { ($0, $1) }
     texts.append(("reading", layout.reading))
-    texts += ranks.enumerated().map { ("rank \($0.offset)", $0.element.frame) }
+    texts += layout.ranks.enumerated().compactMap { line, name in
+      name.map { ("rank \(line)", $0) }
+    }
     if let credit = layout.credit { texts.append(("credit", credit)) }
     var found: [String] = []
-    if ranks.count != (layout.curves.isEmpty ? 0 : 3) { found.append("\(ranks.count) ranks") }
+    if layout.ranks.count != layout.curves.count { found.append("\(layout.ranks.count) ranks") }
+    // Only its own line has a gap for a name.
+    let lines = layout.curves(around: layout.ranks)
     for (index, (name, frame)) in texts.enumerated() {
       if frame.minX < 0 || frame.maxX > layout.width { found.append("\(name) outside") }
       let dot = frame.insetBy(dx: -5.5, dy: -5.5)
@@ -96,7 +99,7 @@ struct GrowthChartLayoutTests {
       if samples(layout.points).contains(where: frame.insetBy(dx: -1.5, dy: -1.5).contains) {
         found.append("\(name) on the path")
       }
-      if layout.curves.contains(where: { samples($0).contains(where: frame.contains) }) {
+      if lines.contains(where: { samples($0).contains(where: frame.contains) }) {
         found.append("\(name) on a curve")
       }
       if touches(layout.shade, frame) { found.append("\(name) on the shade") }
@@ -193,10 +196,11 @@ struct GrowthChartLayoutTests {
       for day in 0..<layout.days {
         let sides = GrowthSegment.sides(of: layout.outline(day))
         for (before, after) in zip(layout.ranks, layout.ranks(selected: day)) {
-          let touched = sides.contains { before!.touches($0) }
+          let touched = before.map { GrowthChartLayout.touches(sides, $0) } ?? false
           #expect((before != after) == touched, "\(span) day \(day)")
           if touched { moved += 1 }
-          #expect(!sides.contains { after!.touches($0) }, "\(span) day \(day)")
+          #expect(
+            !(after.map { GrowthChartLayout.touches(sides, $0) } ?? false), "\(span) day \(day)")
         }
       }
     }

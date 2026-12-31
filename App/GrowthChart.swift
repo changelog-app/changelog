@@ -14,13 +14,15 @@ struct GrowthChart: View {
   private var fonts: GrowthChartFonts { plan.fonts }
 
   var body: some View {
+    let names = layout.ranks(selected: selected)
     ZStack(alignment: .topLeading) {
       if let selected {
         outline(selected).fill(palette.chipFill)
       }
       WeightBandShade(edges: layout.shade)
       grid
-      lines(layout.curves + leaders).stroke(palette.textSecondary, lineWidth: Size.curveWidth)
+      lines(layout.curves(around: names))
+        .stroke(palette.textSecondary, lineWidth: Size.curveWidth)
       if let selected {
         outline(selected).stroke(palette.chipGlyph, lineWidth: Size.outline).mask { gaps }
       }
@@ -33,7 +35,7 @@ struct GrowthChart: View {
           .position(point)
       }
       scale
-      ranks
+      ranks(names)
       reading
       dates.offset(y: layout.height)
     }
@@ -95,16 +97,10 @@ struct GrowthChart: View {
     }
   }
 
-  private var leaders: [[CGPoint]] {
-    layout.ranks(selected: selected).compactMap(\.self).compactMap(\.leader).map {
-      [$0.start, $0.end]
-    }
-  }
-
-  private var ranks: some View {
-    ForEach(Array(layout.ranks(selected: selected).enumerated()), id: \.offset) { line, rank in
-      if let rank {
-        text(GrowthChartData.ranks[line], fonts.label, in: rank.frame)
+  private func ranks(_ names: [CGRect?]) -> some View {
+    ForEach(Array(names.enumerated()), id: \.offset) { line, name in
+      if let name {
+        text(GrowthChartData.ranks[line], fonts.label, in: name)
           .foregroundStyle(palette.textSecondary)
       }
     }

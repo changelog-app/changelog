@@ -64,9 +64,10 @@ Keep [Growth B’s eligibility rules](growth-percentiles-addendum.md#b-how-do-th
 
 Measure localized labels at the current text size. Reserve the three left labels before placing marks.
 Fit the domain outward until each label clears paths and points. Never drop the middle label or move one right.
-Slide percentile labels along their own curves, clear of points, other lines and selection outlines.
-If curves bunch up, stagger their labels in open space with short leaders.
-A leader crosses another curve or the recorded path only without another free place. The path stays on top.
+Center each percentile label in its own curve. Cut only this curve, 3 pt wider than the label on each side, no patch behind.
+Slide it along the curve to the free place nearest the right end, some curve showing on both sides.
+Free: clear of points, recorded path, other curves, rules, shade, all other text and selection outlines.
+No free place: leave the label out, never widen the scale for it. VoiceOver still names all three.
 Never cut a reading, compress units or hide a curve behind a scale value.
 
 ## C. How do percentiles appear? [Pebble §§10, 14](pebble-spec.md#14-copy)
@@ -129,7 +130,8 @@ Only while shaded, show and speak this caption once below the dates. Let it wrap
 
 [ADR 0027](../decisions/0027-weight-band.md) holds method and limits. Owner's fixes (2026-12-30, #921) win over the preview pictures:
 gain compares with the newest weighing at least 7 days older, otherwise no line, so none in the first week.
-Caption breaks after “today.” when it needs two lines. “25th”, “50th”, “75th” stand outside the shade. Its right end is soft too.
+Caption breaks after “today.” when it needs two lines. “25th”, “50th”, “75th” stand outside the shade. Its right end is soft too:
+it fades over a quarter of the shade's width, at most 24 pt, so the shade still shows at today.
 
 ## Rejected
 
