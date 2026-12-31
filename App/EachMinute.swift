@@ -40,7 +40,7 @@ struct EachMinute<Content: View>: View {
 
 extension QuickLogStore {
   func shownNow(tick: Date) -> Date {
-    #if DEBUG && targetEnvironment(simulator) && !CORE_APP_TESTS
+    #if DEBUG && targetEnvironment(simulator)
       QAHooks.date(journalNow(tick: tick))
     #else
       journalNow(tick: tick)

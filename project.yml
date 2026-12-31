@@ -174,13 +174,17 @@ targets:
       - App/QuickLogStore+Newer.swift
       - App/QuickLogStore+TimerActions.swift
       - App/QuickLogStore+Undo.swift
+      - App/RadialHoldRecognizer.swift
+      - App/RadialQuickLog.swift
       - App/RadialSlot.swift
+      - App/RadialSlotControl.swift
       - App/RecentLineForm.swift
       - App/RunningFeedTimer.swift
       - App/SavedReceipt.swift
       - App/SettingsPreferences.swift
       - App/SettingsSyncSetup.swift
       - App/SheetVolume.swift
+      - App/SlotFace.swift
       - App/ShortcutDrafts.swift
       - App/SnapshotPublisher.swift
       - App/StopPlacement.swift
