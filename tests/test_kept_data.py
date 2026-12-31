@@ -65,6 +65,19 @@ class KeptDataTests(unittest.TestCase):
                                 "Not listed in intended_changes.txt: 005_d.sql public.logs.name changed\n")
         self.assertEqual(self.check(first + first.replace("004_c", "005_d"), both)[0], 0)
 
+    def test_writes_to_supabase_schemas_are_read_from_the_text(self):
+        for migration, expected in (
+                ("delete from vault.secrets;", {"vault.secrets delete in the text"}),
+                ("TRUNCATE TABLE auth.sessions CASCADE;", {"auth.sessions truncate in the text"}),
+                ("delete /* why */ from -- note\n only \"storage\".\"objects\";",
+                 {"storage.objects delete in the text"}),
+                ("drop table if exists realtime.messages; update auth.users set id = id;",
+                 {"realtime.messages drop in the text", "auth.users update in the text"}),
+                ("-- delete from auth.users\nselect auth.uid(); create table t(id uuid references auth.users);", set()),
+                ("delete from cron.job_run_details; delete from public.events;", set())):
+            with self.subTest(migration=migration):
+                self.assertEqual(kept_data.supabase_writes(migration), expected)
+
     def test_a_migration_sorts_after_the_base(self):
         code, _, cli = self.check("", {"002_between.sql": SAME})
         self.assertIn("002_between.sql sorts before 003_b.sql", code)

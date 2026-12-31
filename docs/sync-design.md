@@ -1036,8 +1036,8 @@ check):
 - `supabase/tests/kept_data.py`, started by `instant_join.py`: database at the base's migrations, made-up
   rows in every table (`synthetic_rows.psql`), then one new migration after the other, each with every
   scheduled job. Fails if a row or value is lost or different, a row is added, a column, constraint, index,
-  trigger, policy or view is lost or defined differently, a sequence or function is lost, or insert, update,
-  delete or truncate ran on an existing table, even without a match. A job's statement counts if the job, or
+  trigger, policy, view, type or job is lost or defined differently, a sequence is set, a sequence, function,
+  schema or extension is lost, or insert, update, delete or truncate ran on an existing table, even without a match. A job's statement counts if the job, or
   a function it goes through, is new or different. Replacing such a table or switching its triggers counts too;
   a new column doesn't. Meant changes: one line each in `intended_changes.txt`, for that migration, exactly as
   printed. Anything lost also needs the owner's choice

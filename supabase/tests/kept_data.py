@@ -3,10 +3,12 @@
 Made-up rows in every table, then one new migration after the other, each with every scheduled job, then a comparison.
 What counts as a change:
 - a row, column or value that is lost or different, a row that is added
-- a column, constraint, index, trigger, policy or view that is lost or defined differently, a lost sequence or function
+- a column, constraint, index, trigger, policy, view, type or scheduled job that is lost or defined differently, a
+  sequence that is lost or set, a lost function, schema or extension
 - insert, update, delete or truncate on a table that existed before, even if it met no row here
 - the same from a scheduled job, if the job or a function it goes through is new or different
 - such a table replaced or its triggers switched: triggers note the statements
+- a statement in the migration's text that writes to one of Supabase's own schemas: sign-ins, secrets, files
 A new column is no change. intended_changes.txt lists what is meant, for each migration on its own.
 
 instant_join.py runs this in CI. Alone, on a fresh local database:
@@ -16,6 +18,7 @@ supabase status -o json | python3 supabase/tests/kept_data.py supabase
 import json
 import os
 from pathlib import Path
+import re
 import subprocess
 import sys
 
@@ -52,15 +55,26 @@ select jsonb_build_array(name, object, definition) from (
   union all select name, ' policy ' || polname, concat_ws(' ', polcmd, polpermissive, polroles::regrole[],
       pg_get_expr(polqual, polrelid), 'check', pg_get_expr(polwithcheck, polrelid))
     from pg_policy join own on own.oid = polrelid
-  union all select name, case relkind when 'S' then ' sequence' else ' view' end,
-      case when relkind <> 'S' then pg_get_viewdef(own.oid) end from own where relkind in ('S', 'v', 'm')
+  union all select name, ' view', pg_get_viewdef(own.oid) from own where relkind in ('v', 'm')
+  union all select format('%I.%I', schemaname, sequencename), ' sequence', to_jsonb(s)::text
+    from pg_sequences s join pg_namespace n on n.nspname = schemaname where {APP}
+  union all select '', 'type ' || t.oid::regtype, concat_ws(' ', format_type(typbasetype, typtypmod), typnotnull,
+      typdefault,
+      (select string_agg(enumlabel, ', ' order by enumsortorder) from pg_enum where enumtypid = t.oid),
+      (select string_agg(pg_get_constraintdef(oid), ', ' order by conname) from pg_constraint where contypid = t.oid))
+    from pg_type t join pg_namespace n on n.oid = t.typnamespace where typtype in ('e', 'd', 'r') and {APP}
+  union all select '', 'job ' || coalesce(jobname, jobid::text), concat_ws(' ', schedule, command) from cron.job
+  union all select '', 'schema ' || nspname, null from pg_namespace where nspname !~ '^pg_' and nspname <> 'kept_data'
+  union all select '', 'extension ' || extname, null from pg_extension
   union all select '', 'function ' || p.oid::regprocedure, null
     from pg_proc p join pg_namespace n on n.oid = p.pronamespace where {APP}) o;\n"""
 KEYS = """\\echo keys
 select distinct on (i.indrelid) format('%I.%I', n.nspname, c.relname), (select jsonb_agg(attname) from pg_attribute a
     where a.attrelid = i.indrelid and a.attnum = any(i.indkey))
   from pg_index i join pg_class c on c.oid = i.indrelid join pg_namespace n on n.oid = c.relnamespace
-  where i.indisunique and i.indpred is null and i.indexprs is null order by i.indrelid, i.indisprimary desc;\n"""
+  where i.indisunique and i.indpred is null and i.indexprs is null and not exists (select from pg_attribute a
+    where a.attrelid = i.indrelid and a.attnum = any(i.indkey) and not a.attnotnull)
+  order by i.indrelid, i.indisprimary desc;\n"""
 JOBS = """select format('set kept_data.job = %L', command), command from cron.job order by jobid \\gexec
 reset kept_data.job;\n"""
 # The stack's own scheduler stays off: it could run a job in between.
@@ -101,11 +115,20 @@ union all select format('%s triggers changed', case when w.name like '%.%' then 
     select from pg_trigger t where t.tgrelid = to_regclass(w.name) and t.tgname = 'kept_data' and t.ctid = w.place);
 {ROWS}"""
 
+# Supabase owns these tables, so nothing can watch them. cron stays out: jobs are compared above, the rest is history.
+SUPABASE_WRITE = re.compile(r"""\b(insert|update|delete|merge|truncate|drop|alter)
+    \s+(?:(?:into|from|table|only|if|exists)\s+)*
+    "?(auth|extensions|graphql|graphql_public|net|pgmq|pgsodium|realtime|storage|supabase_functions|supabase_migrations
+    |vault|_analytics|_realtime|_supavisor)"?\s*\.\s*"?(\w+)""", re.IGNORECASE | re.VERBOSE)
+COMMENT = re.compile(r"--[^\r\n]*|/\*.*?\*/", re.DOTALL)
+
 # What this check has to notice. Each runs on the made-up rows, plus a table in a schema of its own, and is taken back.
 OWN = "_kept_data_sample.t"
 OWN_TABLE = f"""create schema _kept_data_sample;
 create table {OWN}(id int primary key, note text not null default 'x' check (note <> ''));
 create unique index t_note on {OWN}(note);
+create sequence _kept_data_sample.s;
+create type _kept_data_sample.kind as enum ('a', 'b');
 insert into {OWN} values (1, 'x');\n"""
 SAMPLES = {
     # Nothing that was there changes.
@@ -119,6 +142,7 @@ SAMPLES = {
     "insert into public.logs(id, owner_id) select id, owner_id from public.logs on conflict do nothing":
         ["public.logs insert ran"],
     f"delete from {OWN} where id > 1": [f"{OWN} delete ran"],
+    "delete from auth.sessions where false": ["auth.sessions delete in the text"],
     # Triggers switched, skipped or left behind
     f"alter table {OWN} disable trigger user; delete from {OWN}": [f"{OWN} rows lost", f"{OWN} triggers changed"],
     "alter table public.events disable trigger user; delete from public.events where at_ms < 0;"
@@ -144,6 +168,8 @@ SAMPLES = {
     f"truncate {OWN}; alter table {OWN} drop column note": [
         f"{OWN} constraint t_note_check lost", f"{OWN} index _kept_data_sample.t_note lost", f"{OWN} rows lost",
         f"{OWN} truncate ran", f"{OWN}.note lost"],
+    "select setval('_kept_data_sample.s', 5)": ["_kept_data_sample.s sequence redefined"],
+    "alter type _kept_data_sample.kind rename value 'a' to 'c'": ["type _kept_data_sample.kind redefined"],
     "drop trigger read_event_line on public.events": ["public.events trigger read_event_line lost"],
     "drop policy member_read on public.events; create policy member_read on public.events for select using (true)":
         ["public.events policy member_read redefined"],
@@ -156,7 +182,7 @@ SAMPLES = {
     "create or replace function push_private.expire(p_job uuid default null) returns void language sql"
     " as 'update public.push_jobs set state = state where false'": ["scheduled job: public.push_jobs update ran"],
     "select cron.schedule('push-sweep', '* * * * *', 'update public.push_jobs set state = state where false')":
-        ["scheduled job: public.push_jobs update ran"],
+        ["job push-sweep redefined", "scheduled job: public.push_jobs update ran"],
 }
 
 
@@ -217,9 +243,15 @@ def object_changes(before, after, gone):
             yield f"{table}{name} redefined"
 
 
-def changes(start, end):
+def supabase_writes(migration):
+    return {f"{schema}.{table} {verb} in the text".lower()
+            for verb, schema, table in SUPABASE_WRITE.findall(COMMENT.sub(" ", migration))}
+
+
+def changes(start, migration, end):
     before, after = tables(start), tables(end)
-    return sorted({*section(end, "ran"), *row_changes(before, tables(start, "keys"), after),
+    return sorted({*section(end, "ran"), *supabase_writes(migration),
+                   *row_changes(before, tables(start, "keys"), after),
                    *object_changes(objects(start), objects(end), before.keys() - after.keys())})
 
 
@@ -251,8 +283,8 @@ def check_samples(rows):
     for sample, expected in SAMPLES.items():
         found = psql(f"begin;\n{rows}{OWN_TABLE}{WATCH}{KEYS}{ROWS}\\echo change\n{sample};\n{AFTER}rollback;")
         start, _, end = found.partition("\nchange\n")
-        if changes(start, end) != expected:
-            sys.exit(f"Sample: {sample}\nexpected {expected}\nfound    {changes(start, end)}")
+        if changes(start, sample, end) != expected:
+            sys.exit(f"Sample: {sample}\nexpected {expected}\nfound    {changes(start, sample, end)}")
     print(f"{count} tables with rows, {len(SAMPLES)} samples behave as expected.")
 
 
@@ -274,8 +306,10 @@ def check_migrations(rows, since, cli):
         if name == min(new):
             need_rows(start)
         # The CLI ran them all for instant_join.py. Here one at a time, so that each has its own changes.
-        psql(Path(MIGRATIONS, name).read_text())
-        found, meant = set(changes(start, psql(AFTER))), {line[1] for line in lines if line[0] == name}
+        # A table from an earlier one stays empty: it holds nobody's data yet.
+        migration = Path(MIGRATIONS, name).read_text()
+        psql(migration)
+        found, meant = set(changes(start, migration, psql(AFTER))), {line[1] for line in lines if line[0] == name}
         for change in sorted(found - meant):
             print(f"Not listed in intended_changes.txt: {name} {change}")
         for change in sorted(meant - found):
