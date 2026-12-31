@@ -138,7 +138,7 @@
     static let testDynamicType = enabled && defaults.bool(forKey: "qaTestDynamicType")
     static let typeSizeNotification = "com.kivarsha.changelog.qa-text-size"
 
-    /// `-qaFirstRunDemo slide` or `hold`: the introduction's ring stays open there.
+    /// `-qaFirstRunDemo slide` or `hold`: the introduction's demonstration stands still there.
     static var firstRunDemo: String? {
       enabled ? UserDefaults.standard.string(forKey: "qaFirstRunDemo") : nil
     }

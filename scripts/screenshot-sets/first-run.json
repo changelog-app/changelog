@@ -1,6 +1,6 @@
 {
   "area": "FirstRun",
-  "minutes": 5.6,
+  "minutes": 5.7,
   "tests": [
     "QuickLogScreenshotTests/testFirstRun"
   ],
@@ -33,6 +33,7 @@
     "first-run-replay-light",
     "first-run-small-light",
     "first-run-story-light",
+    "first-run-units-light",
     "first-run-warning-light",
     "first-run-welcome-light"
   ],
@@ -48,6 +49,7 @@
     "first-run-replay-dark",
     "first-run-small-dark",
     "first-run-story-dark",
+    "first-run-units-dark",
     "first-run-warning-dark",
     "first-run-welcome-dark"
   ]

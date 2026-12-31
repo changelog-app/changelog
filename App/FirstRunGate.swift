@@ -19,6 +19,8 @@ struct FirstRunState: Codable, Equatable {
   /// The units came with a restored backup, so skipping the page must not replace them.
   var keepsUnits = false
   var finished = false
+  /// A fresh start is due, but the last install's session may still be in the Keychain.
+  var signsOut = false
   var warning: Warning?
 }
 
@@ -37,8 +39,10 @@ struct FirstRunFile: Sendable {
 
   func write(_ state: FirstRunState) throws {
     try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-    try JSONEncoder().encode(state).write(
-      to: url, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
+    // A start that is due must be kept even before the first unlock, when the Keychain refuses too.
+    let protection: Data.WritingOptions =
+      state.signsOut ? .noFileProtection : .completeFileProtectionUntilFirstUserAuthentication
+    try JSONEncoder().encode(state).write(to: url, options: [.atomic, protection])
   }
 
   func erase() throws { try LocalErase.remove(directory) }
@@ -53,6 +57,8 @@ enum FirstRunGate {
     case today
     /// A log from before the introduction existed: Today, now and always.
     case markFinished
+    /// Entries were logged while a fresh start waited: Today, without the last install's session.
+    case signOut
     case warning(FirstRunState.Warning)
     case resume(FirstRunState)
     case fresh
@@ -76,8 +82,9 @@ enum FirstRunGate {
     }
     return switch log() {
     case .absent: .fresh
-    // A saved state without a page: the phone was erased, and the app opened an empty log since.
+    // A saved state without a page: a start is due, and the app opened an empty log since.
     case .empty where saved != nil: .fresh
+    case .entries where saved?.signsOut == true: .signOut
     case .empty, .entries: .markFinished
     case .unreadable: .undecided
     }

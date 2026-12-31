@@ -129,13 +129,19 @@ final class FirstRunPracticeModel {
       finger = origin
       try await Task.sleep(for: Pebble.FirstRun.press)
     }
+    #if DEBUG && targetEnvironment(simulator)
+      // A test can't take a picture while it holds a finger down: the demonstration stands still for it.
+      if QAHooks.firstRunDemo == "hold" {
+        finger = origin
+        stage = .holding
+        return
+      }
+    #endif
     radial.begin(anchor, choices: choices, origin: origin, store: store, silent: true)
     guard !still else { return radial.move(to: target, silent: true) }
     #if DEBUG && targetEnvironment(simulator)
-      // A test can't take a picture while it holds a finger down: the demonstration stands still for it.
-      if let picture = QAHooks.firstRunDemo {
-        finger = picture == "slide" ? target : nil
-        if picture == "hold" { stage = .holding }
+      if QAHooks.firstRunDemo == "slide" {
+        finger = target
         return radial.move(to: target, silent: true)
       }
     #endif

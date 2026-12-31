@@ -354,7 +354,8 @@ proof of enforcement.
 - Keychain outlives a deleted app. [#885 choice A](https://github.com/changelog-app/changelog/issues/885):
   a reinstalled app starts signed out. A provably fresh start clears session and widget key before anything
   reads them; shared log back only after a new Apple sign-in. Keychain refuses → no first run yet, retry at the
-  next foreground. Limit: the old device row stays on the server, since its ID went with the app. It
+  next foreground or launch. "Start due" is saved first, without file protection, so it survives a launch
+  before first unlock. Entries logged meanwhile keep Today, but the old session still goes. Limit: the old device row stays on the server, since its ID went with the app. It
   gets contentless wakes at most.
 - First-run progress holds page, how the log arrived, unit origin and finished marker. Never invite code, birth date,
   sex or account. Unconfirmed removal warning: phone or account, plus owner or partner. No IDs. Saved before the erase

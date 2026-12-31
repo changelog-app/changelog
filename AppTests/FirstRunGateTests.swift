@@ -77,7 +77,7 @@ struct FirstRunGateTests {
         FirstRunState(page: .units, result: .joined, warning: .init(subject: .account)))
       let data = try Data(contentsOf: directory.appending(path: "state.json"))
       let json = try #require(JSONSerialization.jsonObject(with: data) as? [String: Any])
-      #expect(Set(json.keys) == ["page", "result", "keepsUnits", "finished", "warning"])
+      #expect(Set(json.keys) == ["page", "result", "keepsUnits", "finished", "signsOut", "warning"])
     }
   }
 }

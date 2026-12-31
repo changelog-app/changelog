@@ -51,7 +51,8 @@ extension QuickLogScreenshotTests {
     tapWhenEnabled(app.buttons["firstRunStart"])
     try add(app, page: "How do you measure a bottle?", to: story)
     tapWhenEnabled(app.buttons["firstRunBottle-fluidOunces"])
-    tapWhenEnabled(app.buttons["firstRunGrowth-imperial"])
+    try shoot(app, named: "first-run-units-light")
+    relaunchUnitsInUS(app)
     try add(app, page: "How do you measure a bottle?", to: story)
     tapWhenEnabled(app.buttons["firstRunNext"])
     try add(app, page: "Want to see percentiles?", to: story)
@@ -59,6 +60,23 @@ extension QuickLogScreenshotTests {
     tapWhenEnabled(app.buttons["firstRunNext"])
     assertEmptyLog(in: app)
     app.terminate()
+  }
+
+  /// The units page as an iPhone from the US presets it: Skip takes the region's units, Back shows them.
+  @MainActor
+  private func relaunchUnitsInUS(_ app: XCUIApplication) {
+    app.terminate()
+    app.launchArguments += ["-qaFirstRunUS", "YES"]
+    app.launch()
+    waitForPage("How do you measure a bottle?", in: app)
+    tapWhenEnabled(app.buttons["firstRunSkip"])
+    waitForPage("Want to see percentiles?", in: app)
+    tapWhenEnabled(app.buttons["firstRunBack"])
+    waitForPage("How do you measure a bottle?", in: app)
+    XCTAssertTrue(app.buttons["firstRunBottle-fluidOunces"].isSelected)
+    XCTAssertTrue(app.buttons["firstRunGrowth-imperial"].isSelected)
+    XCTAssertTrue(
+      element("firstRunUnitsNote", in: app).label.hasPrefix("We picked these units"))
   }
 
   @MainActor

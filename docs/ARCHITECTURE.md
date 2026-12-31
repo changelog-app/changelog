@@ -255,13 +255,15 @@ last backup date and first-run progress back to their start. New stored setting 
 4. Saved page → resume. Log with entries while on Begin or Bring = import cut off → units.
 5. Saved state without page = erase completed (written before its record goes, survives relaunch) → page 1, also behind
    an empty log. Entries since → write marker.
+   Same state with `signsOut` = fresh start waits for the Keychain. Page 1 once the old session is gone. Entries
+   since → clear session, write marker.
 6. No marker: journal and membership provably absent → page 1. Any log, even empty → write marker. Unreadable → Today,
    decide again at the next foreground.
 
 Runs in `ChangelogApp.init`, before anything reads a session. `FirstRunView` replaces the tabs inside `PebbleRoot`;
 account, sync and store tasks keep running. Drawer request from widget or Siri meanwhile → dropped at the end.
 `FirstRunFile` (`Application Support/FirstRun/state.json`): page, how the log arrived, whether a backup set the units,
-finished marker, removal warning. Unit choices = the normal unit settings.
+finished marker, start due (`signsOut`), removal warning. Unit choices = the normal unit settings.
 Fresh start writes both units once: US measurement system → fl oz, lb/in; else mL, kg/cm. Code defaults stay mL and metric.
 Practice: `RadialPractice` sends ring and drawer results to a closure; its store has no journal on disk and no publisher.
 Settings replay = `FirstRunProgress.replay()`: no file, lookup or writes.

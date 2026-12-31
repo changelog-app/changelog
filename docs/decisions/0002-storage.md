@@ -249,6 +249,8 @@ Only the app process may write journal entries. The app removes the retired App 
 reinstalled app starts signed out. The Keychain outlives the app, so a provably fresh start clears the
 session before use.
 Progress file: `Application Support/FirstRun/state.json`, protected until first unlock. No personal data.
+Exception: "start due" marker, saved before the session is cleared, has no file protection. The Keychain can
+refuse before first unlock, exactly when a protected file can't be written.
 Erase deletes it with the settings.
 Decided by factory: `bottleVolumeUnit` and `growthUnits` defaults in code stay mL and metric. Region
 preset written only on a fresh start, because a new default would switch units for people who never chose.

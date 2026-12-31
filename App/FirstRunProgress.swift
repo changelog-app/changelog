@@ -35,6 +35,8 @@ final class FirstRunProgress: Identifiable {
   var hasBirthDetails = false
   @ObservationIgnored private let phone: Phone?
   @ObservationIgnored private var state = FirstRunState()
+  /// A fresh start that is due, for as long as its file can't say so.
+  @ObservationIgnored private var due: FirstRunState?
 
   init(phone: Phone) {
     self.phone = phone
@@ -77,13 +79,17 @@ final class FirstRunProgress: Identifiable {
   func decide() {
     guard let phone else { return }
     let decision = FirstRunGate.decide(
-      blocked: phone.blocked(), state: phone.file.read, log: phone.log)
+      blocked: phone.blocked(), state: { try phone.file.read() ?? due }, log: phone.log)
     state = FirstRunState()
     switch decision {
     case .undecided: screen = .undecided
     case .today: screen = .today
     case .markFinished:
       // Unsaved, it is decided again next time, with the same answer.
+      try? phone.file.write(FirstRunState(finished: true))
+      screen = .today
+    case .signOut:
+      guard forgetSession(phone) else { return }
       try? phone.file.write(FirstRunState(finished: true))
       screen = .today
     case .warning(let warning): screen = .warning(warning)
@@ -95,15 +101,23 @@ final class FirstRunProgress: Identifiable {
   }
 
   private func start(_ phone: Phone) {
-    do {
-      try phone.forgetSession()
-      PhoneSettingsReset.presetUnits(inUS: phone.usUnits(), defaults: phone.defaults)
-      state = FirstRunState(page: .welcome)
-      try phone.file.write(state)
-      screen = .page(.welcome)
-    } catch {
+    guard forgetSession(phone) else { return }
+    PhoneSettingsReset.presetUnits(inUS: phone.usUnits(), defaults: phone.defaults)
+    // Unsaved, the next page tries again. Today must not open instead.
+    show(.welcome)
+  }
+
+  /// Saved before it is tried: the app opens an empty log behind a start that has to wait.
+  private func forgetSession(_ phone: Phone) -> Bool {
+    let waiting = FirstRunState(signsOut: true)
+    due = waiting
+    try? phone.file.write(waiting)
+    do { try phone.forgetSession() } catch {
       screen = .undecided
+      return false
     }
+    due = nil
+    return true
   }
 
   /// The phone was erased. A saved state without a page means page 1 comes next.

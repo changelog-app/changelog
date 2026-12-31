@@ -68,14 +68,53 @@ struct FirstRunFlowTests {
     #expect(try fixture.file.read() == FirstRunState(finished: true))
   }
 
-  @Test func aLockedKeychainPostponesTheStart() throws {
+  /// Today opens an empty log behind a start that waits.
+  @Test(arguments: [FirstRunGate.Log.absent, .empty], [false, true])
+  func aLockedKeychainPostponesTheStart(_ log: FirstRunGate.Log, relaunched: Bool) throws {
     let fixture = try Fixture()
     defer { fixture.clean() }
     fixture.keychainFails = true
-    #expect(!fixture.launch().isShown)
-    #expect(try fixture.file.read() == nil)
+    var progress = fixture.launch()
+    #expect(progress.screen == .undecided)
+    fixture.log = log
+    progress.decide()
+    #expect(progress.screen == .undecided)
     fixture.keychainFails = false
+    if relaunched { progress = fixture.launch() } else { progress.decide() }
+    #expect(progress.page == .welcome)
+    #expect(fixture.sessionsForgotten == 1)
     #expect(fixture.launch().page == .welcome)
+    #expect(fixture.sessionsForgotten == 1)
+  }
+
+  @Test func entriesLoggedBehindAWaitingStartKeepTodayButNotTheOldSession() throws {
+    let fixture = try Fixture()
+    defer { fixture.clean() }
+    fixture.keychainFails = true
+    _ = fixture.launch()
+    fixture.log = .entries
+    #expect(fixture.launch().screen == .undecided)
+    #expect(fixture.sessionsForgotten == 0)
+    fixture.keychainFails = false
+    #expect(fixture.launch().screen == .today)
+    #expect(fixture.sessionsForgotten == 1)
+    #expect(fixture.launch().screen == .today)
+    #expect(fixture.sessionsForgotten == 1)
+  }
+
+  @Test func aStartThatCannotBeSavedStillShows() throws {
+    let fixture = try Fixture()
+    defer { fixture.clean() }
+    try FileManager.default.createDirectory(
+      at: fixture.root, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o500])
+    fixture.keychainFails = true
+    let progress = fixture.launch()
+    #expect(progress.screen == .undecided)
+    fixture.log = .empty
+    fixture.keychainFails = false
+    progress.decide()
+    #expect(progress.page == .welcome)
+    #expect(fixture.sessionsForgotten == 1)
   }
 
   @Test func everyPageComesBackAfterARelaunch() throws {
