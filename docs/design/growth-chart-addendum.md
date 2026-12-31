@@ -34,6 +34,8 @@ Anchor the reading there, 6 pt below the top rule. Stack the percentile beneath 
 Before display, measure the widest readout across selectable days and pad the upper domain for that space.
 Only if a curve or mark would touch it, use the lower left above the bottom scale value, same 24 pt edge, never the right.
 Still touched: widen the scale. All before first paint.
+A reading far smaller than the others, like 57 g typed instead of 5700 g: scale starts at zero, its mark rests on the bottom rule.
+The scale always holds every value. Only the zero label may touch such a first mark or its path.
 Freeze the position and scale while viewing that chart, including day changes. Never move a mark to fit text.
 
 Repeat the latest measurement in its normal row. Every row starts with the date, then “Weight 5.7 kg” and “42nd percentile”.

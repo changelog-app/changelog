@@ -5,7 +5,11 @@ struct GrowthScale: Equatable {
   let bottom: Double
   let step: Double
 
-  static let zero = Self(bottom: 0, step: 1)
+  /// From zero to the largest value.
+  static func holding(_ input: GrowthChartLayout.Input) -> Self {
+    let high = (input.points + input.curves.joined()).map(\.value).max() ?? 0
+    return Self(bottom: 0, step: max((high / 2).rounded(.up), 1))
+  }
 
   var middle: Double { bottom + step }
   var top: Double { bottom + 2 * step }
@@ -103,12 +107,14 @@ struct GrowthMarks: Equatable {
   private let height: CGFloat
   private let days: Int
   private let scale: GrowthScale
+  private let restsOnZero: Bool
 
   init(_ input: GrowthChartLayout.Input, height: CGFloat, scale: GrowthScale) {
     width = input.width
     self.height = height
     days = input.days
     self.scale = scale
+    restsOnZero = input.restsOnZero
     positions = input.points.map(\.position)
     points = path(input.points)
     curves = input.curves.map(path)
@@ -127,10 +133,14 @@ struct GrowthMarks: Equatable {
     height * CGFloat((scale.top - value) / (scale.top - scale.bottom))
   }
 
-  /// Points stay whole between the top and the bottom line.
+  /// Points stay whole between the top and the bottom line, unless one rests on zero.
   var fits: Bool {
-    points.allSatisfy { $0.y >= Self.dot + 1 && $0.y <= height - Self.dot - 1 }
-      && curves.allSatisfy { $0.allSatisfy { $0.y >= 1 && $0.y <= height - 1 } }
+    points.allSatisfy {
+      $0.y >= Self.dot + 1 && $0.y <= height - (restsOnZero ? 0 : Self.dot + 1)
+    }
+      && curves.allSatisfy {
+        $0.allSatisfy { $0.y >= 1 && $0.y <= height - (restsOnZero ? 0 : 1) }
+      }
   }
 
   /// Nothing drawn touches this text. A percentile label keeps nearer to its `own` line than to the others.

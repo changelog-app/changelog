@@ -68,9 +68,10 @@ struct GrowthChartLayoutTests {
   private func chart(
     _ readings: Readings, _ field: TrendsGrowthField = .weight, units: GrowthUnits = .metric,
     span: TrendsPeriod.Span = .allTime, details: Bool = true,
-    size: CGSize = CGSize(width: 402, height: 270), type: DynamicTypeSize = .large
+    size: CGSize = CGSize(width: 402, height: 270), type: DynamicTypeSize = .large,
+    weights: [Reading]? = nil
   ) -> Chart {
-    let events = readings.weights.map { reading in
+    let events = (weights ?? readings.weights).map { reading in
       let length = Length(value: 40 + reading.kilograms * 3, unit: .centimeters)
       return CareEvent(
         date: date(reading.month, reading.day, reading.hour),
@@ -256,6 +257,36 @@ struct GrowthChartLayoutTests {
     let year = chart(.year).layout
     #expect(week.curves.allSatisfy { $0.first!.x <= 0 && $0.last!.x >= week.width })
     #expect(year.curves.allSatisfy { $0.first!.x >= 12 && $0.last!.x >= year.width })
+  }
+}
+
+extension GrowthChartLayoutTests {
+  /// 57 g typed instead of 5700 g, or 5700 kg: no scale lifts the small readings off the bottom line.
+  @Test(arguments: 0..<7, [0.01, 1000])
+  func typoStaysInTheChart(index: Int, factor: Double) {
+    var weights = Readings.full.weights
+    let right = weights[index]
+    weights[index] = Reading(right.month, right.day, right.kilograms * factor)
+    for units in [GrowthUnits.metric, .imperial] {
+      for span in [TrendsPeriod.Span.week, .month, .allTime] {
+        for size in [CGSize(width: 375, height: 164), CGSize(width: 402, height: 270)] {
+          for details in [true, false] {
+            let chart = chart(
+              .full, units: units, span: span, details: details, size: size, weights: weights)
+            let layout = chart.layout
+            let name = "\(units) \(span) \(size) \(details)"
+            let marks = layout.points + layout.curves.joined()
+            #expect(marks.allSatisfy { (0...layout.height).contains($0.y) }, "\(name)")
+            #expect(chart.data.points.allSatisfy { $0.value <= layout.scale.top }, "\(name)")
+            #expect(layout.scale.bottom >= 0 && layout.reading.minX == 24, "\(name)")
+            // A small first reading stands right below the zero label.
+            let allowed = ["cut point", "bottom on the path", "bottom on a point"]
+            let found = problems(layout).filter { !allowed.contains($0) }
+            #expect(found.isEmpty, "\(name) \(layout.scale): \(found)")
+          }
+        }
+      }
+    }
   }
 
   @Test func datesKeepTodayAndNeverTouch() {

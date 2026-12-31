@@ -3,9 +3,10 @@
   import Foundation
 
   /// Synthetic readings for `-qaPercentiles`. Born August 6, 2026, a girl. `unset` has no birth date.
-  /// `full`, `noDetails`, `noBirthDate` share their readings, `noSex` has one head size, `loss` the first week.
+  /// `full`, `noDetails`, `noBirthDate` share their readings, `noSex` has one head size, `loss` the first week,
+  /// `typo` 57 g instead of 5700 g.
   enum QAPercentilesFixture: String {
-    case one, three, year, month, unset, ends, full, noDetails, noBirthDate, noSex, loss
+    case one, three, year, month, unset, ends, full, noDetails, noBirthDate, noSex, loss, typo
 
     private struct Stored: Encodable { let own: BirthDetails }
 
@@ -30,6 +31,8 @@
         ]
       case .noSex: [event(10, 22, head: 38.1)]
       case .loss: [event(8, 6, 3.2), event(8, 8, 3.02)]
+      case .typo:
+        [event(8, 6, 3.2), event(10, 1, 4.86), event(11, 2, 0.057), event(11, 6, 5.7)]
       case .ends:
         [
           event(8, 7, 3.2), event(8, 13, 2.0, length: 57), event(8, 20, 5.4, length: 45.5),
