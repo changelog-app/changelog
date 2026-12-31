@@ -17,6 +17,7 @@
     "App/QALockWidgetFaces.swift",
     "App/QAWidgetReference.swift",
     "App/QuickLogIntent.swift",
+    "App/Sync/LogBoxOpening.swift",
     "App/SyntheticWidget.swift",
     "Packages/Core/Sources/Core/*Widget*.swift",
     "Packages/Core/Sources/Core/DayLine*.swift",

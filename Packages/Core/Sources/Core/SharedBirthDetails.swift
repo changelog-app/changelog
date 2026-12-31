@@ -57,6 +57,9 @@ struct SharedBirthDetails: Codable, Equatable, Sendable {
   var row = BirthDetailsRow()
   /// Only a newer change here, or the log's decision about this very change, ends the wait.
   var waiting = WaitingBirthDetails()
+  /// Only in an encrypted log, where this phone decides itself: the changes decided about. Nil while
+  /// there are none, so a readable log's file stays as it was.
+  private(set) var decided: Set<UUID>?
 
   var details: BirthDetails {
     BirthDetails(
@@ -81,12 +84,39 @@ struct SharedBirthDetails: Codable, Equatable, Sendable {
   /// - Parameter sent: The changes this answers. A change made meanwhile keeps waiting.
   mutating func receive(_ answer: BirthDetailsRow, to sent: WaitingBirthDetails?) {
     if answer.revision >= row.revision { row = answer }
-    // A yes covers one row. With another one the log has these values by now, or keeps its own.
-    if waiting.birthDate?.holds(for: row) == false { waiting.birthDate = nil }
-    if waiting.sex?.holds(for: row) == false { waiting.sex = nil }
+    dropExpired()
     guard let sent else { return }
     if waiting.birthDate?.change.id == sent.birthDate?.change.id { waiting.birthDate = nil }
     if waiting.sex?.change.id == sent.sex?.change.id { waiting.sex = nil }
+  }
+
+  // MARK: Encrypted log (ADR 0028)
+
+  /// Takes a line of the log. Reading one again changes nothing.
+  /// - Parameter uploadedAt: The server's time of its upload.
+  mutating func apply(_ line: BirthDetailsLine, uploadedAt: Date) {
+    var rules = BirthDetailsServer(row: row, decided: decided ?? [])
+    rules.put(line, uploadedAt: uploadedAt)
+    row = rules.row
+    decided = rules.decided.isEmpty ? nil : rules.decided
+    if let id = waiting.birthDate?.change.id, rules.decided.contains(id) { waiting.birthDate = nil }
+    if let id = waiting.sex?.change.id, rules.decided.contains(id) { waiting.sex = nil }
+  }
+
+  /// This phone has read the log to its end. Before that, a yes could still be in what is unread.
+  mutating func reachEnd() { dropExpired() }
+
+  /// A yes covers one row. With another one the log has these values by now, or keeps its own.
+  private mutating func dropExpired() {
+    if waiting.birthDate?.holds(for: row) == false { waiting.birthDate = nil }
+    if waiting.sex?.holds(for: row) == false { waiting.sex = nil }
+  }
+
+  /// A new question starts over, what the log has decided stays.
+  fileprivate func asked(seeing row: BirthDetailsRow) -> Self {
+    var details = Self(enrollment: enrollment, row: row)
+    details.decided = decided
+    return details
   }
 }
 
@@ -127,6 +157,22 @@ struct StoredBirthDetails: Codable, Equatable, Sendable {
     shared = details
   }
 
+  /// For an encrypted log: a line it holds, see `SharedBirthDetails.apply`.
+  mutating func apply(
+    _ line: BirthDetailsLine, uploadedAt: Date, in enrollment: BirthDetailsEnrollment
+  ) {
+    var details = shared(in: enrollment) ?? SharedBirthDetails(enrollment: enrollment)
+    details.apply(line, uploadedAt: uploadedAt)
+    shared = details
+  }
+
+  /// For an encrypted log: this phone has read all of it.
+  mutating func reachEnd(in enrollment: BirthDetailsEnrollment) {
+    guard var details = shared(in: enrollment) else { return }
+    details.reachEnd()
+    shared = details
+  }
+
   // MARK: Joining and leaving
 
   /// Keeps a yes. It waits like any change, and nothing leaves before joining has finished.
@@ -136,7 +182,8 @@ struct StoredBirthDetails: Codable, Equatable, Sendable {
     now: Date
   ) -> Bool {
     guard own.values == values, !values.isEmpty, row.details.values.isEmpty else { return false }
-    var details = SharedBirthDetails(enrollment: enrollment, row: row)
+    var details = (shared(in: enrollment) ?? SharedBirthDetails(enrollment: enrollment))
+      .asked(seeing: row)
     if let date = values.birthDate {
       details.change(.birthDate(date), agreedRevision: row.revision, now: now)
     }
@@ -156,7 +203,8 @@ struct StoredBirthDetails: Codable, Equatable, Sendable {
 
   /// Before joining has finished: no yes, or not any more.
   mutating func skip(in enrollment: BirthDetailsEnrollment) {
-    if shared(in: enrollment) != nil { shared = nil }
+    guard let details = shared(in: enrollment) else { return }
+    shared = details.decided == nil ? nil : details.asked(seeing: details.row)
   }
 
   /// The shared details stay like the entries and replace this phone's own as a set. A log that

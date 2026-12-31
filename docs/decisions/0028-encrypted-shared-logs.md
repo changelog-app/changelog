@@ -121,6 +121,8 @@ Whether an "include" still counts is judged only once everything is read. A phon
 sex) is ignored.
 
 Accepted: if two phones include at once, the later value isn't used, but it is in its box. Someone in the log could dig it out, like a removed entry.
+The same goes for every corrected or removed value: its upload stays until sharing ends. The app shows only the current one; anyone in the log, also who joins
+later, could find the old one. Owner decision ([#942](https://github.com/changelog-app/changelog/issues/942), choice A, from chat).
 
 Goes: table `birth_details`, its function, its live channel and request. The server doesn't see that a save was a birth date. "Older builds would count it as unreadable" no longer matters: they don't sync.
 
@@ -265,8 +267,9 @@ App text says “encrypted”, never “locked”: that reads like “blocked”
 
 ## The switch
 
-1. **Server adds** the new tables and functions, closed. The app gets key and boxes, unused. Independent of each other.
+1. **Server adds** the new tables and functions, closed. The app gets key and boxes, then requests and rules, unused.
    Server: done, `20270102000000_encrypted_logs.sql`. No encrypted log can exist before step 2, so today's tables and functions need no rule for them.
+   App: done, nothing calls it: key and boxes; requests, uploads, start, join, take the key, end, birth date and sex, widget ([sync design §7.1](../sync-design.md#71-encrypted-logs)). Tested against a pretend server that gives the server's example answers.
    Step 2's migration is written and tested, not applied: [`encrypted_switch.psql`](../../supabase/tests/encrypted_switch.psql).
 2. **Switch: one change with a small migration and the app.** The migration ends every readable log exactly as End sharing does until then (`ended_at`, memberships off, recovery nonces retired, invites expired) and closes the old way in:
    old functions answer “no log” or refuse, `events`, `summary`, `birth_details` and names take no more writes. In the same step it opens the new functions. The build arrives after it; until then nobody shares.

@@ -28,6 +28,8 @@ enum WidgetCredentials {
     let endpoint: URL
     let key: Data
     var real: Bool?
+    /// Opens an encrypted log's widget box and nothing else (ADR 0028). Nil before the switch.
+    var widgetValue: Data?
   }
 
   private static var query: [String: Any] {
@@ -53,9 +55,7 @@ enum WidgetCredentials {
     guard status == errSecSuccess, let bytes = result as? Data else {
       throw CocoaError(.fileReadNoPermission)
     }
-    let access = try JSONDecoder().decode(Access.self, from: bytes)
-    guard access.key.count == 32 else { throw CocoaError(.fileReadCorruptFile) }
-    return access
+    return try access(from: bytes)
   }
 
   static func provision(
@@ -77,6 +77,47 @@ enum WidgetCredentials {
     guard SecItemAdd(item as CFDictionary, nil) == errSecSuccess else {
       throw CocoaError(.fileWriteNoPermission)
     }
+    return access
+  }
+
+  struct Calls {
+    var copy: (CFDictionary) -> (OSStatus, Data?)
+    var update: (CFDictionary, CFDictionary) -> OSStatus
+
+    static var system: Calls {
+      Calls(
+        copy: { query in
+          var result: CFTypeRef?
+          let status = SecItemCopyMatching(query, &result)
+          return (status, result as? Data)
+        }, update: SecItemUpdate)
+    }
+  }
+
+  /// Gives the item of this log its widget value, in place: the key the server knows stays.
+  static func update(
+    widgetValue: Data, log: UUID, calls: Calls = .system,
+    eraseUnfinished: () -> Bool = { eraseBlocked }
+  ) throws {
+    guard widgetValue.count == 32 else { throw CocoaError(.coderInvalidValue) }
+    guard !eraseUnfinished() else { throw CocoaError(.fileWriteNoPermission) }
+    var match = query
+    match[kSecReturnData as String] = true
+    let (status, bytes) = calls.copy(match as CFDictionary)
+    guard status == errSecSuccess, let bytes else { throw CocoaError(.fileReadNoPermission) }
+    var access = try access(from: bytes)
+    guard access.log == log else { throw CocoaError(.fileWriteNoPermission) }
+    guard access.widgetValue != widgetValue else { return }
+    access.widgetValue = widgetValue
+    let change = [kSecValueData as String: try JSONEncoder().encode(access)]
+    guard calls.update(query as CFDictionary, change as CFDictionary) == errSecSuccess else {
+      throw CocoaError(.fileWriteNoPermission)
+    }
+  }
+
+  private static func access(from bytes: Data) throws -> Access {
+    let access = try JSONDecoder().decode(Access.self, from: bytes)
+    guard access.key.count == 32 else { throw CocoaError(.fileReadCorruptFile) }
     return access
   }
 

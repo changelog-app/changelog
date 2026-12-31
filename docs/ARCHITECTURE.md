@@ -261,8 +261,13 @@ No server account or membership changes.
 ## Keys and boxes for shared logs
 
 [ADR 0028](decisions/0028-encrypted-shared-logs.md), first step: code and tests, nothing calls it yet.
-`App/Sync`: `LogKey` (values made from the key, upload ID), `LogBox` (seal, open), `LogKeyCode` (QR text),
-`LogKeychain` (both copies). CryptoKit stays in the app; Core sees no encryption.
+`App/Sync`: `LogKey` (values made from the key, upload ID), `LogBox` (seal; open in `LogBoxOpening`), `LogKeyCode`
+(QR text), `LogKeychain` (both copies). CryptoKit stays out of Core; Core sees no encryption.
+On top, also `App/Sync`: `EncryptedLogRequests` + `EncryptedLogAnswers` (server functions, refusals, names),
+`LogUploads` (pack, read), `LogMembership` (start, join, take the key, end). `PretendLogServer`: debug builds only.
+Core: `BirthDetailsLine` + `BirthDetailsServer` (rules for birth date and sex), `WidgetSnapshot.showing` (what a widget shows).
+Widget extension: `LogBoxOpening` + `WidgetLogRequest`, no key, Keychain or code file. Details:
+[sync design §7.1](sync-design.md#71-encrypted-logs).
 Core `ArrivingLine`: one check for every line from outside: entry, birth details or refused. `Journal.merge` keeps
 its own rule until the switch.
 Last local step: `PhoneSettingsReset` puts log buttons, shortcuts, ring, estimate, units, Live Activity,

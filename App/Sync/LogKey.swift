@@ -54,8 +54,6 @@ extension KeepsQuiet {
 }
 
 extension UUID {
-  var bytes: Data { withUnsafeBytes(of: uuid) { Data($0) } }
-
   /// - Parameter bytes: Exactly 16.
   init(bytes: Data) {
     precondition(bytes.count == 16)

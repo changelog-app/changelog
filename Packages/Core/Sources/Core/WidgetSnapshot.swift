@@ -37,7 +37,7 @@ public struct WidgetSnapshot: Codable, Equatable, Sendable {
   public let nextFeedAround: Date?
   /// `marks` has every entry since then, each with what it adds. In the distant future if this isn't
   /// known. Nil if marks may even be missing: after a push, until the app has the entries.
-  let countsFrom: Date?
+  var countsFrom: Date?
   public let recent: [Recent]?
   public let marks: [Mark]?
   public let volumeUnit: VolumeUnit?
