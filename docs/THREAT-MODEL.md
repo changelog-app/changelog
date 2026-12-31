@@ -170,9 +170,9 @@ proof of enforcement.
   pushes touching `supabase/**`, or on an input-free dispatch whose job runs
   only on `main` (self-test re-run). The `supabase` environment holds deploy
   credentials. The deploy job masks the project secret key before use.
-  CLI output reaches the log only on a failed step: last 20 lines through
-  `scripts/supabase_redact.py` (token, DB password raw and URL-encoded,
-  project ref, key and JWT shapes, URL credentials → `***`).
+  CLI output reaches the log only on a failed step, through `scripts/supabase_redact.py`: a failed
+  migration shows its error code and statement number, nothing else; other steps their last 20 lines
+  (token, DB password raw and URL-encoded, project ref, key and JWT shapes, URL credentials → `***`).
 - `supabase-sync-check.yml` (coordinator 2026-12-21, owner sync trial):
   dispatch on `main` only, `supabase` environment, access token only. Fixed
   read-only SQL returns counts in the window: practice-log events written,
@@ -260,7 +260,8 @@ proof of enforcement.
   CI; publishable key public by design.
 - Unreviewed deploys: merged PR can deploy function or migration that reads or
   exports all data with secret key. Compensating: additive-only migration
-  check, RLS tests, post-merge privacy scan, deploy only from `main` via env
+  check, RLS tests, one list of what clients can reach in the app's schemas (policies, grants, functions,
+  live updates) that the database must match, post-merge privacy scan, deploy only from `main` via env
   `supabase`, access token scoped to project where Supabase allows. Accepted
   residual.
 - APNs key theft: attacker pushes to app users (no data access). Sign in with

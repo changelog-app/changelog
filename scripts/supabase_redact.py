@@ -2,6 +2,8 @@
 
 Copies stdin to stdout with the deploy values (raw and URL-encoded), key/JWT shapes and URL
 credentials replaced by ***. The workflow adds ::add-mask:: in bash first.
+
+--failed-step: the last 20 lines. If a migration ran: only its error code and statement number.
 """
 
 import os
@@ -25,9 +27,18 @@ def redact(text, secrets):
     return SHAPES.sub("***", CREDENTIALS.sub("***@", text))
 
 
-def main(env=os.environ):
+def failed_step(lines):
+    text = "".join(lines)
+    if "Applying migration " not in text:
+        return lines[-20:]
+    code = re.search(r"\(SQLSTATE ([0-9A-Z]{5})\)", text)
+    statement = re.search(r"At statement: (\d+)", text)
+    return [f"SQLSTATE {code[1] if code else 'unknown'}, statement {statement[1] if statement else 'unknown'}\n"]
+
+
+def main(env=os.environ, arguments=sys.argv[1:]):
     secrets = values(env)
-    for line in sys.stdin:
+    for line in failed_step(sys.stdin.readlines()) if arguments == ["--failed-step"] else sys.stdin:
         sys.stdout.write(redact(line, secrets))
 
 

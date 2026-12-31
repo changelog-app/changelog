@@ -55,12 +55,12 @@ jobs:
           # Secrets are masked already; add the ref and the URL-encoded password (connection strings).
           echo "::add-mask::$SUPABASE_PROJECT_ID"
           echo "::add-mask::$(jq -rn --arg value "$SUPABASE_DB_PASSWORD" '$value | @uri')"
-          # CLI output stays off the public log unless a step fails; then its last 20 lines, redacted.
+          # CLI output stays off the public log unless a step fails. Then supabase_redact.py picks what it shows.
           step() {
             echo "$1"
-            if ! "$cli" "${@:2}" >> "$log" 2>&1; then
-              echo "::error::$1 failed. Last 20 CLI lines, redacted:"
-              tail -n 20 "$log" | python3 -I scripts/supabase_redact.py
+            if ! "$cli" "${@:2}" > "$log" 2>&1; then
+              echo "::error::$1 failed. CLI output, redacted:"
+              python3 -I scripts/supabase_redact.py --failed-step < "$log"
               rm -f "$log"
               exit 1
             fi

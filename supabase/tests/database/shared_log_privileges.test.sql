@@ -16,35 +16,6 @@ cross join (values ('select', 'select * from public.%1$I'), ('insert', 'insert i
                    ('truncate', 'truncate public.%1$I')) v(op, template);
 grant select on denied_operations to anon, authenticated;
 
-select ok(c.relrowsecurity, 'RLS enabled on ' || relation)
-from (select distinct relation from denied_operations) t
-left join pg_class c on c.oid = to_regclass(format('public.%I', relation));
-select ok(exists(select from pg_publication_tables where pubname = 'supabase_realtime'
-                 and schemaname = 'public' and tablename = 'events'), 'Realtime publishes events');
-select ok(exists(select from pg_publication_tables where pubname = 'supabase_realtime'
-                 and schemaname = 'public' and tablename = 'birth_details'), 'Realtime publishes birth details');
--- A body-level "authentication required" error alone does not prove the
--- anonymous role lacks EXECUTE; PostgREST must not expose these functions.
-select ok(not has_function_privilege('anon', rpc, 'execute')
-          and has_function_privilege('authenticated', rpc, 'execute'),
-          'only signed-in clients may execute ' || rpc)
-from unnest(array['public.is_member(uuid)', 'public.create_log(text,uuid,boolean)',
-                  'public.create_invite(uuid,boolean)', 'public.accept_invite(text,text,uuid,boolean)',
-                  'public.invite_member_name(text,boolean)',
-                  'public.membership_status(uuid,boolean)', 'public.membership_for_caregiver(uuid,boolean)',
-                  'public.approve_member(uuid,uuid)', 'public.put_summary(uuid,jsonb,bigint,integer)',
-                  'public.put_birth_details(uuid,jsonb)',
-                  'public.register_widget_key(uuid,bytea)',
-                  'public.add_events(uuid,text[],uuid,jsonb,bigint,integer)',
-                  'public.account_logs(boolean)', 'public.return_to_log(uuid,uuid,boolean)',
-                  'public.members_on_several_devices(uuid,boolean)']) rpc;
-select ok(not has_function_privilege('authenticated', rpc, 'execute')
-          and not has_function_privilege('anon', rpc, 'execute'), 'unscoped client RPC disabled: ' || rpc)
-from unnest(array['public.create_invite(uuid)', 'public.accept_invite(text,text,uuid)',
-                  'membership_private.apple_caller()',
-                  'membership_private.takes_birth_detail(uuid,boolean,bigint,bigint,uuid,boolean,uuid[],bigint,bigint)'
-                 ]) rpc;
-
 set local role anon;
 set local request.jwt.claims to '{"role":"anon"}';
 select throws_ok('select * from membership_private.recovery', '42501', null, 'anon cannot read recovery mappings');

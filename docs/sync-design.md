@@ -1026,7 +1026,8 @@ check):
 - `supabase start` (local stack), `supabase db reset`, `supabase test db`
   (pgTAP in `supabase/tests/database/`): RLS allow and deny cases for every table
   and RPC, invite expiry and single use, events append-only, function-only tables
-  unreadable.
+  unreadable. `access.test.sql` lists every policy, grant, client-callable function and live table;
+  anything in the database but not on the list fails, and the other way round.
 - `deno check` and `deno test` for `supabase/functions`: generated signing
   keys, cache races, request shapes, caller authorization and probe results.
 - `scripts/check-migrations.sh`: new migration files must not contain `drop`,
