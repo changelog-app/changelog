@@ -1,0 +1,33 @@
+{
+  "area": "RecentLine",
+  "minutes": 4,
+  "tests": [
+    "QuickLogScreenshotTests/testRecentLine"
+  ],
+  "paths": [
+    "App/QARecentLineBoard.swift",
+    "App/RecentLineForm.swift",
+    "App/RecentLineView.swift",
+    "App/TimelineDayHeader.swift"
+  ],
+  "light": [
+    "recent-line-rest-light",
+    "recent-line-nursing-light",
+    "recent-line-five-light",
+    "recent-line-five-nursing-light",
+    "recent-line-days-light",
+    "recent-line-cases-light",
+    "recent-line-small-light",
+    "recent-line-small-nursing-light"
+  ],
+  "dark": [
+    "recent-line-rest-dark",
+    "recent-line-nursing-dark",
+    "recent-line-five-dark",
+    "recent-line-five-nursing-dark",
+    "recent-line-days-dark",
+    "recent-line-cases-dark",
+    "recent-line-small-dark",
+    "recent-line-small-nursing-dark"
+  ]
+}

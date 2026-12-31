@@ -264,6 +264,26 @@ extension Pebble {
     static let aroundNowRing: CGFloat = 20
   }
 
+  struct RecentLineMetrics {
+    let feedChip: CGFloat
+    let diaperChip: CGFloat
+    let lift: CGFloat
+    let label: CGFloat
+    let labelGap: CGFloat
+    var axis: CGFloat { feedChip + lift }
+    var labelTop: CGFloat { axis + lift + diaperChip + labelGap }
+  }
+
+  /// The last six hours on the first screen.
+  enum RecentLine {
+    static let full = RecentLineMetrics(
+      feedChip: 36, diaperChip: 32, lift: 5, label: 13, labelGap: 4)
+    static let small = RecentLineMetrics(
+      feedChip: 22, diaperChip: 20, lift: 3, label: 11, labelGap: 2)
+    /// Both forms start and end at the same place.
+    static let inset: CGFloat = 20
+  }
+
   enum TimelineDayHeader {
     static let top: CGFloat = 14
     static let sides: CGFloat = 24

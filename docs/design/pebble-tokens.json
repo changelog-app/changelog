@@ -15,7 +15,9 @@
       "medium": { "width": 318, "height": 54, "feedChip": 18, "diaperChip": 16, "aroundNowRing": 17, "lift": 4, "labelHeight": 13 },
       "large": { "width": 294, "height": 104, "feedChip": 22, "diaperChip": 20, "aroundNowRing": 21, "lift": 6, "labelHeight": 13 },
       "timeline": { "height": 78, "feedChip": 20, "diaperChip": 18, "aroundNowRing": 20, "lift": 6, "hitSlop": 22 },
-      "timelineAX": { "rowHeight": 92, "feedChip": 28, "diaperChip": 26, "aroundNowRing": 20, "rowLabelWidth": 44, "labelMax": 20 }
+      "timelineAX": { "rowHeight": 92, "feedChip": 28, "diaperChip": 26, "aroundNowRing": 20, "rowLabelWidth": 44, "labelMax": 20 },
+      "recentFull": { "height": 98, "feedChip": 36, "diaperChip": 32, "lift": 5, "label": 13, "labelGap": 4, "inset": 20, "labelMax": 20 },
+      "recentSmall": { "height": 64, "feedChip": 22, "diaperChip": 20, "lift": 3, "label": 11, "labelGap": 2, "inset": 20, "labelMax": 20 }
     }
   },
   "widget": {

@@ -109,8 +109,8 @@ extension QATourTests {
     let row = rows.firstMatch
     try expect(row.waitForExistence(timeout: 10), "\(label) did not persist")
     try expect(rows.count == 1, "Expected one \(label) row, found \(rows.count)")
-    // An entry outside the fixed day would add a second day line.
-    let days = app.descendants(matching: .any).matching(identifier: "timelineDayLine")
+    // An entry outside the fixed day would add a second day.
+    let days = app.descendants(matching: .any).matching(identifier: "timelineDay")
     try expect(days.count == 1, "\(label) saved on a different day than January 5")
     let actual = normalizedTime(row.value)
     try expect(

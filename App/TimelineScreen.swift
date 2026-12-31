@@ -8,6 +8,7 @@ struct TimelineScreen<Header: View>: View {
   let routing: MainScreenRouting
   let clearance: ListClearance
   @Binding var sheet: QuickLogSheet?
+  @Binding var recentLine: RecentLineSpace
   @ViewBuilder let header: Header
   @Environment(\.calendar) private var calendar
   @Environment(\.dynamicTypeSize) private var typeSize
@@ -54,8 +55,12 @@ struct TimelineScreen<Header: View>: View {
               }
               ForEach(days) { day in
                 let older = day.id == days.last?.id ? loaded.older : nil
-                dayHeader(
-                  day, runningIDs: openIDs, estimate: prediction.estimate, scroll: scroll
+                TimelineDayHeader(
+                  day: day, now: now, running: summary.openNursing,
+                  estimate: prediction.estimate, selectedID: highlight?.entryID,
+                  showsLine: !(day.isCurrent && recentLine.isShown),
+                  onMark: { open($0, scroll: scroll) },
+                  goToLatest: { jump(to: $0, scroll: scroll, focus: true) }
                 )
                 .overlay {
                   // Else its title shows cut in half beside the tab bar. VoiceOver keeps it.
@@ -97,6 +102,7 @@ struct TimelineScreen<Header: View>: View {
       } action: { _, atTop in
         clearance.scroll(atTop: atTop)
         updateSpace { $0.scroll(atTop: atTop) }
+        recentLine.scroll(atTop: atTop)
       }
       .modifier(AmountSlideFeedback(slide: amountSlide))
       .revealNewestFailure(store, using: scroll, row: Self.top)
@@ -203,48 +209,12 @@ extension TimelineScreen {
     }
   }
 
-  private func dayHeader(
-    _ day: TimelineDay, runningIDs: Set<UUID>, estimate: NextFeedEstimate, scroll: ScrollViewProxy
-  ) -> some View {
-    let start = day.window.lowerBound
-    let title = start.formatted(
-      Date.FormatStyle(calendar: calendar, timeZone: calendar.timeZone)
-        .weekday(.wide).day().month(.wide))
-    let counts = day.summary(runningIDs: runningIDs)
-    let since = start.formatted(
-      Date.FormatStyle(time: .shortened, timeZone: calendar.timeZone))
-    let summary = day.isTonight ? String(localized: "Since \(since): \(counts)") : counts
-    return VStack(alignment: .leading, spacing: Pebble.TimelineDayHeader.titleToSummary) {
-      (day.isTonight ? Text("Tonight") : Text(title))
-        .font(Pebble.TypeStyle.cardTitle)
-        .accessibilityAddTraits(.isHeader)
-      Text(summary)
-        .font(Pebble.TypeStyle.meta)
-        .foregroundStyle(palette.textSecondary)
-        .accessibilityHidden(true)
-      DayLine(
-        day: day, now: now, runningIDs: runningIDs, runningStart: store.summary?.openNursing?.date,
-        estimate: estimate, selectedID: highlight?.entryID, title: title, summary: summary
-      ) { mark in
-        if mark.isRunning {
-          if store.phase == .ready { sheet = .edit(mark.entry, in: store) }
-        } else {
-          jump(to: mark.id, scroll: scroll, focus: false)
-        }
-      }
-      .padding(
-        .top, Pebble.TimelineDayHeader.summaryToLine - Pebble.TimelineDayHeader.titleToSummary
-      )
-      .accessibilityActions {
-        if let newest = day.rows.max(by: { $0.value.date < $1.value.date }) {
-          Button("Go to latest entry") { jump(to: newest.id, scroll: scroll, focus: true) }
-        }
-      }
+  private func open(_ mark: DayLineModel.Mark, scroll: ScrollViewProxy) {
+    if !mark.isRunning {
+      jump(to: mark.id, scroll: scroll, focus: false)
+    } else if store.phase == .ready {
+      sheet = .edit(mark.entry, in: store)
     }
-    .padding(.top, Pebble.TimelineDayHeader.top)
-    .padding(.horizontal, Pebble.TimelineDayHeader.sides)
-    .padding(.bottom, Pebble.TimelineDayHeader.bottom)
-    .privacySensitive()
   }
 
   private func jump(to id: UUID, scroll: ScrollViewProxy, focus: Bool) {

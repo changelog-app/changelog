@@ -62,7 +62,9 @@ extension QATourTests {
         "-AppleLanguages", "(en)", "-AppleLocale", "en_US",
         "-nextFeedEstimateMode", "fixed", "-nextFeedIntervalMinutes", "180",
         "-bottleVolumeUnit", "milliliters",
-      ] + (nearHour ? ["-qaDayLineNearHour", "YES"] : []))
+      ] + (nearHour ? ["-qaDayLineNearHour", "YES"] : [])
+        // Larger phones show the last six hours on top instead of the newest day's line.
+        + (mode == .ax5 ? [] : ["-qaSmallPhone", "YES"]))
   }
 
   @MainActor
