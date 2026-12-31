@@ -102,24 +102,22 @@ class AssignmentTests(unittest.TestCase):
         for box in ("Data", *boxes):
             item["body"] = item["body"].replace(f"[ ] {box}", f"[x] {box}")
         entries[1]["body"] = "<!-- factory-input:v2:%s:%s -->" % revision(item)
-        entries[0]["body"] = entries[0]["body"].replace('"risk"', '"decided": [{"point": "Names", "quote": "Yes, names may be sent.", "source": '
-                                                        f'"https://github.com/{REPO}/issues/1#issuecomment-5"' + '}], "risk"')
-        entries.append(comment(5, 1, "Yes, names may be sent.", OWNER) | dict.fromkeys(("created_at", "updated_at"), "2025-12-31T00:00:00Z"))
+        entries[0]["body"] = entries[0]["body"].replace(
+            '"risk"', f'"decided": {{"Names on the server": "https://github.com/{REPO}/issues/1#issuecomment-5"}}, "risk"')
+        entries.append(comment(5, 1, "Names go to the server.", OWNER) | dict.fromkeys(("created_at", "updated_at"), "2025-12-31T00:00:00Z"))
         return read, item, entries
 
-    @patch.object(decided, "his", return_value=OWNER["id"])
+    @patch.object(decided, "owner_id", return_value=OWNER["id"])
     def test_a_privacy_idea_the_owner_decided_already_starts(self, _):
         # Owner 2026-12-31 (ADR 0014).
         self.assertEqual(a.eligible(*self.privacy()[:2], ALLOWED), {"plan": 11})
         self.assertIsNone(a.eligible(*self.privacy("Money")[:2], ALLOWED))
 
-    @patch.object(decided, "his", return_value=OWNER["id"])
+    @patch.object(decided, "owner_id", return_value=OWNER["id"])
     def test_a_decision_he_took_back_stops_the_start_and_says_so(self, _):
-        for change in ("edited", "deleted", "an ADR"):
+        for change in ("edited", "deleted"):
             read, item, entries = self.privacy()
-            if change == "an ADR":  # Its passage isn't on `main` anymore.
-                entries[0]["body"] = entries[0]["body"].replace(f"https://github.com/{REPO}/issues/1#issuecomment-5", "docs/decisions/0014-decision-inbox.md")
-            elif change == "edited":
+            if change == "edited":
                 entries[-1]["updated_at"] = "2026-01-04T00:00:00Z"
             else:
                 entries.pop()

@@ -89,8 +89,8 @@ given on the idea (`source`), not only from the hub (`inbox`).
 Owner 2026-12-31, [from chat](https://github.com/changelog-app/changelog/pull/958#issuecomment-8266562599): "yes for both", to "May it skip that when all your decisions are already written down?" about ideas with the Data or
 privacy box; he only hears about truly new privacy questions. Until then each new plan had to invent one: #938 asked again what he had answered on an
 earlier plan. Box ticked, every privacy point decided by him, nothing new → the plan goes ahead. Something new, or in doubt → it asks. Money or
-billing always asks; the other owner classes stay. Not on the planner's word: it quotes a whole passage of his per point, a script proves the words are his, the plan
-critic looks for a point no quote covers ([what counts](../ARCHITECTURE.md), `scripts/factory/decided.py`).
-Decided by factory: the idea's own text is no source, else every idea would decide its own privacy. Answers on other ideas neither, unless an ADR records them.
-An ADR line a build wrote is no source: it could write there that he decided. A cited comment or ADR passage that changes before the build stops the start,
-with a note: the build reads only his newer comments.
+billing always asks; the other owner classes stay. Not on the planner's word: it names his comment per point, a script proves that it is his and names that
+point, the plan critic reads it in full and looks for a point without one ([what counts](../ARCHITECTURE.md), `scripts/factory/decided.py`).
+Decided by factory: only his comments on the idea count. Not the idea's own text, else every idea would decide its own privacy. Not an ADR: sessions and builds
+write there too, and of 105 passages in 0002, 0017, 0027 and 0028 a script could prove 6 his. Decided only there → it asks, or he says it on the idea. A comment
+he edits or deletes before the start is chosen stops it, with a note: the build reads only his newer comments.

@@ -547,15 +547,13 @@ class FollowupTests(unittest.TestCase):
     private = issue | {"body": issue["body"].replace("[ ] Data", "[x] Data")}
     said = {"id": 5, "user": {"login": "kivarsha", "id": 49215128}, "created_at": "2026-01-02T00:00:00Z", "updated_at": "2026-01-02T00:00:00Z",
             "issue_url": f"https://api.github.com/repos/{REPO}/issues/7",
-            "body": ("Owner, 2026-01-02 (from chat): names go to the\nserver, **encrypted**.\n\nNever share more, e.g. nicknames with the server.\n\n"
-                     "Do not:\n\n- send notes to the server.\n\n- send photos to the server.\n\nMay a widget show names? No.\n\n"
-                     "How long do they stay?\n\nDecided by factory: the server keeps entries for 30 days.\n\nSo they stay there.")}
-    words, link = "Owner, 2026-01-02 (from chat): names go to the server, encrypted.", f"https://github.com/{REPO}/issues/7#issuecomment-5"
-    adr = "docs/decisions/0014-decision-inbox.md"
+            "body": ("Owner, 2026-01-02 (from chat), \"yes for both\": names go to the server, **encrypted**.\n\nNo photos.\n\n"
+                     "Decided by factory: the server keeps entries for 30 days.\n\nSo widgets show entries.")}
+    link = f"https://github.com/{REPO}/issues/7#issuecomment-5"
 
-    def decide(self, said, *, issue=None, quote=words, source=link, critic="no must-fix", shown=None, plan=None):
+    def decide(self, said, *, issue=None, point="Names of caregivers on the server", source=link, critic="no must-fix", shown=None, plan=None):
         """What becomes of a plan that relies on this comment: "" or the reason it was refused for."""
-        data = example() | {"decided": [{"point": "Names on the server", "source": source, "quote": quote}]} | (plan or {})
+        data = example() | {"decided": {point: source}} | (plan or {})
         shown = f"Owner decisions this plan relies on: [names, encrypted]({source})" if shown is None else shown
         body = comment_body(json.dumps(data)).replace("\n", f"\nCritic (plan-critic): {critic}\n{shown}\n", 1)
         issue = issue or self.private
@@ -566,74 +564,51 @@ class FollowupTests(unittest.TestCase):
 
     def test_a_privacy_idea_asks_nothing_if_the_owner_decided_it_already(self):
         self.assertEqual(self.decide(self.said), "")
-        for quote in ("Never share more, e.g. nicknames with the server.", "May a widget show names? No.",
-                      "Do not: - send notes to the server. - send photos to the server."):
-            with self.subTest(quote):
-                self.assertEqual(self.decide(self.said, quote=quote), "")
-                self.assertEqual(self.decide(self.said | {"body": self.said["body"].replace("\n", "\r\n")}, quote=quote), "")  # Written on the web.
-        someone = {"login": "someone", "id": 5}
+        self.assertEqual(self.decide(self.said | {"body": self.said["body"].replace("\n", "\r\n")}), "")  # Written on the web.
         for name, change in {
-                "someone else": {"user": someone}, "his old name, taken by someone": {"user": self.said["user"] | {"id": 5}}, "deleted account": {"user": None},
-                "edited": {"updated_at": "2026-01-03T00:00:00Z"}, "another issue": {"issue_url": f"https://api.github.com/repos/{REPO}/issues/8"},
-                "another comment": {"id": 6}, "newer than the plan": dict.fromkeys(("created_at", "updated_at"), "2026-01-06T00:00:00Z"),
-                "crossed": {"body": f"❌ {self.words}"}, "below a heading": {"body": f"## Never!\n\n{self.words}"}}.items():
+                "someone else": {"user": {"login": "someone", "id": 5}}, "his old name, taken by someone": {"user": self.said["user"] | {"id": 5}},
+                "deleted account": {"user": None}, "edited": {"updated_at": "2026-01-03T00:00:00Z"}, "another comment": {"id": 6},
+                "another issue": {"issue_url": f"https://api.github.com/repos/{REPO}/issues/8"},
+                "newer than the plan": dict.fromkeys(("created_at", "updated_at"), "2026-01-06T00:00:00Z")}.items():
             with self.subTest(name):
                 self.assertEqual(self.decide(self.said | change), "decided_source")
-        for body in (f"Decided by factory: {self.words}", f"Coordinator: {self.words}", f"Summary for the build\n\n{self.words}", self.words[:-1] + "?",
-                     f"~~{self.words}~~", f"> Names stay readable.\n{self.words}", "A (from chat)", "Yes, both."):
-            with self.subTest(body):  # Quoted exactly.
-                self.assertEqual(self.decide(self.said | {"body": body}, quote=body), "decided_source")
-        for name, quote in {"the factory's part": "Decided by factory: the server keeps entries for 30 days.", "below that": "So they stay there.",
-                            "not in it": self.words.replace("encrypted", "readable"), "after e.g.": "nicknames with the server.",
-                            "an item": "send notes to the server.", "a later item": "send photos to the server.", "the lead-in with one": "Do not: send notes to the server.",
-                            "a question of two": "May a widget show names?", "a question": "How long do they stay?", "two passages": f"{self.words} Never share more, "
-                            "e.g. nicknames with the server."}.items():
-            with self.subTest(name):
-                self.assertEqual(self.decide(self.said, quote=quote), "decided_source")
         self.assertEqual(self.decide(None), "decided_source")
-        self.assertEqual(self.decide(self.said, source=self.link.replace("/7#", "/8#")), "decided_source")
+        for source in (self.link.replace("/7#", "/8#"), "docs/decisions/0014-decision-inbox.md", f"https://github.com/{REPO}/issues/7"):
+            self.assertEqual(self.decide(self.said, source=source), "decided_source")
+
+    def test_only_his_own_words_that_name_the_point_decide_it(self):
+        words = "Names go to the server."
+        self.assertEqual(self.decide(self.said | {"body": words}), "")
+        for body in (f"Decided by factory: {words}", f"Decided by **factory**: {words}", f"Decided by\nfactory: {words}", f"Decided by [factory](https://example.com): {words}", f"{words} Decided by the factory.",
+                     f"Summary for the build\n\n{words}", f"Coordinator: {words}", f"/note {words}", f"> {words}\n\nNo.", f"- > {words}\n\nNo.",
+                     f"<blockquote>{words}</blockquote>", f"```\n{words}\n```", f"~~{words}~~", f"~{words}~", f"    {words}", f"Log:\n\n\t{words}", f"[Context](https://example.com):Decided by factory: {words}", f"Co**ordinator**: {words}",
+                     f"{words}\n\nDecided by factory: more.\n\nThe coordinator", f"~~{words}\nAnd so on.~~", None,
+                     "Do names go to the server?", "See https://example.com/names/server",
+                     "A (from chat)", "Yes, both.", "yes for both", "Yes, both (from chat).", "Owner, 2026-01-02 (from chat): yes for both.",
+                     "I agree with all your recommendations (from chat).", "The server is fine, go ahead."):
+            with self.subTest(body):
+                self.assertEqual(self.decide(self.said | {"body": body}), "decided_source")
+        for point in ("How long the server keeps entries", "Widgets show entries"):  # The factory's part, and what stands below it.
+            with self.subTest(point):
+                self.assertEqual(self.decide(self.said, point=point), "decided_source")
+        asked = "The owner answered the question: he agrees with the recommendation and decided on the option above"
+        self.assertEqual(self.decide(self.said | {"body": asked}, point=asked), "decided_source")
 
     def test_a_decided_plan_shows_the_decisions_and_had_its_critic(self):
-        for change in ({"shown": ""}, {"shown": "Owner decisions this plan relies on: names, encrypted"}, {"critic": "unavailable"},
-                       {"critic": "not run, small idea: one label"}):
+        line = "Owner decisions this plan relies on: "
+        for change in ({"shown": ""}, {"shown": line + "names, encrypted"}, {"shown": f"{line}[]({self.link})"}, {"shown": f"{line}`[names]({self.link})`"},
+                       {"shown": f"{line}![names]({self.link})"}, {"shown": f"{line}<!-- [names]({self.link}) -->"},
+                       {"critic": "unavailable"}, {"critic": "not run, small idea: one label"}):
             with self.subTest(change):
                 self.assertEqual(self.decide(self.said, **change), "decided_line")
 
     def test_money_and_an_undecided_privacy_idea_still_ask(self):
         money = {"body": self.private["body"].replace("[ ] Money", "[x] Money")}
         self.assertEqual(self.decide(self.said, issue=self.private | money), "sensitive_no_decision")
-        self.assertEqual(self.decide(self.said, plan={"decided": []}), "sensitive_no_decision")
-        for wrong in ("yes", ["yes"], [{"point": "Names"}], [{"point": "Names", "source": self.link, "quote": 1}]):
+        self.assertEqual(self.decide(self.said, plan={"decided": {}}), "sensitive_no_decision")
+        for wrong in ("yes", ["yes"], {"Names": 1}, {"Names": ""}, {" ": self.link}):
             with self.subTest(wrong), self.assertRaisesRegex(InvalidPlan, "^bad_field$"):
                 parse_plan(json.dumps(example() | {"decided": wrong}))
-
-    def test_an_adr_counts_only_where_it_records_the_owners_decision(self):
-        text = "# Names\n\nOwner decision 2026-01-01 ([from chat](https://github.com/x)): names go\nto the server.\n\nThey stay 30 days.\n\n"
-        call = "Decided by factory after the owner decision 2026-01-01: they stay 30 days."
-        his, bot = 49215128, 368122559
-
-        def decide(quote="# Names Owner decision 2026-01-01 ([from chat](https://github.com/x)): names go to the server.", source=self.adr, by=his, pull=his,
-                   merged="2026-01-02T00:00:00Z", rest=his):
-            def commit(author, opener, at):
-                return {"author": {"user": {"databaseId": author}}, "associatedPullRequests": {"nodes": [
-                    {"mergedAt": at, "author": {"databaseId": opener}}]}}
-            target = {"file": {"object": {"text": text + call, "isTruncated": False}}, "blame": {"ranges": [
-                {"startingLine": 1, "endingLine": 3, "commit": commit(his, his, "2026-01-02T00:00:00Z")},
-                {"startingLine": 4, "endingLine": 4, "commit": commit(by, pull, merged)},
-                {"startingLine": 5, "endingLine": 8, "commit": commit(rest, rest, merged)}]}}
-            with patch.object(decided, "run", return_value=json.dumps({"data": {"repository": {"ref": {"target": target}}}})):
-                return self.decide(None, quote=quote, source=source,
-                                   shown=f"Owner decisions this plan relies on: [names](https://github.com/{REPO}/blob/main/{source})")
-
-        self.assertEqual(decide(), "")
-        self.assertEqual(decide(rest=bot), "")  # A line that isn't quoted may be anyone's.
-        for name, change in {"a build's commit": {"by": bot}, "a build's pull request": {"pull": bot}, "deleted account": {"pull": None},
-                             "not merged": {"merged": None}, "merged after the plan": {"merged": "2026-01-06T00:00:00Z"},
-                             "no word of him": {"quote": "They stay 30 days."}, "a factory call": {"quote": call}, "not in it": {"quote": "Owner decision 2026-01-01: names stay here."},
-                             "without its heading": {"quote": "Owner decision 2026-01-01 ([from chat](https://github.com/x)): names go to the server."},
-                             "no such file": {"source": "docs/decisions/9999-names.md"}, "no ADR": {"source": "docs/PRODUCT.md"}}.items():
-            with self.subTest(name):
-                self.assertEqual(decide(**change), "decided_source")
 
 
 class UpcomingTests(unittest.TestCase):
@@ -914,8 +889,7 @@ class RecoveryTests(unittest.TestCase):
     def test_partial_publish_of_a_decided_privacy_plan_goes_on_or_is_planned_again(self):
         self.issue["body"] = FollowupTests.private["body"]
         said = FollowupTests.said | dict.fromkeys(("created_at", "updated_at"), "2025-12-01T00:00:00Z")
-        body = comment_body(json.dumps(example() | {"decided": [
-            {"point": "Names", "source": FollowupTests.link, "quote": FollowupTests.words}]})).replace(
+        body = comment_body(json.dumps(example() | {"decided": {"Names on the server": FollowupTests.link}})).replace(
             "\n", f"\nCritic (plan-critic): no must-fix\nOwner decisions this plan relies on: [names]({FollowupTests.link})\n", 1)
         for comments, then in (([said], ["issues/7/comments", "issues/7/labels"]),
                                ([], ["issues/comments/11", "issues/7/comments", recovery.WORKFLOW + "/dispatches"])):

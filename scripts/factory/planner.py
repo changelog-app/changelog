@@ -66,11 +66,10 @@ ADVICE = {PlanReason.BUILDER_FILES: (
     "sensitive_no_decision: a checked Money or billing box always asks. A checked Data or privacy box asks too, unless decided names the "
     "owner's own decision for every privacy point"),
     PlanReason.DECIDED_SOURCE: (
-    "decided_source: an entry of decided is not proven to be the owner's. Its source must be his own unedited comment on this idea or an ADR, "
-    "its quote one whole passage from there, word for word, from one blank line to the next, with the heading or list next to it. In an ADR the "
-    "passage names him and the date. No such passage: leave decided out and ask him"),
+    "decided_source: a point of decided has no proven decision of the owner. It needs the URL of his own unedited comment on this idea that names the "
+    "point itself, two longer words in both, above any Decided by factory. No such comment, also if an ADR says it: leave decided out and ask him"),
     PlanReason.DECIDED_LINE: (
-    "decided_line: a plan with decided needs one line, Owner decisions this plan relies on, with a link to every source, and an answer from "
+    "decided_line: a plan with decided needs one line, Owner decisions this plan relies on, with a named link to every comment, and an answer from "
     "plan-critic. No answer: leave decided out and ask him")}
 
 
@@ -160,14 +159,6 @@ DECISION_WORDS, CONTEXT_WORDS, CONTEXT_LINES = 110, 90, 4
 
 
 @dataclass(frozen=True)
-class Decided:
-    """A privacy point of the plan and the owner's words that settle it. `source`: URL of his comment, or path of an ADR."""
-    point: str
-    source: str
-    quote: str
-
-
-@dataclass(frozen=True)
 class Plan:
     architecture: str
     design: str
@@ -185,7 +176,8 @@ class Plan:
     needs_design: bool = False
     # ((approved mockup path, PR screenshot stem), ...): the build critic compares each pair.
     design_shots: tuple[tuple[str, str], ...] = ()
-    decided: tuple[Decided, ...] = ()
+    # ((privacy point, URL of the owner's comment that settles it), ...): `decided.check` proves them.
+    decided: tuple[tuple[str, str], ...] = ()
 
 
 def recommendation_letter(plan):
@@ -243,8 +235,8 @@ def parse_plan(raw: str) -> Plan:
                        for k, v in shots.items())
             or len(set(shots.values())) != len(shots)):
         raise InvalidPlan(PlanReason.DESIGN_SHOTS)
-    decided = data.get("decided", [])
-    if not isinstance(decided, list) or not all(isinstance(d, dict) and set(d) == {"point", "source", "quote"} for d in decided):
+    decided = data.get("decided", {})
+    if not isinstance(decided, dict):
         raise InvalidPlan(PlanReason.BAD_FIELD)
     kind = data.get("decision_class", "")
     design = data.get("needs_design", False)
@@ -285,7 +277,7 @@ def parse_plan(raw: str) -> Plan:
     return Plan(**lenses, risk=risk, decision_needed=needed, question=question, options=options,
                 recommendation=recommendation, decision_class=kind, context=context, needs_design=design,
                 design_shots=tuple(sorted(shots.items())),
-                decided=tuple(Decided(**{key: _text(value) for key, value in d.items()}) for d in decided))
+                decided=tuple((_text(point), _text(source)) for point, source in decided.items()))
 
 
 def parse_comment(body: str) -> Plan:

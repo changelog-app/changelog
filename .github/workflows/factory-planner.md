@@ -210,7 +210,6 @@ jobs:
       actions: write
       contents: read
       issues: write
-      pull-requests: read  # Whose pull request brought a line of an ADR (`decided.recorded`).
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
@@ -349,7 +348,7 @@ the checklist); `risk` (string: `low`, `medium`, or `high`);
 `decision_needed` (JSON boolean); `question`, `context` and
 `recommendation` (strings); `options` (array of nonblank strings, at most
 three); `decision_class` (string); `needs_design` (JSON boolean); optional
-`design_shots` (JSON object) and `decided` (array of JSON objects).
+`design_shots` and `decided` (JSON objects).
 Each text field and each option: at most 4,000 characters before trimming.
 Work the plan puts off for later must name an open issue, or it stays an unmet criterion of this idea.
 Name every file the work changes or adds, tests and screenshot lists too: full
@@ -402,23 +401,19 @@ cases and why yours wins. Never ask the owner those; validation code
   data, where it goes, who can read it, how long it stays. The owner has not
   decided one of them, or you are in doubt → `decision_needed` `true`, ask that
   one, leave `decided` out. He decided all of them → don't ask again:
-  `decision_needed` `false`, and prove each point in `decided`.
-- `decided`: only then. One object per point, with exactly these strings:
-  `point` (one line), `source` and `quote`. `source`: the URL of his comment
-  above, or the path of an ADR (`docs/decisions/NNNN-name.md`). `quote`: one
-  whole passage from there, copied exactly, signs too, never shortened: from its
-  first word to the blank line after it. Part of the passage are also: a heading
-  right above it, a text above it that ends without a full stop (like `Do not:`),
-  and a list below it with every item. A script checks each. It refuses part of
-  a passage, a question, the issue text, an edited comment, one that quotes
-  someone (`>`) or strikes words out, a passage with `Decided by factory` and
-  all after it, a bare answer (`A`, `Yes, both.`), and a passage of an ADR that doesn't say itself that the owner decided
-  it, with the date or a link to his answer (like `Owner decision 2026-12-31`).
+  `decision_needed` `false`, and name his decision for each point in `decided`.
+- `decided`: only then. One entry per point. Key: the point and what he decided
+  about it, one line, in his words where you can. Value: the URL of his comment
+  above that decides it. A script checks each comment. It has to be his, on this
+  idea, unedited, and name the point itself: at least two words of five letters
+  or more in both, so `yes for both` alone decides nothing. It doesn't count if
+  it quotes someone (`>`), has HTML, a code block or struck-out words, or ends
+  in a question. Nothing from a paragraph with `Decided by factory` on counts.
+  Never a source: the issue text, an ADR, another idea. Decided only there → ask.
   Such a plan has exactly one line right after the critic line:
-  `Owner decisions this plan relies on: ` + one Markdown link per source. Its
-  text: what he decided, in a few words. Its target: the comment's URL, or
-  `https://github.com/${{ github.repository }}/blob/main/` + the ADR's path.
-  `plan-critic` must have answered; `unavailable` → ask him instead.
+  `Owner decisions this plan relies on: ` + one Markdown link per comment: text =
+  what he decided, in a few words, target = the comment's URL. `plan-critic`
+  must have answered; `unavailable` → ask him instead.
 - Checked Authentication or authorization box alone: decide it yourself
   (`Decided by factory: X because Y`), with the threat it guards against and
   the security tests in the plan. Ask only for an owner class above.
@@ -467,10 +462,10 @@ acceptance criteria, or criteria missed), wrong approach (a simpler or safer
 design exists). Check each `Decided by factory` choice against the product
 doc, ADRs, design docs and recorded owner answers. A draft with `decided`
 claims that the owner settled every privacy point already, so nobody asks him.
-Look for one he didn't: data, a recipient, a reader or a storage time in the
-draft that no quote covers; a quote that says less than its point, or says it
-of something else; a sentence next to his decision that isn't his; a newer
-comment of his that says otherwise. Each one, also in doubt, is a bullet
+Read each comment it names in full. Look for a point he didn't settle: data, a
+recipient, a reader or a storage time in the draft without an entry; a comment
+that says less than its entry, the opposite, or only the factory's part of it; a
+newer comment of his that says otherwise. Each one, also in doubt, is a bullet
 `Must-fix: Ask the owner: ` + the point, before all others. Must-fix when the draft asks
 the owner an engineering, architecture, sequencing, test-strategy or design
 question, or when its context would not make sense to someone who has not read

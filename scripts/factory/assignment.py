@@ -119,7 +119,7 @@ def approved(issue, entries, published):
 
 
 class Withdrawn(ValueError):
-    """A decision of the owner that this plan relies on instead of asking him was changed or removed."""
+    """The owner changed or removed a comment that this plan relies on instead of asking him."""
 
 
 def eligible(read, issue, allowed):
@@ -572,7 +572,7 @@ def select(repo, allowed):
         try:
             grant = {"head": sha} if update else eligible(read, issue, allowed)
         except Withdrawn as plan:  # Never silent: nothing else would start or plan it again.
-            told.append([n, f"withdrawn_{plan}", "its plan relies on a decision of the owner that was changed or removed since. For a new plan, "
+            told.append([n, f"withdrawn_{plan}", "its plan relies on a comment of the owner that was changed or removed since. For a new plan, "
                                                  "close this idea with the label `shelved` and open it again"])
             tell(waits=told)
             continue
