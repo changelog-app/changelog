@@ -9,7 +9,7 @@ import XCTest
       app.launchArguments = [
         "-syntheticJournal", "-syntheticSaveFailure", "diaper", "-syntheticKeepSavedBanner",
       ]
-      app.launch()
+      app.launchOnToday()
 
       let stopNursing = app.buttons["stopNursing"]
       let start = app.buttons["logNursing"]

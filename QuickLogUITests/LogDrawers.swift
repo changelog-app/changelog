@@ -1,6 +1,21 @@
 import XCTest
 
 extension XCUIApplication {
+  /// Opens the app on Today. On a fresh simulator the introduction comes first, once. With `-qaJournal` the app starts
+  /// behind it.
+  @MainActor
+  func launchOnToday() {
+    launch()
+    guard !launchArguments.contains("-qaJournal") else { return }
+    let introduction = buttons["firstRunNext"]
+    let today = tabBars.buttons["Today"]
+    let deadline = Date.now.addingTimeInterval(30)
+    while !introduction.exists, !today.exists, Date.now < deadline {
+      _ = XCTWaiter.wait(for: [XCTestExpectation(description: "App opens")], timeout: 0.2)
+    }
+    if introduction.exists { leaveFirstRun() }
+  }
+
   /// From the first page of the introduction to Today, without an account and with the units as they are. An erased
   /// iPhone starts there.
   @MainActor

@@ -23,6 +23,9 @@ extension QuickLogScreenshotTests {
     XCTAssertTrue(warning.label.contains("Couldn't confirm"), "Claims too much: \(warning.label)")
     try shoot(app, named: "settings-erase-light")
     app.terminate()
+    // The fake account forgets the erase and starts as its argument says. `testFirstRun` sees it signed out.
+    let account = try XCTUnwrap(app.launchArguments.firstIndex(of: "--fake-account-signed-in"))
+    app.launchArguments[account] = "--fake-account-signed-out"
     app.launch()
     XCTAssertTrue(warning.waitForExistence(timeout: Self.busyTimeout), "The warning was lost")
     XCTAssertTrue(warning.label.contains("Couldn't confirm"), warning.label)

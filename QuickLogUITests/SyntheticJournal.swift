@@ -21,7 +21,7 @@ extension XCTestCase {
       app.launchArguments += ["-nextFeedEstimateMode", "fixed", "-nextFeedIntervalMinutes", "150"]
     }
     XCUIDevice.shared.appearance = .light
-    app.launch()
+    app.launchOnToday()
     return app
   }
 
