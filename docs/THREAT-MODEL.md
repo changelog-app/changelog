@@ -553,7 +553,8 @@ configured. Never include matched content in reports.
   distribution entitlements and bundled sync settings before uploading that IPA.
   Only the app links the pinned Supabase SDK. Its publishable key is public;
   row-level security must protect journal data. Never bundle a service-role key.
-- External TestFlight group: owner decision 2026-12-31, off until he sets
+- External TestFlight group: owner decision 2026-12-31
+  ([from chat](https://github.com/changelog-app/changelog/pull/931#issuecomment-8251803119)), off until he sets
   `TESTFLIGHT_EXTERNAL_GROUP`. `testflight-external.yml` job `send`: Linux, `main`
   code only, contents read, issues write; Apple's key in one step, GitHub's token in
   another. Reads groups, builds and review states; submits a build and adds it to that
