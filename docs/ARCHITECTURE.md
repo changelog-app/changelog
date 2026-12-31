@@ -578,7 +578,9 @@ nudge waits ≤30 min for a pending verdict. Green head → admission links its 
 must-fix → design: one `@copilot` round via repair; Mac builder's PR: fix round; else the author's next head. No usable verdict (declined, malformed, none
 in 30 min) → same request once more, then admit + `factory:critic-skipped`. Every review,
 the last one too, shows up to 480 KB of diff, handed over as a file (a job output GitHub takes for a secret never arrives: #771, #929): sensitive
-files, what ships, tests, other files, docs. More → verdict still counts, PR flagged `factory:critic-partial`.
+files, what ships, tests, other files, docs. Beside it whole: criteria up to 20,000 characters per idea, PR description 20,000, each decision 8,000
+(#955: 4,000 cut #942's), all with plan, replies and file list ≤120 KB (one env var holds 128 KiB). Anything cut says `TRUNCATED` where it ends.
+Any of it cut, diff too, but not one author reply (2,000 each) → verdict still counts, PR flagged `factory:critic-partial`.
 No request while the version conflicts with `main` (`admission.conflicting`; #741 got its last review on one): repair asks
 Copilot for the merge first, a local PR gets one note. One request open per PR; request id in the dispatch → a run ending >30 min after it deletes its own answer. Only the
 route job's receipt (`factory-review-result:v1:<request>:<answer>`) closes a request, so a raw, malformed or late answer
@@ -746,7 +748,7 @@ idea's plan, owner decision and source acceptance criteria (issue text still has
 to its `factory-input:v2` marker; else UNVERIFIED). Its verdict ends with `Delivery:` (text after a state is fine, #699; only a bare `complete` counts, else `inconclusive`)
 (`complete` = every source and plan criterion has evidence in this head's diff;
 `partial`, `inconclusive`; what only a real iPhone, real push or a deploy can show
-never holds it back); no section → invalid. Cut plan, unverified or cut criteria, or files not shown → head-bound `factory-review-partial` marker. A merge
+never holds it back); no section → invalid. Cut plan, criteria, decision or description, unverified criteria, or files not shown → head-bound `factory-review-partial` marker. A merge
 may close an idea only on `complete` in a full review of the live head; else hold
 `partial_delivery`. New head → one re-review; a
 pre-`Delivery:` verdict → one re-check; both wait ≤30 min (`review_waiting`), then

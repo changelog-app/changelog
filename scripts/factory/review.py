@@ -316,7 +316,17 @@ BATCHED = "Batched into #{}'s Copilot task (factory).\n\n<!-- factory-batch:v1:{
 
 
 CRITERIA = re.compile(r"(?ms)^### Acceptance criteria[ \t]*\n(.*?)(?=^### |\Z)")
-SOURCE_CAP, RULES_CAP = 4_000, 16_000
+# Characters. One issue's criteria (longest so far 10,700, #938), the PR's description and a decision fit whole. All of it plus the
+# file list is one env var beside the diff's pieces, so together it keeps to CONTEXT_CAP bytes.
+SOURCE_CAP, BODY_CAP, DECISION_CAP, REPLY_CAP, RULES_CAP, CONTEXT_CAP = 20_000, 20_000, 8_000, 2_000, 16_000, 120_000
+
+
+def clip(text, cap):
+    """(text, whole). What is cut says so where it ends: a cut never looks complete."""
+    if len(text) <= cap:
+        return text, True
+    return (f"{text[:cap]}\n\n[TRUNCATED here: {len(text) - cap} more characters not shown; judge what depends on them "
+            "`inconclusive`]"), False
 
 
 def source(repo, number, rows):
@@ -331,9 +341,8 @@ def source(repo, number, rows):
     text = found[1].strip() if found else ""
     if not any(bot(c) and c["body"] == marker for c in rows) or not text:
         return f"#{number}: UNVERIFIED (changed after its plan, or no criteria section); judge it `inconclusive`.", False
-    if len(text) > SOURCE_CAP:
-        return f"#{number} (truncated; judge it `inconclusive`):\n{text[:SOURCE_CAP]}", False
-    return f"#{number}:\n{text}", True
+    text, fits = clip(text, SOURCE_CAP)
+    return f"#{number}:\n{text}", fits
 
 
 def partners(repo, hosts):
@@ -551,7 +560,7 @@ def history(thread, pr, last):
             and not c["body"].lstrip().startswith("@copilot")]
     return (("Must-fix items from the earlier factory reviews, oldest first:\n\n" + ("\n".join(earlier) or "none") + "\n\n"
              if last else "") + "The author's replies (claims to check, not decisions):\n\n"
-            + ("\n\n".join(map(quoted, said[-10:])) or "none") + "\n\n")
+            + ("\n\n".join(quoted(clip(text, REPLY_CAP)[0]) for text in said[-10:]) or "none") + "\n\n")
 
 
 def replied(c, pr):
@@ -565,7 +574,7 @@ def answered(comments, answer, pr):
 
 
 def quoted(body):
-    return "\n".join("> " + line for line in body[:2_000].split("\n"))
+    return "\n".join("> " + line for line in body.split("\n"))
 
 
 def collect():
@@ -584,15 +593,20 @@ def collect():
     links = [int(m) for m in LINKS.findall(pr["body"] or "")]
     links += partners(repo, list(dict.fromkeys(links)))[:max(0, 3 - len(set(links)))]
     found, decisions, criteria, whole = [], [], [], len(set(links)) <= 3
+
+    def fit(text, cap):
+        nonlocal whole
+        text, fits = clip(text, cap)
+        whole &= fits
+        return text
+
     # A batch (coordinator 2026-12-16) closes up to 3 ideas; the critic checks every plan, delivery per issue.
     for link in dict.fromkeys(links) if len(set(links)) <= 3 else ():
         rows = api(f"repos/{repo}/issues/{link}/comments?per_page=100", paginate=True)
         plans = [c for c in rows if bot(c) and c["body"].startswith("Factory plan (v1)")]
         if len(plans) == 1:
             head_line = f"Plan for #{link}:\n\n" if len(set(links)) > 1 else ""
-            cap = 20_000 // len(set(links))
-            whole &= len(plans[0]["body"]) <= cap
-            found.append(head_line + plans[0]["body"][:cap])
+            found.append(head_line + fit(plans[0]["body"], 20_000 // len(set(links))))
         text, verified = source(repo, link, rows)
         criteria.append(text)
         whole &= verified and len(plans) == 1
@@ -600,7 +614,7 @@ def collect():
         prefix = f"#{link}: " if len(set(links)) > 1 else ""
         receipts = [c["body"] for c in rows if bot(c) and c["body"].startswith(("Recorded your choice", "Recorded your answer"))]
         if receipts:
-            decisions.append(prefix + receipts[-1].split("\n\n<!--", 1)[0][:2_000])
+            decisions.append(prefix + fit(receipts[-1].split("\n\n<!--", 1)[0], DECISION_CAP))
         # #631 (coordinator 2026-12-24): the owner's own unedited comments on the idea decide too, and so do factory calls made
         # there, by the bot or signed by the coordinator. Those before the plan went into it (`upcoming.own`), also against the issue.
         for c in rows if len(plans) == 1 else ():
@@ -608,15 +622,15 @@ def collect():
             if c["created_at"] == c["updated_at"] and (is_owner(c.get("user") or {}) and decides(c["body"]) or called and bot(c)):
                 when = "after" if c["created_at"] > plans[0]["created_at"] else "before"
                 decisions.append(f"{prefix}{'Factory decision' if called else 'Owner comment'} {when} the plan "
-                                 f"({c['html_url']}):\n\n" + quoted(c["body"]))
+                                 f"({c['html_url']}):\n\n" + quoted(fit(c["body"], DECISION_CAP)))
     root = Path(__file__).resolve().parents[2]  # This checkout of main.
     plan = "\n\n".join(found) or ("No linked plan found. Judge the diff against the pull request description and these "
                                   "repository rules (AGENTS.md on main):\n\n"
-                                  + (root / "AGENTS.md").read_text(encoding="utf-8")[:RULES_CAP])
+                                  + fit((root / "AGENTS.md").read_text(encoding="utf-8"), RULES_CAP))
     # Owner 2026-12-24: his chat answers posted for him, and factory calls, count on a PR without an idea too. Other
     # comments from his account may come from the PR's own author session, so they decide nothing.
     thread = api(f"repos/{repo}/issues/{n}/comments?per_page=100", paginate=True)
-    decisions += ["Decision on this pull request (" + c["html_url"] + "):\n\n" + quoted(c["body"]) for c in thread
+    decisions += ["Decision on this pull request (" + c["html_url"] + "):\n\n" + quoted(fit(c["body"], DECISION_CAP)) for c in thread
                   if (is_owner(c.get("user") or {}) or bot(c)) and c["created_at"] == c["updated_at"]
                   and (c["body"].startswith("Decided by factory: ") or c["body"].rstrip().endswith(" (from chat)"))]
     decision = "\n\n".join(decisions) or "none"
@@ -636,7 +650,7 @@ def collect():
             raise
         print("::warning::Quick Log screenshot artifact lookup failed.")
         evidence = None
-    body = (pr["body"] or "")[:8_000]  # Claimed evidence, checked against plan and diff (#206 screenshots).
+    body = fit(pr["body"] or "", BODY_CAP)  # Claimed evidence, checked against plan and diff (#206 screenshots).
     shots = ("CI still running" if evidence == "pending" else "none found" if not evidence else
              # Owner 2026-12-25: a round captures what the diff touches (scripts/ci_paths.py `areas`).
              "present; the factory links it under your verdict. A round captures light and dark only for the areas "
@@ -667,8 +681,10 @@ def collect():
     diffs, unreviewed = diff_sections(files)  # Admission reads the same selection.
     if last and any(map(sensitive, unreviewed)):
         raise ValueError("The review can't see every sensitive file")
-    text = f"{intro}{file_list(files, unreviewed)}\n\nPull request diff (whole files, app code first):"
-    # Partial = the verdict can't confirm delivery: files not shown, a plan cut, or source criteria unverified.
+    text = intro + file_list(files, unreviewed)
+    text = (fit(text, len(text.encode()[:CONTEXT_CAP].decode(errors="ignore")))
+            + "\n\nPull request diff (whole files, app code first):")
+    # Partial = the verdict can't confirm delivery: files not shown, something above cut, or source criteria unverified.
     prompt_data(out, text, diffs)
     outputs(design="", last="true" if last else "",
             builder="true" if builder else "",
