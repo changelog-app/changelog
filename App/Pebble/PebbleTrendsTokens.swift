@@ -10,9 +10,17 @@ extension Pebble.Size {
     static let keyHeight: CGFloat = 44
     static let swatch: CGFloat = 14
     static let plotHeight: CGFloat = 100
+    static let growthPlotHeight: CGFloat = 270
+    /// On the smallest iPhone
+    static let growthPlotMinHeight: CGFloat = 164
+    /// At accessibility text sizes, and taller if its words need it
+    static let growthPlotLargeHeight: CGFloat = 316
+    /// Keeps points at both ends whole
+    static let growthInset: CGFloat = 12
+    static let hintHeight: CGFloat = 56
+    /// The band with Stop nursing above the tab bar
+    static let stopReserve: CGFloat = 56
     static let axisWidth: CGFloat = 39
-    /// "8 lb 14 oz"
-    static let poundsAxisWidth: CGFloat = 86
     static let dateWidth: CGFloat = 24
     static let dayLabelHeight: CGFloat = 30
     static let footnoteHeight: CGFloat = 26
@@ -25,10 +33,9 @@ extension Pebble.Size {
     static let stripe: CGFloat = 6
     static let lineWidth: CGFloat = 3
     static let curveWidth: CGFloat = 1
-    static let timeLabelWidth: CGFloat = 38
     static let dot: CGFloat = 11
     static let timeWidth: CGFloat = 74
-    static let rowDateWidth: CGFloat = 60
+    static let rowDateWidth: CGFloat = 54
   }
 }
 
@@ -37,5 +44,7 @@ extension Pebble.TypeStyle {
   static let trendsRange = Font.headline.weight(.bold)
   static let trendsLabel = Font.callout.weight(.medium)
   static let trendsRow = Font.body.weight(.medium)
+  /// Under a date, narrow enough for its column
+  static let trendsTime = Font.caption.weight(.medium)
   static let trendsScale = Font.footnote.weight(.medium)
 }

@@ -29,12 +29,17 @@ The small frames fit that capture to the narrower width. Use native bars and saf
 ## A. Where does the reading go? [Pebble §§6, 10–11](pebble-spec.md#trends-and-notes)
 
 Give the plot 270 pt at standard size.
-Anchor the reading 24 pt from the left, 6 pt below the top rule. Stack the percentile beneath it.
+One left edge at 24 pt: scale values, reading, percentile, list rows.
+Anchor the reading there, 6 pt below the top rule. Stack the percentile beneath it.
 Before display, measure the widest readout across selectable days and pad the upper domain for that space.
-Only if a curve or mark would touch it, choose another clear corner before first paint.
+Only if a curve or mark would touch it, use the lower left above the bottom scale value, same 24 pt edge, never the right.
+Still touched: widen the scale. All before first paint.
+A reading far smaller than the others, like 57 g typed instead of 5700 g: scale starts at zero, its mark rests on the bottom rule.
+The scale always holds every value. Only the zero label may touch such a first mark or its path.
 Freeze the position and scale while viewing that chart, including day changes. Never move a mark to fit text.
 
 Repeat the latest measurement in its normal row. Every row starts with the date, then “Weight 5.7 kg” and “42nd percentile”.
+Use one form for the whole list: percentile beside every reading, or below every one when the longest value of the current units has no room beside it.
 Use the same type and disclosure throughout. Keep newest first. Preserve all fields and eligible percentiles.
 If newer entries lack the plotted field, retain them. Never substitute another field.
 Drop the count, repeated period band, second date, age sentence and key below the plot. Age stays in Settings.
@@ -49,7 +54,7 @@ Keep scale and field fixed during selection.
 
 Run grid lines edge to edge. Inset only enough to keep end marks and selection outlines intact.
 Remove the right gutter only in Growth. Feeding, Diapers and Pumping keep their existing right axes and layouts.
-Set all three scale values 12 pt from the left, 3 pt above their rules. Keep units from Settings, including “12 lb 8 oz”.
+Set all three scale values 24 pt from the left, 3 pt above their rules. Keep units from Settings, including “12 lb 8 oz”.
 
 Draw the 3 pt recorded path and hollow dots over three 1 pt `textSecondary` curves.
 Label each curve directly, “25th”, “50th”, “75th”. Set “WHO growth standards” once in small secondary type
@@ -61,6 +66,7 @@ Measure localized labels at the current text size. Reserve the three left labels
 Fit the domain outward until each label clears paths and points. Never drop the middle label or move one right.
 Slide percentile labels along their own curves, clear of points, other lines and selection outlines.
 If curves bunch up, stagger their labels in open space with short leaders.
+A leader crosses another curve or the recorded path only without another free place. The path stays on top.
 Never cut a reading, compress units or hide a curve behind a scale value.
 
 ## C. How do percentiles appear? [Pebble §§10, 14](pebble-spec.md#14-copy)
@@ -77,7 +83,8 @@ Read the current log’s optional details from [first run](first-run-addendum.md
 Reuse the [Settings drawers](growth-percentiles-addendum.md#c-what-goes-in-settings-8-10-14), including the shared-log notice before choices.
 Closing without a change writes nothing. After one change, update the hint to the remaining detail.
 After both, remove the row and refresh eligible readings and curves immediately, including after sync. Keep the selection.
-The separate × hides all three hints permanently on this phone for this log, across launches, edits and later removal.
+The separate × hides all three hints permanently on this iPhone, across launches, edits, sharing and later removal.
+One yes/no per iPhone, not per log. Only an erase clears it.
 Dismissal changes no shared data. Both Settings rows remain available. Setting both still shows percentiles.
 
 No measurements anywhere: “No measurements” and “Tap + to add the first measurement.” Keep the picker and range.
@@ -86,7 +93,8 @@ No setup row. One reading gets one dot. Empty periods keep [Trends navigation](t
 ## D. What fits and what speaks? [Pebble §15](pebble-spec.md#15-accessibility)
 
 Use the space above the timer or tabs. Budget for the first row before sizing the plot.
-At 375 × 667 keep the reading inside a 164 pt plot. With less room, scroll rather than clip.
+Count the Stop bar even without a timer: starting one moves nothing.
+At 375 × 667 keep the reading inside a plot of at least 164 pt. With less room, scroll rather than clip.
 At AX5 stack controls, wrap fields and hints, thin dates to endpoints and let the list scroll with the chart.
 
 Keep 44 pt targets. Voice Control uses visible text, “Hide percentile hint”, “Add measurement” and “All days”.

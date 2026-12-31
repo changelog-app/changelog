@@ -6,6 +6,10 @@ struct BirthDetailsState: Equatable {
   /// Everyone in the log sees and changes them.
   var shared = false
   var saveFailed = false
+  /// False until the details were read once: until then nobody knows whether something is missing.
+  var wasRead = false
+
+  static let saveFailedText = "Couldn’t save this change. Try again."
 }
 
 extension QuickLogStore {
@@ -14,8 +18,15 @@ extension QuickLogStore {
   func loadBirthDetails() async {
     guard let read = try? await journal.birthDetails() else { return }
     let state = BirthDetailsState(
-      values: read.details.values, shared: read.shared, saveFailed: birth.saveFailed)
+      values: read.details.values, shared: read.shared, saveFailed: birth.saveFailed,
+      wasRead: true)
     if birth != state { birth = state }
+  }
+
+  /// Every way of closing a drawer ends here, once.
+  func saveBirthDetails(_ edit: BirthDetailEdit) async {
+    guard let change = edit.change(from: birth.values) else { return }
+    await changeBirthDetails(change)
   }
 
   func changeBirthDetails(_ change: BirthDetailChange) async {

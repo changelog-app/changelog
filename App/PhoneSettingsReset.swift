@@ -6,7 +6,7 @@ enum PhoneSettingsReset {
   static let keys = [
     "nextFeedIntervalMinutes", "nextFeedEstimateMode", "nextFeedLastFixedMinutes",
     "nextFeedPickedFixedInterval", "nextFeedPausedAutomaticMinutes", "bottleVolumeUnit",
-    "growthUnits", "liveActivityEnabled", "lastBackupSharedAt",
+    "growthUnits", "liveActivityEnabled", "lastBackupSharedAt", PercentileHint.hiddenKey,
   ]
 
   static func run(defaults: UserDefaults = .standard, firstRun: FirstRunFile) throws {

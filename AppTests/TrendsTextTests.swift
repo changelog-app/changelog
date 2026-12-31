@@ -42,15 +42,15 @@ struct TrendsTextTests {
   @Test func feedingNamesWhatIsKnown() {
     let day = date(11, 5, 9)
     func headline(_ entries: [Entry]) -> [String] {
-      let line = text().headline(
-        .feeding, values: values(entries), latest: nil, field: .weight, range: "Nov 2")
+      let line = text().headline(.feeding, values: values(entries), range: "Nov 2")
       return [line.value, line.detail]
     }
     let nursing = Entry.nursing(start: day, end: day + 480, side: .left)
     let known = Entry.bottle(date: day, amount: milliliters(240), milk: .formula)
     let missing = Entry.bottle(date: day, amount: nil, milk: .formula)
     #expect(headline([known, missing, nursing]) == ["240 mL", "Bottle · 1 nursing session"])
-    #expect(headline([missing, nursing]) == ["No amounts recorded", "1 bottle · 1 nursing session"])
+    #expect(
+      headline([missing, nursing]) == ["No amounts recorded", "1 bottle · 1 nursing session"])
     #expect(headline([nursing, nursing]) == ["2 nursing sessions", "No bottles"])
     #expect(headline([.note(date: day, text: "Nap")]) == ["No feeds", "Nov 2"])
     let one = "1 bottle without an amount"
@@ -63,8 +63,7 @@ struct TrendsTextTests {
   @Test func otherCategoriesHaveOneValueAndItsParts() {
     let day = date(11, 5, 9)
     let changes = [DiaperKind.wet, .mixed, .wet].map { Entry.diaper(date: day, kind: $0) }
-    let diapers = text().headline(
-      .diapers, values: values(changes), latest: nil, field: .weight, range: "")
+    let diapers = text().headline(.diapers, values: values(changes), range: "")
     #expect(diapers.value == "3 diapers")
     #expect(diapers.detail == "2 wet · 0 dirty · 1 mixed")
     let known = Entry.pump(end: day, amount: milliliters(90), duration: nil)
@@ -80,20 +79,15 @@ struct TrendsTextTests {
     #expect(text().missing(.pumping, values: values([known, missing])) == one)
   }
 
-  @Test func growthShowsTheLatestReadingInTheChosenUnit() throws {
+  @Test func growthRowsHaveATimeOnlyNextToAnother() {
     let measurement = GrowthMeasurement(weight: Weight(value: 5.2, unit: .kilograms))
     let entry = TimelineEntry(
       id: UUID(), value: .growth(date: date(11, 29, 12), measurement: measurement))
-    let trends = Trends(entries: [entry], calendar: calendar)
-    let latest = try #require(trends.readings(.weight, on: date(11, 29)).last)
-    func headline(_ units: GrowthUnits, _ latest: TrendsReading?) -> [String] {
-      let line = text(growth: units).headline(
-        .growth, values: TrendsValues(), latest: latest, field: .weight, range: "Oct 12")
-      return [line.value, line.detail]
-    }
-    #expect(headline(.metric, latest) == ["5.2 kg", "Latest weight · Nov 29"])
-    #expect(headline(.imperial, latest) == ["11 lb 7.4 oz", "Latest weight · Nov 29"])
-    #expect(headline(.metric, nil) == ["No readings", "Weight · Oct 12"])
+    #expect(text().row(entry).spoken == "November 29. Weight 5.2 kilograms.")
+    let timed = text().row(entry, showsTime: true)
+    #expect(timed.title == text().row(entry).title)
+    #expect(
+      timed.spoken == "November 29, \(text().time(date(11, 29, 12))). Weight 5.2 kilograms.")
   }
 
   @Test func footnoteNamesALogStartInsideThePeriod() {
@@ -120,7 +114,9 @@ struct TrendsTextTests {
 
   @Test func daysAreSpokenInFull() {
     let day = date(11, 5)
-    func spoken(_ category: TrendsCategory, _ values: TrendsValues, before: Bool = false) -> String {
+    func spoken(
+      _ category: TrendsCategory, _ values: TrendsValues, before: Bool = false
+    ) -> String {
       text().spokenDay(
         day, category: category, values: values, growth: (.weight, []),
         beforeFirstEntry: before)
@@ -164,22 +160,11 @@ struct TrendsTextTests {
     #expect(TrendsScale.columns(4).labels == [4, 2, 0])
     #expect(TrendsScale.columns(7, whole: true).labels == [8, 4, 0])
     #expect(TrendsScale.columns(1, whole: true).labels == [2, 1, 0])
-    for (values, lines) in [([4.9, 5.05, 5, 5.2], [5.4, 5.1, 4.8]), ([5.2], [5.3, 5.2, 5.1])] {
-      for (label, line) in zip(TrendsScale.line(values).labels, lines) {
-        #expect(abs(label - line) < 0.0001)
-      }
-    }
   }
 
-  @Test func imperialWeightScaleReadsInPoundsAndOunces() {
-    func ticks(_ ounces: [Double]) -> [String] {
-      TrendsScale.pounds(ounces.map { $0 / 16 }).labels.map(text(growth: .imperial).tick)
-    }
-    #expect(ticks([144.8, 146.4, 148.2]) == ["9 lb 6 oz", "9 lb 2 oz", "8 lb 14 oz"])
-    #expect(ticks([148.2]) == ["9 lb 8 oz", "9 lb 4 oz", "9 lb"])
-    #expect(ticks([140, 150]) == ["9 lb 8 oz", "9 lb", "8 lb 8 oz"])
-    #expect(ticks([112, 272]) == ["18 lb", "12 lb", "6 lb"])
-    #expect(ticks([2]) == ["8 oz", "4 oz", "0 lb"])
+  @Test func poundsLeaveOutEmptyParts() {
+    let ticks = [9.375, 9, 0.5, 0].map(text(growth: .imperial).tick)
+    #expect(ticks == ["9 lb 6 oz", "9 lb", "8 oz", "0 lb"])
   }
 
   @Test func imperialWeightIsCompactOnScreenAndSpokenInFull() {

@@ -329,7 +329,9 @@ extension QuickLogStore {
     undoOffer?.edited != nil && undoOffer?.pendingID == nil
   }
 
-  func cleanUpAccount(eraseThisIPhone: Bool) async throws {
+  func cleanUpAccount(
+    eraseThisIPhone: Bool, defaults: UserDefaults = .standard
+  ) async throws {
     guard let accountFiles, phase != .working else { throw BackupStoreError.notReady }
     invalidateRemovalUndo()
     let previousPhase = phase
@@ -343,7 +345,8 @@ extension QuickLogStore {
     }
     if eraseThisIPhone {
       resetAfterErase()
-      birth = BirthDetailsState()
+      birth = BirthDetailsState(wasRead: true)
+      PercentileHint.reset(in: defaults)
     }
     phase = eraseThisIPhone ? .ready : previousPhase
   }

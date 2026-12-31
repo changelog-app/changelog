@@ -13,6 +13,8 @@ Read across, then down: Feeding and Diapers for a week, Pumping and Growth for a
 
 ## Decisions
 
+Growth differs in E–G: [Growth in Trends](growth-chart-addendum.md) (#916) puts reading, scale and curve names inside a wider, taller chart, no right axis, no period header. Mockups above predate it.
+
 Follow [Pebble](pebble-spec.md) and [Flat](flat-addendum.md). These rules supersede the Growth tab, chart and unit switch rules in Pebble §§9–10.
 
 | Decision | Approved rule |

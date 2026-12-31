@@ -10,6 +10,10 @@ struct TrendsScreen: View {
   @State private var choosingDate = false
   @State private var selection: EntryEditSession?
   @State private var edits = EntryEditHost()
+  @State private var room = CGSize.zero
+  @State private var birthDetail: BirthDetailField?
+  @AppStorage(PercentileHint.hiddenKey) private var hintHidden = false
+  @AccessibilityFocusState private var focus: TrendsFocus?
   var preferences = SettingsPreferences()
   @Environment(\.calendar) private var calendar
   @Environment(\.pebblePalette) private var palette
@@ -26,6 +30,13 @@ struct TrendsScreen: View {
         }
       }
       .safeAreaInset(edge: .bottom, spacing: 0) { JournalFeedback(store: store) }
+      .onGeometryChange(for: CGSize.self) {
+        $0.size
+      } action: {
+        room = $0
+      }
+      // On the screen: the hint can go while its drawer is open.
+      .modifier(BirthDetailDrawer(store: store, field: $birthDetail))
       .sheet(isPresented: $adding) {
         GrowthEntrySheet(store: store)
       }
@@ -53,7 +64,7 @@ struct TrendsScreen: View {
       if store.summary != nil {
         LazyVStack(alignment: .leading, spacing: 0) {
           TrendsControls(
-            navigation: $navigation, since: growth.since, now: now, text: text
+            navigation: $navigation, since: growth.since, now: now, text: text, focus: $focus
           ) { choosingDate = true }
           sections
         }
@@ -83,40 +94,48 @@ struct TrendsScreen: View {
     let days = (day.map { [$0] } ?? period.days).filter {
       !trends.entries(category, on: $0).isEmpty
     }
-    TrendsSummary(
-      navigation: $navigation, trends: trends, period: period, since: growth.since, day: day,
-      now: now, text: text)
-    if day != nil || trends.values(in: period).entryCount(category) > 0 {
-      TrendsListHeader(
-        title: day.map(text.day)
-          ?? (period.span == .allTime ? "All time" : text.range(period, now: now)),
-        value: dayValue(day, in: trends)
-          ?? text.summary(
-            category, values: day.map(trends.values(on:)) ?? trends.values(in: period),
-            beforeFirstEntry: day.map(trends.isBeforeLog) ?? false),
-        sideBySide: category == .growth && day == nil,
-        showAll: day == nil ? nil : { navigation.select(nil, now: now, calendar: calendar) })
-      TrendsEntryList(
-        trends: trends, category: category, days: days,
-        showsDays: day == nil && category != .growth, text: text,
-        enabled: store.phase == .ready,
-        edit: { selection = EntryEditSession(store: store, entry: $0) })
-      let measurements = category == .growth ? days.flatMap { trends.entries(.growth, on: $0) } : []
-      if text.hasPercentiles(measurements) {
-        Text(PercentileText.ageNote)
-          .font(Pebble.TypeStyle.meta)
-          .foregroundStyle(palette.textSecondary)
-          .padding(.horizontal, Pebble.Spacing.readingInset)
-          .padding(.top, 12)
-          .accessibilityIdentifier("trendsAgeNote")
-      }
+    if category == .growth {
+      growthSummary(trends, period: period, day: day)
+    } else {
+      TrendsSummary(
+        navigation: $navigation, trends: trends, period: period, since: growth.since, day: day,
+        now: now, text: text)
     }
+    if category == .growth {
+      if let day, trends.firstMeasurement != nil {
+        TrendsListHeader(
+          title: days.isEmpty ? text.day(day) : text.weekdayName(day),
+          value: days.isEmpty ? "No measurements" : nil,
+          showAll: { navigation.select(nil, now: now, calendar: calendar) })
+      }
+    } else if day != nil || trends.values(in: period).entryCount(category) > 0 {
+      TrendsListHeader(
+        title: day.map(text.day) ?? text.range(period, now: now),
+        value: text.summary(
+          category, values: day.map(trends.values(on:)) ?? trends.values(in: period),
+          beforeFirstEntry: day.map(trends.isBeforeLog) ?? false),
+        showAll: day == nil ? nil : { navigation.select(nil, now: now, calendar: calendar) })
+    }
+    TrendsEntryList(
+      trends: trends, category: category, days: days,
+      showsDays: day == nil && category != .growth, text: text,
+      enabled: store.phase == .ready,
+      edit: { selection = EntryEditSession(store: store, entry: $0) })
   }
 
-  private func dayValue(_ day: Date?, in trends: Trends) -> String? {
-    guard let day, navigation.category == .growth else { return nil }
-    let field = navigation.growthField
-    return text.dayValue(field, readings: trends.readings(field, on: day))
+  private func growthSummary(
+    _ trends: Trends, period: TrendsPeriod, day: Date?
+  ) -> some View {
+    // A starting timer moves nothing: its band always counts.
+    let reserve = store.summary?.openNursing == nil ? Pebble.Size.Trends.stopReserve : 0
+    return GrowthSummary(
+      navigation: $navigation, trends: trends, log: growth.number, period: period,
+      since: growth.since, day: day, now: now, text: text,
+      room: CGSize(width: room.width, height: max(room.height - reserve, 0)),
+      hint: PercentileHint(
+        birth: store.birth, hasMeasurement: trends.firstMeasurement != nil, hidden: hintHidden),
+      saveFailed: store.birth.saveFailed, focus: $focus,
+      openHint: { birthDetail = $0 }, hideHint: { hintHidden = true })
   }
 }
 
@@ -128,6 +147,8 @@ private final class TrendsCache {
     let percentiles: GrowthPercentiles?
     /// Where All time starts: at birth or at the first measurement, whichever is earlier.
     let since: Date?
+    /// Another number for another log.
+    let number: Int
   }
 
   private var entries: [TimelineEntry] = []
@@ -149,7 +170,8 @@ private final class TrendsCache {
         GrowthPercentiles(table: $0, details: details, entries: entries, calendar: calendar)
       },
       since: [details.birthDate?.start(in: calendar), trends.firstMeasurement]
-        .compactMap(\.self).min())
+        .compactMap(\.self).min(),
+      number: (self.log?.number ?? 0) + 1)
     self.entries = entries
     self.details = details
     self.calendar = calendar
@@ -161,8 +183,7 @@ private final class TrendsCache {
 /// The day or period above its value, and the way back to all days.
 private struct TrendsListHeader: View {
   let title: String
-  let value: String
-  var sideBySide = false
+  let value: String?
   let showAll: (() -> Void)?
   @Environment(\.pebblePalette) private var palette
   @Environment(\.dynamicTypeSize) private var typeSize
@@ -171,15 +192,12 @@ private struct TrendsListHeader: View {
     let stacked = typeSize.isAccessibilitySize
     let layout =
       stacked ? AnyLayout(VStackLayout(alignment: .leading, spacing: 0)) : AnyLayout(HStackLayout())
-    let words =
-      sideBySide && !stacked
-      ? AnyLayout(HStackLayout(alignment: .firstTextBaseline))
-      : AnyLayout(VStackLayout(alignment: .leading, spacing: 0))
     layout {
-      words {
+      VStack(alignment: .leading, spacing: 0) {
         Text(title).font(Pebble.TypeStyle.trendsLabel.weight(.bold))
-        if sideBySide, !stacked { Spacer() }
-        Text(value).font(Pebble.TypeStyle.pillLabel).foregroundStyle(palette.textSecondary)
+        if let value {
+          Text(value).font(Pebble.TypeStyle.pillLabel).foregroundStyle(palette.textSecondary)
+        }
       }
       .frame(maxWidth: .infinity, alignment: .leading)
       .accessibilityElement(children: .combine)

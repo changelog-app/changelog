@@ -1,0 +1,21 @@
+{
+  "area": "GrowthChart",
+  "minutes": 4,
+  "tests": [
+    "QuickLogScreenshotTests/testGrowthChart"
+  ],
+  "paths": [
+    "App/GrowthChart.swift",
+    "App/GrowthChartData.swift",
+    "App/GrowthChartLayout.swift",
+    "App/GrowthChartMarks.swift",
+    "App/GrowthSummary.swift",
+    "App/PercentileHint.swift"
+  ],
+  "light": [
+    "growth-chart-light"
+  ],
+  "dark": [
+    "growth-chart-dark"
+  ]
+}

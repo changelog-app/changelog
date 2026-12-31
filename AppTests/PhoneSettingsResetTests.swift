@@ -10,11 +10,13 @@ struct PhoneSettingsResetTests {
     let file = FirstRunFile(directory: directory)
     try file.write(FirstRunState(page: .units))
     for key in PhoneSettingsReset.keys { defaults.set("changed", forKey: key) }
+    defaults.set(true, forKey: PercentileHint.hiddenKey)
     defaults.set("kept", forKey: "somethingElse")
 
     try PhoneSettingsReset.run(defaults: defaults, firstRun: file)
     let left = defaults.persistentDomain(forName: suite) ?? [:]
     #expect(left.keys.sorted() == ["somethingElse"])
+    #expect(!defaults.bool(forKey: PercentileHint.hiddenKey))
     #expect(try file.read() == nil)
     // A crash before the erase record goes repeats all of it.
     try PhoneSettingsReset.run(defaults: defaults, firstRun: file)

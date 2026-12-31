@@ -7,6 +7,7 @@ struct TrendsControls: View {
   let since: Date?
   let now: Date
   let text: TrendsText
+  let focus: AccessibilityFocusState<TrendsFocus?>.Binding
   let chooseDate: () -> Void
 
   @Environment(\.pebblePalette) private var palette
@@ -97,6 +98,7 @@ struct TrendsControls: View {
       .buttonStyle(.plain)
       .accessibilityLabel(spoken)
       .accessibilityHint("Chooses a day")
+      .accessibilityFocused(focus, equals: .range)
       .accessibilityIdentifier("trendsRange")
       if !allTime { arrow("chevron.right", "Next", by: 1) }
     }
@@ -138,7 +140,7 @@ extension TrendsPeriod.Span {
   }
 }
 
-/// Choices in a row with the active one underlined. One below the other at the largest sizes.
+/// Choices in a row with the active one underlined. One below the other at the largest sizes, if they don't fit.
 struct TrendsTabs<Item: Hashable>: View {
   let items: [Item]
   let selection: Item
@@ -150,21 +152,34 @@ struct TrendsTabs<Item: Hashable>: View {
   @Environment(\.dynamicTypeSize) private var typeSize
 
   var body: some View {
-    let stacked = typeSize.isAccessibilitySize
+    if spread {
+      choices(stacked: typeSize.isAccessibilitySize)
+    } else {
+      ViewThatFits(in: .horizontal) {
+        choices(stacked: false)
+        choices(stacked: true)
+      }
+      .dynamicTypeSize(...DynamicTypeSize.accessibility2)
+    }
+  }
+
+  private func choices(stacked: Bool) -> some View {
     let layout =
       stacked
       ? AnyLayout(VStackLayout(alignment: .leading, spacing: 0))
       : AnyLayout(HStackLayout(spacing: spread ? 0 : 20))
-    layout {
+    let wraps = !spread && !stacked && typeSize.isAccessibilitySize
+    return layout {
       ForEach(items, id: \.self) { item in
         let active = item == selection
         Button {
           select(item)
         } label: {
-          Text(item[keyPath: title])
+          Text(wraps ? words(item).replacing(" ", with: "\n") : words(item))
             .font(Pebble.TypeStyle.trendsLabel.weight(active ? .bold : .medium))
             .foregroundStyle(active ? palette.textPrimary : palette.textSecondary)
-            .lineLimit(stacked ? nil : 1)
+            .multilineTextAlignment(.center)
+            .lineLimit(stacked || wraps ? nil : 1)
             .minimumScaleFactor(0.7)
             .frame(minHeight: spread ? Pebble.Size.Trends.bandHeight : Pebble.Size.minTapTarget)
             .overlay(alignment: .bottom) {
@@ -173,10 +188,13 @@ struct TrendsTabs<Item: Hashable>: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+        .accessibilityLabel(words(item))
         .accessibilityAddTraits(active ? .isSelected : [])
         .accessibilityIdentifier("trendsTab.\(item)")
         if spread, !stacked, item != items.last { Spacer(minLength: 4) }
       }
     }
   }
+
+  private func words(_ item: Item) -> String { item[keyPath: title] }
 }

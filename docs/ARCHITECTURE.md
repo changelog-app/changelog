@@ -141,7 +141,10 @@ widgets get the same rule from `nextFeedAround` and the entry's date. No timer, 
 Trends reads the same local projection. Core's `Trends` groups entries by local start day,
 once per change of entries, calendar or date, never on the minute tick; `TrendsPeriod` holds
 week, month and all-time bounds. Selecting a day reuses those values. Swift Charts supplies grid, scale
-and line. Nothing Trends computes is stored, logged or sent.
+and line for Feeding, Diapers and Pumping. Growth draws its own chart: `GrowthChartLayout`, pure and unit-tested,
+places scale, reading, curve names and credit so nothing overlaps; `GrowthChart` draws that plan, cached until
+log, period, field, units or size change. Selected day is no layout input. `PercentileHint` picks the one hint;
+its × is a yes/no in this iPhone's settings, cleared by an erase. Nothing Trends computes is stored, logged or sent.
 Growth percentiles: Core's `GrowthTable` parses `App/WHOGrowth/who-by-day.csv`, `GrowthPercentiles` looks up
 whole calendar days since birth, no interpolation. Bottom and top read 1st and 99th; an impossible size, a day
 before birth or after day 730 gets none. Birth date and sex live in `birth-details.json` beside the journal,

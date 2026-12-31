@@ -36,10 +36,12 @@ struct TrendsEntryList: View {
           edit(entry)
         } label: {
           TrendsEntryRow(
-            row: text.row(entry),
+            row: text.row(entry, showsTime: entries.count > 1),
             stamp: category == .growth
               ? text.shortDate(entry.value.date) : text.time(entry.value.date),
-            longStamp: text.longDate(entry.value.date))
+            longStamp: text.longDate(entry.value.date),
+            time: entries.count > 1 ? text.time(entry.value.date) : nil,
+            widest: text.widestMeasurement)
         }
         .buttonStyle(.plain)
         .accessibilityHint("Opens the entry")
@@ -54,6 +56,10 @@ private struct TrendsEntryRow: View {
   let row: TrendsText.Row
   let stamp: String
   let longStamp: String
+  /// Growth only: one of several on that day.
+  let time: String?
+  /// Decides for all rows whether percentiles stand beside or below.
+  let widest: TrendsMeasurement
 
   @Environment(\.pebblePalette) private var palette
   @Environment(\.dynamicTypeSize) private var typeSize
@@ -86,9 +92,16 @@ private struct TrendsEntryRow: View {
       alignment: stacked ? .top : .center, spacing: Pebble.Spacing.rowChipToText
     ) {
       layout {
-        Text(stacked ? longStamp : stamp).font(Pebble.TypeStyle.meta.monospacedDigit())
-          .foregroundStyle(palette.textSecondary)
-          .frame(width: stacked ? nil : dateWidth, alignment: .leading)
+        VStack(alignment: .leading, spacing: 0) {
+          Text(stacked ? longStamp : stamp)
+          if let time {
+            Text(time).font(Pebble.TypeStyle.trendsTime.monospacedDigit())
+              .lineLimit(1).minimumScaleFactor(0.7)
+          }
+        }
+        .font(Pebble.TypeStyle.meta.monospacedDigit())
+        .foregroundStyle(palette.textSecondary)
+        .frame(width: stacked ? nil : dateWidth, alignment: .leading)
         VStack(alignment: .leading, spacing: stacked ? 12 : 4) {
           ForEach(row.measurements, id: \.title) { line in
             measurement(line, stacked: stacked)
@@ -99,28 +112,42 @@ private struct TrendsEntryRow: View {
       chevron.padding(.top, stacked ? 8 : 0)
     }
     .modifier(TrendsRowFrame(spoken: row.spoken))
+    .overlay(alignment: .bottom) { palette.separator.frame(height: 1) }
   }
 
   @ViewBuilder private func measurement(_ line: TrendsMeasurement, stacked: Bool) -> some View {
-    let title = Text(line.title).font(Pebble.TypeStyle.trendsRow)
-    let percentile = line.percentile.map {
-      Text($0).font(Pebble.TypeStyle.meta).foregroundStyle(palette.textSecondary)
-    }
     let below = VStack(alignment: .leading, spacing: 0) {
-      title
-      percentile
+      title(line)
+      percentile(line)
     }
-    if stacked {
+    if stacked || line.percentile == nil {
       below
     } else {
       ViewThatFits(in: .horizontal) {
-        HStack(alignment: .firstTextBaseline, spacing: 0) {
-          title.fixedSize()
-          Spacer(minLength: 6)
-          percentile?.fixedSize()
+        ZStack {
+          beside(widest).hidden()
+          beside(line)
         }
         below
       }
+    }
+  }
+
+  private func beside(_ line: TrendsMeasurement) -> some View {
+    HStack(alignment: .firstTextBaseline, spacing: 0) {
+      title(line).fixedSize()
+      Spacer(minLength: 6)
+      percentile(line).fixedSize()
+    }
+  }
+
+  private func title(_ line: TrendsMeasurement) -> some View {
+    Text(line.title).font(Pebble.TypeStyle.trendsRow)
+  }
+
+  private func percentile(_ line: TrendsMeasurement) -> some View {
+    line.percentile.map {
+      Text($0).font(Pebble.TypeStyle.meta).foregroundStyle(palette.textSecondary)
     }
   }
 

@@ -4,7 +4,6 @@ import SwiftUI
 struct BirthDetailsSettings: View {
   let store: QuickLogStore
   @State private var field: BirthDetailField?
-  @State private var edit = BirthDetailEdit()
 
   static let sharedNotice =
     "Everyone in this log can see and change birth date and sex. The server stores both with the log."
@@ -14,7 +13,6 @@ struct BirthDetailsSettings: View {
       SettingsTray(title: "Growth percentiles") {
         ForEach(BirthDetailField.allCases) { field in
           Button {
-            edit = BirthDetailEdit()
             self.field = field
           } label: {
             BirthDetailRow(field: field, values: store.birth.values, opens: true)
@@ -28,7 +26,7 @@ struct BirthDetailsSettings: View {
       SettingsFootnote {
         VStack(alignment: .leading, spacing: 8) {
           if store.birth.saveFailed {
-            Text("Couldn’t save this change. Try again.")
+            Text(BirthDetailsState.saveFailedText)
               .accessibilityIdentifier("birthDetailsFailed")
           }
           Text(
@@ -44,13 +42,24 @@ struct BirthDetailsSettings: View {
         .font(Pebble.TypeStyle.rowSubtitle)
       }
     }
-    .sheet(item: $field, onDismiss: save) { BirthDetailSheet(store: store, field: $0, edit: $edit) }
+    .modifier(BirthDetailDrawer(store: store, field: $field))
   }
+}
 
-  /// Every way of closing the drawer ends here, once.
-  private func save() {
-    guard let change = edit.change(from: store.birth.values) else { return }
-    Task { await store.changeBirthDetails(change) }
+/// The drawer for one detail. It saves when it closes.
+struct BirthDetailDrawer: ViewModifier {
+  let store: QuickLogStore
+  @Binding var field: BirthDetailField?
+  @State private var edit = BirthDetailEdit()
+
+  func body(content: Content) -> some View {
+    content.sheet(item: $field) {
+      let closed = edit
+      edit = BirthDetailEdit()
+      Task { await store.saveBirthDetails(closed) }
+    } content: {
+      BirthDetailSheet(store: store, field: $0, edit: $edit)
+    }
   }
 }
 

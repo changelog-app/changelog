@@ -3,8 +3,10 @@
   import Foundation
 
   /// Synthetic readings for `-qaPercentiles`. Born August 6, 2026, a girl. `unset` has no birth date.
+  /// `full`, `noDetails`, `noBirthDate` share their readings, `noSex` has one head size, `loss` the first week,
+  /// `typo` 57 g instead of 5700 g.
   enum QAPercentilesFixture: String {
-    case one, three, year, month, unset, ends
+    case one, three, year, month, unset, ends, full, noDetails, noBirthDate, noSex, loss, typo
 
     private struct Stored: Encodable { let own: BirthDetails }
 
@@ -21,6 +23,16 @@
           event(11, 6, 5.7, length: 59, head: 39), event(11, 15, 5.9), event(11, 27, 6.1),
         ]
       case .unset: [event(11, 2, 5.5), event(11, 5, 5.6), event(11, 6, 5.7)]
+      case .full, .noDetails, .noBirthDate:
+        [
+          event(8, 6, 3.2), event(9, 2, 4.13), event(10, 1, 4.86, length: 55),
+          event(10, 11, length: 56), event(10, 22, length: 57.5), event(10, 26, 5.39),
+          event(10, 29, 5.47), event(10, 31, length: 58), event(11, 1, 5.56), event(11, 6, 5.7),
+        ]
+      case .noSex: [event(10, 22, head: 38.1)]
+      case .loss: [event(8, 6, 3.2), event(8, 8, 3.02)]
+      case .typo:
+        [event(8, 6, 3.2), event(10, 1, 4.86), event(11, 2, 0.057), event(11, 6, 5.7)]
       case .ends:
         [
           event(8, 7, 3.2), event(8, 13, 2.0, length: 57), event(8, 20, 5.4, length: 45.5),
@@ -51,8 +63,10 @@
       return try JSONEncoder().encode(
         Stored(
           own: BirthDetails(
-            birthDate: self == .unset ? nil : BirthDetail(value: birth, stamp: stamp),
-            sex: BirthDetail(value: .female, stamp: stamp))))
+            birthDate: [.unset, .noDetails, .noBirthDate].contains(self)
+              ? nil : BirthDetail(value: birth, stamp: stamp),
+            sex: [.noDetails, .noSex].contains(self)
+              ? nil : BirthDetail(value: .female, stamp: stamp))))
     }
 
     private func date(_ month: Int, _ day: Int) -> Date {
