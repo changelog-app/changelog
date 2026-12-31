@@ -1,7 +1,7 @@
 begin;
-create extension if not exists pgtap with schema extensions;
-set local search_path = public, extensions;
-select no_plan();
+\ir ../encrypted_log.psql
+-- Pushing works without the entries of readable logs.
+drop table events cascade;
 
 select ok(not has_function_privilege('anon', rpc, 'execute')
       and not has_function_privilege('authenticated', rpc, 'execute')
@@ -27,11 +27,10 @@ select is(push_private.signature('synthetic-hook',1800000000,'sweep:pending'),
 \set cg    '40000000-0000-4000-8000-000000000001'
 \set pcg   '40000000-0000-4000-8000-000000000002'
 \set mine  '30000000-0000-4000-8000-000000000002'
-insert into auth.users(id) values (:'owner'),(:'peer');
-insert into logs(id,owner_id,practice) values (:'log',:'owner',true),(:'other',:'owner',false);
-insert into members(log_id,user_id,caregiver_id,display_name,role,status)
-values (:'log',:'owner',:'cg','A','owner','active'),(:'log',:'peer',:'pcg','B','member','active'),
-       (:'other',:'owner',:'cg','A','owner','active');
+insert into logs(id,owner_id,key_check) values (:'log',:'owner',sha256('key')),(:'other',:'owner',sha256('key'));
+insert into members(log_id,user_id,caregiver_id,display_name,name_box,role,status)
+values (:'log',:'owner',:'cg','-',pg_temp.box(285),'owner','active'),(:'log',:'peer',:'pcg','-',pg_temp.box(285),'member','active'),
+       (:'other',:'owner',:'cg','-',pg_temp.box(285),'owner','active');
 insert into devices(id,log_id,user_id,apns_token,widget_token)
   values (:'mine',:'log',:'owner','a0','author-widget');
 select json_build_object('sub', :'peer', 'role', 'authenticated')::text as peer_claims,
@@ -55,27 +54,25 @@ set local request.jwt.claims to :'owner_claims';
 select throws_ok(format('select register_timer_token(%L,%L,%L,%L)', :'phone',:'log',:'cg','ba'),
                  '42501', null, 'timer registration cannot overwrite a peer device');
 select throws_ok(format('select register_timer_token(%L,%L,%L,%L,%L)', :'phone',:'other',:'cg','ba',:'entry'),
-                 '42501', null, 'timer registration cannot move a peer device into a real log');
+                 '42501', null, 'timer registration cannot move a peer device into another log');
 select throws_ok(format('select register_push_device(%L,%L,%L,%L)', :'phone',:'log','aa',:'cg'),
                  '42501', null, 'registration cannot take over peer device');
 select throws_ok(format('select register_push_device(%L,%L,%L,%L)', :'phone',:'other','aa',:'cg'),
-                 '42501', null, 'registration cannot move a peer device into a real log');
-select jsonb_build_object('v',2,'id',:'entry','by',:'cg','at',1,'hlc','[1,0]'::jsonb,'type','bottle')::text as line \gset
+                 '42501', null, 'registration cannot move a peer device into another log');
 select json_build_object('x-device-id', :'mine')::text as mine_header \gset
 set local request.headers to :'mine_header';
-insert into events(log_id,line) values (:'log', :'line');
-insert into events(log_id,line) values (:'log', (:'line'::jsonb || jsonb_build_object('id',:'next'))::text);
-select put_summary(:'log','{"last_feed_at_ms":1}',1,0);
+select add_upload(:'log',:'entry',pg_temp.box(2077),null,null);
+select add_upload(:'log',:'next',pg_temp.box(2077),:'entry',pg_temp.box(8221));
 reset role;
-select is_empty('select from push_jobs','an entry marks devices and creates no job, even without a working hook');
+select is_empty('select from push_jobs','an upload marks devices and creates no job, even without a working hook');
 select results_eq('select bg, count(*) from push_private.marks where taken_by is null group by bg order by bg',
-  'values (false, 1::bigint), (true, 2::bigint)', 'two entries and a summary each leave a waiting mark');
+  'values (false, 1::bigint), (true, 2::bigint)', 'two uploads and a widget box each leave a waiting mark');
 select push_dirty() as job \gset
 select is_empty(format('select from devices where id = %L and (bg_dirty or widget_dirty)', :'mine'), 'only the other device is marked');
 select is_empty('select * from push_dirty()', 'a second sweep finds nothing left to send');
 select results_eq(format('select device_id,kind from push_deliveries where event_id=%L order by kind',:'job'),
   format('values (%L::uuid,%L::text),(%L::uuid,%L::text)',:'phone','background',:'phone','widget'),
-  'two entries and their summary are one push of each kind');
+  'two uploads and a widget box are one push of each kind');
 select push_lease(:'job')->>'lease' as lease \gset
 select is(push_lease(:'job'),null,'duplicate hook cannot acquire current lease');
 
@@ -165,9 +162,9 @@ begin raise exception 'Synthetic hook failure'; end;
 $$;
 select gen_random_uuid() as fault \gset
 update devices set last_bg_push_at=null, bg_dirty=false where id=:'phone';
-insert into events(log_id,line) values (:'log',(:'line'::jsonb || jsonb_build_object('id',:'fault'))::text);
-select ok(exists(select from events where id=:'fault')
+select add_upload(:'log',:'fault',pg_temp.box(2077),null,null);
+select ok(exists(select from uploads where id=:'fault')
   and exists(select from push_private.marks where log_id=:'log' and bg and taken_by is null),
-  'hook exception does not abort the entry or lose its mark');
+  'hook exception does not abort the upload or lose its mark');
 select * from finish();
 rollback;

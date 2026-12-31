@@ -60,3 +60,19 @@ insert into push_private.retired_channels(generation, log_id, channel_id, ended_
 insert into public.push_jobs(event_id, log_id) values (:'job', :'family');
 insert into public.push_deliveries(event_id, device_id, kind) values (:'job', :'phone', 'background');
 insert into public.apns_token_cache(id, jwt, issued_at) values (1, 'synthetic', now());
+
+select to_regclass('public.uploads') is not null as encrypted \gset
+\if :encrypted
+\set boxed  'b0000000-0000-4000-8000-000000000003'
+\set upload 'e0000000-0000-4000-8000-000000000101'
+insert into membership_private.caregivers(user_id, caregiver_id) values (:'ben', :'by_ben');
+insert into public.logs(id, owner_id, key_check, created_at) values (:'boxed', :'ben', sha256('key'), '2027-01-02');
+insert into public.members(log_id, user_id, caregiver_id, display_name, name_box, role, status)
+  values (:'boxed', :'ben', :'by_ben', '-', decode('01' || repeat('ab', 284), 'hex'), 'owner', 'active');
+insert into membership_private.device_recovery(log_id, user_id, nonce_hash, practice) values (:'boxed', :'ben', sha256('second phone'), false);
+insert into public.invites(log_id, code_hash, expires_at) values (:'boxed', sha256('boxed code'), now() + interval '10 minutes');
+insert into public.uploads(log_id, id, box, created_by, created_at)
+  values (:'boxed', :'upload', decode('01' || repeat('ab', 2076), 'hex'), :'ben', '2027-01-02 00:01');
+insert into public.widget_boxes(log_id, box, through, created_by)
+  values (:'boxed', decode('01' || repeat('ab', 8220), 'hex'), :'upload', :'ben');
+\endif

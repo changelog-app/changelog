@@ -1,0 +1,37 @@
+-- Setup for tests of encrypted logs, right after `begin;`. The switch runs first, so clients have the rights they get
+-- with it. Once it is a migration, its line here goes.
+create extension if not exists pgtap with schema extensions;
+set local search_path = public, extensions;
+\ir encrypted_switch.psql
+select no_plan();
+
+\set anna '00000000-0000-4000-8000-000000000001'
+\set ben '00000000-0000-4000-8000-000000000002'
+\set cleo '00000000-0000-4000-8000-000000000003'
+\set plain '00000000-0000-4000-8000-000000000004'
+\set log '10000000-0000-4000-8000-000000000001'
+\set log2 '10000000-0000-4000-8000-000000000002'
+\set log3 '10000000-0000-4000-8000-000000000003'
+insert into auth.users(id) values (:'anna'), (:'ben'), (:'cleo'), (:'plain');
+-- Everyone but `plain` signed in with Apple.
+insert into auth.identities(user_id, provider_id, provider, identity_data)
+  select id, id::text, 'apple', jsonb_build_object('sub', id) from auth.users where id in (:'anna', :'ben', :'cleo');
+
+create function pg_temp.sign_in(account uuid, phone text default null) returns void language sql as $$
+  select set_config('request.jwt.claims', json_build_object('sub', account, 'role', 'authenticated')::text, true),
+    set_config('request.headers', json_build_object('x-device-id', phone)::text, true) $$;
+create function pg_temp.box(size int, fill text default 'ab') returns bytea language sql immutable as $$
+  select decode('01' || repeat(fill, size - 1), 'hex') $$;
+create function pg_temp.code(log uuid) returns text language sql as $$
+  select public.create_invite(log, false)->>'code' $$;
+-- Anna's log with Ben in it.
+create function pg_temp.share(log uuid) returns void language plpgsql as $$
+declare
+  code text;
+begin
+  perform pg_temp.sign_in('00000000-0000-4000-8000-000000000001');
+  perform public.start_log(log, sha256('key'), pg_temp.box(285, 'a0'), gen_random_uuid());
+  code := pg_temp.code(log);
+  perform pg_temp.sign_in('00000000-0000-4000-8000-000000000002');
+  perform public.join_log(code, pg_temp.box(285, 'b0'), gen_random_uuid());
+end $$;

@@ -160,7 +160,8 @@ QR text: `CL1.` + base64url without padding of `0x01 | log ID (16) | key (32) | 
 ### Who logged it, after sharing again
 
 Each account has one caregiver ID, kept in a private table apart from the logs until the account is deleted. `start_log` and `join_log` use it. So “by you” and the partner's name stay on entries from an earlier log, also once that log is
-gone. The phone sends nothing for it. The server learns nothing new: `members` holds such a random number per person and log today. The switch fills the table from each account's newest readable log, practice logs excluded.
+gone. The phone sends nothing for it. The server learns nothing new: `members` holds such a random number per person and log today. The switch fills the table from the readable log each account came to last, practice logs excluded. The ID stays after the last log is gone, until the account is deleted
+([#937 choice A](https://github.com/changelog-app/changelog/issues/937#issuecomment-8255798120)).
 
 - First log, or the account has used a code for this same log before → a new random ID, kept from then on. Someone removed and invited again keeps being a new enrollment, so an old phone can't slip back in.
 - A phone never picks the ID. Else someone could join under another person's.
@@ -196,20 +197,20 @@ would have to compare numbers on two phones. Plus key generations, races and pho
 | Readable log | Encrypted log |
 |---|---|
 | `events`: line, kind, time, author, clock; one row per event | `uploads`: `log_id`, `id`, `box`, `created_by`, `created_at`; one row per request. Every stored upload marks the others for a push |
-| `summary`: times, `content` | `widget_boxes`: `log_id`, `box`, `through`. Every new box marks the widgets |
+| `summary`: times, `content` | `widget_boxes`: `log_id`, `box`, `through`, and who stored the first one, for the limits. Every new box marks the widgets |
 | `birth_details` | In the uploads |
-| `members.display_name` | `name_box`. Sorted by role and join date |
+| `members.display_name` | `name_box`, handed out with its account ID: it doesn't open without. Sorted by role and join date |
 | `la_sessions`, `retired_channels`, `activity_tokens` (unused since 2026-12-24) | None |
 
 Stays readable: account (Apple's ID for this app), who is in which log since when and as what, one caregiver ID per account, invites (hash, expiry, used by), device IDs, push tokens and push times,
 time, uploader and size step of each upload. Supabase's request logs: address, time, path.
 
 Shape check in the table: version byte `0x01` and one of the fixed sizes (content + 29 bytes). Keeps a JSON line out. It can't prove that a box is encrypted; tests on the app do that.
-Limits per account count rows and bytes, never content. 2 KiB per save: about 20 MB per family and year in uploads (25 saves a day), plus table overhead.
+Limits per account count rows and bytes, never content ([sync design §12](../sync-design.md#12-free-plan-behavior-and-limits)). 2 KiB per save: about 20 MB per family and year in uploads (25 saves a day), plus table overhead.
 
 | Function | Who | Does |
 |---|---|---|
-| `start_log(log_id, key_check, name_box, device_nonce)` | Apple account | Log + owner |
+| `start_log(log_id, key_check, name_box, device_nonce)` | Apple account | Log + owner. Same request again → that log |
 | `look_at_invite(code)` | Apple account | Log ID, `key_check`, own name box if already in it. Doesn't use the code |
 | `join_log(code, name_box, device_nonce)` | Apple account | Uses the code. Members keep name, role and ID |
 | `my_logs()`, `my_log_by_nonce(device_nonce)` | Apple account | Own active encrypted logs: IDs, `key_check`, start, others' name boxes |
@@ -217,7 +218,10 @@ Limits per account count rows and bytes, never content. 2 KiB per save: about 20
 | `log_people(log_id)` | Member | Roster with name boxes |
 | `add_upload(log_id, id, box, seen, widget_box)` | Member | One row. ID already there → no-op. Takes the widget box only if `seen` was the newest upload right before this one, whoever sent it. One transaction. Answers: stored or there, widget box taken or not |
 | `put_widget_box(log_id, through, box)` | Member | Answers taken, covered (a box already covers the newest upload) or behind (`through` isn't the newest: catch up first) |
-| `read_widget_box(key_hash)` | `widget-summary` | ID and time of the newest upload. The box only if it covers that one |
+| `read_widget_box(key_hash)` | `widget-summary?v=2` | ID and time of the newest upload. The box only if it covers that one |
+
+Answers and refusals, field by field: [sync design §7.1](../sync-design.md#71-encrypted-logs) and
+[`encrypted_log.json`](../../supabase/tests/examples/encrypted_log.json), which server and app tests both read.
 
 A phone owes a widget box after every catch-up that moved its cursor, unless its own box was taken for exactly that upload. The debt sits in the checkpoint (`summaryRevision`), survives a restart and ends with taken or covered. Behind → catch up first. A phone with a gap owes nothing.
 
@@ -232,6 +236,7 @@ No phone may call the new functions before the switch. Phones read `uploads` thr
 `accept_invite`, `invite_member_name`, `account_logs`, `membership_for_caregiver`, `log_roster`, `approve_member`, `end_sharing` with `logs.ended_at` and the member status `pending`; Live Activity tables, their functions (`push_plan`, `push_activity_*`,
 `register_timer_token`), the channel sweep and their part of the `push` function; the field list in `widget-summary`;
 `supabase-sync-check.yml` with its script (counts practice entries). `push_lease` selects from `events`: replace it in the first step, else pushes stop with the deletion. `membership_status` stays as one line that answers `removed`, for versions that come back late.
+Lookups of older versions stay until then and answer with nothing: `membership_for_caregiver`, `membership_status`, `account_logs`.
 In the app, with the switch: `refused`, one-by-one upload, `keepHere`, `23505`/`23514` handling, `BirthDetailsRequests`, server times in widgets, the reread for builds before #745.
 
 ## When a phone has no key or a wrong one
@@ -261,6 +266,8 @@ App text says “encrypted”, never “locked”: that reads like “blocked”
 ## The switch
 
 1. **Server adds** the new tables and functions, closed. The app gets key and boxes, unused. Independent of each other.
+   Server: done, `20270102000000_encrypted_logs.sql`. No encrypted log can exist before step 2, so today's tables and functions need no rule for them.
+   Step 2's migration is written and tested, not applied: [`encrypted_switch.psql`](../../supabase/tests/encrypted_switch.psql).
 2. **Switch: one change with a small migration and the app.** The migration ends every readable log exactly as End sharing does until then (`ended_at`, memberships off, recovery nonces retired, invites expired) and closes the old way in:
    old functions answer “no log” or refuse, `events`, `summary`, `birth_details` and names take no more writes. In the same step it opens the new functions. The build arrives after it; until then nobody shares.
    - Old versions say “Sharing ended. Entries stay on this iPhone.” They ask for their membership before every pass, so they send no entry anymore. Create and Join fail there: “Couldn’t set up sharing. Your entries are
