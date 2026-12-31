@@ -26,10 +26,16 @@ struct TimelineScreen<Header: View>: View {
   @State private var amountSlide = TimelineAmountSlide()
   /// The days in the list. It keeps them until the app starts again or the log is erased.
   @State private var loadedWindow: TimelineWindow?
+  @State private var reveal = TimelineReveal()
+  @AccessibilityFocusState private var focusedDay: Date?
+  @State private var dayFocusRequest: Date?
 
   var body: some View {
     let gap = Pebble.Spacing.sectionGapTimeline
-    let window = window
+    let shown = reveal.days { ShownDays(window, log: store.entries, now: now, calendar: calendar) }
+    let layout = TimelineReveal.Layout(
+      start: shown?.window.start,
+      blank: reveal.blank(unloaded: shown?.unloaded, screen: space.visible ?? 0))
     return ScrollViewReader { scroll in
       List {
         Group {
@@ -46,14 +52,12 @@ struct TimelineScreen<Header: View>: View {
             if !store.entries.isEmpty {
               let prediction = summary.nextFeedEstimate(
                 preference: preferences.estimatePreference, now: now, calendar: calendar)
-              let loaded = window.loaded(from: store.entries)
-              let days = TimelineDays.group(loaded.entries, now: now, calendar: calendar)
               if !typeSize.isAccessibilitySize {
                 palette.surfaceRecessed.frame(height: FirstScreenSpace.peek)
                   .accessibilityHidden(true)
               }
+              let days = shown?.days ?? []
               ForEach(days) { day in
-                let older = day.id == days.last?.id ? loaded.older : nil
                 dayHeader(
                   day, runningIDs: openIDs, estimate: prediction.estimate, scroll: scroll
                 )
@@ -65,11 +69,9 @@ struct TimelineScreen<Header: View>: View {
                   }
                 }
                 .padding(.top, day.id == days.first?.id ? 0 : gap)
-                .task(id: older?.id) {
-                  if let older { loadedWindow?.add(older, calendar: calendar) }
-                }
                 dayRows(day, runningIDs: openIDs, scroll: scroll)
               }
+              if shown == nil { showEntriesRow(height: layout.blank) }
             }
           }
         }
@@ -82,7 +84,8 @@ struct TimelineScreen<Header: View>: View {
       .listRowSpacing(0)
       .environment(\.defaultMinListRowHeight, 0)
       .scrollContentBackground(.hidden)
-      .contentMargins(.bottom, gap, for: .scrollContent)
+      // The list ignores the height of a row far below the visible part, but not this margin.
+      .contentMargins(.bottom, shown == nil ? gap : gap + layout.blank, for: .scrollContent)
       .accessibilityIdentifier("timelineList")
       .environment(\.listClearance, clearance)
       .onGeometryChange(for: CGRect.self) {
@@ -92,6 +95,16 @@ struct TimelineScreen<Header: View>: View {
         let height = $0.height
         updateSpace { $0.show(height: height) }
       }
+      .onScrollGeometryChange(for: TimelineReveal.Place.self) {
+        TimelineReveal.Place(
+          offset: $0.contentOffset.y + $0.contentInsets.top,
+          height: $0.containerSize.height - $0.contentInsets.top - $0.contentInsets.bottom,
+          content: $0.contentSize.height - gap, layout: layout)
+      } action: { old, place in
+        follow(from: old, to: place, shown: shown)
+      }
+      .scrollIndicators(reveal.showsBar ? .automatic : .hidden)
+      .scrollIndicatorsFlash(trigger: reveal.barFlashes)
       .onScrollGeometryChange(for: Bool.self) {
         $0.contentOffset.y + $0.contentInsets.top <= 1
       } action: { _, atTop in
@@ -100,6 +113,9 @@ struct TimelineScreen<Header: View>: View {
       }
       .modifier(AmountSlideFeedback(slide: amountSlide))
       .revealNewestFailure(store, using: scroll, row: Self.top)
+      .onChange(of: dayFocusRequest) { _, day in
+        if let day { scroll.scrollTo(day, anchor: .top) }
+      }
       .onChange(of: routing.topRequests) {
         withAnimation(routing.animatesTop && !reduceMotion ? .default : nil) {
           scroll.scrollTo(Self.top, anchor: .top)
@@ -118,7 +134,9 @@ struct TimelineScreen<Header: View>: View {
       height = $0
     }
     .foregroundStyle(palette.textPrimary)
-    .onChange(of: window, initial: true) { loadedWindow = window }
+    .onChange(of: shown?.window) { _, window in
+      if let window { loadedWindow = window }
+    }
     .task(id: highlight?.stamp) {
       guard let stamp = highlight?.stamp else { return }
       do {
@@ -143,11 +161,56 @@ struct TimelineScreen<Header: View>: View {
   private static var top: String { "top" }
 }
 
+private struct ShownDays {
+  let window: TimelineWindow
+  let loaded: TimelineWindow.Loaded
+  let days: [TimelineDay]
+  let unloaded: Int
+
+  init(_ window: TimelineWindow, log: [TimelineEntry], now: Date, calendar: Calendar) {
+    self.window = window
+    loaded = window.loaded(from: log)
+    days = TimelineDays.group(loaded.entries, now: now, calendar: calendar)
+    unloaded = loaded.older == nil ? 0 : log.count - loaded.entries.count
+  }
+}
+
 extension TimelineScreen {
   @ViewBuilder private func firstRows(gap: CGFloat) -> some View {
     header
     if store.summary != nil {
       NewerEntriesNotice(store: store, timeline: true).padding(.bottom, gap)
+    }
+  }
+
+  /// Blank until the first scroll. VoiceOver and Switch Control can ask for the days here.
+  private func showEntriesRow(height: CGFloat) -> some View {
+    Color.clear.frame(height: height)
+      .accessibilityElement()
+      .accessibilityLabel("Show entries")
+      .accessibilityIdentifier("showEntries")
+      .accessibilityAddTraits(.isButton)
+      .accessibilityAction { showEntries() }
+  }
+
+  private func showEntries() {
+    reveal.showDays()
+    dayFocusRequest =
+      TimelineDays.group(
+        window.loaded(from: store.entries).entries, now: now, calendar: calendar
+      ).first?.id
+  }
+
+  private func follow(
+    from old: TimelineReveal.Place, to place: TimelineReveal.Place, shown: ShownDays?
+  ) {
+    var next = reveal
+    let loadsOlder = next.scroll(
+      from: old, to: place,
+      loaded: shown.map { .init(start: $0.window.start, entries: $0.loaded.entries.count) })
+    if next != reveal { reveal = next }
+    if loadsOlder, let older = shown?.loaded.older {
+      loadedWindow?.add(older, calendar: calendar)
     }
   }
 
@@ -218,6 +281,14 @@ extension TimelineScreen {
       (day.isTonight ? Text("Tonight") : Text(title))
         .font(Pebble.TypeStyle.cardTitle)
         .accessibilityAddTraits(.isHeader)
+        .accessibilityFocused($focusedDay, equals: day.id)
+        .task(id: dayFocusRequest == day.id) {
+          guard dayFocusRequest == day.id else { return }
+          await Task.yield()
+          guard !Task.isCancelled else { return }
+          focusedDay = day.id
+          dayFocusRequest = nil
+        }
       Text(summary)
         .font(Pebble.TypeStyle.meta)
         .foregroundStyle(palette.textSecondary)

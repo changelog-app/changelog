@@ -202,11 +202,15 @@ Today is one lazy `List` (`TimelineScreen`): banner, diaper band, estimate and l
 first row, then day lines and entries. `FirstScreenSpace` gives that row the list's visible height as minimum,
 so the buttons end above the tab bar; it follows the height only at the top of the list. Accessibility sizes keep separate
 rows without a minimum: one shared row squeezes the buttons.
+`TimelineReveal` decides when days exist: off at launch, on at the first scroll off the top or VoiceOver's "Show entries".
+Before that no window, group, day line or row is built; one blank row, one screen high, gives the drag room.
 List gets only loaded days (`TimelineWindow`): today and 13 days before, then 14 more ending at
-the newest unloaded entry each time the oldest loaded day appears. Loaded days stay until relaunch
-or erase; nothing stored. Totals, estimate, Trends, widgets, sync and export read the whole log.
+the newest unloaded entry while loaded days end less than two screens below the visible part. Loaded days stay until relaunch
+or erase; nothing stored. Bottom content margin stands in for unloaded days (entries × average height per loaded entry),
+so the scroll bar stays steady. Not a row: List ignores the height of a row far off screen.
+Totals, estimate, Trends, widgets, sync and export read the whole log.
 `StopPlacement` picks the grid or the bottom accessory for Stop nursing. Scrolling publishes only
-that choice and whether the list is at the top, so no scroll frame or timer tick regroups entries.
+that choice, whether the list is at the top and `TimelineReveal.Place`, so no scroll frame or timer tick regroups entries.
 `MainScreenRouting` is the one route in: widget links, timer and Siri intents and Live Activity taps select
 Today and scroll to the top, as reselecting the tab does. Coming back from Trends, Settings or an edit drawer keeps the position.
 

@@ -16,7 +16,8 @@ Top and halfway use the same synthetic log. The nursing example uses a separate 
 
 The first screen holds the summary, estimate and log buttons (owner 2026-12-29). Free space after the diaper pushes the
 estimate and the buttons to the bottom, right above the tab bar. Below them an 8 pt `surfaceRecessed` strip, the top edge of
-the first day, shows where to scroll. The free space scrolls away with the rest. The list never changes height during a drag.
+the first day, shows where to scroll. No days and no scroll bar
+until the first scroll (owner 2026-12-30). The free space scrolls away with the rest. The list never changes height during a drag.
 Mockups below the first screen still hold; the top frames predate the free space.
 Keep [Bands](flat-addendum.md) over [Pebble §§2–11](pebble-spec.md): same palettes, type, glyphs, insets and row heights.
 
@@ -44,6 +45,8 @@ Use the existing picker, including Note and past entries. Trends keeps its own n
 - Keep the [day line](widgets-addendum.md), Tonight grouping, part-of-day bands, totals and newest-first entries.
   A mark reveals and highlights its row. A row opens its editor. Keep [swipe Delete and Undo](timeline-swipe-addendum.md).
   Show an open session once, in the summary. Keep its day mark and editing route. Never offer Delete while running.
+- First scroll brings the newest day right under the buttons: no gap, jump or spinner. Days then stay until relaunch or erase.
+  Scroll bar: hidden until one visible screen down, flashes once there, gone again at the top. Never on a log too short for that.
 - Use the current lazy Timeline list. Give the summary a stable identity. Keep grouping independent of per-second timer ticks.
   Preserve the visible row across sync, midnight and footer changes. On removal anchor its next neighbor.
 
@@ -92,6 +95,8 @@ Use native scrolling at all accessibility sizes ([Pebble §15](pebble-spec.md#15
   While scrolled it keeps its height, so the rows being read stay put. Accessibility sizes have no free space and no strip.
   The newer-entries notice sits under the buttons, in the same row, so the first screen makes room for it.
 - At the top the first day title stays hidden, else it shows cut off beside the floating tab bar. VoiceOver keeps it.
+- Before the first scroll VoiceOver and Switch Control find one button after the actions, “Show entries”. It builds the days and
+  moves focus to the newest day heading. Same at accessibility sizes.
 - At the top Stop waits half a second before it moves to the accessory: the free space clears it first.
 - At accessibility sizes, put failures first, then full-width log actions in slot order **above** the bands.
   While nursing, pin Stop nursing and Switch above tabs from the start. Stack when needed.

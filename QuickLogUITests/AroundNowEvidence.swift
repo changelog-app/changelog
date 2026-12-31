@@ -12,11 +12,13 @@ extension QuickLogScreenshotTests {
 
     let app = try launchAroundNow("2026-01-05T12:00")
     try assertCard(in: app, title: "around now", detail: "No feed logged since 3:20 AM")
+    try shoot(app, named: "around-now-app-light")
+    app.showEntries()
     let line = element("timelineDayLine", in: app)
     XCTAssertTrue(line.waitForExistence(timeout: Self.busyTimeout))
     let spoken = line.value as? String ?? ""
     XCTAssertTrue(spoken.hasSuffix("Next feed estimate: around now."), spoken)
-    try shoot(app, named: "around-now-app-light")
+    app.showTop()
     tapWhenEnabled(app.buttons["nextFeedEstimate"])
     let passed = app.staticTexts["That time has passed."]
     XCTAssertTrue(passed.waitForExistence(timeout: Self.busyTimeout))
