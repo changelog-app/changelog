@@ -1,14 +1,15 @@
 # Pebble addendum: Growth in Trends
 
-**Approved design: pending owner review of round 2 and copy on [#916](https://github.com/changelog-app/changelog/issues/916).**
-[Owner direction](https://github.com/changelog-app/changelog/issues/916#issuecomment-8240084250): refine round 1, variant 3 only.
+**Approved design: On the plot, round 2, variant 1.**
+[Owner approval on #916](https://github.com/changelog-app/changelog/issues/916#issuecomment-8240821040) following
+[round 1 feedback](https://github.com/changelog-app/changelog/issues/916#issuecomment-8240084250).
 Change [Trends E–G](trends-addendum.md#decisions) for Growth only and [Growth A, B and E](growth-percentiles-addendum.md).
 Keep the [flat bands](flat-addendum.md), Settings, consent and calculation rules.
 
 | Round 2 | Light | Dark |
 |---|---|---|
-| Growth for #916 | [Board](mockups/growth-chart/r2/growth-light.png) | [Board](mockups/growth-chart/r2/growth-dark.png) |
-| Separate follow-up: weight only | [Preview](mockups/growth-chart/r2/preview-light.png) | [Preview](mockups/growth-chart/r2/preview-dark.png) |
+| Growth for #916 | <img src="mockups/growth-chart/growth-light.png" width="320" alt="Growth charts and setup hints in light mode"> | <img src="mockups/growth-chart/growth-dark.png" width="320" alt="Growth charts and setup hints in dark mode"> |
+| Separate follow-up: weight only | <img src="mockups/growth-chart/preview-light.png" width="320" alt="Daily weight change and estimate shading in light mode"> | <img src="mockups/growth-chart/preview-dark.png" width="320" alt="Daily weight change and estimate shading in dark mode"> |
 
 Read across each Growth board, then down. Synthetic readings, curves and ranks illustrate layout only.
 
@@ -27,7 +28,7 @@ The small frames fit that capture to the narrower width. Use native bars and saf
 
 ## A. Where does the reading go? [Pebble §§6, 10–11](pebble-spec.md#trends-and-notes)
 
-Recommend **On the plot**. Give the plot 270 pt at standard size.
+Give the plot 270 pt at standard size.
 Anchor the reading 24 pt from the left, 6 pt below the top rule. Stack the percentile beneath it.
 Before display, measure the widest readout across selectable days and pad the upper domain for that space.
 Only if a curve or mark would touch it, choose another clear corner before first paint.
@@ -46,7 +47,7 @@ Keep scale and field fixed during selection.
 
 ## B. How do labels fit? [Pebble §§3, 6, 8](pebble-spec.md#8-spacing-and-sizes)
 
-Recommend full-bleed grid lines. Inset only enough to keep end marks and selection outlines intact.
+Run grid lines edge to edge. Inset only enough to keep end marks and selection outlines intact.
 Remove the right gutter only in Growth. Feeding, Diapers and Pumping keep their existing right axes and layouts.
 Set all three scale values 12 pt from the left, 3 pt above their rules. Keep units from Settings, including “12 lb 8 oz”.
 
@@ -64,7 +65,7 @@ Never cut a reading, compress units or hide a curve behind a scale value.
 
 ## C. How do percentiles appear? [Pebble §§10, 14](pebble-spec.md#14-copy)
 
-Recommend one dismissible row below the dates, starting with the first measurement.
+Show one dismissible row below the dates, starting with the first measurement.
 Read the current log’s optional details from [first run](first-run-addendum.md) or Settings. Skipping setup leaves saved details alone.
 
 | Missing | Tap the text or chevron |
@@ -84,7 +85,7 @@ No setup row. One reading gets one dot. Empty periods keep [Trends navigation](t
 
 ## D. What fits and what speaks? [Pebble §15](pebble-spec.md#15-accessibility)
 
-Recommend sizing from the space above the timer or tabs. Budget for the first row before sizing the plot.
+Use the space above the timer or tabs. Budget for the first row before sizing the plot.
 At 375 × 667 keep the reading inside a 164 pt plot. With less room, scroll rather than clip.
 At AX5 stack controls, wrap fields and hints, thin dates to endpoints and let the list scroll with the chart.
 
@@ -97,7 +98,7 @@ Try an empty day, both drawers, dismissal, relaunch and a unit change with a sel
 
 ## E. What fits next? [Pebble §§10, 14–15](pebble-spec.md#14-copy)
 
-Recommend reserving room in the layout for these **separate follow-up** states. No blank placeholder in #916.
+Allow the readout to grow for these **separate follow-up** states. No blank placeholder in #916.
 Weight only. Never show a rate or shading for Length or Head size.
 
 Under the measured value and percentile, show the signed daily change between two actual weighings.
@@ -107,7 +108,7 @@ Use the earlier date. Keep the same secondary type and color for loss. Examples:
 - “+1 oz a day since Oct 26”
 - “−20 g a day since Jul 6”
 
-Proposed: keep measured change without profile details. Omit it without two dated weights.
+Keep measured change without profile details. Omit it without two dated weights.
 Shading needs a percentile. Start at the last weighing and stop at today, even mid-period.
 Show it in All time and in Week or Month containing today, never in past periods.
 The All time example spans 20 weeks from Jul 4 to Nov 21. The last weighing was Nov 6, 15 days earlier.
@@ -117,3 +118,10 @@ No outline, center stroke, endpoint mark, estimated number, selectable reading o
 Only while shaded, show and speak this caption once below the dates. Let it wrap at the chosen text size:
 
 > Shaded: where the weight may be today. An estimate, not a weighing.
+
+## Rejected
+
+- Round 1, Latest first: the separate headline took space from the chart.
+- Round 1, First entry: emphasizing the newest row broke the uniform list.
+- Round 1, On the plot: the reading changed corners, scale labels switched sides and the WHO credit crowded the picker.
+- Round 1, shared scales: labels squeezed between bars in Feeding, Diapers and Pumping.
