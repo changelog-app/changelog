@@ -66,7 +66,7 @@ LINK = re.compile(r"(?i)#\d|GH-\d|github\.com|/(?:issues|pull|discussions)/")
 # Letters, digits, common signs. Not one that can't be seen: it could split a word for the scans.
 SEEN = re.compile(r"[\n -~¡-¬®-ÿ–—‘’“”…•←↑→↓≠≤≥≈]")
 TEXT, WIDE = 7000, 80  # The review reads 8,000 characters of a description (scripts/factory/review.py), `push` adds a few.
-PLANNING = timedelta(minutes=30)  # From the planner's look at the comments to its plan: 12 min, with its queue and scan up to this.
+PLANNING = timedelta(minutes=50)  # From the planner's look at the comments to its plan: up to 35 min, with its queue and scan up to this.
 ROOT = Path(os.environ.get("RUNNER_TEMP", "/nonexistent")) / "pilot"
 APP, SAVE, OUT, STATE = ROOT / "app", ROOT / "save", ROOT / "out", ROOT / "state.json"
 DERIVED = ROOT.parent / "derived"

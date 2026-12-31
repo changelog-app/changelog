@@ -14,7 +14,7 @@ WORKFLOW = "actions/workflows/factory-planner.lock.yml"
 PREFIX = "<!-- factory-plan-retry:v1:"
 RETRY = re.compile(re.escape(PREFIX) + r"([12]):([a-f0-9]{64}):([a-f0-9]{64}) -->")
 LIMIT = 2
-WAIT = timedelta(minutes=30)
+WAIT = timedelta(minutes=30)  # Without a sign of planning. A run at work can take longer: `working`.
 STOPS = {"factory:halt", "factory:parked", "factory:rejected", PLAN_FAILED_LABEL, "factory:blocked",
          "blocked", "factory:major-pending", "plan:posted", "design:needed", "design:iterating", "shelved"}
 
@@ -140,14 +140,22 @@ def corrected(repo, issue, api, write_json):
     return True
 
 
+def working(repo, number, api):
+    """A planner run for this idea hasn't ended: queued, planning or publishing. Never lost, however long it takes (#938 got a second one)."""
+    return any(r["status"] != "completed" and r["display_title"] == f"Factory Planner, idea {number}"  # Its `run-name`.
+               for r in api(f"repos/{repo}/{WORKFLOW}/runs?per_page=100")["workflow_runs"])  # Newest first, several days.
+
+
 def reconcile(repo, issue, now, allowed, api, write_json):
-    """Wait 30 minutes after the last planner activity, then resume or retry. Overlap is safe:
+    """No run at work and 30 minutes since the last planner activity → resume or retry. Overlap is safe:
     the planner's per-issue concurrency queues runs and its dedupe refuses a second plan."""
     if corrected(repo, issue, api, write_json):
         return
     if not eligible(issue, allowed):
         return
     number = issue["number"]
+    if working(repo, number, api):  # Before the comments: a run that ends in between has its plan among them.
+        return
     comments = api(f"repos/{repo}/issues/{number}/comments?per_page=100", paginate=True)
     plans = [c for c in comments if bot(c) and "Factory plan (v1)" in c["body"]]
     if len(plans) > 1:

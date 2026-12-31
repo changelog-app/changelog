@@ -546,8 +546,10 @@ blockers and theirs, ideas with an open Mac builder PR, older ideas with an unbu
 file each in artifact `ahead`, at most 12, direct blockers first: plan without its JSON, owner comments after it, merged design; open PR: text, branch, its
 changed text files (300, 4 MB). What doesn't fit is named. No plan yet → idea's text, if owner's or factory's. Prompt gets the list only, agent opens the files. In the
 prompt too (`upcoming.own`): owner's comments on the idea = decisions, whoever filed it, never anyone else's; for a red `main` the builder's error lines
-(`assignment.failing`) = data. Owner comments from up to 30 min before the plan also go to the builder (`mac_builder.PLANNING`): written while
-it was made. Read error → red, recovery retries. What the plan counts on
+(`assignment.failing`) = data. Owner comments from up to 50 min before the plan also go to the builder (`mac_builder.PLANNING`): written while
+it was made. Read error → red, recovery retries.
+Agent has 35 min (15 until 2026-12-31), calls the critic about halfway. Run at work, by its `run-name` (`planner_recovery.working`) → no retry
+next to it; plan posted, then agent failed → `route` checks and publishes it as usual (#938). What the plan counts on
 goes under `### Assumes`, max five lines, bare file names (a full path = file the idea changes, `assignment.PATHS`); Mac builder checks them first
 ([ADR 0026](decisions/0026-mac-builder-pilot.md)). Existing plans stay, also when a blocker is planned later. Plan reviews architecture/simplicity,
 design/accessibility, security/privacy and tests. Inference token stays

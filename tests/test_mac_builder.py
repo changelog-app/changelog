@@ -41,7 +41,7 @@ class MacBuilderTests(unittest.TestCase):
         comments = [
             comment(bot, "Factory plan (v1)\nold", "2026-12-01T00:00:00Z"),
             comment(owner, "went into the new plan", "2026-12-01T12:00:00Z"),
-            comment(owner, "written while it was planned", "2026-12-01T23:50:00Z"),
+            comment(owner, "written while it was planned", "2026-12-01T23:15:00Z"),
             comment(bot, "Factory plan (v1)\nnew", "2026-12-02T00:00:00Z"),
             comment(7, "Factory plan (v1)\nfake", "2026-12-03T00:00:00Z"),
             comment(7, "do this instead", "2026-12-03T00:00:00Z"),
