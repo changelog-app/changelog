@@ -1,0 +1,88 @@
+body {
+  margin: 0; width: 402px; height: 874px; overflow: hidden;
+  background: var(--separator); color: var(--text-primary); font: 15px var(--font-text);
+}
+.light .idle { --real: url(baseline/first-screen-idle-light.png) }
+.light .running { --real: url(baseline/first-screen-nursing-light.png) }
+.light .five { --real: url(baseline/first-screen-five-light.png) }
+.light .history, .light .scrolled { --real: url(baseline/first-screen-scrolled-light.png) }
+.light .small { --real: url(baseline/first-screen-small-light.png) }
+.light .small-running { --real: url(baseline/first-screen-small-nursing-light.png) }
+.dark .idle { --real: url(baseline/first-screen-idle-dark.png) }
+.dark .running { --real: url(baseline/first-screen-nursing-dark.png) }
+.dark .five { --real: url(baseline/first-screen-five-dark.png) }
+.dark .history, .dark .scrolled { --real: url(baseline/first-screen-scrolled-dark.png) }
+.dark .small { --real: url(baseline/first-screen-small-dark.png) }
+.dark .small-running { --real: url(baseline/first-screen-small-nursing-dark.png) }
+main, aside {
+  display: grid; grid-template-columns: repeat(2, 402px); gap: 8px;
+  transform-origin: top left; transform: scale(.495);
+}
+aside { grid-template-columns: repeat(3, 402px); transform: scale(.329) }
+.history .real-full:first-child { clip-path: inset(516px 0 0) }
+.history .real-full:nth-child(2) { top: 89px; clip-path: inset(116px 0 446px) }
+.history .axis { top: 121px }
+.history .real-top { height: 116px }
+.axis {
+  --feed: 36px; --diaper: 32px; --lift: 5px;
+  position: absolute; top: 473px; left: 36px; right: 36px; height: 2px;
+  background: var(--separator);
+}
+.running .axis { top: 516px; --feed: 44px; --diaper: 40px; --lift: 7px; left: 40px; right: 40px }
+.five .axis { top: 445px; --feed: 22px; --diaper: 20px; --lift: 3px }
+.axis::before {
+  content: ""; position: absolute; inset: -2px 0;
+  background: linear-gradient(to right, var(--text-secondary) 1px, transparent 1px) 0 0 / calc(100% / 6) 100%;
+  opacity: .45;
+}
+.axis::after {
+  content: ""; position: absolute; right: 0; top: 1px; transform: translate(50%, -50%);
+  width: calc(var(--feed) * .36); aspect-ratio: 1; border-radius: 50%;
+  background: var(--text-primary); outline: 1.5px solid var(--background);
+}
+.running .axis::after { background: var(--run-bar) }
+footer {
+  position: absolute; top: calc(var(--diaper) + var(--lift) + 7px); inset-inline: 0;
+  display: flex; justify-content: space-between; color: var(--text-secondary); font-size: 13px;
+}
+footer span, footer b { width: 0; display: flex; justify-content: center; white-space: nowrap }
+footer b { color: var(--text-primary) }
+.five footer { top: 25px; font-size: 11px }
+i {
+  --size: var(--feed); --fill: var(--chip-fill);
+  position: absolute; left: calc(var(--minute) / 360 * 100%); bottom: calc(var(--lift) + 1px);
+  width: var(--size); height: var(--size); transform: translateX(-50%);
+  border-radius: 50%; background: var(--fill); color: var(--chip-glyph);
+  outline: 1px solid var(--background); display: grid; place-items: center;
+  font: 800 calc(var(--size) * .56) var(--font-text);
+}
+i::before {
+  content: ""; position: absolute; top: 100%; width: 1.4px;
+  height: var(--lift); background: var(--separator);
+}
+i.lower { --size: var(--diaper); top: calc(var(--lift) + 1px) }
+i.lower::before { top: auto; bottom: 100% }
+i.stack { box-shadow: calc(var(--size) * .18) 0 var(--fill) }
+i.live { --fill: var(--stop-fill); z-index: 1 }
+i.live::before, .duration { background: var(--run-bar) }
+.duration { position: absolute; right: 0; top: -5px; height: 13px; width: 8.611%; border-radius: 8px }
+.bottle { --icon: url(../../../../App/Assets.xcassets/glyph-bottle.imageset/glyph-bottle.svg) }
+.pump { --icon: url(../../../../App/Assets.xcassets/glyph-pump.imageset/glyph-pump.svg) }
+.left { --icon: url(../../../../App/Assets.xcassets/glyph-nurse.imageset/glyph-nurse.svg) }
+.right { --icon: url(../../../../App/Assets.xcassets/glyph-nurseR.imageset/glyph-nurseR.svg) }
+.wet { --icon: url(../../../../App/Assets.xcassets/glyph-wet.imageset/glyph-wet.svg) }
+.dirty { --icon: url(../../../../App/Assets.xcassets/glyph-dirty.imageset/glyph-dirty.svg) }
+.mixed { --icon: url(../../../../App/Assets.xcassets/glyph-mixed.imageset/glyph-mixed.svg) }
+i:not(.stack)::after {
+  content: ""; width: 65%; height: 65%; background: var(--icon) center / contain no-repeat;
+  filter: invert(24%) sepia(60%) saturate(900%) hue-rotate(352deg);
+}
+.dark i::after { filter: invert(78%) sepia(81%) saturate(460%) hue-rotate(329deg) }
+.light i.live::after { filter: invert(100%) }
+.dark i.live::after { filter: invert(12%) }
+i.both::after { background: currentColor; width: 51%; height: 51%; border-radius: 50%; filter: none }
+figure {
+  margin: 0 0 2px; height: 144px; background: var(--background); position: relative;
+}
+figcaption { padding: 7px 16px; font-weight: 600 }
+figure .axis { top: 76px }
