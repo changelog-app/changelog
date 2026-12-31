@@ -47,7 +47,7 @@ Use the existing picker, including Note and past entries. Trends keeps its own n
   Show an open session once, in the summary. Keep its day mark and editing route. Never offer Delete while running.
 - First scroll brings the newest day right under the buttons: no gap, jump or spinner. Days then stay until relaunch or erase.
   Scroll bar: hidden until one visible screen down, flashes once there, gone again at the top. Never on a log too short for that.
-- Use the current lazy Timeline list. Give the summary a stable identity. Keep grouping independent of per-second timer ticks.
+- Use the current lazy Timeline list. Give the summary a stable identity. Keep grouping independent of second and minute ticks.
   Preserve the visible row across sync, midnight and footer changes. On removal anchor its next neighbor.
 
 ## C. Nursing timer and Pump

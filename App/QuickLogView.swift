@@ -4,7 +4,7 @@ import SwiftUI
 struct QuickLogView: View {
   let store: QuickLogStore
   let account: AccountHolder
-  let now: Date
+  let hour: TimelineHour
   let radial: RadialInteraction
   let routing: MainScreenRouting
   let clearance: ListClearance
@@ -30,7 +30,7 @@ struct QuickLogView: View {
     let candidate = request.candidate(
       whenReady: scenePhase == .active && store.canOpen(request.sheet, account, over: sheet))
     TimelineScreen(
-      store: store, now: now, routing: routing, clearance: clearance, sheet: $sheet,
+      store: store, hour: hour, routing: routing, clearance: clearance, sheet: $sheet,
       recentLine: $recentLine
     ) { header }
     .onGeometryChange(for: CGFloat.self) {
@@ -43,7 +43,7 @@ struct QuickLogView: View {
       if !exists { recentLine.measure(free: 0, room: nil) }
     }
     .navigationTitle(
-      (6..<20).contains(Calendar.current.component(.hour, from: now)) ? "Today" : "Tonight"
+      (6..<20).contains(Calendar.current.component(.hour, from: hour.start)) ? "Today" : "Tonight"
     )
     .navigationBarTitleDisplayMode(.inline)
     .id(store.eraseGeneration)
@@ -107,8 +107,11 @@ struct QuickLogView: View {
     if let summary = store.summary {
       // The notice alone explains a log with only unreadable entries.
       if !store.entries.isEmpty || store.newerEntriesMessage == nil { cards(summary) }
-      if let diaper = diaperCopy(summary) {
-        LastDiaperBand(copy: diaper).padding(.top, Pebble.Spacing.sectionGapToday)
+      if summary.lastDiaper != nil {
+        EachMinute(store: store) { now in
+          if let diaper = diaperCopy(summary, now: now) { LastDiaperBand(copy: diaper) }
+        }
+        .padding(.top, Pebble.Spacing.sectionGapToday)
       }
       if hasRecentLineSlot { recentLineSlot(summary) }
       if summary.openNursing == nil {
@@ -133,17 +136,20 @@ struct QuickLogView: View {
   private func recentLineSlot(_ summary: Summary) -> some View {
     let unreadable = store.entries.isEmpty && store.newerEntriesMessage != nil
     return RecentLineSlot(
+      store: store,
       line: unreadable
         ? nil
-        : RecentLine(
-          entries: store.entries, running: summary.openNursing?.id,
-          now: RecentLine.clock(tick: now, changed: store.estimateNow)),
+        : { now in
+          RecentLine(
+            entries: store.entries, running: summary.openNursing?.id,
+            now: RecentLine.clock(tick: now, changed: store.estimateNow))
+        },
       form: RecentLineForm(
         height: height, buttonRows: drawerSettings.value.rows().count, typeSize: typeSize),
       gap: summary.openNursing == nil ? estimateGap : buttonGap, space: $recentLine)
   }
 
-  private func diaperCopy(_ summary: Summary) -> LastDiaperBand.Copy? {
+  private func diaperCopy(_ summary: Summary, now: Date) -> LastDiaperBand.Copy? {
     LastDiaperBand.Copy(
       diaper: summary.lastDiaper, now: now,
       author: summary.lastDiaper.flatMap { RowSync($0.id, in: store)?.author })
@@ -153,15 +159,17 @@ struct QuickLogView: View {
     let animated = !reduceMotion
     let insertion: AnyTransition = animated ? .opacity.combined(with: .move(edge: .top)) : .identity
     return VStack(spacing: 0) {
-      FeedCard(
-        store: store, summary: summary, now: now,
-        switchSide: { startID, side in save(.nursingSwitch(startID: startID, side: side)) },
-        editRunning: { id in
-          if let entry = store.entries.first(where: { $0.id == id }) {
-            sheet = .edit(entry, in: store)
+      EachMinute(store: store) { now in
+        FeedCard(
+          store: store, summary: summary, now: now,
+          switchSide: { startID, side in save(.nursingSwitch(startID: startID, side: side)) },
+          editRunning: { id in
+            if let entry = store.entries.first(where: { $0.id == id }) {
+              sheet = .edit(entry, in: store)
+            }
           }
-        }
-      )
+        )
+      }
       .id(summary.openNursing?.id)
       .transition(insertion)
     }
@@ -200,15 +208,17 @@ extension QuickLogView {
   }
 
   fileprivate func estimateBox(_ summary: Summary) -> some View {
-    EstimateBox(
-      copy: estimatePresentation.copy(for: summary, now: now),
-      cardFocused: $estimateCardFocused,
-      openSettings: { sheet = .settings(focusEstimate: true) },
-      openDetails: {
-        estimateCardFocused = false
-        restoreEstimateFocus = true
-        sheet = .estimateDetails
-      })
+    EachMinute(store: store) { now in
+      EstimateBox(
+        copy: estimatePresentation.copy(for: summary, now: now),
+        cardFocused: $estimateCardFocused,
+        openSettings: { sheet = .settings(focusEstimate: true) },
+        openDetails: {
+          estimateCardFocused = false
+          restoreEstimateFocus = true
+          sheet = .estimateDetails
+        })
+    }
   }
 
   fileprivate func sheetDismissed() {
@@ -227,9 +237,11 @@ extension QuickLogView {
     case .settings(let focus): SettingsView(store: store, account: account, focusEstimate: focus)
     case .estimateDetails:
       if let summary = store.summary, canShowEstimateDetails {
-        EstimateDetailsSheet(
-          copy: estimatePresentation.copy(for: summary, now: now), store: store
-        ) { sheet = .settings(focusEstimate: true) }
+        EachMinute(store: store) { now in
+          EstimateDetailsSheet(
+            copy: estimatePresentation.copy(for: summary, now: now), store: store
+          ) { sheet = .settings(focusEstimate: true) }
+        }
         #if DEBUG && targetEnvironment(simulator)
           .modifier(QAEstimateEnvironment())
         #endif

@@ -221,6 +221,10 @@ so the scroll bar stays steady. Not a row: List ignores the height of a row far 
 Totals, estimate, Trends, widgets, sync and export read the whole log.
 `StopPlacement` picks the grid or the bottom accessory for Stop nursing. Scrolling publishes only
 that choice, whether the list is at the top and `TimelineReveal.Place`, so no scroll frame or timer tick regroups entries.
+Minute tick stays in `EachMinute`, around what shows a relative time: last feed, last diaper, six-hour line, estimate,
+newest day's line, Trends. `PebbleRoot` ticks on full hours (`EveryHour`); list gets `TimelineHour`, no minute: days, Tonight,
+part-of-day bands, title and colors change only then. New relative time on Today → own `EachMinute`, never a `now` from the root.
+Log buttons build VoiceOver's time actions when asked, not when drawn.
 `MainScreenRouting` is the one route in: widget links, timer and Siri intents and Live Activity taps select
 Today and scroll to the top, as reselecting the tab does. Coming back from Trends, Settings or an edit drawer keeps the position.
 
