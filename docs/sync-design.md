@@ -325,7 +325,7 @@ never guess. Never rewrite a stored line to change its author. "By" means who lo
   undos, corrections. The count leaves it out: it's logged once stopped, and uploads then
   after either answer. Every other entry moves whole. A retry after a crash moves what the first run
   chose, with edits made since; newer entries stay.
-- An answer covers one unbroken stretch: this account, this log, until sharing stops on this
+- An answer covers one unbroken stretch: this account, this log, this caregiver ID, until sharing stops on this
   phone (sign-out, Leave, End, removal, another account or log). Stopping deletes the receipt
   and keeps `stopped-<account>-<log>.json`: the choice, IDs removed before sharing, and the
   event IDs on the phone. Back to the same log (sign-in, rejoin, cold start, push):
@@ -334,6 +334,10 @@ never guess. Never rewrite a stored line to change its author. "By" means who lo
   → same Add or Archive screen, counting only entries the log lacks or has in another version. Nothing uploads
   until answered. Relaunch, outage or a killed app never asks. Every request directly follows a disk
   operation that rechecks the receipt.
+- One answer at a time, in `join-<caregiver ID>.json`, with the log inside. An account can keep its caregiver ID
+  across logs, so account, log and caregiver ID all count. Another log: asked for itself, whatever was answered before;
+  starting it ends the earlier stretch, finished or not. A sync still running for the earlier log is refused. An open
+  Leave, End or Remove question counts only for the log it was asked about.
 - Create and Add: keep entries removed before sharing local, including their
   corrections and later undo ([#524 choice A](https://github.com/changelog-app/changelog/issues/524#issuecomment-7973166569)).
   Store excluded IDs with the receipt, not the disposable checkpoint. They outlive it.
@@ -353,6 +357,8 @@ never guess. Never rewrite a stored line to change its author. "By" means who lo
   joined page shows only the conflicts left. Coming back to a log could also list a removal made while
   sharing as one made before. It goes up if this enrollment made every removal of that entry. Otherwise
   nobody can tell the two apart: it stays private, and the partner still sees the entry.
+  Only for a log this phone shared before. In a new one a removal under the same caregiver ID is from an earlier log:
+  joining writes `clashes` at once, so the check never runs there.
 - Delete one shared entry: correction with `replacement: null`. Payload remains in
   journals, device backups and the server (`events` is append-only).
 - Leave (non-owner) or remove a caregiver (owner): delete the non-owner’s
@@ -1077,13 +1083,13 @@ Deploy: `.github/workflows/supabase-deploy.yml`
 
 ## 15. Real sharing
 
-On since 2026-12-24 ([#525](https://github.com/changelog-app/changelog/issues/525)): `SyncPolicy.realDataEnabled` is true in every build.
-No further practice round.
+On since 2026-12-24 ([#525](https://github.com/changelog-app/changelog/issues/525)), in every build, without a switch.
 
 - Fresh opt-in on each device: Create, or Join plus Add or Archive. Upload needs a completed
   receipt for this account, log and enrollment. Receipt = one stretch of sharing (§5).
 - Practice enrollment, receipts and samples never carry over (§5).
-- Practice code underneath stays until its cleanup PR. Tests cover it with `realDataOverride` off.
+- Practice sharing has no code left except what such a phone still needs: sample IDs never go up, Erase removes the old
+  journal, an old device registration and timer card are removed, an old widget setting shows this phone's own entries.
 - Setup on two devices: [owner setup](OWNER-SETUP.md#share-one-log-on-two-devices).
   Silent push is best-effort. Low Power Mode can throttle it; after force quit, expect
   catch-up on next open.

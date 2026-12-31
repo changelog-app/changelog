@@ -77,12 +77,10 @@ extension CareWidgetFileTests {
 struct CareWidgetFileTests {
   private let member = CareWidgetFile.Member(user: UUID(), log: UUID(), join: UUID())
 
-  @Test(arguments: [true, false])
-  func eraseDropsBoundSelectionButKeepsIsolatedDemo(practice: Bool) throws {
+  @Test func eraseDropsBoundSelectionButKeepsIsolatedDemo() throws {
     let container = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
     defer { try? FileManager.default.removeItem(at: container) }
-    _ = try CareWidgetFile.selectMember(
-      member, practice: practice, in: container, normalLaunch: true)
+    _ = try CareWidgetFile.selectMember(member, in: container, normalLaunch: true)
     try CareWidgetFile.erase(in: container)
     #expect(try CareWidgetFile.selection(in: container) == nil)
     try CareWidgetFile.select(.practice, in: container) {}
@@ -132,31 +130,6 @@ struct CareWidgetFileTests {
     #expect(try select(.real, normalLaunch: true))
   }
 
-  @Test(.practiceSync) func practiceWidgetHoldsFutureCorrectionUntilEligible() throws {
-    let container = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
-    defer { try? FileManager.default.removeItem(at: container) }
-    let now = Date(timeIntervalSince1970: 1_767_582_000)
-    let diaper = CareEvent(date: now, kind: .diaper(.wet))
-    let corrected = now.addingTimeInterval(-300)
-    let future = CareEvent(
-      date: now,
-      kind: .correction(
-        entryID: diaper.id, replacement: .diaper(date: corrected, kind: .wet), observed: [diaper.id]
-      ),
-      hlc: .init(wall: 1_767_582_000_000 + 25 * 3_600_000, counter: 0))
-    let events = [diaper, future]
-    _ = try CareWidgetFile.selectMember(member, in: container, normalLaunch: true)
-    func write(_ time: Date) throws -> Bool {
-      try CareWidgetFile.writePractice(
-        events, for: member, hasPendingUploads: false, in: container, now: time)
-    }
-    #expect(try write(now))
-    #expect(try CareWidgetFile.selectedSnapshot(in: container)?.lastDiaper == now)
-    #expect(try !write(now + 60))
-    #expect(try write(now + 26 * 3_600))
-    #expect(try CareWidgetFile.selectedSnapshot(in: container)?.lastDiaper == corrected)
-  }
-
   private func knownTimes(_ member: CareWidgetFile.Member) -> CareWidgetFile.Known {
     let times = WidgetSnapshot(
       practiceRunningFeedStart: nil, lastFeedStart: .now, lastDiaper: nil, generatedAt: .now,
@@ -164,57 +137,25 @@ struct CareWidgetFileTests {
     return CareWidgetFile.Known(member: member, times: times, shared: UUID())
   }
 
-  @Test(.practiceSync) func onlyMembershipModeReadsPushedTimes() throws {
+  @Test func serverTimesBelongToOneMemberAndGoWithTheLog() throws {
     let container = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
     defer { try? FileManager.default.removeItem(at: container) }
     let local = WidgetSnapshot(summary: Summary(events: []), generatedAt: .distantPast)
-    let now = Date(timeIntervalSince1970: 1_767_582_000)
-    let feed = CareEvent(date: now, kind: .nursingStart(side: .left))
     try CareWidgetFile.write(local, in: container)
-    #expect(
-      try CareWidgetFile.writePractice(
-        [feed], for: member, hasPendingUploads: true, in: container, now: now))
-    #expect(try CareWidgetFile.selectedSnapshot(in: container) == nil)
-    try CareWidgetFile.select(.real, in: container) {}
-    #expect(try CareWidgetFile.selectedSnapshot(in: container) == local)
-
-    _ = try CareWidgetFile.selectMember(member, in: container)
-    let practice = try #require(try CareWidgetFile.selectedSnapshot(in: container))
-    #expect(practice.practice == true)
-    #expect(practice.runningFeedStart == now)
-    let url = container.appending(path: "Library/Application Support/WidgetSnapshot/practice.json")
-    let fields = try #require(
-      JSONSerialization.jsonObject(with: Data(contentsOf: url)) as? [String: Any])
-    let times = try #require(fields["snapshot"] as? [String: Any])
-    #expect(Set(times.keys) == ["practice", "runningFeedStart", "lastFeedStart", "generatedAt"])
-    #expect(fields["hasPendingUploads"] as? Bool == true)
+    _ = try CareWidgetFile.selectMember(member, in: container, normalLaunch: true)
+    let known = knownTimes(member)
+    #expect(try CareWidgetFile.writeKnown(known, in: container))
+    #expect(try !CareWidgetFile.writeKnown(known, in: container))
+    #expect(try CareWidgetFile.known(for: member, in: container) == known)
     for other in [
       CareWidgetFile.Member(user: UUID(), log: member.log, join: member.join),
       CareWidgetFile.Member(user: member.user, log: UUID(), join: member.join),
       CareWidgetFile.Member(user: member.user, log: member.log, join: UUID()),
     ] {
-      _ = try CareWidgetFile.selectMember(other, in: container)
-      #expect(try CareWidgetFile.selectedSnapshot(in: container) == nil)
+      #expect(try CareWidgetFile.known(for: other, in: container) == nil)
     }
-    _ = try CareWidgetFile.selectMember(member, in: container)
-
-    try Data("invalid".utf8).write(to: url)
-    #expect(throws: DecodingError.self) { try CareWidgetFile.selectedSnapshot(in: container) }
-    try CareWidgetFile.select(.practice, in: container) {}
-    let demo = try #require(try CareWidgetFile.selectedSnapshot(in: container))
-    #expect(demo.practice == true && demo.lastFeedStart == nil)
-
-    _ = try CareWidgetFile.selectMember(member, in: container, normalLaunch: true)
-    let known = knownTimes(member)
-    let other = CareWidgetFile.Member(user: member.user, log: member.log, join: UUID())
-    #expect(try CareWidgetFile.writeKnown(known, in: container))
-    #expect(try !CareWidgetFile.writeKnown(known, in: container))
-    #expect(try CareWidgetFile.known(for: member, in: container) == known)
-    #expect(try CareWidgetFile.known(for: other, in: container) == nil)
     #expect(try CareWidgetFile.clearShared(in: container))
     #expect(try CareWidgetFile.known(for: member, in: container) == nil)
-    #expect(try CareWidgetFile.selectedSnapshot(in: container) == nil)
-    try CareWidgetFile.select(.real, in: container) {}
     #expect(try CareWidgetFile.selectedSnapshot(in: container) == local)
   }
 
@@ -345,15 +286,27 @@ extension CareWidgetFileTests {
     let own = WidgetSnapshot(
       summary: Summary(events: [CareEvent(kind: .diaper(.wet))]), generatedAt: .now)
     try CareWidgetFile.write(own, in: container)
-    _ = try CareWidgetFile.writePractice([], for: member, hasPendingUploads: false, in: container)
-    _ = try CareWidgetFile.selectMember(member, in: container, normalLaunch: true)
+    // What the last build with practice sharing left in the App Group.
+    let support = container.appending(path: "Library/Application Support")
+    let times = support.appending(path: "WidgetSnapshot/practice.json")
+    try Data(#"{"snapshot":{"practice":true,"generatedAt":60}}"#.utf8).write(to: times)
+    let mode = support.appending(path: "WidgetMode/mode.json")
+    try FileManager.default.createDirectory(
+      at: mode.deletingLastPathComponent(), withIntermediateDirectories: true)
+    let ids = [member.user, member.log, member.join].map(\.uuidString)
+    let old =
+      #"{"mode":"membershipPractice","member":{"user":"\#(ids[0])","log":"\#(ids[1])","#
+      + #""join":"\#(ids[2])"}}"#
+    try Data(old.utf8).write(to: mode)
     #expect(try CareWidgetFile.selection(in: container) == .init(mode: .real))
     #expect(try CareWidgetFile.selectedSnapshot(in: container) == own)
 
     // A background wake drops the old log and account from disk.
     #expect(try CareWidgetFile.selectForPublication(.real, in: container))
-    let url = container.appending(path: "Library/Application Support/WidgetMode/mode.json")
-    #expect(try !String(contentsOf: url, encoding: .utf8).contains(member.log.uuidString))
+    #expect(try !String(contentsOf: mode, encoding: .utf8).contains(member.log.uuidString))
+    #expect(try CareWidgetFile.selectedSnapshot(in: container) == own)
+    #expect(try CareWidgetFile.clearShared(in: container))
+    #expect(!FileManager.default.fileExists(atPath: times.path))
     #expect(try CareWidgetFile.selectedSnapshot(in: container) == own)
   }
 }
@@ -385,8 +338,7 @@ extension CareWidgetFileTests {
     // Leaving a log forgets the server, not this phone.
     try CareWidgetFile.clearShared(in: container)
     #expect(try CareWidgetFile.phone(in: container) == phone)
-    _ = try CareWidgetFile.selectMember(
-      member, practice: false, in: container, normalLaunch: true)
+    _ = try CareWidgetFile.selectMember(member, in: container, normalLaunch: true)
     try CareWidgetFile.erase(in: container)
     #expect(try CareWidgetFile.phone(in: container) == nil)
     #expect(!FileManager.default.fileExists(atPath: folder.path))

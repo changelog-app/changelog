@@ -21,12 +21,6 @@ enum CareWidgetFile {
     let mode: Mode
     var member: Member?
   }
-  struct Fallback: Codable, Equatable {
-    let member: Member
-    let snapshot: WidgetSnapshot
-    let hasPendingUploads: Bool
-  }
-
   /// What the server held when this phone last caught up. Times only.
   struct Known: Codable, Equatable {
     let member: Member
@@ -64,12 +58,9 @@ enum CareWidgetFile {
     guard let container else { throw CocoaError(.fileReadNoPermission) }
     guard let selection = try selection(in: container) else { return nil }
     switch selection.mode {
-    case .real: return try readReal(container)
+    case .real, .membershipPractice: return try readReal(container)
     case .practice:
       return WidgetSnapshot(summary: Summary(events: []), generatedAt: .now, practice: true)
-    case .membershipPractice:
-      guard let member = selection.member else { return nil }
-      return try fallback(for: member, in: container)?.snapshot
     }
   }
 
@@ -81,10 +72,7 @@ enum CareWidgetFile {
   static func selection(in container: URL? = container) throws -> Selection? {
     let saved = try savedSelection(in: container)
     // Practice sharing is gone. That phone's widget shows its own entries again.
-    if SyncPolicy.realDataEnabled, saved?.mode == .membershipPractice {
-      return Selection(mode: .real)
-    }
-    return saved
+    return saved?.mode == .membershipPractice ? Selection(mode: .real) : saved
   }
 
   private static func savedSelection(in container: URL?) throws -> Selection? {
@@ -120,21 +108,17 @@ enum CareWidgetFile {
   }
 
   static func selectMember(
-    _ member: Member, practice: Bool = true, in container: URL? = container,
-    normalLaunch: Bool = false
+    _ member: Member, in container: URL? = container, normalLaunch: Bool = false
   ) throws -> Bool {
     try select(
-      Selection(mode: practice ? .membershipPractice : .real, member: member), in: container,
-      normalLaunch: normalLaunch)
+      Selection(mode: .real, member: member), in: container, normalLaunch: normalLaunch)
   }
 
   static func selectUnresolvedMember(
     retaining member: Member?, in container: URL?, normalLaunch: Bool
   ) throws -> Bool {
     try select(
-      Selection(mode: SyncPolicy.realDataEnabled ? .real : .membershipPractice),
-      in: container, normalLaunch: normalLaunch,
-      retaining: member)
+      Selection(mode: .real), in: container, normalLaunch: normalLaunch, retaining: member)
   }
 
   private static func select(
@@ -199,25 +183,6 @@ enum CareWidgetFile {
     return true
   }
 
-  static func writePractice(
-    _ events: [CareEvent], for member: Member, hasPendingUploads: Bool,
-    in container: URL? = container, now: Date = .now
-  ) throws -> Bool {
-    let previous = try? fallback(for: member, in: container)
-    let summary = Summary(timeline: Timeline(events: events, now: now))
-    if let previous, previous.hasPendingUploads == hasPendingUploads {
-      let candidate = WidgetSnapshot(
-        practiceSummary: summary, generatedAt: previous.snapshot.generatedAt)
-      if candidate == previous.snapshot { return false }
-    }
-    try write(
-      Fallback(
-        member: member, snapshot: WidgetSnapshot(practiceSummary: summary, generatedAt: now),
-        hasPendingUploads: hasPendingUploads), in: container,
-      filename: "practice.json")
-    return true
-  }
-
   static func erase(in container: URL?) throws {
     guard let container else { throw CocoaError(.fileWriteNoPermission) }
     try selectionLock.withLock {
@@ -238,11 +203,6 @@ enum CareWidgetFile {
 
   static func read(in container: URL?) throws -> WidgetSnapshot? {
     try read(in: container, filename: "snapshot.json")
-  }
-
-  static func fallback(for member: Member, in container: URL? = container) throws -> Fallback? {
-    let saved: Fallback? = try read(in: container, filename: "practice.json")
-    return saved?.member == member ? saved : nil
   }
 
   private static func read<T: Decodable>(in container: URL?, filename: String) throws -> T? {

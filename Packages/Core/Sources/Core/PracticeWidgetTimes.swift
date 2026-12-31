@@ -35,14 +35,4 @@ public struct PracticeWidgetTimes: Decodable, Equatable, Sendable {
       practiceRunningFeedStart: nursingSince.map(date), lastFeedStart: lastFeed.map(date),
       lastDiaper: lastDiaper.map(date), generatedAt: date(updatedAt))
   }
-
-  public static func choose(
-    server: Self?, fallback: WidgetSnapshot?, hasPendingUploads: Bool
-  ) -> WidgetSnapshot? {
-    if !hasPendingUploads, let server { return server.snapshot }
-    guard let fallback, fallback.practice == true else { return nil }
-    return WidgetSnapshot(
-      practiceRunningFeedStart: fallback.runningFeedStart, lastFeedStart: fallback.lastFeedStart,
-      lastDiaper: fallback.lastDiaper, generatedAt: fallback.generatedAt)
-  }
 }

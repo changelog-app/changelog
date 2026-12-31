@@ -46,13 +46,13 @@
     }
 
     func endpoint(
-      userID: UUID?, practice: Bool = !SyncPolicy.realDataEnabled
+      userID: UUID?, practice: Bool = false
     ) -> any MembershipClient {
       Endpoint(hub: self, userID: userID, practice: practice)
     }
 
     func seed(
-      logID: UUID, practice: Bool = !SyncPolicy.realDataEnabled, ownerID: UUID,
+      logID: UUID, practice: Bool = false, ownerID: UUID,
       ownerName: String = "Owner", lines: [String] = [], startedAt: Date? = nil,
       ownerCaregiverID: UUID = UUID(), ownerJoinID: UUID = UUID()
     ) {

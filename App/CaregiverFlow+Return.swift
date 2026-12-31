@@ -60,7 +60,7 @@ extension CaregiverFlow {
 
   /// A failure shows nothing: it proves neither access nor removal.
   func findLogs(_ scope: Scope) async {
-    guard SyncPolicy.realDataEnabled, disconnectingUser != scope.user else { return }
+    guard disconnectingUser != scope.user else { return }
     let start = revision
     guard let found = try? await scope.client.accountLogs(), (try? check(scope)) != nil,
       revision == start, record == nil

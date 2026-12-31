@@ -311,7 +311,7 @@
       let status = try await phone.membership(logID: logID)
       // Revoke immediately after a successful read. Only a later check can see the removal.
       guard CaregiverQA.pollForRemoval, status == .active else { return status }
-      let scope = SyncScope(accountID: localID, logID: logID, practice: false)
+      let scope = SyncScope(accountID: localID, logID: logID)
       let joined = try await journal.joinReceipt(
         logID: logID, joinID: guestJoinID, scope: scope
       )?.completed

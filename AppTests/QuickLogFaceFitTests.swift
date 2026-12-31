@@ -66,7 +66,7 @@ struct QuickLogFaceFitTests {
   }
 
   private func modeHeights(_ width: CGFloat, _ size: DynamicTypeSize, bold: Bool) -> [CGFloat] {
-    let modes: [CareWidgetContent] = [.emptyDemo, .demoMode, .unavailable, .practiceUnavailable]
+    let modes: [CareWidgetContent] = [.emptyDemo, .demoMode, .unavailable]
     return [0]
       + modes.map { content in
         let face = QuickLogFace(content: content, now: now, family: .systemMedium, palette: .light)

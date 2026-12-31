@@ -43,26 +43,24 @@
       hub: InMemoryMembershipHub = InMemoryMembershipHub(),
       _ prepare: (ListenerProbe) -> Void, _ test: (Screen, ListenerProbe) async throws -> Void
     ) async throws {
-      try await SyncPolicy.$realDataOverride.withValue(true) {
-        let directory = URL.cachesDirectory.appending(path: UUID().uuidString)
-        defer { try? FileManager.default.removeItem(at: directory) }
-        let server = ListenerProbe()
-        let live = PracticeLiveSync { _, _ in server }
-        let flow = makeFlow(live, directory: directory, user: UUID(), hub: hub)
-        let store = QuickLogStore(journal: try flow.selectedJournal(), publisher: .discarding)
-        let screen = Screen(flow, store, live)
-        live.store = store
-        await store.refresh()
-        flow.startCreate()
-        await flow.submit(name: "Robin")
-        let member = try #require(flow.liveMembership)
-        server.scope = member.scope
-        prepare(server)
-        await live.start(flow: flow, member: member)
-        try await wait { live.diagnostics?.lastSync != nil }
-        try await test(screen, server)
-        await live.stop()
-      }
+      let directory = URL.cachesDirectory.appending(path: UUID().uuidString)
+      defer { try? FileManager.default.removeItem(at: directory) }
+      let server = ListenerProbe()
+      let live = PracticeLiveSync { _, _ in server }
+      let flow = makeFlow(live, directory: directory, user: UUID(), hub: hub)
+      let store = QuickLogStore(journal: flow.selectedJournal(), publisher: .discarding)
+      let screen = Screen(flow, store, live)
+      live.store = store
+      await store.refresh()
+      flow.startCreate()
+      await flow.submit(name: "Robin")
+      let member = try #require(flow.liveMembership)
+      server.scope = member.scope
+      prepare(server)
+      await live.start(flow: flow, member: member)
+      try await wait { live.diagnostics?.lastSync != nil }
+      try await test(screen, server)
+      await live.stop()
     }
 
     @Test(arguments: [SyncFailure.unavailable, .authentication, .invalidResponse, .offline])

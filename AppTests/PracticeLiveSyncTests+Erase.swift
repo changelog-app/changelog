@@ -12,26 +12,17 @@
       let marker = directory.appending(path: "PhoneErase")
       try FileManager.default.createDirectory(at: marker, withIntermediateDirectories: true)
       let container = directory.appending(path: "widget")
-      let member = SyncPolicy.$realDataOverride.withValue(false) {
-        PushDevices.Member(user: UUID(), log: UUID(), join: UUID())
-      }
+      let member = PushDevices.Member(user: UUID(), log: UUID(), join: UUID())
       let events = [CareEvent(kind: .diaper(.wet))]
       let times = WidgetSnapshot(summary: Core.Summary(events: events), generatedAt: .now)
       let known = (times: times, shared: UUID())
       try PhoneErase.recordDirectory.withValue(marker) {
-        let published = try PracticeWidgetPublication.publish(
-          events, member: member, pending: false, in: container,
-          reload: { Issue.record("Reloaded after interrupted erase") })
         let publishedKnown = try PracticeWidgetPublication.publishKnown(
           known, member: member, in: container)
         let containerAbsent = try LocalErase.isAbsent(container)
-        #expect(!published)
         #expect(!publishedKnown)
         #expect(containerAbsent)
       }
-      #expect(
-        try PracticeWidgetPublication.publish(
-          events, member: member, pending: false, in: container, reload: {}))
       #expect(try PracticeWidgetPublication.publishKnown(known, member: member, in: container))
       let scope = CareWidgetFile.Member(user: member.user, log: member.log, join: member.join)
       #expect(try CareWidgetFile.known(for: scope, in: container)?.shared == known.shared)

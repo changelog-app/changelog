@@ -45,10 +45,11 @@ struct WidgetFaceLayoutTests {
         for standby in family == .accessoryRectangular ? [false] : [false, true] {
           // StandBy also hides sides, amounts and the estimate.
           let same =
-            standby ? [
-                "no estimate", "around now", "around now since yesterday", "fluid ounces",
-                "nursing right", "nursing both",
-              ] : []
+            standby
+            ? [
+              "no estimate", "around now", "around now since yesterday", "fluid ounces",
+              "nursing right", "nursing both",
+            ] : []
           for fixture in states() where !same.contains(fixture.name) {
             let face = CareWidgetFace(
               content: fixture.content, now: now, family: family,
@@ -86,7 +87,7 @@ struct WidgetFaceLayoutTests {
     let options = WidgetTextLayout.Configuration(locale: "en_US", weight: weight)
     let names = [
       "idle", "nursing left", "practice", "practice empty", "demo",
-      "empty", "unavailable", "practice unavailable",
+      "empty", "unavailable",
     ]
     let plain = states().filter { names.contains($0.name) }
     #expect(plain.count == names.count)
@@ -277,7 +278,6 @@ extension WidgetFaceLayoutTests {
       Fixture("demo", .demoMode, minimum: 1),
       Fixture("empty", .empty, minimum: 1),
       Fixture("unavailable", .unavailable, minimum: 1),
-      Fixture("practice unavailable", .practiceUnavailable, minimum: 1),
     ] + nursing.map { side, start in Fixture("nursing \(side)", content([start, diaper])) }
   }
 

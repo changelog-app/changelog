@@ -21,7 +21,7 @@
     ) async throws {
       (self.url, self.clock) = (url, clock)
       journal = Journal(url: url, now: { clock })
-      scope = SyncScope(accountID: UUID(), logID: logID, practice: false)
+      scope = SyncScope(accountID: UUID(), logID: logID)
       live = try .live(journal: journal, transport: store, scope: scope, caregiverID: join)
       try await before(journal)
       let summary = try await journal.joinSummary()

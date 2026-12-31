@@ -11,11 +11,10 @@ import XCTest
 final class SupabaseSyncTransportTests: XCTestCase {
   let scope = SupabaseReplies.scope
 
-  func testPracticeScopeSendsNothing() async throws {
-    let practice = SyncScope(accountID: scope.accountID, logID: scope.logID, practice: true)
-    let client = try transport("enabled", scope: practice)
-    await assertUpload(client, scope: practice, fails: .unauthorized)
+  func testOnlyItsOwnLogReachesTheServer() async throws {
     let real = try transport("enabled")
+    let other = SyncScope(accountID: scope.accountID, logID: UUID())
+    await assertUpload(real, scope: other, fails: .unauthorized)
     let receipt = try await real.upload([SupabaseReplies.line], scope: scope)
     XCTAssertEqual(receipt.storedLines, [SupabaseReplies.line])
     let page = try await real.read(scope: scope, after: nil)

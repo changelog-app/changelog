@@ -5,7 +5,7 @@ import Testing
 #if DEBUG
   @MainActor
   struct CaregiverEraseDrainTests {
-    @Test(.practiceSync) func eraseDrainsPreparationBeforeRemovingPracticeFiles() async throws {
+    @Test func eraseDrainsPreparationBeforeRemovingFiles() async throws {
       let directory = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
       defer { try? FileManager.default.removeItem(at: directory) }
       let account = SessionAccountService(
@@ -27,13 +27,13 @@ import Testing
       let prepare = Task { await flow.submit(name: "Sample") }
       for await _ in started { break }
       await flow.drainForErase()
-      let practice = directory.appending(path: "MembershipPracticeJournal")
-      #expect(try !LocalErase.isAbsent(practice))
-      try LocalErase.remove(practice)
+      let files = directory.appending(path: "CareJournal")
+      #expect(try !LocalErase.isAbsent(files))
+      try LocalErase.remove(files)
       await prepare.value
       #expect(!flow.busy)
       #expect(flow.message == nil)
-      try LocalErase.verifyAbsent([practice, directory.appending(path: "CaregiverMembership")])
+      try LocalErase.verifyAbsent([files, directory.appending(path: "CaregiverMembership")])
     }
 
     @Test func retainedSessionCannotStartMembershipWorkDuringErase() async throws {

@@ -176,7 +176,7 @@ final class PushDevices {
     _ binding: Binding, token: Data?, connection: Connection, isCurrent: () -> Bool
   ) async throws {
     // WidgetKit and UIApplication deliver independent tokens. A nil app token
-    // enrolls the practice device without changing its existing APNs token.
+    // enrolls the device without changing its existing APNs token.
     try await connection.register(binding, token.flatMap { $0.isEmpty ? nil : Self.hex($0) })
     guard isCurrent() else { return }
     try await connection.registerWidgetKey(binding)

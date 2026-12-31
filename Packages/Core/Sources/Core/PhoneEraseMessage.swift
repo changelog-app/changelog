@@ -1,9 +1,8 @@
 extension PhoneRemoval {
-  public func message(isOwner: Bool?, practice: Bool) -> String {
+  public func message(isOwner: Bool?) -> String {
     let success = "Erased from this iPhone."
     guard case .unconfirmed = self else { return success }
-    let log = practice ? "practice log" : "shared log"
-    let warning = "\(success) Couldn't confirm this iPhone was removed from the \(log)."
+    let warning = "\(success) Couldn't confirm this iPhone was removed from the shared log."
     let partner = """
       The log's owner can remove you in Settings > Caregivers. That stops sync on all your iPhones.
       """

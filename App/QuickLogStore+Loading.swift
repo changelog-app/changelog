@@ -97,7 +97,6 @@ struct ShortcutEnvironment {
 
   func enrolledStore(_ access: DemoModeStore.Access) async throws -> QuickLogStore? {
     try await check(access)
-    guard SyncPolicy.realDataEnabled else { return nil }
     let store = await sharing()
     try await check(access)
     guard let store,
@@ -141,7 +140,7 @@ struct ShortcutEnvironment {
     await publisher.finishPublication()
     try await check(access)
     guard let time, let store, let flow = store.sharing, let live = store.live,
-      let member = flow.liveMembership, !member.practice
+      let member = flow.liveMembership
     else { return }
     let saved = try await withJournal(access) { try? RestoredSnapshot(reading: $0) }
     if let saved, flow.liveMembership == member {
@@ -191,10 +190,7 @@ extension QuickLogStore {
 extension QuickLogStore {
   var localAuthor: UUID? {
     if let session { return session.caregiverID }
-    guard SyncPolicy.realDataEnabled, let member = sharing?.liveMembership, !member.practice else {
-      return nil
-    }
-    return member.join
+    return sharing?.liveMembership?.join
   }
 
   var syncEnabled: Bool { localAuthor != nil }

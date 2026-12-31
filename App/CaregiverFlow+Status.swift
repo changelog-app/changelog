@@ -47,9 +47,7 @@ extension CaregiverFlow {
     if record == nil, let member = liveMembership, member.user == user { return member }
     let member: LiveMembership?
     if let record {
-      guard record.completed || (!SyncPolicy.realDataEnabled && record.wasOwner == true) else {
-        return nil
-      }
+      guard record.completed else { return nil }
       member = LiveMembership(user: user, log: record.logID, join: record.joinID)
     } else {
       member = membershipFailure?.history?.member
@@ -63,7 +61,7 @@ extension CaregiverFlow {
     guard let user = currentUser, disconnectingUser != user, !accountChanged else {
       return .opening
     }
-    if SyncPolicy.realDataEnabled, unreadableWidgetUser == user { return .opening }
+    if unreadableWidgetUser == user { return .opening }
     if let record {
       let current = LiveMembership(user: user, log: record.logID, join: record.joinID)
       if current == endedMembership { return .ended }
@@ -76,9 +74,7 @@ extension CaregiverFlow {
     if case .opening = page { return .opening }
     guard recordedUser == user else { return .opening }
     guard let record else { return busy && logReturn.phase == nil ? .opening : .notEnrolled }
-    if !record.completed, SyncPolicy.realDataEnabled || record.wasOwner != true {
-      return .redeemedUnresolved
-    }
+    if !record.completed { return .redeemedUnresolved }
     return eligibleMembership != nil ? .active : .checkFailed
   }
 
@@ -134,7 +130,7 @@ extension CaregiverFlow {
     guard recordedUser == user, disconnectingUser != user, !sharingEnded,
       unreadableWidgetUser != user, let scope = try? self.scope(),
       let cached = try? scope.file.read(), record == nil || record == cached,
-      cached.completed || (!SyncPolicy.realDataEnabled && cached.wasOwner == true),
+      cached.completed,
       (try? needsEndCleanup(scope)) == false
     else { return nil }
     let member = binding(scope, cached)

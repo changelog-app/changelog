@@ -14,7 +14,7 @@ struct CareWidgetEntry: WidgetKit.TimelineEntry {
 
   var retryDate: Date? {
     switch content {
-    case .unavailable, .practiceUnavailable, .demoMode: return date.addingTimeInterval(15 * 60)
+    case .unavailable, .demoMode: return date.addingTimeInterval(15 * 60)
     case .ready where isEmptyPractice: return date.addingTimeInterval(60 * 60)
     default: return nil
     }
@@ -59,9 +59,6 @@ struct CareWidgetProvider: TimelineProvider {
       return try CareWidgetFile.selection()
     }
     var access: @Sendable () throws -> WidgetCredentials.Access? = WidgetCredentials.read
-    var fallback: @Sendable (CareWidgetFile.Member) throws -> CareWidgetFile.Fallback? = {
-      try CareWidgetFile.fallback(for: $0)
-    }
     var known: @Sendable (CareWidgetFile.Member) throws -> CareWidgetFile.Known? = {
       try CareWidgetFile.known(for: $0)
     }
@@ -130,26 +127,13 @@ struct CareWidgetProvider: TimelineProvider {
       let selection = try sources.selection()
       if selection?.mode == .practice { return CareWidgetEntry(date: .now, content: .emptyDemo) }
       if let selection, selection.mode == .real, let member = selection.member {
-        if SyncPolicy.realDataEnabled { return try await refreshReal(selection, member: member) }
+        return try await refreshReal(selection, member: member)
       }
-      guard let selected = selection, selected.mode == .membershipPractice else {
-        let local = entry(isPreview: false)
-        guard selection == (try sources.selection()) else {
-          return CareWidgetEntry(date: .now, content: .unavailable)
-        }
-        return local
-      }
-      let unavailable = CareWidgetEntry(date: .now, content: .practiceUnavailable)
-      guard !SyncPolicy.realDataEnabled, let member = selected.member else { return unavailable }
-      guard let result = try await refreshPractice(selected, member: member) else {
+      let local = entry(isPreview: false)
+      guard selection == (try sources.selection()) else {
         return CareWidgetEntry(date: .now, content: .unavailable)
       }
-      guard
-        let snapshot = PracticeWidgetTimes.choose(
-          server: result.server, fallback: result.local?.snapshot,
-          hasPendingUploads: result.local?.hasPendingUploads == true)
-      else { return unavailable }
-      return CareWidgetEntry(date: .now, content: .ready(snapshot))
+      return local
     } catch { return CareWidgetEntry(date: .now, content: .unavailable) }
   }
 
@@ -175,29 +159,6 @@ struct CareWidgetProvider: TimelineProvider {
     let snapshot = WidgetSnapshot.showing(
       server: server, known: known?.times, shared: known?.shared, local: local, phone: phone)
     return CareWidgetEntry(date: .now, content: .ready(snapshot))
-  }
-
-  private func refreshPractice(
-    _ selected: CareWidgetFile.Selection, member: CareWidgetFile.Member
-  ) async throws -> (server: PracticeWidgetTimes?, local: CareWidgetFile.Fallback?)? {
-    var local = try sources.fallback(member)
-    guard let access = try? sources.access(), access.real != true, member == access.member else {
-      return selected == (try sources.selection()) ? (nil, local) : nil
-    }
-
-    // If a save raced the first request, give the server one chance to catch up.
-    for attempt in 0...1 {
-      let server = try? await sources.fetch(access.endpoint, access.key)
-      let latest = try sources.fallback(member)
-      guard selected == (try sources.selection()), local == nil || latest != nil else {
-        return nil
-      }
-      guard (try? sources.access()) == access else { return (nil, latest) }
-      if latest == local { return (server, latest) }
-      if attempt == 1 { return (nil, latest) }
-      local = latest
-    }
-    return (nil, local)
   }
 
   func entry(isPreview: Bool, now: Date = .now) -> CareWidgetEntry {

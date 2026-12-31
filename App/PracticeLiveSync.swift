@@ -36,24 +36,16 @@ final class PracticeLiveSync {
   private let makeTransport: (SyncScope, UUID) -> (any PracticeListeningTransport)?
   @ObservationIgnored private var transport: (any PracticeListeningTransport)?
   private var subscribed = false
-  typealias Publisher = ([CareEvent], CaregiverFlow.LiveMembership, Bool) throws -> Bool
-  private let publish: Publisher
   typealias KnownPublisher = (
     (times: WidgetSnapshot, shared: UUID?), CaregiverFlow.LiveMembership
   ) throws -> Bool
   private let publishKnown: KnownPublisher
-  typealias TimerProjection = ([CareEvent], CaregiverFlow.LiveMembership, UUID?) -> Void
-  private let reconcileTimers: TimerProjection
 
   init(
-    publish: @escaping Publisher = { _, _, _ in false },
     publishKnown: @escaping KnownPublisher = { _, _ in false },
-    reconcileTimers: @escaping TimerProjection = { _, _, _ in },
     makeTransport: @escaping (SyncScope, UUID) -> (any PracticeListeningTransport)?
   ) {
-    self.publish = publish
     self.publishKnown = publishKnown
-    self.reconcileTimers = reconcileTimers
     self.makeTransport = makeTransport
   }
 
@@ -79,7 +71,7 @@ final class PracticeLiveSync {
         bufferingPolicy: .bufferingNewest(1))
       wake = continuation
       await reload(session)
-      _ = try? await publishWidget(session)
+      try? await publishWidget(session)
       guard current(session), !Task.isCancelled else { return }
       pass = Task { await self.process(stream, session: session) }
       listener = Task { await self.listen(transport, session: session) }
@@ -105,7 +97,7 @@ final class PracticeLiveSync {
       journal: flow.practiceJournal(for: member), transport: transport, scope: scope,
       caregiverID: member.join)
     self.flow = flow
-    if !member.practice, let store {
+    if let store {
       guard store.journal === session.journal, store.session == nil else {
         throw SyncSessionError.realDataBlocked
       }
@@ -168,23 +160,9 @@ final class PracticeLiveSync {
 
 extension PracticeLiveSync {
   func localSave() {
-    guard ready, membership?.practice == false else { return }
+    guard ready else { return }
     // Off screen nobody listens: the save finished after the app left.
     if let wake { wake.yield(()) } else { uploadOffScreen() }
-  }
-
-  @discardableResult
-  func appendPractice(_ kind: CareEvent.Kind) async -> Bool {
-    guard let session, current(session), !SyncPolicy.realDataEnabled else { return false }
-    let event = CareEvent(kind: kind, by: session.caregiverID)
-    guard case .saved = try? await session.appendPractice(event), current(session) else {
-      return false
-    }
-    _ = try? await publishWidget(session)
-    await reload(session, localWrite: event)
-    guard current(session) else { return false }
-    wake?.yield(())
-    return true
   }
 
   func retry() async {
@@ -205,8 +183,7 @@ extension PracticeLiveSync {
       let began = ContinuousClock.now
       var summaryPending = false
       do {
-        let verified = membership?.practice == false ? store?.verifiedLiveIDs : nil
-        let result = try await session.synchronize(only: verified)
+        let result = try await session.synchronize(only: store?.verifiedLiveIDs)
         if result.sharingEnded {
           await finishEndedMembership(session)
           continue
@@ -214,7 +191,7 @@ extension PracticeLiveSync {
         summaryPending = result.summaryPending
         await reload(session, passCompleted: true)
         if current(session), !Task.isCancelled, !result.catchUpFailed {
-          _ = try? await publishWidget(session)
+          try? await publishWidget(session)
           if current(session), flow?.membershipFailure != nil {
             await Task { if current(session) { await flow?.checkMembership() } }.value
           }
@@ -268,18 +245,12 @@ extension PracticeLiveSync {
     else { throw CancellationError() }
   }
 
-  private func publishWidget(_ session: SyncSession) async throws -> Bool {
-    guard membership?.practice == true else {
-      // A widget trusts this phone's snapshot up to these times, so the snapshot lands first.
-      await store?.publisher.finishPublication()
-      let known = try await session.knownWidget()
-      guard current(session), let known, let membership else { return false }
-      if try publishKnown(known, membership) { store?.publisher.reload() }
-      return false
-    }
-    let state = try await session.practiceWidgetState()
-    guard current(session), !Task.isCancelled, let membership else { return false }
-    return try publish(state.events, membership, state.hasPendingUploads)
+  private func publishWidget(_ session: SyncSession) async throws {
+    // A widget trusts this phone's snapshot up to these times, so the snapshot lands first.
+    await store?.publisher.finishPublication()
+    let known = try await session.knownWidget()
+    guard current(session), let known, let membership else { return }
+    if try publishKnown(known, membership) { store?.publisher.reload() }
   }
 
   private func connected(_ session: SyncSession, scope: SyncScope) throws {
@@ -294,9 +265,7 @@ extension PracticeLiveSync {
   }
 
   @discardableResult
-  private func reload(
-    _ session: SyncSession, localWrite: CareEvent? = nil, passCompleted: Bool = false
-  ) async -> [CareEvent]? {
+  private func reload(_ session: SyncSession, passCompleted: Bool = false) async -> [CareEvent]? {
     var lastRead: SyncDiagnostics?
     do {
       let report = try await session.diagnostics()
@@ -309,22 +278,10 @@ extension PracticeLiveSync {
       let history = try await session.liveHistory()
       let events = history.events
       let state = try await session.snapshot()
-      guard current(session), let membership else { return nil }
-      if !membership.practice {
-        let changed = entries != events || diagnostics == nil
-        entries = events
-        await store?.applyLive(history, state: state)
-        guard current(session), entries == events else { return nil }
-        if changed { reconcileTimers(timerEvents(events, state: state), membership, nil) }
-      } else {
-        entries = events
-        let scoped = timerEvents(events, state: state)
-        let start = localWrite.flatMap { event in
-          scoped.contains(event)
-            ? FeedTimerPlan.Projection.localStart(after: event, in: scoped) : nil
-        }
-        reconcileTimers(scoped, membership, start)
-      }
+      guard current(session) else { return nil }
+      entries = events
+      await store?.applyLive(history, state: state)
+      guard current(session), entries == events else { return nil }
       sharingHistory.diagnostics = report
       sharingHistory.known = true
       return events
@@ -339,7 +296,7 @@ extension PracticeLiveSync {
     do {
       guard let member = flow.liveMembership, let session = try await connect(flow, member)
       else { return .noData }
-      if !member.practice { try await prepareJournal(session.journal) }
+      try await prepareJournal(session.journal)
       let before = try await session.liveEvents()
       guard current(session), !Task.isCancelled else { return .noData }
       // From disk: a silent launch never opened the store. A save still running isn't verified yet.
@@ -347,7 +304,7 @@ extension PracticeLiveSync {
         $0.phase == .working ? $0.verifiedLiveIDs : $0.verifiedLiveIDs(in: before)
       }
       let result = try await session.synchronize(
-        only: member.practice ? [] : saved ?? [], cancelPassOnCancellation: true)
+        only: saved ?? [], cancelPassOnCancellation: true)
       guard current(session), !Task.isCancelled else { return .noData }
       if result.sharingEnded {
         await finishEndedMembership(session)
@@ -372,9 +329,9 @@ extension PracticeLiveSync {
       else {
         return .noData
       }
-      let changed = try await publishWidget(session)
+      try await publishWidget(session)
       guard current(session), !Task.isCancelled else { return .noData }
-      return changed || before != after ? .newData : .noData
+      return before != after ? .newData : .noData
     } catch { return .failed }
   }
 }

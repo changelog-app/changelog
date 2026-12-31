@@ -55,7 +55,7 @@ struct NextFeedAccessoryFaceTests {
       #expect(missing.rows.map(\.value) == [.words("Not logged"), .words("No estimate")])
       #expect(missing.accessibilitySummary == prefix + "No feed logged. No estimate.")
     }
-    for content in [CareWidgetContent.unavailable, .practiceUnavailable] {
+    for content in [CareWidgetContent.unavailable] {
       let unavailable = face(content)
       #expect(unavailable.rows.map(\.value) == [.words("Unavailable")])
       #expect(unavailable.accessibilitySummary == prefix + "Unavailable.")
@@ -134,7 +134,6 @@ extension NextFeedAccessoryFaceTests {
       ("practice only", .emptyDemo),
       ("demo", .demoMode),
       ("unavailable", .unavailable),
-      ("practice unavailable", .practiceUnavailable),
     ]
     let faces =
       states.map { name, content in

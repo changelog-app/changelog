@@ -16,6 +16,15 @@ private func row(_ number: Int, at timestamp: TimeInterval = 10) throws -> SyncR
 struct LiveSyncTests {
   private let scope = SyncScope(accountID: UUID(), logID: UUID())
 
+  /// A finished Add. Only that lets a journal sync.
+  private func joined(_ journal: Journal, scope: SyncScope? = nil) async throws -> Journal {
+    let scope = scope ?? self.scope
+    try await journal.finishJoin(
+      logID: scope.logID, joinID: SyncSession.youID, choice: .add, summary: journal.joinSummary(),
+      lines: [], scope: scope)
+    return journal
+  }
+
   private func session(
     _ journal: Journal, _ store: LiveStore, scope: SyncScope? = nil
   ) throws -> SyncSession {
@@ -23,7 +32,6 @@ struct LiveSyncTests {
       journal: journal, transport: store, scope: scope ?? self.scope, caregiverID: SyncSession.youID
     )
   }
-
 }
 
 extension LiveSyncTests {
@@ -37,14 +45,14 @@ extension LiveSyncTests {
       let owner = hub.endpoint(phone: SyncSession.youID)
       let member = hub.endpoint(phone: scope.accountID)
       let store = LiveStore(endpoint: member)
-      let journal = Journal(practiceURL: url, readBack: nil)
+      let journal = try await joined(Journal(url: url))
       let live = try session(journal, store)
       let partner = try row(1)
       await store.add(partner)
       try await live.synchronize()
       let saved = try await journal.scopedState(scope)
       let local = CareEvent(kind: .diaper(.wet), by: live.caregiverID)
-      _ = try await live.appendPractice(local)
+      _ = try await journal.append(local)
       let bytes = try Data(contentsOf: url)
 
       switch exit {
@@ -76,28 +84,12 @@ extension LiveSyncTests {
       await #expect(throws: SyncFailure.unauthorized) { try await member.catchUp(after: nil) }
     }
   }
-
-  @Test(.practiceSync) func disabledRealJournalNeverUploads() async throws {
-    try await withJournalFile { url in
-      let real = Journal(url: url)
-      let privateEntry = CareEvent(kind: .note("Synthetic private entry"), by: SyncSession.youID)
-      try await real.append(privateEntry)
-      let store = LiveStore()
-      #expect(!SyncPolicy.realDataEnabled)
-      await #expect(throws: SyncSessionError.realDataBlocked) {
-        try await session(real, store).synchronize()
-      }
-      #expect(await store.uploads.isEmpty)
-      #expect(try await real.pendingIDs() == [privateEntry.id])
-    }
-  }
-
 }
 
 extension LiveSyncTests {
   @Test func endingSharingForgetsOnlyThatScopesCheckpoint() async throws {
     try await withJournalFile { url in
-      let journal = Journal(practiceURL: url, readBack: nil)
+      let journal = try await joined(Journal(url: url))
       let other = SyncScope(accountID: UUID(), logID: scope.logID)
       let event = try row(1)
       try await journal.mergeScoped(
@@ -118,23 +110,23 @@ extension LiveSyncTests {
   @Test func enrolledPhonesConvergeAfterLiveDeliveryAndOfflineReply() async throws {
     try await withJournalFile { url in
       let store = LiveStore()
-      let first = try session(Journal(practiceURL: url, readBack: nil), store)
+      let own = try await joined(Journal(url: url))
+      let first = try session(own, store)
       let peerScope = SyncScope(accountID: UUID(), logID: scope.logID)
       let peerURL = url.deletingLastPathComponent().appendingPathComponent("peer/events.jsonl")
-      let peer = try SyncSession.live(
-        journal: Journal(practiceURL: peerURL, readBack: nil), transport: store,
-        scope: peerScope, caregiverID: UUID())
+      let theirs = try await joined(Journal(url: peerURL), scope: peerScope)
+      let peer = try session(theirs, store, scope: peerScope)
       try await first.prepare()
       try await peer.prepare()
       let milk = CareEvent(kind: .bottle(amount: nil), by: first.caregiverID)
-      #expect(try await first.appendPractice(milk) == .saved)
+      #expect(try await own.append(milk) == .saved)
       #expect(try await first.synchronize().status(for: milk.id) == .synced)
       try await peer.synchronize()
       #expect(try await peer.liveEvents().contains(milk))
 
       await store.disconnect(peerScope)
       let wet = CareEvent(kind: .diaper(.wet), by: peer.caregiverID)
-      #expect(try await peer.appendPractice(wet) == .saved)
+      #expect(try await theirs.append(wet) == .saved)
       #expect(try await peer.synchronize().pendingIDs == [wet.id])
       #expect(try await !first.liveEvents().contains(wet))
       await store.disconnect(nil)
@@ -147,15 +139,14 @@ extension LiveSyncTests {
 
   @Test func summaryRetrySurvivesRestartWithoutReupload() async throws {
     try await withJournalFile { url in
-      let journal = Journal(practiceURL: url, readBack: nil)
+      let journal = try await joined(Journal(url: url))
       let store = LiveStore()
       let first = try session(journal, store)
       try await first.prepare()
       let own = CareEvent(kind: .diaper(.mixed), by: first.caregiverID)
-      #expect(try await first.appendPractice(own) == .saved)
+      #expect(try await journal.append(own) == .saved)
       await store.startOutage()
       #expect(try await first.synchronize().pendingCount == 0)
-      #expect(try await first.practiceWidgetState().hasPendingUploads)
       // The entry is through. Only the others' widgets wait, and nobody has to do anything.
       let outage = try await first.diagnostics()
       #expect(outage.status == .synced && outage.lastErrorCode == nil && outage.lastSync != nil)
@@ -163,10 +154,11 @@ extension LiveSyncTests {
       #expect(await store.summaries.first?.lastDiaperAtMs == CareEvent.milliseconds(own.date))
       #expect(await store.summaries.first?.lastFeedAtMs == nil)
       #expect(await store.uploads == [own.id])
-      let relaunch = try session(Journal(practiceURL: url, readBack: nil), store)
+      let reopened = Journal(url: url)
+      let relaunch = try session(reopened, store)
       #expect(try await relaunch.snapshot().summaryPending)
       let next = CareEvent(kind: .bottle(amount: nil), by: relaunch.caregiverID)
-      #expect(try await relaunch.appendPractice(next) == .saved)
+      #expect(try await reopened.append(next) == .saved)
       await store.nextPage { throw SyncFailure.unavailable }
       let partial = try await relaunch.synchronize(only: [])
       #expect(partial.pendingIDs == [next.id] && partial.catchUpFailed)
@@ -182,7 +174,6 @@ extension LiveSyncTests {
       let recovered = try await relaunch.diagnostics()
       #expect(recovered.status == .synced && recovered.lastSync != nil)
       #expect(try await !relaunch.snapshot().summaryPending)
-      #expect(try await !relaunch.practiceWidgetState().hasPendingUploads)
       #expect(await store.summaries.count == 3)
       #expect(await store.summaries.last?.lastFeedAtMs == CareEvent.milliseconds(next.date))
       #expect(try #require(await store.summaries.last?.stamp) > previousStamp)
@@ -192,7 +183,7 @@ extension LiveSyncTests {
 
   @Test func conflictIsTerminalOnlyForItsAccountAndLog() async throws {
     try await withJournalFile { url in
-      let journal = Journal(practiceURL: url, readBack: nil)
+      let journal = try await joined(Journal(url: url))
       let store = LiveStore()
       let live = try session(journal, store)
       let collision = try row(1)
@@ -205,13 +196,14 @@ extension LiveSyncTests {
       try await live.synchronize()
       #expect(await store.summaries.last?.lastFeedAtMs == CareEvent.milliseconds(next.date))
       #expect(try await journal.load().contains(own))
-      #expect(await store.uploads == [own.id, next.id])
+      #expect(await store.uploads == [next.id])
       #expect(try await live.diagnostics().integrityConflictCount == 1)
       for another in [
         SyncScope(accountID: UUID(), logID: scope.logID),
         SyncScope(accountID: scope.accountID, logID: UUID()),
       ] {
-        let switched = try session(journal, store, scope: another)
+        try await journal.stopSharing()
+        let switched = try await session(joined(journal, scope: another), store, scope: another)
         let diagnostic = try await switched.diagnostics()
         #expect(diagnostic.integrityConflictCount == 0 && diagnostic.pendingCount == 2)
         #expect(try await journal.scopedState(another).cursor == nil)
@@ -221,7 +213,7 @@ extension LiveSyncTests {
 
   @Test func catchUpStartsAfterTheLastRowItKept() async throws {
     try await withJournalFile { url in
-      let journal = Journal(practiceURL: url, readBack: nil)
+      let journal = try await joined(Journal(url: url))
       let store = LiveStore()
       let live = try session(journal, store)
       for index in 1...501 { try await store.add(row(index)) }
@@ -234,45 +226,46 @@ extension LiveSyncTests {
       #expect(try await journal.scopedState(scope).cursor == cursor)
       try await store.add(row(502, at: 90))
       try await live.synchronize()
-      #expect(await store.keys == [nil, cursor])
+      #expect(try await store.keys == [nil, row(501).cursor, cursor])
       #expect(await store.uploads == [own.id])
-      #expect(try await journal.load().count == 505)
+      #expect(try await journal.load().count == 503)
     }
   }
 
   @Test func readBackFailureLeavesCursorBehindUnverifiedRows() async throws {
     try await withJournalFile { url in
-      let journal = Journal(practiceURL: url) { path, offset in
+      let journal = Journal(url: url) { path, offset in
         if offset != 0 { throw JournalError.verificationFailed }
         return try Data(contentsOf: path)
       }
+      try await journal.append(CareEvent(kind: .diaper(.wet)))
+      _ = try await joined(journal)
       let store = LiveStore()
       let live = try session(journal, store)
       let peer = try row(1)
       await store.add(peer)
       #expect(try await live.synchronize().catchUpFailed)
       #expect(try await journal.scopedState(scope).cursor == nil)
-      let reopened = try session(Journal(practiceURL: url, readBack: nil), store)
+      let reopened = try session(Journal(url: url), store)
       #expect(try await !reopened.synchronize().catchUpFailed)
-      #expect(try await journal.scopedState(scope).cursor == peer.cursor)
+      #expect(try await journal.scopedState(scope).cursor == store.rows.last?.cursor)
       #expect(try await journal.load().filter { $0.id == peer.cursor.id }.count == 1)
     }
   }
 
-  @Test func invalidationDropsLatePageAndRealJournalNeverOpens() async throws {
+  @Test func invalidationDropsLatePageAndPracticeJournalNeverOpens() async throws {
     try await withJournalFile { url in
       let store = LiveStore()
-      #expect(throws: SyncSessionError.realDataBlocked) { try session(Journal(url: url), store) }
+      #expect(throws: SyncSessionError.realDataBlocked) {
+        try session(Journal(practiceURL: url, readBack: nil), store)
+      }
       #expect(!FileManager.default.fileExists(atPath: url.path))
-      let journal = Journal(practiceURL: url, readBack: nil)
+      let journal = try await joined(Journal(url: url))
       let live = try session(journal, store)
       let remote = try row(9)
       await store.add(remote)
       await store.nextPage { await live.invalidate() }
       await #expect(throws: CancellationError.self) { try await live.synchronize() }
-      await #expect(throws: CancellationError.self) {
-        try await live.appendPractice(CareEvent(kind: .diaper(.wet), by: live.caregiverID))
-      }
       await #expect(throws: CancellationError.self) { try await live.liveEvents() }
       #expect(try await journal.load().allSatisfy { $0.id != remote.cursor.id })
       #expect(try await journal.scopedState(scope).cursor == nil)
@@ -298,8 +291,8 @@ extension LiveSyncTests {
       let other = folder.appendingPathComponent("second/events.jsonl")
       let store = LiveStore()
       let first = try session(
-        Journal(practiceURL: erased.appendingPathComponent("events.jsonl"), readBack: nil), store)
-      let second = try session(Journal(practiceURL: other, readBack: nil), store)
+        await joined(Journal(url: erased.appendingPathComponent("events.jsonl"))), store)
+      let second = try session(await joined(Journal(url: other)), store)
       let event = try row(9)
       await store.add(event)
       await store.nextPage {
