@@ -438,8 +438,9 @@ is incomplete, the factory opens one issue that says what to do. It closes the
 issue when the problem is gone.
 
 To stop, delete the variable. Your friends keep the builds they already have
-until those expire. To take one away sooner, remove it from the group in App
-Store Connect.
+until those expire. To take one away sooner, expire that build in App Store
+Connect, which also takes it away from you and your partner. If you only remove
+it from the group while the variable is set, the next check adds it again.
 
 ## Two-caregiver sync
 

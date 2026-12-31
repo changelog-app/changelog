@@ -20,11 +20,15 @@ module FactoryWorkflowInvariants
     "HOURS" => "${{ inputs.hours }}", "SINCE" => "${{ inputs.since }}", "UNTIL" => "${{ inputs.until }}"
   }.freeze
   # Owner 2026-12-31 (from chat): external TestFlight group. Linux only; Apple's key in one fixed step, GitHub's write token
-  # in another, nothing from the triggering run.
+  # in another (no `env` above the steps), nothing from the triggering run but that it was a push.
   EXTERNAL = ".github/workflows/testflight-external.yml"
   EXTERNAL_ENV = {
     "TESTFLIGHT_EXTERNAL_GROUP" => "${{ vars.TESTFLIGHT_EXTERNAL_GROUP }}", "ASC_APP_ID" => "${{ vars.ASC_APP_ID }}",
     "ASC_KEY_ID" => "${{ secrets.ASC_KEY_ID }}", "ASC_ISSUER_ID" => "${{ secrets.ASC_ISSUER_ID }}", "ASC_KEY_P8" => "${{ secrets.ASC_KEY_P8 }}"
+  }.freeze
+  EXTERNAL_TELL = {
+    "GH_TOKEN" => "${{ github.token }}", "GH_REPO" => "${{ github.repository }}", "STATE" => "${{ steps.send.outputs.state }}",
+    "BUILD" => "${{ steps.send.outputs.build }}", "REVIEW" => "${{ steps.send.outputs.review }}"
   }.freeze
   CONTROLLER = ".github/workflows/factory-controller.yml"
   PLANNER = ".github/workflows/factory-planner.lock.yml"
@@ -228,12 +232,15 @@ module FactoryWorkflowInvariants
         events.keys.sort == %w[schedule workflow_dispatch workflow_run] && [nil, {}].include?(events["workflow_dispatch"]) &&
         events["workflow_run"] == { "workflows" => ["CI"], "types" => ["completed"], "branches" => ["main"] } &&
         workflow["concurrency"] == { "group" => "testflight-external", "cancel-in-progress" => false } &&
-        jobs.keys == ["send"] && main_only?(jobs["send"]) && jobs.dig("send", "runs-on") == "ubuntu-24.04" &&
-        jobs.dig("send", "permissions") == { "contents" => "read", "issues" => "write" } &&
+        (workflow.keys - ["name", "on", true, "permissions", "concurrency", "jobs"]).empty? && jobs.keys == ["send"] &&
+        jobs["send"].keys.sort == %w[environment if permissions runs-on steps timeout-minutes] &&
+        jobs.dig("send", "if") == "#{MAIN} && (github.event_name != 'workflow_run' || github.event.workflow_run.event == 'push')" &&
+        jobs.dig("send", "runs-on") == "ubuntu-24.04" && jobs.dig("send", "permissions") == { "contents" => "read", "issues" => "write" } &&
         steps.size == 3 && steps.all?(Hash) && steps[0]["uses"].to_s.start_with?("actions/checkout@") &&
         steps[1].keys.sort == %w[env id name run] && steps[1]["env"] == EXTERNAL_ENV &&
         steps[1]["run"] == "python3 -m scripts.testflight_external send" &&
-        steps[2]["run"] == "python3 -m scripts.testflight_external tell" && secrets(steps[2]).empty?
+        steps[2].keys.sort == %w[env if name run] && steps[2]["env"] == EXTERNAL_TELL &&
+        steps[2]["run"] == "python3 -m scripts.testflight_external tell"
     end
     if path == CI
       raise ArgumentError, "TestFlight variables outside release steps" if testflight_vars?(workflow.except("jobs"))

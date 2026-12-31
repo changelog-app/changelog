@@ -45,10 +45,11 @@ jobs:
           ASC_KEY_P8: ${{ secrets.ASC_KEY_P8 }}
         run: python3 -m scripts.testflight_external send
       - name: Tell the owner once what to do, or close what is solved
-        if: steps.send.outputs.state != ''
+        if: steps.send.outputs.state != '' || steps.send.outputs.review != ''
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
           STATE: ${{ steps.send.outputs.state }}
           BUILD: ${{ steps.send.outputs.build }}
+          REVIEW: ${{ steps.send.outputs.review }}
         run: python3 -m scripts.testflight_external tell

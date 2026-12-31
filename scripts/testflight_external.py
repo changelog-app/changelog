@@ -4,7 +4,9 @@ Owner 2026-12-31 (from chat): friends get every build like internal testers do. 
 variable TESTFLIGHT_EXTERNAL_GROUP names their group.
 send: one look at App Store Connect, at most one submission, no waiting: a build still processing, one still in review or
       a used-up daily limit is for the next run, which takes the newest build then. Prints one line, never the group's
-      name, a key or a tester. Outputs `state` (a key of PROBLEMS, `sent`, `approved`, empty = nothing new) and `build`.
+      name, a key or a tester. Outputs `state` (a key of PROBLEMS, `ok`, empty = can't tell now) with its `build`, and
+      `review`, Apple's newest finished review: `approved`, the number of a rejected build, or empty. Apart from `state`,
+      because a newer build is often in review or ready by then.
 tell: own step, without Apple's key. One owner issue per problem and build, none while the same problem has an open one;
       closes it once solved.
 Reads groups, builds and their states; writes one build's review submission, group, notification and What to Test. Never
@@ -29,6 +31,7 @@ WHAT_TO_TEST = ("This is the newest version of Changelog. Use it the way you nor
                 "confusing, take a screenshot and send it as feedback from TestFlight.")
 IN_REVIEW = ("WAITING_FOR_BETA_REVIEW", "IN_BETA_REVIEW")
 APPROVED = ("BETA_APPROVED", "READY_FOR_BETA_TESTING", "IN_BETA_TESTING")
+REJECTED = "BETA_REJECTED"
 UNUSABLE = (None, "PROCESSING", "PROCESSING_EXCEPTION", "EXPIRED", "NOT_APPLICABLE")
 # Apple documents no codes for a refused submission. These are from recorded answers in public projects (rorkai/App-Store-
 # Connect-CLI, fastlane). An unknown one is `refused`: told once, with the code in the log.
@@ -56,7 +59,7 @@ last name, phone and email, then save."""),
 Apple rejected {build}. Your friends keep the build they have.
 
 Open App Store Connect > Apps > Changelog > App Review to read why. If Apple asks something or wants different Test \
-Information, answer it there. If the app has to change, open an idea for it. The next build goes to Apple by itself."""),
+Information, answer it there. If the app has to change, open an idea for it. Newer builds go to Apple by themselves."""),
     "refused": ("TestFlight: Apple didn't accept a build for your friends", f"""\
 Apple didn't accept {{build}} and gave a reason the factory doesn't know. It's in the log of [this run]({{run}}).
 
@@ -77,7 +80,7 @@ class Refused(Exception):
 def connect(token):
     def call(method, path, body=None):
         request = Request(APPLE + path, method=method, data=None if body is None else json.dumps({"data": body}).encode(),
-                          headers={"Authorization": f"Bearer {token}", "Content-Type": "application/json"})
+                          headers={"Authorization": "Bearer " + token, "Content-Type": "application/json"})
         try:
             with urlopen(request, timeout=60) as response:
                 raw = response.read()
@@ -140,75 +143,86 @@ def hand_over(call, group, build, submit, add):
         call("POST", f"betaGroups/{group}/relationships/builds", [link(build)])
 
 
-def refusal(error, build=""):
-    """(state, build, line) for an answer Apple refused with."""
+def refusal(error, build="", review=""):
+    """What `send` returns when Apple refused."""
     codes = " ".join(error.codes)
     if "ANOTHER_BUILD_IN_REVIEW" in codes:
-        return "", build, "Apple is still reviewing another build. The newest one goes in once that's over."
+        return "", build, review, "Apple is still reviewing another build. The newest one goes in once that's over."
     if "SUBMISSION_LIMIT_REACHED" in codes:
-        return "", build, "Apple takes six builds in 24 hours and has them. The newest one goes in after that."
+        return "", build, review, "Apple takes six builds in 24 hours and has them. The newest one goes in after that."
     if error.status in (401, 408, 429) or error.status >= 500:
-        return "", build, f"App Store Connect answered {error.status}. The next run tries again."
+        return "", build, review, f"App Store Connect answered {error.status}. The next run tries again."
     if any(code in codes for code in NO_INFORMATION):
-        return "information", build, f"Test Information is incomplete, so Apple won't review build {build}."
-    return "refused", build, f"Apple refused: {error.status} {codes or 'without a code'}."
+        return "information", build, review, f"Test Information is incomplete, so Apple won't review build {build}."
+    return "refused", build, review, f"Apple refused: {error.status} {codes or 'without a code'}."
 
 
 def send(call, app, name):
-    """(state, build number, line)."""
+    """(state, build number, review, line)."""
     # Builds from before 2026-12-31 are INTERNAL_ONLY: no external group takes them.
-    usable = [b for b in builds(call, **{"filter[app]": app, "filter[expired]": "false", "filter[processingState]": "VALID",
-                                         "filter[buildAudienceType]": "APP_STORE_ELIGIBLE"}) if b["state"] not in UNUSABLE]
+    rows = builds(call, **{"filter[app]": app, "filter[processingState]": "VALID",
+                           "filter[buildAudienceType]": "APP_STORE_ELIGIBLE"})
+    usable = [b for b in rows if b["state"] not in UNUSABLE]
     if not usable:
-        return "", "", "No build is ready for an external group yet. Apple may still be processing it."
+        return "", "", "", "No build is ready for an external group yet. Apple may still be processing it."
     build = next((b for b in usable if b["state"] in IN_REVIEW), usable[0])
     number = build["number"]
+    # An expired build hides how its review ended, so an older rejection says nothing about now.
+    reviewed = next((b for b in rows if b["state"] in APPROVED + (REJECTED, "EXPIRED")), {"state": "EXPIRED"})
+    review = {REJECTED: reviewed.get("number"), "EXPIRED": ""}.get(reviewed["state"], "approved")
     groups = [g["id"] for g in call("GET", "betaGroups?" + urlencode({
         "filter[app]": app, "filter[isInternalGroup]": "false", "fields[betaGroups]": "name", "limit": 200}))["data"]
         if g["attributes"]["name"].strip() == name]
     if len(groups) != 1:
-        return "two-groups" if groups else "no-group", number, f"{len(groups)} external groups have the name in the variable."
+        return ("two-groups" if groups else "no-group", number, review,
+                f"{len(groups)} external groups have the name in the variable.")
     [group] = groups
     newest = next(iter(builds(call, **{"filter[betaGroups]": group, "limit": 1})), None)
     inside = newest is not None and newest["id"] == build["id"]
     if newest and not inside and newest["uploaded"] >= build["uploaded"]:
-        return "", number, f"The group already has build {newest['number']}, newer than build {number}."
-    if build["state"] == "BETA_REJECTED":
-        return "rejected", number, f"Apple rejected build {number}. The next build goes in by itself."
+        return "ok", number, review, f"The group already has build {newest['number']}, newer than build {number}."
+    if build["state"] == REJECTED:
+        return "ok", number, review, f"Apple rejected build {number}. The next build goes in by itself."
     submit = build["state"] not in IN_REVIEW + APPROVED
     if submit or not inside:
         try:
             hand_over(call, group, build, submit, not inside)
         except Refused as error:
-            return refusal(error, number)
+            return refusal(error, number, review)
     if build["state"] in APPROVED:
-        return "approved", number, f"The group has build {number}, approved by Apple."
-    return "sent", number, f"Build {number} is in the group. Testers get it when Apple approves it."
+        return "ok", number, review, f"The group has build {number}, approved by Apple."
+    return "ok", number, review, f"Build {number} is in the group. Testers get it when Apple approves it."
 
 
-def tell(repo, state, build, now):
+def tell(repo, state, build, review, now):
     issues = api(f"repos/{repo}/issues?state=all&creator=github-actions%5Bbot%5D&sort=created&direction=desc&per_page=100")
     mine = [(i, seen[1], seen[2]) for i in issues
             if i["user"]["id"] == BOT_ID and (seen := SEEN.search(i.get("body") or ""))]
     for issue, kind, _ in mine:
         # A new build in review doesn't settle a rejection: Apple may reject that one too.
-        if issue["state"] == "open" and kind != state and (kind != "rejected" or state == "approved"):
-            write_json(f"repos/{repo}/issues/{issue['number']}", "PATCH", {"state": "closed"})
-    key = build or f"{now:%Y-%m}"
-    if state not in PROBLEMS or any(kind == state and (issue["state"] == "open" or of == key) for issue, kind, of in mine):
-        return
-    title, body = PROBLEMS[state]
-    run = "{GITHUB_SERVER_URL}/{GITHUB_REPOSITORY}/actions/runs/{GITHUB_RUN_ID}".format_map(os.environ)
-    text = body.format(build=f"build {build}" if build else "the newest build", run=run)
-    solved = SOLVED.get(state, "It sends the newest build and closes this issue once that's done.")
-    write_json(f"repos/{repo}/issues", "POST", {
-        "title": title, "labels": ["needs:decision"],
-        "body": f"{text}\n\nThe factory keeps checking by itself. {solved}\n\n{MARK.format(state, key)}"})
+        if issue["state"] == "open" and (review == "approved" if kind == "rejected" else state and kind != state):
+            # Without the marker, or a problem that comes back would count as told. One the owner closed keeps it.
+            write_json(f"repos/{repo}/issues/{issue['number']}", "PATCH",
+                       {"state": "closed", "body": SEEN.sub("", issue["body"]).rstrip()})
+    problems = {state: build} if state in PROBLEMS else {}
+    if review not in ("", "approved"):
+        problems["rejected"] = review
+    for problem, of in problems.items():
+        key = of or f"{now:%Y-%m}"
+        if any(kind == problem and (issue["state"] == "open" or told == key) for issue, kind, told in mine):
+            continue
+        title, body = PROBLEMS[problem]
+        run = "{GITHUB_SERVER_URL}/{GITHUB_REPOSITORY}/actions/runs/{GITHUB_RUN_ID}".format_map(os.environ)
+        text = body.format(build=f"build {of}" if of else "the newest build", run=run)
+        solved = SOLVED.get(problem, "It sends the newest build and closes this issue once that's done.")
+        write_json(f"repos/{repo}/issues", "POST", {
+            "title": title, "labels": ["needs:decision"],
+            "body": f"{text}\n\nThe factory keeps checking by itself. {solved}\n\n{MARK.format(problem, key)}"})
 
 
 def main():
     if sys.argv[1:] == ["tell"]:
-        return tell(os.environ["GH_REPO"], os.environ["STATE"], os.environ["BUILD"], datetime.now(timezone.utc))
+        return tell(*(os.environ[key] for key in ("GH_REPO", "STATE", "BUILD", "REVIEW")), datetime.now(timezone.utc))
     if sys.argv[1:] != ["send"]:
         raise ValueError("operation")
     name = os.environ.get("TESTFLIGHT_EXTERNAL_GROUP", "").strip()
@@ -220,12 +234,12 @@ def main():
         key.flush()
         call = connect(gate.asc_token(key.name))
     try:
-        state, build, line = send(call, os.environ.get("ASC_APP_ID") or app_id(call), name)
+        state, build, review, line = send(call, os.environ.get("ASC_APP_ID") or app_id(call), name)
     except Refused as error:
-        state, build, line = refusal(error)
-    print(f"::notice::{line}")
+        state, build, review, line = refusal(error)
+    print(f"::notice::{line}" + (f" Apple rejected build {review}." if review not in ("", "approved", build) else ""))
     with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as out:
-        out.write(f"state={state}\nbuild={build}\n")
+        out.write(f"state={state}\nbuild={build}\nreview={review}\n")
 
 
 def run():

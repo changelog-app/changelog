@@ -13,8 +13,8 @@ from urllib.parse import parse_qs, urlsplit
 
 from scripts import testflight_external as external
 
-GROUP, TOKEN, KEY = "Made-up friends", "made.up.token", "made-up key"
-READY, REVIEW, LIVE = "READY_FOR_BETA_SUBMISSION", "WAITING_FOR_BETA_REVIEW", "IN_BETA_TESTING"
+GROUP, TOKEN, KEY = "Made-up friends", "made-up token", "made-up key"
+READY, REVIEW, LIVE, REJECTED = "READY_FOR_BETA_SUBMISSION", "WAITING_FOR_BETA_REVIEW", "IN_BETA_TESTING", "BETA_REJECTED"
 CODE = "ENTITY_UNPROCESSABLE."
 
 
@@ -37,7 +37,7 @@ class Apple:
     def __call__(self, request, timeout):
         url = urlsplit(request.full_url)
         assert (url.scheme, url.netloc) == ("https", "api.appstoreconnect.apple.com") and timeout
-        assert request.get_header("Authorization") == f"Bearer {TOKEN}"
+        assert request.get_header("Authorization") == "Bearer " + TOKEN
         path, query, method = url.path.removeprefix("/v1/"), parse_qs(url.query), request.get_method()
         self.asked.append((method, path))
         if self.down:
@@ -58,9 +58,9 @@ class Apple:
         elif path == "builds" and "filter[betaGroups]" in query:
             answer = self.page(sorted(self.inside)[-1:])
         elif path == "builds":
-            assert [query[f"filter[{key}]"] for key in ("app", "expired", "processingState", "buildAudienceType")] == [
-                ["1"], ["false"], ["VALID"], ["APP_STORE_ELIGIBLE"]]
-            answer = self.page([n for n, state in self.builds.items() if state != "EXPIRED"])
+            assert [query[f"filter[{key}]"] for key in ("app", "processingState", "buildAudienceType")] == [
+                ["1"], ["VALID"], ["APP_STORE_ELIGIBLE"]]
+            answer = self.page(self.builds)
         else:
             assert path.endswith("/betaBuildLocalizations"), path
             answer = {"data": [{"id": f"t{i}", "attributes": {"whatsNew": text}} for i, text in enumerate(self.texts)]}
@@ -95,9 +95,9 @@ class SendTests(unittest.TestCase):
             self.assertNotIn("betaTesters", str(apple.asked))
             return dict(line.split("=") for line in output.read_text().splitlines()), text
 
-    def check(self, apple, state, build, writes, said):
+    def check(self, apple, state, build, writes, said, review=""):
         outputs, text = self.run_send(apple)
-        self.assertEqual((outputs, apple.writes), ({"state": state, "build": build}, writes), text)
+        self.assertEqual((outputs, apple.writes), ({"state": state, "build": build, "review": review}, writes), text)
         self.assertIn(said, text)
 
     def test_unset_variable_skips_on_purpose_without_asking_apple(self):
@@ -108,8 +108,8 @@ class SendTests(unittest.TestCase):
             self.assertIn("::notice::Skipped on purpose", text)
 
     def test_newest_build_is_submitted_then_added_and_builds_in_between_are_skipped(self):
-        self.check(Apple({1: LIVE, 2: READY, 3: READY}, inside=[1], texts=["Read this"]), "sent", "3",
-                   [submitted(3), added(3)], "Build 3 is in the group")
+        self.check(Apple({1: LIVE, 2: READY, 3: READY}, inside=[1], texts=["Read this"]), "ok", "3",
+                   [submitted(3), added(3)], "Build 3 is in the group", "approved")
 
     def test_testers_are_notified_and_what_to_test_is_filled_in_before_the_review(self):
         notify = ("buildBetaDetails/d3", {"type": "buildBetaDetails", "id": "d3", "attributes": {"autoNotifyEnabled": True}})
@@ -119,19 +119,27 @@ class SendTests(unittest.TestCase):
             "relationships": {"build": {"data": {"type": "builds", "id": "b3"}}}})
         filled = ("betaBuildLocalizations/t0", {"type": "betaBuildLocalizations", "id": "t0", "attributes": text})
         for texts, write in (((), made), ((None,), filled)):
-            self.check(Apple({3: READY}, notify=False, texts=texts), "sent", "3",
+            self.check(Apple({3: READY}, notify=False, texts=texts), "ok", "3",
                        [notify, write, submitted(3), added(3)], "Build 3")
 
     def test_nothing_to_do(self):
-        for case, apple, state, build, said in (
-            ("still processing", Apple({}), "", "", "still be processing"),
-            ("processed, not ready for testers yet", Apple({3: "PROCESSING"}), "", "", "still be processing"),
-            ("in review", Apple({2: REVIEW, 3: READY}, inside=[2]), "sent", "2", "Build 2"),
-            ("approved and in the group", Apple({3: LIVE}, inside=[3]), "approved", "3", "approved by Apple"),
-            ("group has a newer one, expired since", Apple({3: READY, 4: "EXPIRED"}, inside=[4]), "", "3", "newer than build 3"),
+        for case, apple, state, build, said, review in (
+            ("still processing", Apple({}), "", "", "still be processing", ""),
+            ("processed, not ready for testers yet", Apple({3: "PROCESSING"}), "", "", "still be processing", ""),
+            ("in review", Apple({2: REVIEW, 3: READY}, inside=[2]), "ok", "2", "Build 2", ""),
+            ("approved and in the group", Apple({3: LIVE}, inside=[3]), "ok", "3", "approved by Apple", "approved"),
+            ("group has a newer one, expired since", Apple({3: READY, 4: "EXPIRED"}, inside=[4]), "ok", "3", "newer than build 3", ""),
+            ("rejected", Apple({2: LIVE, 3: REJECTED}, inside=[3]), "ok", "3", "Apple rejected build 3. The next", "3"),
         ):
             with self.subTest(case):
-                self.check(apple, state, build, [], said)
+                self.check(apple, state, build, [], said, review)
+
+    def test_a_rejection_is_noticed_while_a_newer_build_goes_on(self):
+        self.check(Apple({2: LIVE, 3: REJECTED, 4: READY}, inside=[3], texts=["x"]), "ok", "4", [submitted(4), added(4)],
+                   "Build 4 is in the group. Testers get it when Apple approves it. Apple rejected build 3.", "3")
+        self.check(Apple({3: REJECTED, 4: REVIEW, 5: READY}, inside=[4]), "ok", "4", [], "Apple rejected build 3.", "3")
+        self.check(Apple({3: REJECTED, 4: LIVE, 5: REVIEW}, inside=[5]), "ok", "5", [], "Build 5", "approved")
+        self.check(Apple({3: REJECTED, 4: "EXPIRED", 5: REVIEW}, inside=[5]), "ok", "5", [], "Build 5", "")
 
     def test_a_half_done_run_is_finished(self):
         for case, apple, writes in (
@@ -148,7 +156,6 @@ class SendTests(unittest.TestCase):
         for case, apple, state in (
             ("no group", Apple({3: READY}, groups=("Others", GROUP.lower())), "no-group"),
             ("two groups", Apple({3: READY}, groups=(GROUP, GROUP)), "two-groups"),
-            ("rejected", Apple({2: LIVE, 3: "BETA_REJECTED"}, inside=[3]), "rejected"),
             ("no description", Apple({3: READY}, texts=["x"], refuse={review: (422, CODE + "MISSING_BETA_APP_DESCRIPTION")}),
              "information"),
             ("no contact", Apple({3: READY}, texts=["x"], refuse={review: (422, CODE + "MISSING_REQUIRED_DATA")}), "information"),
@@ -193,39 +200,50 @@ class TellTests(unittest.TestCase):
         else:
             next(i for i in self.issues if path.endswith(f"/{i['number']}")).update(body)
 
-    def tell(self, state, build):
-        """[(issue state, problem:build)] after a run. A second run must change nothing."""
+    def tell(self, state, build="3", review=""):
+        """The open issues as problem:build after a run. A second run must change nothing."""
         seen = []
         for _ in range(2):
-            external.tell("o/r", state, build, datetime(2026, 12, 31, tzinfo=timezone.utc))
-            seen.append([(i["state"], re.search(r"v1:(\S+) -->$", i["body"])[1]) for i in self.issues])
+            external.tell("o/r", state, build, review, datetime(2026, 12, 31, tzinfo=timezone.utc))
+            seen.append([re.search(r"v1:(\S+) -->$", i["body"])[1] for i in self.issues if i["state"] == "open"])
         self.assertEqual(*seen)
         return seen[0]
 
     def test_one_issue_per_problem_until_it_is_solved(self):
-        self.assertEqual(self.tell("sent", "3"), [])
-        self.assertEqual(self.tell("information", "3"), [("open", "information:3")])
-        self.assertEqual(self.tell("information", "4"), [("open", "information:3")])
-        self.assertEqual(self.tell("sent", "4"), [("closed", "information:3")])
-        self.assertEqual(self.tell("no-group", "5")[0], ("open", "no-group:5"))
+        self.assertEqual(self.tell("ok"), [])
+        self.assertEqual(self.tell("information"), ["information:3"])
+        self.assertEqual(self.tell("information", "4"), ["information:3"])
+        self.assertEqual(self.tell("", "4"), ["information:3"])  # Outage or limit: nothing is known.
+        self.assertEqual(self.tell("ok", "4"), [])
+        self.assertEqual(self.tell("no-group", "5"), ["no-group:5"])
+
+    def test_a_problem_that_comes_back_is_told_again(self):
+        self.tell("information")
+        self.assertEqual(self.tell("no-group"), ["no-group:3"])
+        self.assertEqual(self.tell("information"), ["information:3"])
+        self.assertEqual(self.tell("ok"), [])
+        self.assertEqual(self.tell("refused", ""), ["refused:2026-12"])
+        self.assertEqual(self.tell("ok"), [])
+        self.assertEqual(self.tell("refused", ""), ["refused:2026-12"])
 
     def test_an_issue_the_owner_closed_does_not_come_back_for_the_same_build(self):
-        self.tell("rejected", "3")
+        self.tell("ok", review="3")
         self.issues[0]["state"] = "closed"
-        self.assertEqual(self.tell("rejected", "3"), [("closed", "rejected:3")])
-        self.assertEqual(self.tell("rejected", "4"), [("open", "rejected:4"), ("closed", "rejected:3")])
+        self.assertEqual(self.tell("ok", review="3"), [])
+        self.assertEqual(self.tell("ok", "5", review="4"), ["rejected:4"])
 
     def test_a_rejection_stays_open_until_apple_approves_a_build(self):
-        self.tell("rejected", "3")
-        self.assertEqual(self.tell("sent", "4"), [("open", "rejected:3")])
-        self.assertEqual(self.tell("rejected", "4"), [("open", "rejected:3")])
-        self.assertEqual(self.tell("approved", "5"), [("closed", "rejected:3")])
+        self.assertEqual(self.tell("ok", "4", review="3"), ["rejected:3"])
+        self.assertEqual(self.tell("ok", "5", review=""), ["rejected:3"])
+        self.assertEqual(self.tell("ok", "5", review="4"), ["rejected:3"])
+        self.assertEqual(self.tell("ok", "6", review="approved"), [])
+        self.assertEqual(self.tell("information", "7", review="6"), ["rejected:6", "information:7"])
 
     def test_every_problem_reads_as_plain_text(self):
         for state in external.PROBLEMS:
             for build in ("3", ""):
                 self.issues.clear()
-                self.assertEqual(self.tell(state, build), [("open", f"{state}:{build or '2026-12'}")])
+                self.assertEqual(self.tell(state, build), [f"{state}:{build or '2026-12'}"])
                 body = self.issues[0]["body"]
                 self.assertIn("App Store Connect", body)
                 self.assertIn("build 3" if build else "the newest build", body)

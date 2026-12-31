@@ -1172,13 +1172,17 @@ External group (owner 2026-12-31, from chat: friends get every build without a c
 | It or an older one in review | Adds that one to the group if missing. Newest follows after the review, builds in between skipped |
 | Apple's limit: one per version in review, six per 24 h | Nothing, next run |
 | Older than the group's newest | Nothing, never submitted |
-| Approved, in the group | Nothing |
-| Rejected, Test Information missing, no or two groups with the name, unknown refusal | One owner issue |
+| Approved and in the group, or rejected | Nothing |
+
+| Only the owner can solve it | His issue closes when |
+|---|---|
+| Newest finished review is a rejection, also while a newer build is ready or in review | Newest finished review is an approval |
+| Test Information missing, no or two groups with the name, unknown refusal | A run gets past it |
 
 A build just uploaded is still processing when its own CI ends, so a later run takes it. Owner issue: `needs:decision`,
-marker `testflight-external:v1:<problem>:<build>`, at most one per problem and build, none while that problem has an open
-one; the job closes it once solved (a rejection: once a build is approved). Network errors and Apple outages: one line, next
-run. Never red; `main` and uploads don't depend on it. Apple documents no refusal codes: they come from public projects'
+marker `testflight-external:v1:<problem>:<build>`, none while that problem has an open one or the owner closed one for the
+same build; the job drops the marker when it closes one, so a problem that returns is told again. Network errors and Apple
+outages: one line, next run. Never red; `main` and uploads don't depend on it. Apple documents no refusal codes: they come from public projects'
 recorded answers, an unknown one is told once, code in the log. Owner steps: [send builds to friends](OWNER-SETUP.md#send-builds-to-friends).
 
 Xcode (owner decision 2026-12-17: iOS 27 only, iOS 27 SDK; uploads got ITMS-90725 on 26.5):

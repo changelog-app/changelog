@@ -298,7 +298,9 @@ class WorkflowInvariantsTest < Minitest::Test
     check = ->(change) { policy(flow.merge("jobs" => { "send" => job.merge(change) }), I::EXTERNAL) }
     checkout, send, tell = job["steps"]
     assert_empty check.call({})
-    [{ "runs-on" => "xcode-27" }, { "environment" => "factory" }, { "if" => "true" },
+    [{ "runs-on" => "xcode-27" }, { "environment" => "factory" }, { "if" => "true" }, { "if" => "github.ref == 'refs/heads/main'" },
+     { "env" => { "GH_TOKEN" => "${{ github.token }}" } }, { "env" => { "PYTHONPATH" => "elsewhere" } },
+     { "steps" => [checkout, send, tell.merge("env" => tell["env"].merge("STATE" => "${{ github.event.workflow_run.head_branch }}"))] },
      { "permissions" => job["permissions"].merge("actions" => "write") },
      { "steps" => [checkout, send, tell.merge("env" => tell["env"].merge("KEY" => "${{ secrets.ASC_KEY_P8 }}"))] },
      { "steps" => [checkout, send.merge("env" => send["env"].merge("GH_TOKEN" => "${{ github.token }}")), tell] },
@@ -306,6 +308,7 @@ class WorkflowInvariantsTest < Minitest::Test
      { "steps" => [checkout.merge("with" => checkout["with"].merge("ref" => "${{ github.event.workflow_run.head_sha }}")), send, tell] },
      { "steps" => [*job["steps"], { "run" => "true" }] }].each { |change| refute_empty check.call(change), change.keys.first }
     [{ "on" => flow["on"].merge("push" => { "branches" => ["main"] }) }, { "on" => flow["on"].merge("workflow_run" => { "workflows" => ["CI"] }) },
+     { "env" => { "GH_TOKEN" => "${{ github.token }}" } },
      { "concurrency" => { "group" => "testflight-external", "cancel-in-progress" => true } }].each do |change|
       refute_empty policy(flow.merge(change), I::EXTERNAL), change.keys.first
     end
