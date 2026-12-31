@@ -1,6 +1,6 @@
 # Encrypted shared logs
 
-Status: Accepted. Owner decision 2026-12-31 (from chat): encrypt shared logs so that nobody with server access can read them, himself included.
+Status: Accepted. Owner decision 2026-12-31 ([from chat](https://github.com/changelog-app/changelog/pull/933)): encrypt shared logs so that nobody with server access can read them, himself included.
 A breaking change is fine.
 
 Replaces "No app-level end-to-end encryption" in [ADR 0017](0017-two-caregiver-sync-supabase.md) and the server row for birth date and sex from
@@ -102,8 +102,8 @@ Phone puts everything one request sends (whole entries, up to 100 lines, a longe
 - Whole or not at all by itself. No start without its stop.
 - Event IDs stay inside. An imported ID is computed from the entry (`HuckleberryID`).
 
-Upload ID = first 16 bytes of HMAC-SHA256(`changelog/1/id` value, attempt byte | sorted IDs of its events and birth-detail changes). Same lines again → same ID → stored once, also if the first request commits after its timeout.
-Grouped differently → a second row; merge still shows each entry once. Nothing to remember on disk. Without the key it's a random number. Attempt = 0; +1 only if this phone has seen the row with that ID and couldn't open it. After attempt 3 → “Couldn’t sync”, no endless resending.
+Upload ID = first 16 bytes of HMAC-SHA256(`changelog/1/id` value, attempt byte | the lines as they go into the box, without length and zeros). Same lines again → same ID → stored once, also if the first request commits after its timeout.
+Any other content → another ID, so two versions of an entry never share a row. Grouped differently → a second row; merge still shows each entry once. Nothing to remember on disk. Without the key it's a random number. Attempt = 0; +1 only if this phone has seen the row with that ID and couldn't open it. After attempt 3 → “Couldn’t sync”, no endless resending.
 
 Every request that is alone in its pass carries a widget box, also for a note. Otherwise a missing one would tell the kind.
 
@@ -130,7 +130,7 @@ Core sees no encryption. One row = cursor + accepted lines + number of refused l
 - **One gate** for every line from outside (catch-up, join, return), before anything else looks at it: one line, 4096 bytes, `v`, ID, clock with a counter
   at most 2^31−1, no correction that observes itself. The clock moves to the next millisecond when its counter is full; replay only ever looks at fewer corrections than before. A bad line or a box that doesn't open is skipped and never blocks
   the rest. Its upload ID stays in the checkpoint, Settings shows the number, and this phone publishes no widget box. The same gate runs before sealing: what others would refuse isn't sent and is shown like a conflict.
-- **Sent** = the upload came back from the server and opened. A pass: catch up, send each waiting request once, catch up again. The separate read-back by ID goes.
+- **Sent** = an upload came back from the server, opened, and merge counts its line as equal ([§3.1](../sync-design.md#31-merge)). Another version under the same event ID → conflict: this phone keeps its own and doesn't call it sent. A pass: catch up, send each waiting request once, catch up again. The separate read-back by ID goes.
 - Reading stays as it is: up to the newest upload, then one merge, then the cursor. Pages of 50, the look at the newest row without its box.
 - **Conflicts stay conflicts.** Two phones can store two versions of the same event ID, in any order. A later equal copy no longer clears one.
 - Box version unknown → stop before it, keep the cursor, ask for an update.
@@ -238,7 +238,7 @@ go up when the key is back.
 | One upload or line doesn't open | Settings: “1 save from the shared log can’t be read on this iPhone.” | Compare with the other iPhone. End sharing and share again merges everything |
 | Written by a newer version | “Update Changelog to keep sharing. New entries stay on this iPhone until then.” | Update |
 | New app scans an old code | “That iPhone has an older version of Changelog. Update it, then show a new code.” | Update there |
-| Old app scans a new code | “This invite can’t be used. Ask your partner for a new code.” (exists) | Update here |
+| Old app scans a new code | “This invite can’t be used. Ask your partner for a new code.” (exists). It refuses any text that isn't 32 characters on the phone, so nothing of the code is sent | Update here |
 | Widget without key | What this phone knows. Totals hide if the log is newer | Open the app |
 | Removed, left, ended | No change | No change |
 
@@ -253,7 +253,7 @@ App text says “encrypted”, never “locked”: that reads like “blocked”
    old functions answer “no log” or refuse, `events`, `summary`, `birth_details` and names take no more writes. In the same step it opens the new functions. The build arrives after it; until then nobody shares.
    - Old versions say “Sharing ended. Entries stay on this iPhone.” They ask for their membership before every pass, so they send no entry anymore. Create and Join fail there: “Couldn’t set up sharing. Your entries are
      safe on this iPhone.” (Create still sends the typed name first; the server doesn't keep it.) They have no way to say “update”.
-   - The new version waits until the new functions answer; before that it changes nothing. Then it runs the cleanup for an ended log once and says: “Shared logs are now encrypted, so only your iPhones can read them. Share yours again: one of you starts it, the other scans the code. All your entries are on this iPhone.”
+   - The new version waits until the new functions answer; before that it changes nothing. Then it runs the cleanup for an ended log once and says: “Shared logs are now encrypted, so only your iPhones can read them. Share yours again: one of you starts it, the other scans the code. All your entries are on this iPhone. The old copy on the server isn’t encrypted. It’s deleted after 30 days.”
      It keeps its membership in a new file, so going back to an older build finds no log and sends nothing.
    - One phone starts the log with all its entries, the others scan and choose Add. Same event IDs, so nothing doubles. Never uploaded entries go up too, running timers when they stop.
 3. **New iPhones** get the key from any phone in the log, or from iCloud Keychain.
