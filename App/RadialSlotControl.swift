@@ -40,13 +40,8 @@ struct RadialSlotControl: View {
   var shortcuts = ShortcutSettings()
 
   var body: some View {
-    let times = ringTimes
-    let choices = ringChoices(times)
     let ready = enabled && store.phase == .ready
     let canHold = ready && radial != nil && !voiceOver && !switchControl
-    let actions =
-      radial != nil && ready
-      ? slot.accessibleChoices(choices, store: store, times: times, now: RadialSlot.now) : []
     Group {
       if face.stop {
         face.modifier(PebblePressSurface(stop: true, pressed: pressed))
@@ -64,7 +59,8 @@ struct RadialSlotControl: View {
     .overlay {
       RadialMenuControl(
         primary: primary, label: label, id: id, hint: hint, enabled: enabled, canHold: canHold,
-        actions: actions, store: store, pressed: $pressed, focus: focusRequest(ready: ready),
+        actions: radial != nil && ready ? actions : { [] }, store: store, pressed: $pressed,
+        focus: focusRequest(ready: ready),
         clearance: clearance, animatesReveal: !reduceMotion, practice: radial?.practice,
         update: { state, origin, point, frame in
           let times = ringTimes
@@ -79,6 +75,12 @@ struct RadialSlotControl: View {
     .onChange(of: canHold) { _, current in
       if !current { radial?.cancel() }
     }
+  }
+
+  private func actions() -> [RadialSlot.AccessibleChoice] {
+    let times = ringTimes
+    return slot.accessibleChoices(
+      ringChoices(times), store: store, times: times, now: RadialSlot.now)
   }
 
   private var ringTimes: [Int] {
@@ -107,7 +109,7 @@ private struct RadialMenuControl: UIViewRepresentable {
   let hint: String?
   let enabled: Bool
   let canHold: Bool
-  let actions: [RadialSlot.AccessibleChoice]
+  let actions: () -> [RadialSlot.AccessibleChoice]
   let store: QuickLogStore
   @Binding var pressed: Bool
   var focus: ((UIButton) -> Void)?
@@ -147,14 +149,18 @@ private struct RadialMenuControl: UIViewRepresentable {
     button.accessibilityLabel = label
     button.accessibilityHint = hint
     button.accessibilityIdentifier = id
-    button.accessibilityCustomActions = actions.map { option in
+    button.customActions = customActions
+    button.focus = focus
+    button.scheduleFocus()
+  }
+
+  private func customActions() -> [UIAccessibilityCustomAction] {
+    actions().map { option in
       UIAccessibilityCustomAction(name: option.title) { (_: UIAccessibilityCustomAction) -> Bool in
         option.save(to: store, now: RadialSlot.now, practice: practice)
         return true
       }
     }
-    button.focus = focus
-    button.scheduleFocus()
   }
 
   final class Button: UIButton {
@@ -162,6 +168,13 @@ private struct RadialMenuControl: UIViewRepresentable {
     var focus: ((UIButton) -> Void)?
     var clearance: ListClearance?
     var animatesReveal = true
+    var customActions: () -> [UIAccessibilityCustomAction] = { [] }
+
+    /// Built when asked for: with the minutes other times become possible, and nothing draws the button again.
+    override var accessibilityCustomActions: [UIAccessibilityCustomAction]? {
+      get { customActions() }
+      set {}
+    }
 
     /// Partly behind a bar or the footer.
     var isCovered: Bool {

@@ -133,10 +133,12 @@ targets:
       - App/CareLog.swift
       - App/ChangelogShortcuts.swift
       - App/DiagnosticsReport.swift
+      - App/EachMinute.swift
       - App/EntryDraft.swift
       - App/EntryEditSession.swift
       - App/EntryLogTitle.swift
       - App/EstimateDetailsCopy.swift
+      - App/EveryHour.swift
       - App/FeedText.swift
       - App/FeedTimerPlan.swift
       - App/FeedTimerIntents.swift
@@ -174,13 +176,17 @@ targets:
       - App/QuickLogStore+Newer.swift
       - App/QuickLogStore+TimerActions.swift
       - App/QuickLogStore+Undo.swift
+      - App/RadialHoldRecognizer.swift
+      - App/RadialQuickLog.swift
       - App/RadialSlot.swift
+      - App/RadialSlotControl.swift
       - App/RecentLineForm.swift
       - App/RunningFeedTimer.swift
       - App/SavedReceipt.swift
       - App/SettingsPreferences.swift
       - App/SettingsSyncSetup.swift
       - App/SheetVolume.swift
+      - App/SlotFace.swift
       - App/ShortcutDrafts.swift
       - App/SnapshotPublisher.swift
       - App/StopPlacement.swift

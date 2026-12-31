@@ -123,12 +123,11 @@ struct PebbleRoot: View {
 
   private var journal: some View {
     let openToday = NotificationCenter.default.publisher(for: OpenTodayForTimerIntent.notification)
-    return TimelineView(.everyMinute) { context in
+    return TimelineView(EveryHour()) { context in
+      let now = store.shownNow(tick: context.date)
       #if DEBUG && targetEnvironment(simulator)
-        let now = QAHooks.date(store.journalNow(tick: context.date))
         let hour = QAHooks.appearanceHour ?? Calendar.current.component(.hour, from: now)
       #else
-        let now = store.journalNow(tick: context.date)
         let hour = Calendar.current.component(.hour, from: now)
       #endif
       let preferredScheme = PebbleMode.preferredScheme(hour: hour)
@@ -138,7 +137,7 @@ struct PebbleRoot: View {
         if firstRun.isShown {
           FirstRunView(progress: firstRun, store: store, flow: caregiverFlow)
         } else {
-          tabs(palette, now: now)
+          tabs(palette, hour: TimelineHour(containing: now, calendar: .current))
         }
       }
       .fontDesign(.rounded)
@@ -256,13 +255,13 @@ struct PebbleRoot: View {
     .onChange(of: store.banner) { announceBannerFailure() }
   }
 
-  private func tabs(_ palette: PebblePalette, now: Date) -> some View {
+  private func tabs(_ palette: PebblePalette, hour: TimelineHour) -> some View {
     TabView(selection: Binding(get: { routing.page }, set: { routing.select($0) })) {
       Tab("Today", systemImage: "clock", value: MainPage.today) {
         navigation(palette) {
           withPinnedStop(includesSwitch: true) {
             QuickLogView(
-              store: store, account: account, now: now, radial: radial, routing: routing,
+              store: store, account: account, hour: hour, radial: radial, routing: routing,
               clearance: clearance)
           }
           .radialHost(radial)
@@ -271,7 +270,9 @@ struct PebbleRoot: View {
       }
       Tab("Trends", systemImage: "chart.bar", value: MainPage.trends) {
         navigation(palette) {
-          withPinnedStop(includesSwitch: false) { TrendsScreen(store: store, now: now) }
+          withPinnedStop(includesSwitch: false) {
+            EachMinute(store: store) { TrendsScreen(store: store, now: $0) }
+          }
         }
         .environment(\.ownsStopFocus, routing.page == .trends)
         .id(store.eraseGeneration)

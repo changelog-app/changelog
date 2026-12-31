@@ -3,9 +3,9 @@ import SwiftUI
 
 struct TimelineDayHeader: View {
   let day: TimelineDay
-  let now: Date
+  let store: QuickLogStore
   let running: CareEvent?
-  let estimate: NextFeedEstimate
+  let estimate: (Date) -> NextFeedEstimate
   let selectedID: UUID?
   /// False for the newest day while the first screen shows the last six hours.
   let showsLine: Bool
@@ -52,11 +52,15 @@ struct TimelineDayHeader: View {
         // The line speaks it.
         .accessibilityHidden(showsLine)
       if showsLine {
-        DayLine(
-          day: day, now: now, runningIDs: runningIDs, runningStart: running?.date,
-          estimate: estimate, selectedID: selectedID, title: title, summary: summary,
-          onMark: onMark
-        )
+        let line = { (now: Date) in
+          DayLine(
+            day: day, now: now, runningIDs: runningIDs, runningStart: running?.date,
+            estimate: day.isCurrent ? estimate(now) : .off, selectedID: selectedID, title: title,
+            summary: summary, onMark: onMark)
+        }
+        Group {
+          if day.isCurrent { EachMinute(store: store, content: line) } else { line(start) }
+        }
         .padding(
           .top, Pebble.TimelineDayHeader.summaryToLine - Pebble.TimelineDayHeader.titleToSummary)
       }

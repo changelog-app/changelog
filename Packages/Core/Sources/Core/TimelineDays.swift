@@ -84,6 +84,18 @@ public struct TimelineWindow: Equatable, Sendable {
   }
 }
 
+/// The clock hour of Today's list. Days, Tonight and part-of-day bands change only on a full hour.
+public struct TimelineHour: Equatable, Sendable {
+  public let start: Date
+  public let end: Date
+
+  public init(containing now: Date, calendar: Calendar) {
+    let hour =
+      calendar.dateInterval(of: .hour, for: now) ?? DateInterval(start: now, duration: 3600)
+    (start, end) = (hour.start, hour.end)
+  }
+}
+
 public enum TimelineDays {
   public static func group(
     _ entries: [TimelineEntry], now: Date, calendar: Calendar

@@ -4,7 +4,7 @@ import SwiftUI
 /// Today's one list: the summary and log buttons as its first rows, then the Timeline.
 struct TimelineScreen<Header: View>: View {
   let store: QuickLogStore
-  let now: Date
+  let hour: TimelineHour
   let routing: MainScreenRouting
   let clearance: ListClearance
   @Binding var sheet: QuickLogSheet?
@@ -33,7 +33,9 @@ struct TimelineScreen<Header: View>: View {
 
   var body: some View {
     let gap = Pebble.Spacing.sectionGapTimeline
-    let shown = reveal.days { ShownDays(window, log: store.entries, now: now, calendar: calendar) }
+    let shown = reveal.days {
+      ShownDays(window, log: store.entries, hour: hour, calendar: calendar)
+    }
     let layout = TimelineReveal.Layout(
       start: shown?.window.start,
       blank: reveal.blank(unloaded: shown?.unloaded, screen: space.visible ?? 0))
@@ -51,8 +53,6 @@ struct TimelineScreen<Header: View>: View {
           let openIDs = runningIDs
           if let summary = store.summary {
             if !store.entries.isEmpty {
-              let prediction = summary.nextFeedEstimate(
-                preference: preferences.estimatePreference, now: now, calendar: calendar)
               if !typeSize.isAccessibilitySize {
                 palette.surfaceRecessed.frame(height: FirstScreenSpace.peek)
                   .accessibilityHidden(true)
@@ -60,8 +60,12 @@ struct TimelineScreen<Header: View>: View {
               let days = shown?.days ?? []
               ForEach(days) { day in
                 TimelineDayHeader(
-                  day: day, now: now, running: summary.openNursing,
-                  estimate: prediction.estimate, selectedID: highlight?.entryID,
+                  day: day, store: store, running: summary.openNursing,
+                  estimate: {
+                    summary.nextFeedEstimate(
+                      preference: preferences.estimatePreference, now: $0, calendar: calendar
+                    ).estimate
+                  }, selectedID: highlight?.entryID,
                   showsLine: !(day.isCurrent && recentLine.isShown),
                   focused: $focusedDay, focusRequest: $dayFocusRequest,
                   onMark: { open($0, scroll: scroll) },
@@ -157,7 +161,7 @@ struct TimelineScreen<Header: View>: View {
   }
 
   private var window: TimelineWindow {
-    (loadedWindow ?? TimelineWindow(now: now, calendar: calendar))
+    (loadedWindow ?? TimelineWindow(now: hour.start, calendar: calendar))
       .filled(from: store.entries, calendar: calendar)
   }
 
@@ -174,10 +178,10 @@ private struct ShownDays {
   let days: [TimelineDay]
   let unloaded: Int
 
-  init(_ window: TimelineWindow, log: [TimelineEntry], now: Date, calendar: Calendar) {
+  init(_ window: TimelineWindow, log: [TimelineEntry], hour: TimelineHour, calendar: Calendar) {
     self.window = window
     loaded = window.loaded(from: log)
-    days = TimelineDays.group(loaded.entries, now: now, calendar: calendar)
+    days = TimelineDays.group(loaded.entries, now: hour.start, calendar: calendar)
     unloaded = loaded.older == nil ? 0 : log.count - loaded.entries.count
   }
 }
@@ -204,7 +208,7 @@ extension TimelineScreen {
     reveal.showDays()
     dayFocusRequest =
       TimelineDays.group(
-        window.loaded(from: store.entries).entries, now: now, calendar: calendar
+        window.loaded(from: store.entries).entries, now: hour.start, calendar: calendar
       ).first?.id
   }
 
@@ -230,7 +234,8 @@ extension TimelineScreen {
     _ day: TimelineDay, runningIDs: Set<UUID>, scroll: ScrollViewProxy
   ) -> some View {
     let entries = day.rows.filter { !runningIDs.contains($0.id) }
-    return ForEach(TimelineSections.group(entries, now: now, calendar: calendar)) { section in
+    let sections = TimelineSections.group(entries, now: hour.start, calendar: calendar)
+    return ForEach(sections) { section in
       Text(section.title)
         .textCase(.uppercase)
         .font(Pebble.TypeStyle.sectionHeader)
@@ -256,7 +261,9 @@ extension TimelineScreen {
   private func remove(_ entry: TimelineEntry, scroll: ScrollViewProxy) {
     let running = runningIDs
     let shown =
-      TimelineDays.group(window.loaded(from: store.entries).entries, now: now, calendar: calendar)
+      TimelineDays.group(
+        window.loaded(from: store.entries).entries, now: hour.start, calendar: calendar
+      )
       .flatMap(\.rows).map(\.id).filter { !running.contains($0) }
     Task {
       guard
