@@ -27,6 +27,42 @@ struct HybridClockTests {
     #expect(clock.last == expected)
   }
 
+  @Test func fullCounterGoesOnInTheNextMillisecond() {
+    let full = HybridClock.maxCounter
+    #expect(full == 2_147_483_647)
+    var clock = HybridClock(last: HLC(wall: 50, counter: full - 1))
+    #expect(clock.tick(nowMs: 40) == HLC(wall: 50, counter: full))
+    #expect(clock.tick(nowMs: 40) == HLC(wall: 51, counter: 0))
+    #expect(clock.tick(nowMs: 51) == HLC(wall: 51, counter: 1))
+  }
+
+  @Test(arguments: [HybridClock.maxCounter, .max])
+  func fullCounterEndsInEachReceiveBranch(full: Int64) {
+    let low = HLC(wall: 50, counter: 2)
+    let high = HLC(wall: 50, counter: full)
+    let older = HLC(wall: 30, counter: full)
+    let next = HLC(wall: 51, counter: 0)
+    for (last, remote, expected) in [
+      (high, low, next), (low, high, next), (high, high, next), (high, older, next),
+      (older, high, next), (older, older, HLC(wall: 40, counter: 0)),
+    ] {
+      var clock = HybridClock(last: last)
+      clock.receive(remote, nowMs: 40)
+      #expect(clock.last == expected)
+    }
+  }
+
+  @Test func theEndOfTimeDoesNotTrap() {
+    let end = HLC(wall: .max, counter: .max)
+    let last = HLC(wall: .max, counter: HybridClock.maxCounter)
+    var clock = HybridClock(last: end)
+    #expect(clock.tick(nowMs: .max) == last)
+    clock.receive(end, nowMs: .max)
+    #expect(clock.last == last)
+    clock.receive(HLC(wall: 1, counter: .max), nowMs: 1)
+    #expect(clock.last == last)
+  }
+
   @Test func remoteStampMoreThanADayAheadIsQuarantined() {
     let now: Int64 = 1_767_583_560_000
     let edge = HLC(wall: now + HybridClock.quarantineMs, counter: 3)

@@ -107,62 +107,22 @@ extension Timeline {
     stops.min { $0.date != $1.date ? $0.date < $1.date : precedes($0, $1) }
   }
 
-  /// What a correction's author had seen. Legacy corrections (no `observed`) saw every
-  /// earlier event of the entry, so single-phone histories keep their order. They always saw an
-  /// imported feed's stop: it came with the feed, whatever clock another phone imported it with.
-  static func observed(by correction: CareEvent, in history: History) -> Set<UUID> {
-    guard case .correction(_, _, let observed) = correction.kind else { return [] }
-    if !observed.isEmpty { return Set(observed) }
-    return Set(
-      history.all.filter { HuckleberryID.isImport($0.id) || precedes($0, correction) }.map(\.id))
-  }
-
   static func replacement(_ correction: CareEvent) -> Entry? {
     if case .correction(_, let replacement, _) = correction.kind { return replacement }
     return nil
   }
 
-  /// Projections of observed subsets repeat across deletes and undos; one fold per subset.
-  final class Memo {
-    var records: [Set<UUID>: Record] = [:]
-  }
-
-  static func project(_ history: History, nowMs: Int64?, memo: Memo = Memo()) -> Record {
-    let key = Set(history.all.map(\.id))
-    if let cached = memo.records[key] { return cached }
-    let record = fold(history, nowMs: nowMs, memo: memo)
-    memo.records[key] = record
-    return record
-  }
-
-  private static func fold(_ history: History, nowMs: Int64?, memo: Memo) -> Record {
-    let corrections = history.corrections
-    let candidates = corrections.filter { correction in
-      !corrections.contains { observed(by: $0, in: history).contains(correction.id) }
-    }
-    let winner = candidates.filter { correction in
-      nowMs.map { !HybridClock.isQuarantined(correction.hlc, nowMs: $0) } ?? true
-    }.max(by: precedes)
-
-    func before(_ correction: CareEvent) -> Record {
-      project(history.keeping(observed(by: correction, in: history)), nowMs: nowMs, memo: memo)
-    }
-    if let delete = liveDelete(in: history, before: before) {
-      // Keeps the removed value and switch history: Undo restores exactly this.
-      var record = before(delete)
-      record.hidden = true
-      return record
-    }
-    guard let winner, let value = replacement(winner) else { return raw(history, unobserved: nil) }
-    let seen = observed(by: winner, in: history)
+  /// The entry after its winning correction. `before` = what the author of that one had seen.
+  static func corrected(
+    _ history: History, by winner: CareEvent, to value: Entry, seen: Set<UUID>, before: () -> Record
+  ) -> Record {
     var record = raw(
       history.keeping(Set(history.raw.map(\.id)).subtracting(seen)), unobserved: value)
-    lazy var previous = before(winner)
     if case .nursing = value {
-      applyNursingCorrection(value, to: &record, previous: previous)
+      applyNursingCorrection(value, to: &record, previous: before())
     }
     if case .pump(let end, _, let duration) = value {
-      if history.root.kind == .pumpStart, record.stopID == nil { record.stopID = previous.stopID }
+      if history.root.kind == .pumpStart, record.stopID == nil { record.stopID = before().stopID }
       let target = record.stopID ?? history.root.id
       let added = history.amounts.filter { event in
         guard !seen.contains(event.id), case .pumpAmount(let id, _) = event.kind else {
@@ -200,22 +160,6 @@ extension Timeline {
       record.nursingStretches = NursingSplit.replay(
         start: start, end: end, side: record.startSide, switches: record.switches)
     }
-  }
-
-  /// #279 choice A: a delete stays unless an Undo that saw it restores exactly what it removed.
-  /// Concurrent or later ordinary edits never revive it.
-  private static func liveDelete(
-    in history: History, before: (CareEvent) -> Record
-  ) -> CareEvent? {
-    history.corrections.filter { replacement($0) == nil }.filter { delete in
-      // Another phone can hold the same weight in an older build's unit.
-      let removed = before(delete).value.canonicalizingGrowth
-      return !history.corrections.contains { undo in
-        guard let restored = replacement(undo)?.canonicalizingGrowth else { return false }
-        return observed(by: undo, in: history).contains(delete.id)
-          && (restored == removed || restored == CareEvent.roundedEntry(removed))
-      }
-    }.max(by: precedes)
   }
 
   /// Raw fold of the root's own follow-ups. `unobserved` starts from a correction's value and

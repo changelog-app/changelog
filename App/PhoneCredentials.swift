@@ -40,7 +40,7 @@ enum PhoneCredentials {
   }
 
   private static func queries(group: String) -> [CFDictionary] {
-    return [
+    let credentials = [
       (authService, group), (deviceService, group),
       (WidgetCredentials.service, WidgetCredentials.group),
     ].map { service, accessGroup in
@@ -49,5 +49,7 @@ enum PhoneCredentials {
         kSecAttrAccessGroup as String: accessGroup,
       ] as CFDictionary
     }
+    // The keys in iCloud Keychain stay: deleting one there deletes it on every device (ADR 0028).
+    return [LogKeychain.Place.phone.query(group: group) as CFDictionary] + credentials
   }
 }
