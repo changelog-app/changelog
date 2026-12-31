@@ -631,8 +631,8 @@ Keep the log and events until the owner deletes the log or their account
 
 - Publication: `events` and `birth_details` in `supabase_realtime`, inserts and updates only. A deleted log
   shows as `removed` at the next membership check.
-- Subscribe `postgres_changes` INSERT on `public.events` and every change of `public.birth_details`, filter
-  `log_id=eq.<log>`; RLS applies (doc). A change is only a doorbell: it starts a catch-up
+- Subscribe `postgres_changes` INSERT on `public.events` and any change of `public.birth_details` (inserts and
+  updates arrive), filter `log_id=eq.<log>`; RLS applies (doc). A change is only a doorbell: it starts a catch-up
   and its payload is ignored. Realtime has no replay; catch up on subscribe, foreground and reconnect too.
 - No live connection while the app is open: start a catch-up every 10 s, also after a failed one, so
   entries still come in. Reconnect after 1 s, doubling to 60 s, from 1 s again once it was connected. A

@@ -62,6 +62,10 @@ select lives_ok(format('select register_push_device(%L, %L, ''bb'', %L)', :'know
 select is((select count(*) from devices), 40::bigint, 'and nobody leaves for it');
 select throws_ok(format('update devices set widget_token = repeat(''a'', 2049) where id = %L', :'known'), '54000', null,
                  'a token has a limit');
+select throws_ok(format('update devices set pts_token = repeat(''a'', 2049) where id = %L', :'known'), '54000', null,
+                 'the one that starts timers too');
+select throws_ok(format('insert into activity_tokens values (%L, gen_random_uuid(), repeat(''a'', 2049))', :'known'), '54000',
+                 null, 'and the one of a timer');
 insert into activity_tokens select :'known', gen_random_uuid(), 'aa' from generate_series(1, 50);
 select throws_ok(format('insert into activity_tokens values (%L, gen_random_uuid(), ''aa'')', :'known'), '54000', null,
                  'a phone has up to 50 timers');

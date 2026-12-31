@@ -63,6 +63,7 @@ class InstantJoinTests(unittest.TestCase):
             insert into push_jobs(event_id, log_id, source_event_id) values ('{cls.timer}', '{cls.log}', '{cls.timer}');
             insert into la_sessions(log_id, start_id, channel_id, state, started_at_ms)
                 values ('{cls.log}', '{cls.timer}', 'synthetic-channel', 'open', 1);
+            {cls.entry(cls, cls, cls.owner) * 2}
         """)
         subprocess.run(UPGRADE, check=True)
         cls.upgraded = sql(f"""
@@ -71,6 +72,10 @@ class InstantJoinTests(unittest.TestCase):
             select planned from push_jobs where event_id = '{cls.timer}';
             select state from la_sessions where start_id = '{cls.timer}';
             select count(*) from push_private.retired_channels where channel_id = 'synthetic-channel';
+        """)
+        cls.stored = sql(f"""
+            select rows, bytes = (select sum(octet_length(line)) from events where created_by = user_id)
+                from membership_private.stored where user_id = '{cls.owner}';
         """)
 
     @classmethod
@@ -121,6 +126,9 @@ class InstantJoinTests(unittest.TestCase):
 
     def test_upgrade_marks_devices_and_ends_timers(self):
         self.assertEqual(self.upgraded.split(), ["t", "t", "ended", "1"])
+
+    def test_upgrade_counts_what_is_stored_already(self):
+        self.assertEqual(self.stored, "2|t")
 
     @contextmanager
     def held(self, work):

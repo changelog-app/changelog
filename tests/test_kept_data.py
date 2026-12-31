@@ -24,7 +24,7 @@ RENAMED = SAME.replace("ran\n", "ran\npublic.logs update ran\n").replace('"a"', 
 
 
 class KeptDataTests(unittest.TestCase):
-    def check(self, listed, after, before=BEFORE):
+    def check(self, listed, after, before=BEFORE, migration="select 1;"):
         """Exit code, what it printed, and the CLI calls. `after`: the database's reply after each new migration."""
         shown = io.StringIO()
         with (tempfile.TemporaryDirectory() as temp, contextlib.redirect_stdout(shown),
@@ -32,11 +32,11 @@ class KeptDataTests(unittest.TestCase):
               mock.patch.object(kept_data, "names", {"base": {"001_a.sql", "003_b.sql"},
                                                      "HEAD": {"001_a.sql", "003_b.sql", *after}}.get),
               mock.patch.object(kept_data, "psql", side_effect=[
-                  "", *(reply for name in sorted(after) for reply in (before, "", after[name]))]),
+                  "", *(reply for name in sorted(after) for reply in (before, "", after[name]))]) as self.psql,
               mock.patch.object(subprocess, "run") as cli):
             Path(temp, "intended_changes.txt").write_text("# comment\n#\n\n  \n001_a.sql public.logs lost\n" + listed)
             for name in after:
-                Path(temp, name).write_text("select 1;")
+                Path(temp, name).write_text(migration)
             try:
                 code = 0 if kept_data.check_migrations("", "base", ["cli"]) else None
             except SystemExit as stop:
@@ -68,6 +68,16 @@ class KeptDataTests(unittest.TestCase):
     def test_lines_about_the_text_belong_to_the_other_check(self):
         self.assertEqual(self.check("004_c.sql text: drop table x\n", {"004_c.sql": SAME})[:2],
                          (0, "004_c.sql: existing data kept.\n"))
+
+    def test_a_migration_runs_in_one_transaction_like_in_the_cli(self):
+        for migration, one in (("select 1;", True), ("-- vacuum it, create an index concurrently\nselect 1;", True),
+                               ("select 'concurrently';", True), ("select 1; VACUUM public.logs;", False),
+                               ("create unique index\n  concurrently a on b(c);", False),
+                               ("alter table a detach partition b concurrently;", False)):
+            with self.subTest(migration=migration):
+                self.check("", {"004_c.sql": SAME}, migration=migration)
+                self.assertEqual(self.psql.call_args_list[2],
+                                 mock.call(migration, *["--single-transaction"] * one))
 
     def test_a_migration_sorts_after_the_base(self):
         code, _, cli = self.check("", {"002_between.sql": SAME})

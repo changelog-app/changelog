@@ -106,8 +106,8 @@ union all select format('%s triggers changed', case when w.name like '%.%' then 
 {ROWS}"""
 
 # The CLI runs a file in one transaction, but for these.
-NO_TRANSACTION = re.compile(r"^\s*(?:vacuum|(?:create|drop|reindex)\b[^;']*\bconcurrently)\b|transaction=false",
-                            re.IGNORECASE | re.MULTILINE)
+NO_TRANSACTION = re.compile(r"""(?:^|;)\s*(?:vacuum|(?:alter|create|drop|reindex)\b[^;']*\bconcurrently)\b
+    |transaction=false""", re.IGNORECASE | re.MULTILINE | re.VERBOSE)
 
 # What this check has to notice. Each runs on the made-up rows, plus a table in a schema of its own, and is taken back.
 OWN = "_kept_data_sample.t"
