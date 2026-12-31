@@ -120,6 +120,8 @@ Timeline groups projected rows into day trays. Each header plots entry times
 from the same projection. From 8 PM to 6 AM the top tray is
 Tonight; its line spans 8 PM to 8 AM. Marks link to existing entry IDs. The line
 stores nothing and does not read the widget snapshot.
+Core `RecentLine` gives the last six hours for the first screen: window, hour marks, labels, spoken sentence.
+It moves each quarter hour on Today's existing clock and at once with `estimateNow`.
 Summary reads that projection for last-logged times and `openSessions`; newest
 open per kind fills Today. Today and the widget publisher call the
 same Core estimate with the resolved summary, local preference, clock and calendar.
@@ -200,7 +202,9 @@ provider JWT through `apns_token_cache` (`supabase/migrations/`).
 Today and Trends are the only tabs ([main screen](design/main-screen-addendum.md)). Today's gear opens Settings, its + the six-kind picker.
 Today is one lazy `List` (`TimelineScreen`): banner, diaper band, estimate and log strip are its
 first row, then day lines and entries. `FirstScreenSpace` gives that row the list's visible height as minimum,
-so the buttons end above the tab bar; it follows the height only at the top of the list. Accessibility sizes keep separate
+so the buttons end above the tab bar; it follows the height only at the top of the list.
+`RecentLineSlot` is the free space in that row; the [six-hour line](design/first-screen-addendum.md) is drawn over it and adds no height.
+`RecentLineForm` picks its size, `RecentLineSpace` whether it shows; the same state removes the newest day's line. Accessibility sizes keep separate
 rows without a minimum: one shared row squeezes the buttons.
 `TimelineReveal` decides when days exist: off at launch, on at the first scroll off the top or VoiceOver's "Show entries".
 Before that no window, group, day line or row is built; one blank row, one screen high, gives the drag room.

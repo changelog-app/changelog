@@ -8,7 +8,7 @@ Extends [`pebble-spec.md`](pebble-spec.md). Section numbers (§) refer to that f
 
 **Status: confirmed by the owner 2026-12-19.**
 - **Widgets:** Day line, variant B2 "Last 12 hours".
-- **App:** the day line sits at the top of each Timeline day. Since the [one main screen](main-screen-addendum.md) that is Today, below the log buttons. "Timeline" below means those entries.
+- **App:** the day line sits at the top of each Timeline day. Since the [one main screen](main-screen-addendum.md) that is Today, below the log buttons. The newest day has none while the [last six hours](first-screen-addendum.md) show on top. "Timeline" below means those entries.
 - **Data decisions** are in section 13. ADR 0002 allows the new widget-file fields (owner choice on #432).
 
 **Mockups:** in `mockups/widgets/`.
@@ -24,7 +24,7 @@ Extends [`pebble-spec.md`](pebble-spec.md). Section numbers (§) refer to that f
 - **Separate widgets.** "Care times" (read-only; small, medium, large) and "Quick log" (buttons; small, medium) are two widget kinds.
 - **Show, don't tell.** The day line and glyph chips lead. Text is the detail.
 - **Day line B2, "Last 12 hours".** A dial was tried first and took too much space. The owner asked for the timeline in the app as well.
-- **The top of Today stays uncluttered.** The in-app line starts below the log buttons (section 7).
+- **The top of Today stays calm.** The day line starts below the log buttons (section 7). Free space above them shows the [last six hours](first-screen-addendum.md) (#915).
 - **Whole minutes only.** One timeline entry per minute (existing). No seconds, no ticking text, no countdowns.
 - **System appearance only** in widgets. Widgets must read in tinted and clear Home Screen styles.
 - **Pumps** have no timer ([#807](https://github.com/changelog-app/changelog/issues/807)), are not feeds and stay off Care times (pump addendum §1). Today's entries show them; Quick log opens their sheet.
@@ -252,9 +252,9 @@ On the Home Screen in full color, idle keys get a 1 pt edge. Stop gets none.
 - **Running mark:** tapping it opens the running row's editor (§10: running feeds are editable).
 - **Haptics:** none.
 
-**Top of Today.** No day line there (owner rule).
+**Top of Today.** Where there is room, the [last six hours](first-screen-addendum.md) with the app's icons (#915, replaces the owner rule "no day line there"). The newest day then shows only its title and summary.
 - A slim 12-hour line inside Today's running card was considered and rejected. It adds a third visual layer to the screen that must stay calm at 3 AM.
-- Today already answers "what's happening now"; the line answers "how has the day gone", which belongs to the entries below.
+- The whole day still belongs to the entries below.
 
 **Accessibility sizes** (`dynamicTypeSize.isAccessibilitySize`):
 - The line folds into two rows, "AM" and "PM" (each 12 h).
@@ -392,7 +392,7 @@ Targets as §15: 7:1 for primary text and timers, 4.5:1 for other text, 3:1 for 
 - **Day line in widgets:** one element. Label "Last 12 hours". Value, e.g.: "5 feeds and 5 diapers. Last feed, bottle, 2 hours 5 minutes ago. Nursing in progress since 2:29 PM." Marks are hidden.
 - **Day line in Timeline:** one element. Label "Day line, Sunday 14 December". The value is the summary sentence plus "Last feed 12:36 PM."
   - Marks are hidden: the rows below are the accessible list, so VoiceOver users don't get 15 extra stops.
-  - Add `.accessibilityAction(named: "Go to latest entry")`, which scrolls to and focuses the newest row.
+  - The day title carries the action "Go to latest entry", which scrolls to and focuses the newest row. It stays when the day has no line; VoiceOver then reads the summary text.
 - **Care times sections**, in order:
   - Feed: "Last feed, bottle, 120 milliliters, 2 hours 5 minutes ago." or "Nursing, left side, 12 minutes elapsed, started 2:29 PM."
   - Diaper: "Last diaper, wet, 45 minutes ago." (kind from `lastDiaperKind`, Q1)
@@ -566,7 +566,7 @@ struct DayLine: View {
   - Tap marks and clusters; check the row highlight.
   - Dark mode at low brightness.
   - AX5 with nursing running on the smallest iPhone.
-  - VoiceOver: the summary element, then the rows; "Go to latest entry".
+  - VoiceOver: the day title with "Go to latest entry", the summary element, then the rows.
 
 ## 16. Frames
 

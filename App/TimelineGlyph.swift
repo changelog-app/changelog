@@ -2,6 +2,15 @@ import Core
 import SwiftUI
 
 extension Entry {
+  func dayLineGlyph(diaperKind: Bool) -> Image {
+    guard diaperKind, case .diaper(_, let kind) = self else { return timelineGlyph }
+    return switch kind {
+    case .wet: Image("glyph-wet")
+    case .dirty: Image("glyph-dirty")
+    case .mixed: Image("glyph-mixed")
+    }
+  }
+
   var timelineGlyph: Image {
     switch self {
     case .bottle: Image("glyph-bottle")

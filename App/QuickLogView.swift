@@ -21,19 +21,26 @@ struct QuickLogView: View {
   var estimatePresentation = EstimatePresentation()
   var drawerSettings = LogDrawerSettings()
 
-  @State private var shortScreen = false
+  @State private var height: CGFloat = 0
+  @State private var recentLine = RecentLineSpace()
+  private var shortScreen: Bool { height > 0 && height < Self.shortHeight }
 
   var body: some View {
     let request = LogSheetRequest.shared
     let candidate = request.candidate(
       whenReady: scenePhase == .active && store.canOpen(request.sheet, account, over: sheet))
     TimelineScreen(
-      store: store, now: now, routing: routing, clearance: clearance, sheet: $sheet
+      store: store, now: now, routing: routing, clearance: clearance, sheet: $sheet,
+      recentLine: $recentLine
     ) { header }
-    .onGeometryChange(for: Bool.self) {
-      $0.size.height < Self.shortHeight
+    .onGeometryChange(for: CGFloat.self) {
+      $0.size.height
     } action: {
-      shortScreen = $0
+      height = $0
+    }
+    // Without its slot nothing measures any more: the newest day gets its line back.
+    .onChange(of: hasRecentLineSlot) { _, exists in
+      if !exists { recentLine.measure(free: 0, room: nil) }
     }
     .navigationTitle(
       (6..<20).contains(Calendar.current.component(.hour, from: now)) ? "Today" : "Tonight"
@@ -103,19 +110,37 @@ struct QuickLogView: View {
       if let diaper = diaperCopy(summary) {
         LastDiaperBand(copy: diaper).padding(.top, Pebble.Spacing.sectionGapToday)
       }
-      if !typeSize.isAccessibilitySize { Spacer(minLength: 0) }
+      if hasRecentLineSlot { recentLineSlot(summary) }
       if summary.openNursing == nil {
         estimateBox(summary)
           .padding(.horizontal, Pebble.Spacing.readingInset)
-          .padding(.top, shortScreen ? 4 : Pebble.Spacing.sectionGapToday)
+          .padding(.top, estimateGap)
       }
     } else if store.phase != .unavailable {
       ProgressView("Opening journal").padding(.horizontal, Pebble.Spacing.readingInset)
     }
     if !typeSize.isAccessibilitySize {
-      actions.padding(.top, shortScreen ? 8 : Pebble.Spacing.bannerAboveButtons)
+      actions.padding(.top, buttonGap)
     }
     Color.clear.frame(height: Pebble.Spacing.bannerAboveButtons).accessibilityHidden(true)
+  }
+
+  private var estimateGap: CGFloat { shortScreen ? 4 : Pebble.Spacing.sectionGapToday }
+  private var buttonGap: CGFloat { shortScreen ? 8 : Pebble.Spacing.bannerAboveButtons }
+
+  private var hasRecentLineSlot: Bool { store.summary != nil && !typeSize.isAccessibilitySize }
+
+  private func recentLineSlot(_ summary: Summary) -> some View {
+    let unreadable = store.entries.isEmpty && store.newerEntriesMessage != nil
+    return RecentLineSlot(
+      line: unreadable
+        ? nil
+        : RecentLine(
+          entries: store.entries, running: summary.openNursing?.id,
+          now: RecentLine.clock(tick: now, changed: store.estimateNow)),
+      form: RecentLineForm(
+        height: height, buttonRows: drawerSettings.value.rows().count, typeSize: typeSize),
+      gap: summary.openNursing == nil ? estimateGap : buttonGap, space: $recentLine)
   }
 
   private func diaperCopy(_ summary: Summary) -> LastDiaperBand.Copy? {

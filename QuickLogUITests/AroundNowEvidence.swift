@@ -10,7 +10,8 @@ extension QuickLogScreenshotTests {
     try shoot(first, named: "around-now-first-light")
     first.terminate()
 
-    let app = try launchAroundNow("2026-01-05T12:00")
+    // Larger phones show the last six hours on top instead of the newest day's line.
+    let app = try launchAroundNow("2026-01-05T12:00", extra: ["-qaSmallPhone", "YES"])
     try assertCard(in: app, title: "around now", detail: "No feed logged since 3:20 AM")
     try shoot(app, named: "around-now-app-light")
     app.showEntries()

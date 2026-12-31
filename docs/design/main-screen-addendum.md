@@ -40,9 +40,9 @@ Launch at the top. Keep Settings at top left and Add entry at top right at every
 Use the existing picker, including Note and past entries. Trends keeps its own navigation.
 
 - Today links, the widget Today URL, timer intents and Live Activity opens select the top, even from deep history.
-  Keep requested sheets and quick actions. Timeline opens go to the first day line. Entry links reveal the matching row by ID.
+  Keep requested sheets and quick actions. Timeline opens go to the newest day. Entry links reveal the matching row by ID.
   Return from Settings, Trends or editing to the same entry and offset. Reselect the main tab to return to the top.
-- Keep the [day line](widgets-addendum.md), Tonight grouping, part-of-day bands, totals and newest-first entries.
+- Keep the [day line](widgets-addendum.md); the newest day has none while the [last six hours](first-screen-addendum.md) show on top. Keep Tonight grouping, part-of-day bands, totals and newest-first entries.
   A mark reveals and highlights its row. A row opens its editor. Keep [swipe Delete and Undo](timeline-swipe-addendum.md).
   Show an open session once, in the summary. Keep its day mark and editing route. Never offer Delete while running.
 - First scroll brings the newest day right under the buttons: no gap, jump or spinner. Days then stay until relaunch or erase.

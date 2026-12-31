@@ -16,6 +16,8 @@ extension ShippedFlowsTests {
       tour.appearance, interval: nil,
       extra: automaticEstimateArguments + [
         "-qaDayLineFixture", "YES", "-qaNow", "2025-12-14T14:41",
+        // Larger phones show the last six hours on top instead of the newest day's line.
+        "-qaSmallPhone", "YES",
       ])
     tour.step("settings-automatic", flow: "settings") {
       try checkAutomaticSetting(tour)

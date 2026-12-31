@@ -173,6 +173,7 @@ targets:
       - App/QuickLogStore+TimerActions.swift
       - App/QuickLogStore+Undo.swift
       - App/RadialSlot.swift
+      - App/RecentLineForm.swift
       - App/RunningFeedTimer.swift
       - App/SavedReceipt.swift
       - App/SettingsPreferences.swift

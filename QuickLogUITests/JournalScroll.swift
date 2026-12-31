@@ -18,15 +18,15 @@ extension XCUIApplication {
     today.tap()
   }
 
-  /// From the top of Today to its first day line and the entries below.
+  /// From the top of Today to its newest day and the entries below.
   @MainActor
   func showEntries() {
     showTop()
-    let line = descendants(matching: .any).matching(identifier: "timelineDayLine").firstMatch
+    let day = descendants(matching: .any).matching(identifier: "timelineDay").firstMatch
     var last: CGFloat?
     for _ in 0..<20 {
       if staticTexts[Self.emptyLog].exists { return }
-      let place = line.exists ? line.frame.minY : nil
+      let place = day.exists ? day.frame.minY : nil
       let list = timelineList.frame
       if let place, place < list.minY + list.height * 0.35 || place == last { return }
       last = place
@@ -35,6 +35,6 @@ extension XCUIApplication {
       start.press(
         forDuration: 0.05, thenDragTo: end, withVelocity: .default, thenHoldForDuration: 0.2)
     }
-    XCTFail("No day line below the log buttons")
+    XCTFail("No day below the log buttons")
   }
 }
