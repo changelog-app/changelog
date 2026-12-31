@@ -104,6 +104,12 @@ jobs:
           "$cli" db reset --no-seed --version 20261219030000
           "$cli" status -o json | python3 supabase/tests/instant_join.py "$cli" migration up
           "$cli" test db
+      - name: Check that new migrations keep existing data
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha || github.event.before || '0000000000000000000000000000000000000000' }}
+        run: |
+          cli="$RUNNER_TEMP/supabase-cli/supabase"
+          "$cli" status -o json | python3 supabase/tests/kept_data.py "$BASE_SHA" "$cli"
       - name: Check commit identities
         # Coordinator 2026-12-16 (#347: a laptop merge used a private address): every PR and merge-group commit
         # carries GitHub noreply author and committer addresses. SHAs only, never an address.

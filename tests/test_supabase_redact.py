@@ -1,6 +1,7 @@
 import os
 from pathlib import Path
 import subprocess
+import sys
 import tempfile
 import unittest
 
@@ -33,12 +34,29 @@ class SupabaseRedactTests(unittest.TestCase):
                     self.assertNotIn(secret, shown)
                 self.assertFalse(Path(temp, "supabase-cli.log").exists())
                 if code:
+                    self.assertNotIn("link ok", shown)
                     self.assertIn("::error::Applying migrations failed.", shown)
                     self.assertIn("connect postgresql://***@db.example:5432 token *** key *** jwt ***", shown)
                     self.assertNotIn("Deploying functions", shown)
                 else:
                     self.assertEqual(shown.splitlines(), ["Linking project", "Applying migrations",
                                                           "Deploying functions"])
+
+    def test_failed_migration_shows_only_code_and_statement(self):
+        failed = """Applying migration 20270101000000_later.sql...
+NOTICE (00000): synthetic notice
+ERROR: synthetic message (SQLSTATE 23514)
+Synthetic detail
+At statement: 3
+select 'synthetic statement'
+"""
+        for text, expected in ((failed, "SQLSTATE 23514, statement 3\n"),
+                               (failed.split("ERROR")[0] + "connection lost\n", "SQLSTATE unknown, statement unknown\n"),
+                               ("".join(f"line {n}\n" for n in range(30)), "".join(f"line {n}\n" for n in range(10, 30)))):
+            with self.subTest(expected=expected):
+                shown = subprocess.run([sys.executable, "-I", supabase_redact.__file__, "--failed-step"], input=text,
+                                       capture_output=True, text=True, check=True, env=os.environ | ENV)
+                self.assertEqual(shown.stdout, expected)
 
     def test_mask_covers_raw_and_url_encoded_values(self):
         self.assertIn("p%40ss%2Fw0rd%20synthetic", supabase_redact.values(ENV))

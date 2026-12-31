@@ -1,0 +1,158 @@
+"""New migrations keep existing data, on local Supabase.
+
+Made-up rows in every table, then the new migrations and every scheduled job, then a comparison. Two things count as
+a change: a row or column that is lost, added or different, and any insert, update, delete or truncate on a table that
+existed before, even if it met no row here. intended_changes.txt lists the changes that are meant.
+
+Usage: supabase status -o json | python3 supabase/tests/kept_data.py BASE CLI
+"""
+
+import json
+from pathlib import Path
+import subprocess
+import sys
+
+from instant_join import PSQL, connect
+
+HERE = Path(__file__).parent
+MARKERS = ("rows", "keys", "ran", "jobs")
+MIGRATIONS = "supabase/migrations/"
+TABLES = """from pg_class c join pg_namespace n on n.oid = c.relnamespace
+  where c.relkind in ('r', 'p') and (n.nspname = 'public' or n.nspname like '%\\_private'
+    or c.oid in ('auth.users'::regclass, 'auth.identities'::regclass)) order by 1 \\gexec"""
+ROWS = f"""\\echo rows
+select format('select %L, coalesce(jsonb_agg(to_jsonb(t)), ''[]'') from %1$s t', format('%I.%I', nspname, relname))
+  {TABLES}\n"""
+KEYS = """\\echo keys
+select distinct on (i.indrelid) format('%I.%I', n.nspname, c.relname), (select jsonb_agg(attname) from pg_attribute a
+    where a.attrelid = i.indrelid and a.attnum = any(i.indkey))
+  from pg_index i join pg_class c on c.oid = i.indrelid join pg_namespace n on n.oid = c.relnamespace
+  where i.indisunique and i.indpred is null and i.indexprs is null order by i.indrelid, i.indisprimary desc;\n"""
+WATCH = f"""create schema kept_data;
+create table kept_data.ran(change text);
+create function kept_data.note() returns trigger language plpgsql security definer set search_path = '' as $$
+begin
+  insert into kept_data.ran values (format('%I.%I %s ran', tg_table_schema, tg_table_name, lower(tg_op)));
+  return null;
+end $$;
+select format('create trigger kept_data after insert or update or delete or truncate on %I.%I
+  for each statement execute function kept_data.note()', nspname, relname) {TABLES}\n"""
+AFTER = f"""\\echo ran
+select distinct change from kept_data.ran;
+\\echo jobs
+select command from cron.job \\gexec
+{ROWS}"""
+
+# What this check has to notice. Each runs on the made-up rows and is taken back.
+SAMPLES = {
+    "alter table public.events add column later text": [],
+    "create index later on public.events(type)": [],
+    "update public.events set line = '{}'": ["public.events update ran", "public.events.line changed"],
+    "update public.members set display_name = 'x' where false": ["public.members update ran"],
+    "merge into public.events e using public.logs l on l.id = e.log_id when matched then delete":
+        ["public.events delete ran", "public.events rows lost"],
+    "do $$ begin execute 'dr' || 'op table public.birth_details cascade'; end $$": ["public.birth_details lost"],
+    "alter table public.members rename column display_name to name": ["public.members.display_name lost"],
+    "alter table public.events alter column type type text using 'x'": ["public.events.type changed"],
+    "alter table public.activity_tokens disable trigger user; delete from public.activity_tokens":
+        ["public.activity_tokens rows lost"],
+    "insert into public.logs(id, owner_id) select id, owner_id from public.logs on conflict do nothing":
+        ["public.logs insert ran"],
+    "select cron.schedule('later', '0 0 * * *', 'delete from public.invites where consumed_by is null')":
+        ["public.invites rows lost"],
+}
+
+
+def psql(script):
+    done = subprocess.run(PSQL + ["-f", "-"], input=script, text=True, capture_output=True, timeout=60, cwd=HERE)
+    if done.returncode:
+        sys.exit(f"Local database: {done.stderr.strip()}")
+    return done.stdout
+
+
+def section(output, name):
+    """Lines after the last `name` marker, up to the next marker."""
+    lines = output.splitlines()
+    start = len(lines) - lines[::-1].index(name)
+    stop = next((i for i in range(start, len(lines)) if lines[i] in MARKERS), len(lines))
+    return lines[start:stop]
+
+
+def tables(output, name="rows"):
+    found = (line.partition("|") for line in section(output, name))
+    return {table: json.loads(value) for table, _, value in found if value.startswith("[")}
+
+
+def differences(before, keys, after):
+    for table, old in before.items():
+        if table not in after:
+            yield f"{table} lost"
+            continue
+        columns = sorted(old[0])
+        new = after[table]
+        lost = [column for column in columns if new and column not in new[0]]
+        yield from (f"{table}.{column} lost" for column in lost)
+        key = keys.get(table, columns)
+        if set(key) & set(lost):
+            continue
+        old, new = ({json.dumps([row[column] for column in key]): row for row in rows} for rows in (old, new))
+        if old.keys() - new.keys():
+            yield f"{table} rows lost"
+        if new.keys() - old.keys():
+            yield f"{table} rows added"
+        both = old.keys() & new.keys()
+        yield from (f"{table}.{column} changed" for column in columns
+                    if column not in lost and any(old[row][column] != new[row][column] for row in both))
+
+
+def changes(start, end):
+    return sorted({*section(end, "ran"), *differences(tables(start), tables(start, "keys"), tables(end))})
+
+
+def names(revision):
+    listed = subprocess.check_output(["git", "ls-tree", "--name-only", revision, MIGRATIONS], text=True, timeout=15)
+    return {Path(path).name for path in listed.splitlines()}
+
+
+def check_samples(rows):
+    start = psql(f"begin;\n{rows}{KEYS}{ROWS}rollback;")
+    empty = [table for table, found in tables(start).items() if not found]
+    if empty:
+        sys.exit(f"synthetic_rows.psql has no row for {', '.join(empty)}.")
+    for sample, expected in SAMPLES.items():
+        found = psql(f"begin;\n{rows}{WATCH}{KEYS}{ROWS}\\echo change\n{sample};\n{AFTER}rollback;")
+        start, _, end = found.partition("\nchange\n")
+        if changes(start, end) != expected:
+            sys.exit(f"Sample: {sample}\nexpected {expected}\nfound    {changes(start, end)}")
+    print(f"{len(tables(start))} tables with rows, {len(SAMPLES)} samples behave as expected.")
+
+
+def check_migrations(rows, base, cli):
+    old, new = names(base), names("HEAD") - names(base)
+    if not new:
+        print("No new migration.")
+        return
+    if min(new) < max(old):
+        sys.exit(f"{min(new)} sorts before {max(old)}, which is on main already. Give it a later time.")
+    subprocess.run([*cli, "db", "reset", "--no-seed", "--version", max(old).split("_")[0]], check=True)
+    start = psql(f"{rows}{WATCH}{KEYS}{ROWS}")
+    subprocess.run([*cli, "migration", "up"], check=True)
+    found = set(changes(start, psql(AFTER)))
+    lines = (line.split(maxsplit=1) for line in (HERE / "intended_changes.txt").read_text().splitlines())
+    meant = {line[1] for line in lines if line and line[0] in new}
+    for change in sorted(found - meant):
+        print(f"Not listed in intended_changes.txt: {max(new)} {change}")
+    for change in sorted(meant - found):
+        print(f"Listed in intended_changes.txt but didn't happen: {change}")
+    if found != meant:
+        sys.exit(1)
+    print(f"{', '.join(sorted(new))}: existing data kept" + (f", except {', '.join(sorted(meant))}." if meant else "."))
+
+
+if __name__ == "__main__":
+    sys.stdout.reconfigure(line_buffering=True)
+    connect()
+    synthetic = (HERE / "synthetic_rows.psql").read_text()
+    check_samples(synthetic)
+    if sys.argv[1].strip("0"):
+        check_migrations(synthetic, sys.argv[1], sys.argv[2:])

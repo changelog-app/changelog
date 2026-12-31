@@ -408,7 +408,7 @@ warning if removal remains unconfirmed.
 
 ## 6. Schema (Postgres, `public`)
 
-Migrations in `supabase/migrations/`, additive only (section 13).
+Migrations in `supabase/migrations/`, append-only, existing data kept (section 14).
 
 ```sql
 create table logs (
@@ -1026,14 +1026,18 @@ check):
 - `supabase start` (local stack), `supabase db reset`, `supabase test db`
   (pgTAP in `supabase/tests/database/`): RLS allow and deny cases for every table
   and RPC, invite expiry and single use, events append-only, function-only tables
-  unreadable.
+  unreadable. `access.test.sql` lists every policy, grant, client-callable function and live table;
+  anything in the database but not on the list fails, and the other way round.
 - `deno check` and `deno test` for `supabase/functions`: generated signing
   keys, cache races, request shapes, caller authorization and probe results.
-- `scripts/check-migrations.sh`: new migration files must not contain `drop`,
-  `truncate`, `alter ... drop`, `rename`, or `delete from` (case-insensitive);
-  existing migration files must not change. Check the full PR, merge-group
-  or push range. For a push with no prior SHA, check the entire tree. Locally,
+- `scripts/check-migrations.sh`: existing migration files must not change. Check the full PR,
+  merge-group or push range. For a push with no prior SHA, check the entire tree. Locally,
   `scripts/check.sh BASE HEAD` selects the same committed range explicitly.
+- `supabase/tests/kept_data.py`: database at the base's migrations, made-up rows in every table
+  (`synthetic_rows.psql`), then the new migrations and each scheduled job once. Fails if a row, column
+  or value is lost, added or different, or if a migration runs insert, update, delete or truncate on an
+  existing table, even without a match. Meant changes: one line each in `intended_changes.txt`, exactly
+  as printed. New migration must sort after the base's last. Samples in the file prove each kind on every run.
 - Swift tests unchanged in `ci-core`/`ci-ios`; no secrets in PR jobs.
 
 Deploy: `.github/workflows/supabase-deploy.yml`
@@ -1109,7 +1113,7 @@ channel. Delivery is checked on the owner's devices (§15).
   account exposes the log. RLS tests in CI; publishable key is public by design.
 - Automatic deploys without review (owner decision): a merged PR can deploy a
   function or migration that reads or exports all data with the secret key.
-  Compensating: additive-only migration check, RLS tests, post-merge privacy
+  Compensating: kept-data check, access list, RLS tests (section 14), post-merge privacy
   scan, deploy only from `main` via environment `supabase`, access token scoped
   to project `changelog-sync`: Project settings, API keys, API key secrets read
   only; Edge Functions read-write; nothing else. `db push` uses

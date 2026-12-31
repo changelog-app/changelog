@@ -1,0 +1,2 @@
+# Data a migration changes on purpose. One line each, as kept_data.py prints it:
+# <migration file> <change>
