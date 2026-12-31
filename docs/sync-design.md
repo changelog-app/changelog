@@ -490,6 +490,10 @@ create table birth_details (
   decided uuid[] not null              -- change IDs that no longer count (§3.7)
 );
 -- function-only tables (RLS on, no client policies)
+create table membership_private.stored (
+  user_id uuid primary key references auth.users on delete cascade,
+  rows bigint not null, bytes bigint not null  -- written by this account, still stored (§12)
+);
 create table push_jobs (
   event_id uuid primary key, log_id uuid not null references logs on delete cascade,
   source_event_id uuid, unique (log_id, source_event_id),
@@ -615,6 +619,8 @@ Leave, removal and log deletion use table DELETE policies, not RPCs
 Keep [explicit owner deletion](https://github.com/changelog-app/changelog/issues/286#issuecomment-7751063411)
 separate from [Owner Off (#79 S4 B)](https://github.com/changelog-app/changelog/issues/79#issuecomment-7905398900).
 
+Removing a member, not leaving, expires the log's unused invites (trigger `end_codes`).
+
 `end_sharing(log_id, practice)` locks the matching owner's log or fails with `42501`.
 It sets `ended_at`, expires unused invites and marks every membership `pending`,
 including the owner's. The status constraint allows only `active` and `pending`.
@@ -631,9 +637,10 @@ Keep the log and events until the owner deletes the log or their account
 
 ## 8. Realtime and transport
 
-- Publication: `events` and `birth_details` in `supabase_realtime`.
-- Subscribe `postgres_changes` INSERT on `public.events` and every change of `public.birth_details`, filter
-  `log_id=eq.<log>`; RLS applies (doc). A change is only a doorbell: it starts a catch-up
+- Publication: `events` and `birth_details` in `supabase_realtime`, inserts and updates only. A deleted log
+  shows as `removed` at the next membership check.
+- Subscribe `postgres_changes` INSERT on `public.events` and any change of `public.birth_details` (inserts and
+  updates arrive), filter `log_id=eq.<log>`; RLS applies (doc). A change is only a doorbell: it starts a catch-up
   and its payload is ignored. Realtime has no replay; catch up on subscribe, foreground and reconnect too.
 - No live connection while the app is open: start a catch-up every 10 s, also after a failed one, so
   entries still come in. Reconnect after 1 s, doubling to 60 s, from 1 s again once it was connected. A
@@ -978,7 +985,7 @@ one set of merge rules (§3).
 
 | Item | Free limit (doc) | Our use |
 |---|---|---|
-| Database | 500 MB | about 15 MB per family per year; prune `push_*` after 1 day |
+| Database | 500 MB | about 15 MB per family per year; prune `push_*` after 1 day, `cron.job_run_details` after 7 |
 | Edge Function invocations | 500,000 / month | about 1,500 per family per month + widget fetches |
 | Realtime | 200 concurrent, 2M messages / month | 2 connections per family |
 | Function limits | 256 MB, 2 s CPU, outbound ports 25 and 587 blocked | ES256 signing is milliseconds |
@@ -986,6 +993,29 @@ one set of merge rules (§3).
 | Logs | 1 day | diagnostics on device |
 | Projects | 2 active | 1 |
 | Pausing | after 7 days without sufficient database activity; resume within 1 year | accepted |
+
+Limits per account, in `20261231120000_account_limits.sql`. Number and size only, never content. Over a limit
+already: everything stored stays.
+
+| What | Limit | Then |
+|---|---|---|
+| What an account wrote and is still stored | 200,000 rows and 150 MB | `54000`; deleting a log frees its share |
+| Phones per account, all logs | 40 | oldest makes room, first the ones no push reaches |
+| Unused codes per log | 20 | oldest makes room |
+| Logs owned | 50 | `54000` |
+| Phones a member returned or joined on, per log | 200 | `54000` |
+| Timer tokens per phone | 50 | `54000` |
+| Push token | 2,048 characters | `54000`, only when that value is written |
+| Changes a birth-details row remembers | 2,000 | `54000`, only when that value is written |
+
+150 MB: an import of three years in boxes of 128 KiB, then 25 saves a day of 2 KiB for more than four years.
+The counter reads only the author and the payload's length. Another table joins with two triggers
+(`count_stored`), its columns as arguments.
+
+`54000` on an upload = `SyncFailure.invalidResponse`: entries stay in the journal as waiting, Settings shows
+"Couldn’t sync", next try after 1 s, doubling to 60 s; 10 s without a live connection. Others' entries still
+arrive. Never `23514` for a limit: the app then sets the entry aside for good (§6). A phone that lost its row
+registers again when the app opens; widget pushes come back once iOS hands out a new widget token.
 
 Pause behavior: requests fail. App keeps logging locally, shows "Couldn't sync.
 Tap to retry." and in Diagnostics "Sync server not responding (it may be

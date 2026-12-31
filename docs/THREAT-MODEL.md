@@ -266,6 +266,10 @@ proof of enforcement.
   match, post-merge privacy scan, deploy only from `main` via env
   `supabase`, access token scoped to project where Supabase allows. Not covered: an update under a condition
   no made-up row meets, and what a new function or trigger does later. Accepted residual.
+- Shared server: each account has limits on number and size, never on content
+  ([list](sync-design.md#12-free-plan-behavior-and-limits)). Phone over a limit keeps logging, entries wait,
+  sync warning shows. Stored rows stay. Live updates announce inserts and updates only. Removing a member
+  expires the log's unused invites. Residual: no limit on how often an account asks.
 - APNs key theft: attacker pushes to app users (no data access). Sign in with
   Apple key theft: attacker revokes users' Apple tokens. Both: revoke at Apple,
   replace.

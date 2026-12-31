@@ -106,7 +106,8 @@ union all select format('%s triggers changed', case when w.name like '%.%' then 
 {ROWS}"""
 
 # The CLI runs a file in one transaction, but for these.
-NO_TRANSACTION = re.compile(r"\b(concurrently|vacuum)\b|transaction=false", re.IGNORECASE)
+NO_TRANSACTION = re.compile(r"""(?:^|;)\s*(?:vacuum|(?:alter|create|drop|reindex)\b[^;']*\bconcurrently)\b
+    |transaction=false""", re.IGNORECASE | re.MULTILINE | re.VERBOSE)
 
 # What this check has to notice. Each runs on the made-up rows, plus a table in a schema of its own, and is taken back.
 OWN = "_kept_data_sample.t"
@@ -278,7 +279,7 @@ def check_migrations(rows, since, cli):
     subprocess.run([*cli, "db", "reset", "--no-seed", "--version", max(old).split("_")[0]], check=True)
     psql(rows)
     listed = (HERE / "intended_changes.txt").read_text().splitlines()
-    lines = [line.split(maxsplit=1) for line in listed if line.strip()]
+    lines = [line.split(maxsplit=1) for line in listed if line.strip() and not line.startswith("#")]
     lines = [line for line in lines if not line[1].startswith("text: ")]
     failed = False
     for name in sorted(new):

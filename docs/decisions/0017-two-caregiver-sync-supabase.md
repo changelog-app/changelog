@@ -145,6 +145,17 @@ Rules: [sync design §3.7](../sync-design.md#birth-date-and-sex).
   on the phone whether a lost reply meant stored or not. Three reviews found three gaps in that.
 - The migration goes live before the app that needs it. Without the table entries still sync.
 
+## Amendment: limits per account, 2026-12-31
+
+One server for every log, so each account gets limits on number and size, far above a family's use, never on
+content ([sync design §12](../sync-design.md#12-free-plan-behavior-and-limits)). Request through the
+coordinator. [ADR 0028](0028-encrypted-shared-logs.md) counts the same way.
+
+- Over a limit: phone keeps logging, entries wait, usual sync warning. No new screen.
+- Phones and unused codes make room for a new one. A refusal there would only confuse.
+- Counted per account, not per log: one account's use never costs another its share.
+- Rejected: limit as a table constraint. Checked on every update of a stored row, so an old row could stop pushes.
+
 ## Consequences
 - Supabase and its cloud host can read entries. A wrong access rule or a takeover
   of the owner's Supabase or GitHub account exposes the log. RLS tests run in CI.
