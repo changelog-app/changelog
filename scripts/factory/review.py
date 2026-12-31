@@ -63,8 +63,6 @@ SHA = re.compile(r"[a-f0-9]{40}")
 # Prompt data arrives as env vars (128 KiB each on Linux): header plus full pieces of patches (#223). One limit for every
 # review (#807): at 195 KB #835 and #843, 354 and 360 KB, lost 56 files or more, so neither could confirm its idea.
 DIFF_CAP, PIECES, PIECE, MAX_LISTED = 480_000, 5, 99_000, 300
-# One job's outputs: 1 MB, counted as UTF-16, at most two bytes for each byte here. The rest is for the short ones.
-OUTPUT_CAP = 498_000
 PARTIAL = "factory:critic-partial"
 PARTIAL_MARK = "<!-- factory-review-partial:v1:{} -->"
 # Generated or binary: listed with line counts, never inlined.
@@ -527,16 +525,15 @@ def file_list(files, unreviewed):
 
 def outputs(**values):
     with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as out:
-        for key, value in values.items():
-            if "\n" in value or key == "context" or key.startswith("diff_"):
-                fence = "EOF_" + secrets.token_hex(16)
-                out.write(f"{key}<<{fence}\n{value}\n{fence}\n")
-            else:
-                out.write(f"{key}={value}\n")
+        out.writelines(f"{key}={value}\n" for key, value in values.items())
 
 
-def parts(diffs):
-    return {f"diff_{i + 1}": diffs[i] if i < len(diffs) else "" for i in range(PIECES)}
+def prompt_data(folder, context, diffs=()):
+    """Plan and diff for the prompt, as step outputs of the job that writes it (factory-review.md, `data`)."""
+    with open(folder / "data", "w", encoding="utf-8") as out:
+        for key, value in {"context": context, **{f"diff_{i}": diff for i, diff in enumerate(diffs, 1)}}.items():
+            fence = "EOF_" + secrets.token_hex(16)
+            out.write(f"{key}<<{fence}\n{value}\n{fence}\n")
 
 
 def history(thread, pr, last):
@@ -582,7 +579,8 @@ def collect():
         # Factory judge (owner 2026-12-22): pick one variant of the posted round; variant PNGs ride the fidelity folder.
         text = design.judge_context(repo, n, head, out, FIDELITY_DIR, Path(__file__).resolve().parents[2])
         (out / "index.txt").write_text("design judge\n", encoding="utf-8")
-        return outputs(context=text, **parts([]), design="true", last="", builder="", partial="false", screenshots_url="")
+        prompt_data(out, text)
+        return outputs(design="true", last="", builder="", partial="false", screenshots_url="")
     links = [int(m) for m in LINKS.findall(pr["body"] or "")]
     links += partners(repo, list(dict.fromkeys(links)))[:max(0, 3 - len(set(links)))]
     found, decisions, criteria, whole = [], [], [], len(set(links)) <= 3
@@ -666,15 +664,13 @@ def collect():
              "Quick Log screenshots artifact (found by the factory" + ("" if builder else " in this PR's CI") + f"): {shots}\n\n"
              + (f"{paired}\n\n" if paired else "") +
              f"Changed files ({len(files)}, +{adds} -{dels}):\n")
-    # Text and diff share the job's outputs. The list is longest when it shows no file.
-    room = OUTPUT_CAP - len((intro + file_list(files, ci_paths.names(files))).encode())
-    expected, (diffs, unreviewed) = diff_sections(files)[1], diff_sections(files, min(DIFF_CAP, room))
-    # Admission reads `expected`: a verdict must not count for a sensitive file it takes for shown.
-    if any(sensitive(path) and (last or path not in expected) for path in unreviewed):
+    diffs, unreviewed = diff_sections(files)  # Admission reads the same selection.
+    if last and any(map(sensitive, unreviewed)):
         raise ValueError("The review can't see every sensitive file")
     text = f"{intro}{file_list(files, unreviewed)}\n\nPull request diff (whole files, app code first):"
     # Partial = the verdict can't confirm delivery: files not shown, a plan cut, or source criteria unverified.
-    outputs(context=text, **parts(diffs), design="", last="true" if last else "",
+    prompt_data(out, text, diffs)
+    outputs(design="", last="true" if last else "",
             builder="true" if builder else "",
             partial="true" if unreviewed or not whole else "false",
             screenshots_url=evidence if evidence and evidence != "pending" else "")

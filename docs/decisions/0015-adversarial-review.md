@@ -54,7 +54,7 @@ and hold on must-fix until the fix push cancels them; the must-fix round waits f
 ci-core only, so the fix push is the first Mac round. Fail open on critic failure or timeout. A red-CI nudge
 waits ≤30 min for a pending verdict. Admission still needs green + verdict. Critic gets plan, PR description, changed-file list, screenshot
 artifact presence (one look at collect, no wait: factory review 2026-12-18) and up to 480 KB of whole-file diffs (sensitive files, then what ships in the app, then tests;
-generated/binary listed only; carried in env-sized pieces the prompt joins). Was 195 KB, 480 only for the last review, until
+generated/binary listed only; carried as a file from `collect` to `activation`, there in env-sized pieces the prompt joins). Was 195 KB, 480 only for the last review, until
 the owner's go of 2026-12-29 (from chat): #835 and #843 (354 and 360 KB) lost 59 and 56 paths, seven of them shipped code, so
 #807 couldn't close by itself. Now one limit, and admission reads the same selection. Files left out →
 `factory:critic-partial`, never a must-fix (#223). Checks each

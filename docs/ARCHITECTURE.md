@@ -563,7 +563,7 @@ for this head's ci-core (owner 2026-12-18: not the iOS shards) and folds a red c
 nudge waits ≤30 min for a pending verdict. Green head → admission links its screenshots;
 must-fix → design: one `@copilot` round via repair; Mac builder's PR: fix round; else the author's next head. No usable verdict (declined, malformed, none
 in 30 min) → same request once more, then admit + `factory:critic-skipped`. Every review,
-the last one too, shows up to 480 KB of diff (less when plan and comments are long: one job's outputs hold 1 MB): sensitive
+the last one too, shows up to 480 KB of diff, handed over as a file (a job output GitHub takes for a secret never arrives: #771, #929): sensitive
 files, what ships, tests, other files, docs. More → verdict still counts, PR flagged `factory:critic-partial`.
 No request while the version conflicts with `main` (`admission.conflicting`; #741 got its last review on one): repair asks
 Copilot for the merge first, a local PR gets one note. One request open per PR; request id in the dispatch → a run ending >30 min after it deletes its own answer. Only the
