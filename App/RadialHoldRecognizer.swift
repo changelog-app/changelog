@@ -20,6 +20,10 @@ final class RadialHoldRecognizer: UIGestureRecognizer {
   private(set) var current = CGPoint.zero
   var recognizedCurrentTouch = false
   private(set) var lateTap = false
+  /// A finger came down, before anyone knows if it holds.
+  var touched: (() -> Void)?
+  /// It is over, whatever came of it.
+  var released: (() -> Void)?
   private var onTimer = false
   private var touch: UITouch?
   private var downTime: TimeInterval = 0
@@ -40,6 +44,7 @@ final class RadialHoldRecognizer: UIGestureRecognizer {
       return
     }
     touch = first
+    touched?()
     recognizedCurrentTouch = false
     lateTap = false
     onTimer = false
@@ -93,6 +98,7 @@ final class RadialHoldRecognizer: UIGestureRecognizer {
     super.reset()
     wait?.cancel()
     wait = nil
+    if touch != nil { released?() }
     touch = nil
   }
 

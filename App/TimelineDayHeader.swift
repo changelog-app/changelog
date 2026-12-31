@@ -9,6 +9,9 @@ struct TimelineDayHeader: View {
   let selectedID: UUID?
   /// False for the newest day while the first screen shows the last six hours.
   let showsLine: Bool
+  let focused: AccessibilityFocusState<Date?>.Binding
+  /// The day "Show entries" asks VoiceOver to go to.
+  @Binding var focusRequest: Date?
   let onMark: (DayLineModel.Mark) -> Void
   let goToLatest: (UUID) -> Void
 
@@ -30,6 +33,14 @@ struct TimelineDayHeader: View {
         .font(Pebble.TypeStyle.cardTitle)
         .accessibilityAddTraits(.isHeader)
         .accessibilityIdentifier("timelineDay")
+        .accessibilityFocused(focused, equals: day.id)
+        .task(id: focusRequest == day.id) {
+          guard focusRequest == day.id else { return }
+          await Task.yield()
+          guard !Task.isCancelled else { return }
+          focused.wrappedValue = day.id
+          focusRequest = nil
+        }
         .accessibilityActions {
           if let newest = day.rows.max(by: { $0.value.date < $1.value.date }) {
             Button("Go to latest entry") { goToLatest(newest.id) }

@@ -29,6 +29,23 @@ struct RadialQuickLogTests {
     #expect(ago(.bottle, choice: 1, outer: nil) == 0)
   }
 
+  @Test(arguments: [VolumeUnit.milliliters, .fluidOunces])
+  func practiceHandsOverTheChoiceAndSavesNothing(_ unit: VolumeUnit) async throws {
+    let url = FileManager.default.temporaryDirectory.appending(path: "\(UUID()).jsonl")
+    let store = QuickLogStore(journal: Journal(url: url), publisher: .discarding)
+    store.phase = .ready
+    var chosen: [CareEvent] = []
+    let practice = RadialPractice(unit: unit, times: [5, 15, 30]) { chosen.append($0) }
+    let choices = RadialSlot.bottle.choices(
+      store: store, unit: unit, times: practice.times, bottleAmounts: practice.amounts)
+    #expect(
+      choices.map(\.label) == (unit == .milliliters ? ["90", "120", "150"] : ["3", "4", "5"]))
+    choices[1].commit(minutes: 5, now: .now, to: store, practice: practice)
+    #expect(chosen.count == 1)
+    #expect(store.entries.isEmpty)
+    #expect(!FileManager.default.fileExists(atPath: url.path))
+  }
+
   @Test func bottleShortcutOverridesRestorePerUnitWithTimeRingOff() throws {
     let suite = UUID().uuidString
     let defaults = try #require(UserDefaults(suiteName: suite))

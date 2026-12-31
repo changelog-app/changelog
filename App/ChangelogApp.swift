@@ -7,6 +7,12 @@ struct ChangelogApp: App {
   @UIApplicationDelegateAdaptor(PracticePushDelegate.self) private var pushDelegate
 
   init() {
+    // Before anything reads a session: a new start must not find an old one.
+    #if DEBUG
+      if !PracticeLaunch.requested { FirstRunProgress.shared.decide() }
+    #else
+      FirstRunProgress.shared.decide()
+    #endif
     SnapshotPublisher.live.queue.async { CareWidgetFile.confirmation() }
     try? AccountJournalFiles.removeLegacyNursingFlag(in: AccountJournalFiles.appGroupDefaults)
     ShortcutEnvironment.resolveSharing = {
@@ -66,19 +72,20 @@ private struct LocalJournalRoot: View {
 
 struct PebbleRoot: View {
   @State private var runtime: PracticePushRuntime
-  private var store: QuickLogStore { runtime.store }
-  private var caregiverFlow: CaregiverFlow? { runtime.flow }
+  private let firstRun = FirstRunProgress.shared
+  var store: QuickLogStore { runtime.store }
+  var caregiverFlow: CaregiverFlow? { runtime.flow }
   private var live: PracticeLiveSync { runtime.live }
   @Environment(\.colorScheme) private var colorScheme
-  @Environment(\.scenePhase) private var scenePhase
+  @Environment(\.scenePhase) var scenePhase
   @Environment(\.dynamicTypeSize) private var systemTypeSize
-  @State private var routing = MainScreenRouting()
+  @State var routing = MainScreenRouting()
   @State private var clearance = ListClearance()
   @State private var radial = RadialInteraction()
   @State private var stopAccessibilityFocus = StopAccessibilityFocus()
-  @State private var account = AccountHolder()
+  @State var account = AccountHolder()
   @State private var savedBanner = SavedBannerPresentation()
-  @State private var lastFailureAnnouncement: String?
+  @State var lastFailureAnnouncement: String?
   #if DEBUG && targetEnvironment(simulator)
     @State private var qaReply: String?
     @State private var qaPresentation = QAPresentationState()
@@ -107,7 +114,7 @@ struct PebbleRoot: View {
     #endif
   }
 
-  private var typeSize: DynamicTypeSize {
+  var typeSize: DynamicTypeSize {
     #if DEBUG && targetEnvironment(simulator)
       if QAHooks.testDynamicType { return qaPresentation.typeSize }
     #endif
@@ -127,33 +134,13 @@ struct PebbleRoot: View {
       let preferredScheme = PebbleMode.preferredScheme(hour: hour)
       let mode: PebbleMode = (preferredScheme ?? colorScheme) == .dark ? .dark : .light
       let palette = Pebble.palette(for: mode)
-      TabView(selection: Binding(get: { routing.page }, set: { routing.select($0) })) {
-        Tab("Today", systemImage: "clock", value: MainPage.today) {
-          navigation(palette) {
-            withPinnedStop(includesSwitch: true) {
-              QuickLogView(
-                store: store, account: account, now: now, radial: radial, routing: routing,
-                clearance: clearance)
-            }
-            .radialHost(radial)
-          }
-          .environment(\.ownsStopFocus, routing.page == .today)
-        }
-        Tab("Trends", systemImage: "chart.bar", value: MainPage.trends) {
-          navigation(palette) {
-            withPinnedStop(includesSwitch: false) { TrendsScreen(store: store, now: now) }
-          }
-          .environment(\.ownsStopFocus, routing.page == .trends)
-          .id(store.eraseGeneration)
+      Group {
+        if firstRun.isShown {
+          FirstRunView(progress: firstRun, store: store, flow: caregiverFlow)
+        } else {
+          tabs(palette, now: now)
         }
       }
-      .disabled(account.service?.isErasing == true)
-      .tabBarMinimizeBehavior(.never)
-      .modifier(
-        StopAccessory(
-          store: store, routing: routing, clearance: clearance, radial: radial, typeSize: typeSize)
-      )
-      .overlay { RadialOverlay(radial: radial) }
       .fontDesign(.rounded)
       .tint(palette.tabSelected)
       .environment(\.pebbleMode, mode)
@@ -170,6 +157,13 @@ struct PebbleRoot: View {
         }
       }
     #endif
+    .onChange(of: scenePhase) {
+      if scenePhase == .active, firstRun.screen == .undecided { firstRun.decide() }
+    }
+    .onChange(of: firstRun.isShown) { _, shown in
+      // A widget or Siri may have asked for a drawer meanwhile. That moment is gone.
+      if !shown { LogSheetRequest.shared.pending = nil }
+    }
     .task(id: scenePhase) {
       guard scenePhase == .active else { return }
       #if DEBUG && targetEnvironment(simulator)
@@ -261,106 +255,34 @@ struct PebbleRoot: View {
     }
     .onChange(of: store.banner) { announceBannerFailure() }
   }
-}
 
-extension PebbleRoot {
-  private static let voiceOverStatusChanged = UIAccessibility.voiceOverStatusDidChangeNotification
-  private static let switchControlStatusChanged =
-    UIAccessibility.switchControlStatusDidChangeNotification
-
-  private func updateUndoAccessibility() {
-    store.updateUndoPresentation(
-      visible: true,
-      assistiveTechnology: UIAccessibility.isVoiceOverRunning
-        || UIAccessibility.isSwitchControlRunning)
-  }
-
-  private func announceSyncFailure(_ status: SyncStatus?) {
-    guard scenePhase == .active, status == .failed else { return }
-    AccessibilityNotification.Announcement("Couldn't sync. Tap to retry.").post()
-  }
-
-  private func announceFailedSave() {
-    guard scenePhase == .active, store.phase == .ready, store.banner == nil,
-      let event = store.failures.last
-    else { return }
-    AccessibilityNotification.Announcement(
-      "\(event.failedTitle). Your entry is kept on this screen. Retry or discard."
-    ).post()
-  }
-
-  private func showSavedBanner() async {
-    guard case .saved(let event) = store.banner else { return }
-    let receipt = routing.page == .today ? store.receipt : nil
-    if scenePhase == .active {
-      AccessibilityNotification.Announcement(
-        receipt.map { AttributedString($0.announcement) } ?? store.savedAnnouncement(for: event)
-      ).post()
-    }
-    #if DEBUG && targetEnvironment(simulator)
-      if SyntheticSaveScenario.current?.keepSavedBanner == true { return }
-    #endif
-    do {
-      try await Task.sleep(for: store.savedBannerDuration(for: event, receipt: receipt))
-      store.dismissSaved(event.id)
-    } catch {}
-  }
-
-  private func announceBannerFailure() {
-    if store.phase == .ready { lastFailureAnnouncement = nil }
-    guard scenePhase == .active, let failureAnnouncement,
-      lastFailureAnnouncement != failureAnnouncement
-    else { return }
-    AccessibilityNotification.Announcement(failureAnnouncement).post()
-    lastFailureAnnouncement = failureAnnouncement
-  }
-
-  private var membershipInterval: Duration {
-    #if DEBUG && targetEnvironment(simulator)
-      if CaregiverQA.pollForRemoval { return .seconds(1) }
-    #endif
-    return .seconds(300)
-  }
-
-  private var erasePhoneAction: ErasePhoneAction? {
-    guard let account = account.service, store.accountFiles != nil else { return nil }
-    return { try await account.erasePhone() }
-  }
-
-  private func withPinnedStop<Content: View>(
-    includesSwitch: Bool, @ViewBuilder content: () -> Content
-  ) -> some View {
-    VStack(spacing: 0) {
-      // Keep the sheet owner mounted. At standard sizes, clip outside the visible screen.
-      content().clipShape(Rectangle().inset(by: typeSize.isAccessibilitySize ? 0 : -4096))
-      if typeSize.isAccessibilitySize, store.summary?.openNursing != nil {
-        RunningFeedAccessory(store: store, includesSwitch: includesSwitch).pinnedFeedTray()
+  private func tabs(_ palette: PebblePalette, now: Date) -> some View {
+    TabView(selection: Binding(get: { routing.page }, set: { routing.select($0) })) {
+      Tab("Today", systemImage: "clock", value: MainPage.today) {
+        navigation(palette) {
+          withPinnedStop(includesSwitch: true) {
+            QuickLogView(
+              store: store, account: account, now: now, radial: radial, routing: routing,
+              clearance: clearance)
+          }
+          .radialHost(radial)
+        }
+        .environment(\.ownsStopFocus, routing.page == .today)
+      }
+      Tab("Trends", systemImage: "chart.bar", value: MainPage.trends) {
+        navigation(palette) {
+          withPinnedStop(includesSwitch: false) { TrendsScreen(store: store, now: now) }
+        }
+        .environment(\.ownsStopFocus, routing.page == .trends)
+        .id(store.eraseGeneration)
       }
     }
-  }
-
-  private var failureAnnouncement: String? {
-    switch store.banner {
-    case .alreadyStopped(let author, let date): return alreadyStoppedMessage(by: author, at: date)
-    case .staleStop(let message): return message
-    case .rejected(let reason): return "Change not saved. \(reason)"
-    case .unreadable: return "Can't read your journal. Reload it to keep logging."
-    case .alreadySaved: return "Already saved. You can remove this entry in Today."
-    default: return nil
-    }
-  }
-
-  private func navigation<Content: View>(
-    _ palette: PebblePalette, @ViewBuilder content: () -> Content
-  ) -> some View {
-    NavigationStack {
-      content()
-        .background {
-          PebbleBackground()
-          NavigationTitleStyle(color: UIColor(palette.textPrimary))
-            .frame(width: 0, height: 0)
-            .accessibilityHidden(true)
-        }
-    }
+    .disabled(account.service?.isErasing == true)
+    .tabBarMinimizeBehavior(.never)
+    .modifier(
+      StopAccessory(
+        store: store, routing: routing, clearance: clearance, radial: radial, typeSize: typeSize)
+    )
+    .overlay { RadialOverlay(radial: radial) }
   }
 }

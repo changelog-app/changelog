@@ -131,12 +131,12 @@ Sign out has no confirmation, as in #380.
 | Sign in | Signing in | None: the status value changes. Announce "Signed in with Apple." | Couldn't sign in. Try again. | Sign in canceled. Nothing changed. |
 | Sign out | Signing out | Signed out. / Your journal is still on this iPhone. | Couldn't finish signing out. Try again. | n/a |
 | Delete, switch off | Deleting your account | Account deleted. / Your journal is still on this iPhone. | Couldn't finish deleting your account. Try again. | Deletion canceled. Nothing was deleted. |
-| Delete, switch on | Deleting your account | Account deleted. / The journal was erased from this iPhone. | Same | Same |
+| Delete, switch on | Deleting your account | None: the [first run](first-run-addendum.md#b-when-does-it-run) opens. | Same | Same |
 | Retry delete, switch off | Deleting your account | Account deleted. / No journal entries were erased in this step. | Same | Retry canceled. Nothing changed in this step. |
 | Sign out on this iPhone | Signing out | Signed out on this iPhone. / Changelog couldn't confirm the server deleted your account. | Couldn't finish signing out. Try again. | n/a |
 | Clear account data, confirmed | Clearing account data | Account data cleared. / No journal entries were erased in this step. | Couldn't finish clearing data on this iPhone. Try again. | n/a |
 | Clear account data, not confirmed | Clearing account data | Account data cleared. / No journal entries were erased in this step. Changelog couldn't confirm the server deleted your account. | Same | Canceled. Nothing changed. |
-| Erase the journal | Erasing the journal | Journal erased from this iPhone. Not confirmed: subtitle "Changelog couldn't confirm the server deleted your account." | Same | Canceled. Nothing changed. |
+| Erase the journal | Erasing the journal | None: the [first run](first-run-addendum.md#b-when-does-it-run) opens. Not confirmed: first "Journal erased from this iPhone. Changelog couldn't confirm the server deleted your account." with OK. | Same | Canceled. Nothing changed. |
 
 - **After deleting or clearing,** the state is usually `signedOut`, so the banner shows on the signed-out page (frame 12). If a failure leaves a deletion request pending, the page shows the matching recovery state with the failure banner under its card.
 - **Cancel:** canceling Apple's prompt makes no changes in this attempt. On retry, say nothing about earlier attempts. No haptic.
@@ -318,6 +318,7 @@ Test at AX5 on the smallest supported iPhone.
   - Open Settings with the Today gear instead of the More tab.
   - Expect "Account deleted" where it expected "Local cleanup pending".
   - Expect "Account data cleared. No journal entries were erased in this step." whether the earlier attempt stopped before or after erasure.
+  - With the journal erased, expect the first run, leave it, then check Settings › Account.
 - **`QuickLogUITests/AccountScreens.swift`:** go through Settings › Account. Capture frames 4, 7, 9 and 10 in light and dark, plus the signed-out and delete-sheet frames at AX5.
 - **Diagnostics:** the QA check on label "Account" and value "Signed in with Apple" now targets `diagnosticsAccount` in About.
 - **Deletion discoverability** (App Review 5.1.1(v)): Today gear › Settings › Account › Delete account, three taps from Today.

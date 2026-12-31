@@ -139,6 +139,8 @@ targets:
       - App/FeedTimerPlan.swift
       - App/FeedTimerIntents.swift
       - App/FeedTimers.swift
+      - App/FirstRunGate.swift
+      - App/FirstRunProgress.swift
       - App/FirstScreenSpace.swift
       - App/GrowthDraft.swift
       - App/JournalSyncFeedback.swift
@@ -155,6 +157,7 @@ targets:
       - App/PhoneErase.swift
       - App/PhoneCredentials.swift
       - App/ErasePhoneButton.swift
+      - App/PhoneSettingsReset.swift
       - App/PushConnection.swift
       - App/PushDevices.swift
       - App/PushWake.swift
@@ -183,6 +186,7 @@ targets:
       - App/SyncConfig.swift
       - App/SyncClient.swift
       - App/TimelineRemoval.swift
+      - App/TimelineReveal.swift
       - App/PercentileText.swift
       - App/TrendsScale.swift
       - App/TrendsText.swift

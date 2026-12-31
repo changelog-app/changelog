@@ -28,6 +28,8 @@ struct PhoneEraseTests {
     var clearSessionOnLogout = false
     var retainJournal = false
     var interruptFinish = false
+    /// What the introduction hears: the outcome while the record still stands, then the end.
+    var reports: [String] = []
 
     init() throws {
       session = .init(id: member.user, appleSubjects: [], canInvoke: true)
@@ -99,7 +101,16 @@ struct PhoneEraseTests {
           #expect((try? LocalErase.isAbsent(self.flag)) == false)
           self.steps.append("stop")
         }, drainWrites: { self.steps.append("drain") }, phone: phone(),
-        verifyCredentials: { self.steps.append("verify") })
+        verifyCredentials: { self.steps.append("verify") },
+        report: EraseReport(
+          erased: { subject in
+            #expect((try? LocalErase.isAbsent(self.marker)) == false)
+            self.reports.append(subject == nil ? "erased" : "warn")
+          },
+          finished: {
+            #expect((try? LocalErase.isAbsent(self.marker)) == true)
+            self.reports.append("finished")
+          }))
     }
   }
 
@@ -116,6 +127,7 @@ struct PhoneEraseTests {
         "stop", "drain", "remove", "fence", "logout", "clear", "verify", "stores", "verify",
       ])
     #expect(account.state == .signedOut)
+    #expect(fixture.reports == (server == .online ? ["erased", "finished"] : ["warn", "finished"]))
     if server == .stalled {
       await #expect(throws: AccountRequestError.self) { try await account.signIn() }
       fixture.stalled?.resume()
@@ -205,6 +217,9 @@ struct PhoneEraseTests {
     try await interrupt(fixture, at: point)
     if point != .flagOnly { fixture.registered = false }
     fixture.steps.removeAll()
+    // Warned, maybe more than once, but never told that it is over.
+    #expect(!fixture.reports.contains("finished"))
+    fixture.reports.removeAll()
     let relaunched = fixture.account()
     #expect(try LocalErase.isAbsent(fixture.journal) != point.journalRetained)
     #expect(throws: AccountRequestError.self) { try fixture.phone().checkSignIn() }
@@ -213,6 +228,7 @@ struct PhoneEraseTests {
     #expect(fixture.steps.isEmpty)
     let result = try await relaunched.erasePhone()
     #expect(result == point.outcome)
+    #expect(fixture.reports == (result == .removed ? ["erased", "finished"] : ["warn", "finished"]))
     #expect(fixture.steps.contains("remove") == point.retriesRemoval)
     try LocalErase.verifyAbsent([fixture.journal, fixture.sidecar, fixture.flag, fixture.marker])
   }
@@ -236,7 +252,9 @@ struct PhoneEraseTests {
         member: fixture.member, token: Data([1]), eligible: { fixture.member })
     }
   }
+}
 
+extension PhoneEraseTests {
   private final class Storage: AuthLocalStorage {
     let data = Mutex<Data?>(nil)
     func store(key: String, value: Data) { data.withLock { $0 = value } }
@@ -258,9 +276,6 @@ struct PhoneEraseTests {
     #expect(try old.retrieve(key: "session") == nil)
     #expect(storage.retrieve(key: "session") == Data([3]))
   }
-}
-
-extension PhoneEraseTests {
   @Test(arguments: [false, true])
   func pendingEraseRefusesNewAccountDeletion(pending: Bool) async throws {
     let fixture = try Fixture()

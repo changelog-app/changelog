@@ -1,0 +1,20 @@
+{
+  "area": "FirstScroll",
+  "minutes": 2,
+  "tests": [
+    "QuickLogScreenshotTests/testFirstScroll"
+  ],
+  "paths": [
+    "App/TimelineReveal.swift"
+  ],
+  "light": [
+    "first-scroll-rest-light",
+    "first-scroll-part-light",
+    "first-scroll-days-light"
+  ],
+  "dark": [
+    "first-scroll-rest-dark",
+    "first-scroll-part-dark",
+    "first-scroll-days-dark"
+  ]
+}

@@ -29,7 +29,7 @@ struct AccountJournalFiles: Sendable {
     try CareWidgetFile.erase()
     try WidgetCredentials.eraseStaged()
     try removeLegacyNursingFlag(in: appGroupDefaults)
-    try LogButtonDefaults.erase()
+    try PhoneSettingsReset.run(firstRun: .live)
     SnapshotPublisher.reloadNow()
   }
 
