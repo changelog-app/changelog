@@ -12,7 +12,7 @@ checked against official docs on 2026-12-15; sources at the end.
 | Topic | Owner decision |
 |---|---|
 | Backend | Supabase Free: Postgres + RLS, Realtime, Auth, Edge Functions. No card, no paid plan |
-| Encryption | None yet. Encrypted shared logs come with the switch ([ADR 0028](decisions/0028-encrypted-shared-logs.md)); the server has room for them, closed (§7.1) |
+| Encryption | None yet. Encrypted shared logs come with the switch ([ADR 0028](decisions/0028-encrypted-shared-logs.md)); the server has room for them, closed (§7.1), the app has requests and rules, unused |
 | Quiet-week pause | Accepted (no keep-awake job) |
 | Running timers | Stay on the device that started them. No pushed Live Activity on other devices (owner 2026-12-23, [#662](https://github.com/changelog-app/changelog/issues/662#issuecomment-8019061330)) |
 | Server deploys | Automatic after merge to `main`; no reviewer gate; post-merge privacy scan stays |
@@ -292,7 +292,8 @@ What each side keeps, per field:
   pass tries again.
 - Sharing stops (sign-out, Leave, End, removal): what Settings showed, removals too, replaces this phone's own. A change
   still waiting then stays on this phone. Erase removes both.
-- Same rules in `put_birth_details` and, for tests and QA, `BirthDetailsServer`. `BirthDetailsSequenceTests` plays every
+- Same rules in `put_birth_details` and `BirthDetailsServer`: tests and QA today, every phone in an encrypted log
+  ([§7.1](#71-encrypted-logs)). `BirthDetailsSequenceTests` plays every
   short and many long sequences of two phones against the latter: lost, late and repeated messages, relaunch, fast clock,
   leaving and joining again. It judges what is sent, taken, shown and kept in the file.
 
@@ -727,6 +728,25 @@ Refusals: go by `code` in the body, not by the HTTP status or the message. Befor
 - **After the switch** older apps get answers they know: `membership_for_caregiver` no row, `membership_status`
   `removed`, `account_logs` no log. What writes is refused with `42501`. A request that was waiting meanwhile meets
   a trigger that refuses it. Readable rows stay, out of reach for everyone but Delete account.
+
+App side: written and tested, nothing calls it before the switch.
+
+- **Requests** (`EncryptedLogRequests`): one account each. Account and unfinished erase checked before and after. No
+  retry by itself. Answer about another log or in an unknown form → failure, never success. Sealing and opening take
+  only a key that fits the log's `key_check`.
+- **Sending** (`PackedUploads`): whole entries, at most 100 lines and 512 KiB per upload, a longer entry alone. Handed
+  back with the reason: refused line, too large, no attempt left. Attempt 0 to 3 = the first whose ID isn't among the
+  uploads this phone saw and couldn't open.
+- **Reading** (`uploads(after:with:)`): newest row without its box, then pages of 50 up to it. All or an error. Page empty
+  too early, wrong order, row twice → error. Newer box version → rows before it, and that it stopped.
+- **Start, Join, Take the key, End** (`LogMembership`): no step saved. Each run first asks the server, by recovery nonce
+  or `log_status`, so it can stop anywhere and run again. Key saved and read back before a membership starts.
+- **Birth date, sex** (`BirthDetailsLine`): one line per change, decided in upload order with the upload's server time as
+  clock cap. Decided IDs stay in `birth-details.json`. Date after the upload's UTC day + 1 or unknown sex: decided,
+  no effect. “Include” judged only at the end of the log.
+- **Widget** (`WidgetLogRequest`, `WidgetSnapshot.showing`): `v=2`, 5 s, no redirect. Box opened with the widget value
+  from the widget's Keychain item. Extension has no code that gets the log's key.
+- **Tests**: `PretendLogServer`, debug builds only, gives the example answers. Loses answers, stores late, goes offline.
 
 ## 8. Realtime and transport
 

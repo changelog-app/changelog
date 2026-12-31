@@ -284,6 +284,12 @@ proof of enforcement.
     a live connection already open. Realtime asks the read rule for each row. Tests: two sessions at once, in both orders.
   - Clients can't read who uploaded, nor any widget box but their own phone's through its key. Accepted: whoever
     knows a log's ID can tell from `start_log` that it still exists.
+  - App's requests: written, unused. One account each, checked before and after. Join and Take the key compare log ID and
+    `key_check` before the key is kept. A log answered under a foreign ID or key check is never success.
+    `LogRequestPrivacyTests`: whole requests hold only the readable fields above, no key or value made from it but check
+    value and upload IDs. One save = one size.
+  - Accepted by the owner (#942, choice A): a corrected or removed birth date or sex stays in its box until sharing ends.
+    App shows only the current one; anyone in the log, also who joins later, could dig it out.
 - APNs key theft: attacker pushes to app users (no data access). Sign in with
   Apple key theft: attacker revokes users' Apple tokens. Both: revoke at Apple,
   replace.
@@ -373,7 +379,7 @@ proof of enforcement.
   local session, key, binding, staged token or removal ID remains. A push or
   widget reload cannot restore the journal. A copied widget key may still work
   until server revocation.
-- Shared log keys ([ADR 0028](decisions/0028-encrypted-shared-logs.md); code there, nothing uses it yet). Two Keychain
+- Shared log keys ([ADR 0028](decisions/0028-encrypted-shared-logs.md); code there, no caller yet). Two Keychain
   items per log, both in the app's private group, out of the widget's reach:
   - `com.kivarsha.changelog.logkey`: this iPhone only, after first unlock, never synced.
   - `com.kivarsha.changelog.logkey.icloud`: iCloud Keychain, after first unlock. Never deleted by the app. Replaced
@@ -383,6 +389,7 @@ proof of enforcement.
   iCloud Keychain is on: whoever can read it can open that log's boxes, but gets none from the server without
   membership. No key write during an unfinished erase. Key, values made from it and QR text never go into logs,
   diagnostics, errors, files, clipboard or backups; types that hold them print only their name.
+  The widget's own item can also hold the widget value (empty until the switch). It opens widget boxes, no upload or name.
 - Keychain outlives a deleted app. [#885 choice A](https://github.com/changelog-app/changelog/issues/885):
   a reinstalled app starts signed out. A provably fresh start clears session and widget key before anything
   reads them; shared log back only after a new Apple sign-in. Keychain refuses → no first run yet, retry at the

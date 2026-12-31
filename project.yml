@@ -75,6 +75,8 @@ targets:
       - Shared/FeedTimerAttributes.swift
       - Shared/FeedTimerFaces.swift
       - App/FeedTimerIntents.swift
+      # Opens boxes with the widget value. The files that know a log's key stay out.
+      - App/Sync/LogBoxOpening.swift
       - Shared/MinuteText.swift
       - Shared/VolumeText.swift
       - Shared/WidgetCredentials.swift
@@ -218,6 +220,7 @@ targets:
       - Widgets/CareLockDayLine.swift
       - Widgets/CareWidgetPrivacy.swift
       - Widgets/WidgetLayoutMark.swift
+      - Widgets/WidgetLogRequest.swift
       - Shared/CareDayLine.swift
       - App/Assets.xcassets
       - AppTests

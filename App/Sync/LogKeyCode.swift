@@ -97,7 +97,7 @@ extension Data {
     }
   }
 
-  fileprivate init?(base64URL text: String) {
+  init?(base64URL text: String) {
     let standard = text.replacing("-", with: "+").replacing("_", with: "/")
     self.init(base64Encoded: standard + String(repeating: "=", count: (4 - text.count % 4) % 4))
   }

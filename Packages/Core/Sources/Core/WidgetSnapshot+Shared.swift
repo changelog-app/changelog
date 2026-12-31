@@ -29,6 +29,27 @@ extension WidgetSnapshot {
       remote: remote, known: known, local: local, automaticEstimate: phone?.isAutomatic ?? true)
   }
 
+  /// What this phone's widget shows after asking about an encrypted log. Upload IDs tell what is new.
+  /// - Parameters:
+  ///   - answer: Nil: none came.
+  ///   - known: The newest upload at this phone's last catch-up.
+  ///   - shared: The entries here that the log had then. Nil if it lacked one a widget shows.
+  /// - Returns: Nil if this phone has nothing to show.
+  public static func showing(
+    _ answer: LogWidgetAnswer?, known: UUID?, shared: UUID?, local: Self?, phone: PhoneWidgetState?
+  ) -> Self? {
+    guard let answer, let upload = answer.upload else { return local }
+    let newer = upload != known
+    let asks = newer || local == nil
+    let box = answer.content.flatMap { content in answer.uploadedAt.map { (content, $0) } }
+    if asks, let phone, let shared, phone.revision == shared, let (content, date) = box {
+      return Self(content: content, changedAt: date, phone: phone)
+    }
+    guard newer, var local else { return local }
+    local.countsFrom = nil
+    return local
+  }
+
   private init(content: WidgetContent, changedAt: Date, phone: PhoneWidgetState) {
     func date(_ milliseconds: Int64) -> Date {
       Date(timeIntervalSince1970: Double(milliseconds) / 1000)
@@ -150,5 +171,20 @@ extension WidgetSnapshot {
 
   private static func isLater(_ lhs: Date, _ rhs: Date) -> Bool {
     (CareEvent.milliseconds(lhs) ?? 0) > (CareEvent.milliseconds(rhs) ?? 0)
+  }
+}
+
+/// What the server says about an encrypted log's widgets.
+public struct LogWidgetAnswer: Equatable, Sendable {
+  /// The log's newest upload. Nil: none yet.
+  public let upload: UUID?
+  public let uploadedAt: Date?
+  /// Covers that upload. Nil: none does, or this phone can't open it.
+  public let content: WidgetContent?
+
+  public init(upload: UUID?, uploadedAt: Date?, content: WidgetContent?) {
+    self.upload = upload
+    self.uploadedAt = uploadedAt
+    self.content = content
   }
 }

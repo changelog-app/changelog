@@ -29,7 +29,7 @@ public enum ArrivingLine: Equatable, Sendable {
   private static func isBirthDetails(_ bytes: Data) -> Bool {
     guard !Journal.hasTrailingComma(bytes),
       (try? JSONSerialization.jsonObject(with: bytes)) != nil,
-      let line = try? JSONDecoder().decode(BirthDetailsLine.self, from: bytes)
+      let line = try? JSONDecoder().decode(BirthDetailsFormat.self, from: bytes)
     else { return false }
     let fields = [line.changes.birthDate, line.changes.sex].compactMap(\.self)
     return line.version == 2 && !fields.isEmpty
@@ -63,34 +63,5 @@ private struct Header: Decodable {
   var isSound: Bool {
     guard let id, clock.count == 2, clock[1] <= HybridClock.maxCounter else { return false }
     return !listed.contains { $0.id == id }
-  }
-}
-
-private struct BirthDetailsLine: Decodable {
-  let version: Int
-  let changes: BirthDetailsFields
-
-  enum CodingKeys: String, CodingKey {
-    case version = "v"
-    case changes
-  }
-}
-
-private struct BirthDetailsFields: Decodable {
-  struct Field: Decodable {
-    let id: UUID
-    let value: String?
-    let wall: Int64
-    let counter: Int64
-    let seen: [UUID]
-    let agreed: Int64?
-  }
-
-  let birthDate: Field?
-  let sex: Field?
-
-  enum CodingKeys: String, CodingKey {
-    case birthDate = "birth_date"
-    case sex
   }
 }
