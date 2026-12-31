@@ -580,7 +580,7 @@ class FollowupTests(unittest.TestCase):
         words = "Names go to the server."
         self.assertEqual(self.decide(self.said | {"body": words}), "")
         for body in (f"Decided by factory: {words}", f"Decided by **factory**: {words}", f"Decided by\nfactory: {words}", f"Decided by [factory](https://example.com): {words}", f"{words} Decided by the factory.",
-                     f"Summary for the build\n\n{words}", f"Coordinator: {words}", f"/note {words}", f"> {words}\n\nNo.", f"- > {words}\n\nNo.",
+                     f"Summary for the build\n\n{words}", f"Coordinator: {words}", f"/note {words}", f"> {words}\n\nNo.", f"- > {words}\n\nNo.", f"  1. - > {words}\n\nNo.",
                      f"<blockquote>{words}</blockquote>", f"```\n{words}\n```", f"~~{words}~~", f"~{words}~", f"    {words}", f"Log:\n\n\t{words}", f"[Context](https://example.com):Decided by factory: {words}", f"Co**ordinator**: {words}",
                      f"{words}\n\nDecided by factory: more.\n\nThe coordinator", f"~~{words}\nAnd so on.~~", None,
                      "Do names go to the server?", "See https://example.com/names/server",

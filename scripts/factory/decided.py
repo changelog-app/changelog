@@ -17,7 +17,7 @@ from scripts.factory.watchdog import api
 # From here on a comment of his account is the factory's call (`decisions.NOTES`), also below his own words (#938).
 CALL = re.compile(r"(?i)decided by (?:the )?factory|summary for the build")
 # Words in his comment that may be someone else's, or taken back: a quote, HTML, a code block, struck out.
-FOREIGN = re.compile(r"(?mi)^(?:[ \t]|[-*+]|\d+[.)])*>|(?:\A|\n[ \t]*\n)(?: {4}|\t)|```|~~|~\S(?:[^~]*\S)?~|<[/!a-z]")
+FOREIGN = re.compile(r"(?mi)^[ \t]*(?:(?:[-*+]|\d+[.)])[ \t]+)*>|(?:\A|\n[ \t]*\n)(?: {4}|\t)|```|~~|~\S(?:[^~]*\S)?~|<[/!a-z]")
 # What a text is about: its longer words. The others, and those about asking and deciding, are in every answer.
 TOPIC = re.compile(r"\b(?!(?:owner|answer|question|option|recommend|agree|deci[ds]|above)\w*)[^\W\d_]{5,}")
 LINE = re.compile(r"(?m)^Owner decisions this plan relies on: ([^<\n]+)$")
