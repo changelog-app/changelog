@@ -4,12 +4,13 @@ set local search_path = public, extensions;
 select no_plan();
 
 -- Who may reach what, read from the database itself. Anything new fails here until this list has it.
--- Names outside `public` carry their schema. Supabase's own schemas count only for policies.
+-- Names outside `public` carry their schema. Supabase's own schemas count only for policies; graphql_public, which
+-- its API serves too, for everything but the function that comes with it.
 create temporary view app_schemas as
 select oid, nspname, case nspname when 'public' then '' else nspname || '.' end as prefix,
-       nspname in ('storage', 'realtime') as platform
+       nspname in ('storage', 'realtime', 'graphql_public') as platform, nspname in ('storage', 'realtime') as closed
 from pg_namespace where nspname !~ '^(pg_|_)' and nspname not in ('information_schema', 'auth', 'cron', 'extensions',
-  'graphql', 'graphql_public', 'net', 'pgbouncer', 'pgmq', 'pgsodium', 'pgsodium_masks', 'pgtle', 'supabase_functions',
+  'graphql', 'net', 'pgbouncer', 'pgmq', 'pgsodium', 'pgsodium_masks', 'pgtle', 'supabase_functions',
   'supabase_migrations', 'vault');
 create temporary view client_roles as
 select 0::oid as oid, 'everyone' as name
@@ -21,7 +22,7 @@ select 'policy' as kind, format('%s%s.%s: %s to %s', s.prefix, tablename, policy
 from pg_policies join app_schemas s on s.oid = schemaname::regnamespace
 union all
 select 'table', r.name || ' ' || s.prefix || c.relname, string_agg(p.privilege, ', ' order by p.privilege)
-from pg_class c join app_schemas s on s.oid = c.relnamespace and not s.platform
+from pg_class c join app_schemas s on s.oid = c.relnamespace and not s.closed
 cross join lateral (
   select grantee, lower(privilege_type) as privilege
     from aclexplode(coalesce(c.relacl, acldefault(case c.relkind when 'S' then 's' else 'r' end::"char", c.relowner)))
@@ -32,7 +33,7 @@ cross join lateral (
 where c.relkind in ('r', 'p', 'v', 'm', 'f', 'S') group by 2
 union all
 select 'function', r.name || ' ' || p.oid::regprocedure, case when p.prosecdef then 'as owner' else 'as caller' end
-from pg_proc p join app_schemas s on s.oid = p.pronamespace and not s.platform
+from pg_proc p join app_schemas s on s.oid = p.pronamespace and not s.closed and (not s.platform or p.proname <> 'graphql')
 cross join aclexplode(coalesce(p.proacl, acldefault('f', p.proowner))) x join client_roles r on r.oid = x.grantee
 union all
 select 'role', r.name || ' in ' || m.roleid::regrole, null from pg_auth_members m join client_roles r on r.oid = m.member

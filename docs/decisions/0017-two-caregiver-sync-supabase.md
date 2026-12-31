@@ -20,7 +20,7 @@ Owner decisions, 2026-12-15 (Project chat):
 
 - Backend: Supabase Free (Postgres with row-level security, Realtime, Auth, Edge
   Functions). No card, no paid plan.
-- No app-level end-to-end encryption.
+- No app-level end-to-end encryption. Superseded 2026-12-31 by [ADR 0028](0028-encrypted-shared-logs.md), in force with its switch.
 - Accept the free plan's pause after a quiet week; no keep-awake job.
 - Original decision, superseded by [finished entries only](#amendment-finished-entries-only-2026-12-23):
   a partner's nursing session started a Live Activity on the other phone.
@@ -148,8 +148,8 @@ Rules: [sync design §3.7](../sync-design.md#birth-date-and-sex).
 - Supabase and its cloud host can read entries. A wrong access rule or a takeover
   of the owner's Supabase or GitHub account exposes the log. RLS tests run in CI.
 - A merged pull request deploys functions and migrations without review and can
-  read all data with the secret key. Migrations must be additive: CI compares existing data
-  before and after, a change on purpose is listed for review. Owner accepts the residual risk.
+  read all data with the secret key. Migrations must be additive; owner accepts
+  the residual risk.
 - A quiet week pauses sync and pushes until the owner resumes the project; phones
   keep logging. The free plan has no server backups; each phone holds the whole
   log.

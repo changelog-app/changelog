@@ -1035,8 +1035,10 @@ check):
   `scripts/check.sh BASE HEAD` selects the same committed range explicitly.
 - `supabase/tests/kept_data.py`, started by `instant_join.py`: database at the base's migrations, made-up rows in every table
   (`synthetic_rows.psql`), then the new migrations and each scheduled job once. Fails if a row, column
-  or value is lost, added or different, or if a migration runs insert, update, delete or truncate on an
-  existing table, even without a match. Same for a scheduled job, minus what jobs did before. Meant changes: one line each in `intended_changes.txt`, exactly
+  or value is lost or different, a row is added, or a migration runs insert, update, delete or truncate on an
+  existing table, even without a match. Same for a scheduled job, minus what jobs did before. Replacing such a
+  table or switching its triggers counts too; a new column doesn't. Anything lost also needs the owner's choice
+  ([ADR 0017](decisions/0017-two-caregiver-sync-supabase.md): migrations only add). Meant changes: one line each in `intended_changes.txt`, exactly
   as printed. New migration must sort after the base's last. Samples in the file prove each kind on every run.
 - Swift tests unchanged in `ci-core`/`ci-ios`; no secrets in PR jobs.
 

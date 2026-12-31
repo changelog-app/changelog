@@ -1,9 +1,10 @@
 """New migrations keep existing data, on local Supabase.
 
-Made-up rows in every table, then the new migrations and every scheduled job, then a comparison. Two things count as
-a change: a row or column that is lost, added or different, and any insert, update, delete or truncate on a table that
-existed before, even if it met no row here. For a scheduled job, only what no job did before the migrations.
-intended_changes.txt lists the changes that are meant.
+Made-up rows in every table, then the new migrations and every scheduled job, then a comparison. What counts as a
+change: a row, column or value that is lost or different, a row that is added, and any insert, update, delete or
+truncate on a table that existed before, even if it met no row here. For a scheduled job, only what no job did before
+the migrations. Triggers note the statements, so replacing such a table or switching its triggers counts too.
+A new column is no change. intended_changes.txt lists the changes that are meant.
 
 instant_join.py runs this in CI. Alone, on a fresh local database:
 supabase status -o json | python3 supabase/tests/kept_data.py supabase
@@ -48,10 +49,19 @@ begin
 end $$;
 select format('create trigger kept_data after insert or update or delete or truncate on %I.%I
   for each statement execute function kept_data.note()', nspname, relname) {TABLES}
+-- Also while a session replays data. Only the owner of a table can say so, for the accounts Supabase is.
+select format('alter table %s enable always trigger kept_data', tgrelid::regclass) from pg_trigger t
+  join pg_class c on c.oid = t.tgrelid where tgname = 'kept_data' and pg_get_userbyid(relowner) = current_user \\gexec
+-- Switching a trigger writes its row anew, on another place.
+create table kept_data.watched as select tgrelid, tgrelid::regclass::text as name, ctid as place from pg_trigger
+  where tgname = 'kept_data';
 select cron.alter_job(jobid, active := false) from cron.job;
 {JOBS}update kept_data.ran set known = true;\n"""
 AFTER = f"""{JOBS}\\echo ran
-select change from kept_data.ran group by change having not bool_or(known);
+select change from kept_data.ran group by change having not bool_or(known)
+union all select format('%s triggers changed', case when w.name like '%.%' then w.name else 'public.' || w.name end)
+  from kept_data.watched w where to_regclass(w.name) is not null and not exists (
+    select from pg_trigger t where t.tgrelid = to_regclass(w.name) and t.tgname = 'kept_data' and t.ctid = w.place);
 {ROWS}"""
 
 # What this check has to notice. Each runs on the made-up rows and is taken back.
@@ -69,7 +79,13 @@ SAMPLES = {
     "alter table public.events alter column type type text using 'x'":
         ["public.events.id lost", "public.events.type changed"],
     "alter table public.activity_tokens disable trigger user; delete from public.activity_tokens":
-        ["public.activity_tokens rows lost"],
+        ["public.activity_tokens rows lost", "public.activity_tokens triggers changed"],
+    "alter table public.events disable trigger user; delete from public.events where at_ms < 0;"
+    "alter table public.events enable trigger user": ["public.events triggers changed"],
+    "set session_replication_role = replica; delete from public.events where at_ms < 0; reset session_replication_role":
+        ["public.events delete ran"],
+    "create table public.kept_data_sample as select * from public.summary where hlc_w > 0; drop table public.summary;"
+    "alter table public.kept_data_sample rename to summary": ["public.summary triggers changed"],
     "insert into public.logs(id, owner_id) select id, owner_id from public.logs on conflict do nothing":
         ["public.logs insert ran"],
     "select cron.schedule('kept_data_sample', '0 0 * * *', 'delete from public.invites where consumed_by is null')":
