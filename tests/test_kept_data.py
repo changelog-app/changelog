@@ -18,6 +18,7 @@ rows
 public.logs|[{"id": 1, "name": "a"}]
 objects
 ["public.logs", " trigger t", "O create trigger t"]
+code
 """
 SAME = "ran\n" + BEFORE[BEFORE.index("rows"):]
 RENAMED = SAME.replace("ran\n", "ran\npublic.logs update ran\n").replace('"a"', '"b"')
@@ -65,7 +66,7 @@ class KeptDataTests(unittest.TestCase):
                                 "Not listed in intended_changes.txt: 005_d.sql public.logs.name changed\n")
         self.assertEqual(self.check(first + first.replace("004_c", "005_d"), both)[0], 0)
 
-    def test_writes_to_supabase_schemas_are_read_from_the_text(self):
+    def test_what_nothing_can_watch_is_read_from_the_text(self):
         for migration, expected in (
                 ("delete from vault.secrets;", {"vault.secrets delete in the text"}),
                 ("TRUNCATE TABLE auth.sessions CASCADE;", {"auth.sessions truncate in the text"}),
@@ -73,10 +74,52 @@ class KeptDataTests(unittest.TestCase):
                  {"storage.objects delete in the text"}),
                 ("drop table if exists realtime.messages; update auth.users set id = id;",
                  {"realtime.messages drop in the text", "auth.users update in the text"}),
+                ("truncate public.t, auth.sessions;", {"auth.sessions truncate in the text"}),
+                ("drop table public.t, only vault.x cascade;", {"vault.x drop in the text"}),
+                ("drop policy p on storage.objects; alter policy p on storage.objects using (true);",
+                 {"storage.objects drop in the text", "storage.objects alter in the text"}),
+                ("select '--'; delete from vault.secrets;", {"vault.secrets delete in the text"}),
+                ("select cron.schedule('x', '0 0 * * *', 'truncate auth.sessions');",
+                 {"auth.sessions truncate in the text"}),
+                ("set search_path = vault; delete from secrets;", {"search_path vault in the text"}),
+                ("set local search_path to '$user', public, \"auth\";", {"search_path auth in the text"}),
+                ("select set_config('search_path', 'storage', true);", {"search_path storage in the text"}),
+                ("create function f() returns uuid set search_path = '' as $$ select auth.uid(), 1 $$;", set()),
+                ("do $a$ begin if now() > '2027-01-01' then DELETE\n FROM events; end if; end $a$;",
+                 {"code: delete from events"}),
+                ("do $$ begin perform from t for update; execute format('drop table %I', 'x'); end $$;",
+                 {"code: drop table %i"}),
                 ("-- delete from auth.users\nselect auth.uid(); create table t(id uuid references auth.users);", set()),
+                ("alter table t drop constraint c, add foreign key (u) references auth.users;", set()),
+                ("insert into t select id from auth.users on conflict do nothing;", set()),
+                ("create function f() returns int set search_path = '' as 'delete from t' language sql;", set()),
                 ("delete from cron.job_run_details; delete from public.events;", set())):
             with self.subTest(migration=migration):
-                self.assertEqual(kept_data.supabase_writes(migration), expected)
+                self.assertEqual(set(kept_data.written(migration)), expected)
+
+    def test_what_code_could_write_is_read_from_its_text(self):
+        before = (["select sweep()"], {"sweep": {"begin perform old(); delete from t; end"}, "old": {"select 1"}})
+        jobs, functions = before
+        sweep = {"code: delete from t"}
+        for migration, after, expected in (
+                ("select 1;", before, set()),
+                ("select 1;", (jobs, {**functions, "old": {"select 2"}}), sweep),
+                ("select 1;", (jobs, {**functions, "other": {"delete from u"}}), set()),
+                ("select 1;", (["select sweep(), 1"], functions), sweep),
+                ("select 1;", ([*jobs, "truncate u"], functions), {"code: truncate u"}),
+                ("select 1;", ([*jobs, "delete from cron.job_run_details"], functions), set()),
+                ("select cron.schedule('again', 'select sweep()');", before, set()),
+                ("select sweep();", before, sweep),
+                ("do $$ begin perform sweep(); end $$;", before, sweep),
+                ("create function f() returns void as $$ begin delete from u; end $$;"
+                 "grant execute on function f() to a; create trigger t after insert on u execute function f();",
+                 before, set()),
+                ("create function x.f(a int) returns void set search_path = '' as $$ begin update u set a = 1; end $$;"
+                 " with y as (select x.f(1)) select 1; drop function x.f(int);", before, {"code: update u"}),
+                ("do $$ begin insert into t values (1) on conflict do update set a = 1; end $$;", before,
+                 {"code: insert into t"})):
+            with self.subTest(migration=migration, after=after):
+                self.assertEqual(set(kept_data.written(migration, before, after)), expected)
 
     def test_a_migration_sorts_after_the_base(self):
         code, _, cli = self.check("", {"002_between.sql": SAME})

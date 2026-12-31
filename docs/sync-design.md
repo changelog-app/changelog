@@ -1034,13 +1034,14 @@ check):
   merge-group or push range. For a push with no prior SHA, check the entire tree. Locally,
   `scripts/check.sh BASE HEAD` selects the same committed range explicitly.
 - `supabase/tests/kept_data.py`, started by `instant_join.py`: database at the base's migrations, made-up
-  rows in every table (`synthetic_rows.psql`), then one new migration after the other, each with every
-  scheduled job. Fails if a row or value is lost or different, a row is added, a column, constraint, index,
-  trigger, policy, view, type or job is lost or defined differently, a sequence is set, a sequence, function,
-  schema or extension is lost, or insert, update, delete or truncate ran on an existing table, even without a match. A job's statement counts if the job, or
-  a function it goes through, is new or different. Replacing such a table or switching its triggers counts too;
-  a new column doesn't. Meant changes: one line each in `intended_changes.txt`, for that migration, exactly as
-  printed. Anything lost also needs the owner's choice
+  rows in every table (`synthetic_rows.psql`), then one new migration after the other. Fails if a row or value
+  is lost or different, a row is added, a column, constraint, index, trigger, policy, view, type or job is lost
+  or defined differently, a sequence is set, a sequence, function, schema or extension is lost, or insert,
+  update, delete or truncate ran on an existing table, even without a match. Replacing such a table or
+  switching its triggers counts too; a new column doesn't. Read from the text: writes to Supabase's own
+  schemas, and every write in a `do` block, in a function the migration calls, or in a job whose command or
+  any function it goes through is new or different. Meant changes: one line each in `intended_changes.txt`,
+  for that migration, exactly as printed. Anything lost also needs the owner's choice
   ([ADR 0017](decisions/0017-two-caregiver-sync-supabase.md): migrations only add). A new migration must sort
   after the base's last. Samples in the file prove each kind on every run.
 - Swift tests unchanged in `ci-core`/`ci-ios`; no secrets in PR jobs.
