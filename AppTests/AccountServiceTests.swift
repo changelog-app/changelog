@@ -173,9 +173,9 @@ struct AccountServiceTests {
       deletion: deletion, authenticate: {}, logout: {},
       cleanup: { choices.append($0) },
       report: EraseReport(
-        unconfirmed: { subject in
+        erased: { subject in
           #expect((try? store.read()) != nil)
-          reports.append(subject.rawValue)
+          reports.append(subject?.rawValue ?? "confirmed")
         }, finished: { reports.append("finished") }))
     await #expect(throws: AccountRequestError.self) {
       try await service.deleteAccount(eraseThisIPhone: allowedErase)

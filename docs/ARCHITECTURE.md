@@ -253,7 +253,9 @@ last backup date and first-run progress back to their start. New stored setting 
 2. Unconfirmed removal → warning. OK → page 1.
 3. Finished marker → Today.
 4. Saved page → resume. Log with entries while on Begin or Bring = import cut off → units.
-5. No marker: journal and membership provably absent → page 1. Any log, even empty → write marker. Unreadable → Today,
+5. Saved state without page = erase completed (written before its record goes, survives relaunch) → page 1, also behind
+   an empty log. Entries since → write marker.
+6. No marker: journal and membership provably absent → page 1. Any log, even empty → write marker. Unreadable → Today,
    decide again at the next foreground.
 
 Runs in `ChangelogApp.init`, before anything reads a session. `FirstRunView` replaces the tabs inside `PebbleRoot`;

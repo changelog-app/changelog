@@ -28,7 +28,7 @@ struct PhoneEraseTests {
     var clearSessionOnLogout = false
     var retainJournal = false
     var interruptFinish = false
-    /// What the introduction hears: a warning while the record still stands, then the end.
+    /// What the introduction hears: the outcome while the record still stands, then the end.
     var reports: [String] = []
 
     init() throws {
@@ -103,9 +103,9 @@ struct PhoneEraseTests {
         }, drainWrites: { self.steps.append("drain") }, phone: phone(),
         verifyCredentials: { self.steps.append("verify") },
         report: EraseReport(
-          unconfirmed: { _ in
+          erased: { subject in
             #expect((try? LocalErase.isAbsent(self.marker)) == false)
-            self.reports.append("warn")
+            self.reports.append(subject == nil ? "erased" : "warn")
           },
           finished: {
             #expect((try? LocalErase.isAbsent(self.marker)) == true)
@@ -127,7 +127,7 @@ struct PhoneEraseTests {
         "stop", "drain", "remove", "fence", "logout", "clear", "verify", "stores", "verify",
       ])
     #expect(account.state == .signedOut)
-    #expect(fixture.reports == (server == .online ? ["finished"] : ["warn", "finished"]))
+    #expect(fixture.reports == (server == .online ? ["erased", "finished"] : ["warn", "finished"]))
     if server == .stalled {
       await #expect(throws: AccountRequestError.self) { try await account.signIn() }
       fixture.stalled?.resume()
@@ -228,7 +228,7 @@ struct PhoneEraseTests {
     #expect(fixture.steps.isEmpty)
     let result = try await relaunched.erasePhone()
     #expect(result == point.outcome)
-    #expect(fixture.reports == (result == .removed ? ["finished"] : ["warn", "finished"]))
+    #expect(fixture.reports == (result == .removed ? ["erased", "finished"] : ["warn", "finished"]))
     #expect(fixture.steps.contains("remove") == point.retriesRemoval)
     try LocalErase.verifyAbsent([fixture.journal, fixture.sidecar, fixture.flag, fixture.marker])
   }

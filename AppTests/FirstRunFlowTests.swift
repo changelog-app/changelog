@@ -151,7 +151,7 @@ struct FirstRunFlowTests {
     let warning = FirstRunState.Warning(subject: .phone, wasOwner: false)
     let progress = fixture.launch()
     progress.next()
-    try progress.warn(warning)
+    try progress.startOver(warning: warning)
     fixture.log = log
     #expect(fixture.launch().screen == .warning(warning))
     let again = fixture.launch()
@@ -159,6 +159,60 @@ struct FirstRunFlowTests {
     again.acceptWarning()
     #expect(again.page == .welcome)
     #expect(fixture.launch().page == .welcome)
+  }
+
+  /// The app may open an empty log before the erase has said that it is over.
+  @Test(arguments: [FirstRunGate.Log.absent, .empty], [false, true])
+  func aFinishedEraseOpensPageOne(_ log: FirstRunGate.Log, relaunched: Bool) throws {
+    let fixture = try Fixture()
+    defer { fixture.clean() }
+    try fixture.file.write(FirstRunState(finished: true))
+    var progress = fixture.launch()
+    #expect(!progress.isShown)
+    try fixture.file.erase()
+    fixture.blocked = true
+    try progress.startOver(warning: nil)
+    fixture.log = log
+    #expect(!fixture.launch().isShown)
+    fixture.blocked = false
+    if relaunched { progress = fixture.launch() } else { progress.decide() }
+    #expect(progress.page == .welcome)
+    #expect(fixture.launch().page == .welcome)
+  }
+
+  @Test func entriesLoggedSinceAnEraseKeepToday() throws {
+    let fixture = try Fixture()
+    defer { fixture.clean() }
+    try fixture.launch().startOver(warning: nil)
+    fixture.log = .entries
+    #expect(!fixture.launch().isShown)
+    #expect(try fixture.file.read() == FirstRunState(finished: true))
+  }
+
+  /// Both erases of the services, with the real rule and a log that is reopened at once.
+  @Test(arguments: [false, true])
+  func theServicesOpenPageOneBehindAReopenedLog(deletesAccount: Bool) async throws {
+    let fixture = try Fixture()
+    defer { fixture.clean() }
+    try fixture.file.write(FirstRunState(finished: true))
+    let progress = fixture.launch()
+    let service = SessionAccountService(
+      state: .signedIn, authenticate: {}, logout: {}, deleteRemote: {},
+      cleanup: { _ in
+        try fixture.file.erase()
+        fixture.log = .empty
+      },
+      report: EraseReport(
+        erased: { subject in
+          #expect(subject == nil)
+          try progress.startOver(warning: nil)
+        }, finished: { progress.decide() }))
+    if deletesAccount {
+      try await service.deleteAccount(eraseThisIPhone: true)
+    } else {
+      try await service.erasePhone()
+    }
+    #expect(progress.page == .welcome)
   }
 
   @Test func anUnfinishedEraseKeepsToday() throws {

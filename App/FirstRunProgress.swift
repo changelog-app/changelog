@@ -106,15 +106,14 @@ final class FirstRunProgress: Identifiable {
     }
   }
 
-  func warn(_ warning: FirstRunState.Warning) throws {
+  /// The phone was erased. A saved state without a page means page 1 comes next.
+  func startOver(warning: FirstRunState.Warning?) throws {
     try phone?.file.write(FirstRunState(warning: warning))
   }
 
   func acceptWarning() {
-    guard case .warning = screen, let phone else { return }
-    // The erased phone may have opened an empty log since. That is no reason to skip page 1.
-    if !phone.blocked(), [.absent, .empty].contains(phone.log()) { return start(phone) }
-    do { try phone.file.write(FirstRunState()) } catch { return }
+    guard case .warning = screen else { return }
+    do { try startOver(warning: nil) } catch { return }
     decide()
   }
 

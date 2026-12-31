@@ -390,7 +390,8 @@ Keep the server log, account, membership, other iPhones and earlier backups inta
 4. End local and legacy practice Live Activities. Clear journals (including practice, archives and upgrade copies),
    sync state and widget data. Verify stores, binding, `PendingDeviceRevocation`
    and staged `WidgetRegistration` are gone. Reset [settings](ARCHITECTURE.md#first-run) to their start.
-   For `unconfirmed`, save the warning (outcome and role, no IDs). Delete the erase record last and
+   Save that page 1 comes next, for `unconfirmed` with the warning (outcome and role, no IDs). A log reopened
+   empty can't hide it. Delete the erase record last and
    verify its absence. Only then report success. Keep no IDs for automatic retry.
 5. Open the [first run](design/first-run-addendum.md). For `unconfirmed`, first
    [warn by role](design/settings-addendum.md#erase-this-iphone)

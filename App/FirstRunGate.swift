@@ -76,6 +76,8 @@ enum FirstRunGate {
     }
     return switch log() {
     case .absent: .fresh
+    // A saved state without a page: the phone was erased, and the app opened an empty log since.
+    case .empty where saved != nil: .fresh
     case .empty, .entries: .markFinished
     case .unreadable: .undecided
     }

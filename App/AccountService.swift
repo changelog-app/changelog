@@ -41,8 +41,9 @@ enum AccountRequestError: Error {
 
 /// What an erase tells the introduction.
 struct EraseReport {
-  /// Kept before the erase record goes, so that no launch can lose it.
-  var unconfirmed: @MainActor (FirstRunSubject) throws -> Void = { _ in }
+  /// Kept before the erase record goes, so that no launch can lose it. The subject is what the
+  /// server didn't confirm, nil when nothing is open.
+  var erased: @MainActor (FirstRunSubject?) throws -> Void = { _ in }
   /// Everything worked, and no record of it is left.
   var finished: @MainActor () -> Void = {}
 }
@@ -87,7 +88,7 @@ final class UnconfiguredAccountService: AccountService {
           try checkRecovery()
           try verifyCredentials()
         }, eraseStores: { try await cleanup(true) })
-      if removal == .unconfirmed { try report.unconfirmed(.phone) }
+      try report.erased(removal == .unconfirmed ? .phone : nil)
       try phone?.finish()
       report.finished()
       return removal
@@ -274,7 +275,7 @@ final class SessionAccountService: AccountService {
           }
           try verifyCredentials()
         }, eraseStores: { try await cleanup(true) })
-      if removal == .unconfirmed { try report.unconfirmed(.phone) }
+      try report.erased(removal == .unconfirmed ? .phone : nil)
       try phone?.finish()
     }
     report.finished()
@@ -308,7 +309,7 @@ final class SessionAccountService: AccountService {
     try deletion.checkOwner(intent)
     if deletion.session() != nil { try await logout() }
     try deletion.checkOwner(intent)
-    if intent.eraseRequested, !intent.confirmed { try report.unconfirmed(.account) }
+    if intent.eraseRequested { try report.erased(intent.confirmed ? nil : .account) }
     try deletion.store.save(nil)
   }
 }

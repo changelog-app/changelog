@@ -20,8 +20,9 @@ final class PracticePushRuntime {
     devices: devices,
     cleanup: { [unowned self] in try await self.cleanUp(erase: $0) },
     report: EraseReport(
-      unconfirmed: { [unowned self] in
-        try FirstRunProgress.shared.warn(.init(subject: $0, wasOwner: self.ownerBeforeErase))
+      erased: { [unowned self] subject in
+        try FirstRunProgress.shared.startOver(
+          warning: subject.map { .init(subject: $0, wasOwner: self.ownerBeforeErase) })
       }, finished: { FirstRunProgress.shared.decide() }))
   lazy var flow: CaregiverFlow? = store.accountFiles.map { files in
     let flow = CaregiversScreen.makeFlow(
