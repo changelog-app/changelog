@@ -12,22 +12,22 @@ main:has(.small) {
 }
 .light {
   --glass: #fef4e3; --selection: #ede1cc;
-  --growth: url(../../baseline/first-screen-five-light.png);
-  --plot: url(../../first-screen/today-light.png);
-  --home: url(../../baseline/main-top-light.png);
-  --picker: url(../../baseline/log-sheets-light-picker.png);
-  --cloud: url(../../baseline/sync-light-offline-timeline.png);
-  --large: url(../../baseline/running-feed-ax5-light.png);
+  --growth: url(../baseline/first-screen-five-light.png);
+  --plot: url(../first-screen/today-light.png);
+  --home: url(../baseline/main-top-light.png);
+  --picker: url(../baseline/log-sheets-light-picker.png);
+  --cloud: url(../baseline/sync-light-offline-timeline.png);
+  --large: url(../baseline/running-feed-ax5-light.png);
   --blend: multiply;
 }
 .dark {
   --glass: #3a342c; --selection: #221b12;
-  --growth: url(../../baseline/first-screen-five-dark.png);
-  --plot: url(../../first-screen/today-dark.png);
-  --home: url(../../baseline/main-top-dark.png);
-  --picker: url(../../baseline/log-sheets-dark-picker.png);
-  --cloud: url(../../baseline/sync-dark-offline-timeline.png);
-  --large: url(../../baseline/running-feed-ax5-dark.png);
+  --growth: url(../baseline/first-screen-five-dark.png);
+  --plot: url(../first-screen/today-dark.png);
+  --home: url(../baseline/main-top-dark.png);
+  --picker: url(../baseline/log-sheets-dark-picker.png);
+  --cloud: url(../baseline/sync-dark-offline-timeline.png);
+  --large: url(../baseline/running-feed-ax5-dark.png);
   --blend: screen;
 }
 .light .phone { --real: url(baseline/main-top-light.png) }
@@ -60,7 +60,6 @@ main:has(.small) {
 .history::after, .trends::after, .settings::after, .empty::after, .ax::after { display: none }
 .settings .real-full { top: -87px; clip-path: inset(149px 0 0) }
 .empty .real-full { top: 50px; clip-path: inset(489px 0 321px) }
-.carry .empty .real-full { top: 6px }
 .empty p { position: absolute; top: 162px; width: 100%; text-align: center; font: 600 22px/30px var(--font-rounded) }
 .empty p span { font: 17px var(--font-text); color: var(--text-secondary) }
 .picker::after {
@@ -68,7 +67,6 @@ main:has(.small) {
   background: var(--picker) center bottom / 402px 874px;
   clip-path: inset(2px 8px 8px round 40px);
 }
-.picker.history .real-full { clip-path: inset(116px 0 238px) }
 figure {
   position: absolute; margin: 0; top: 387px; width: 402px; height: 112px;
   background: var(--plot) 0 -426px / 812px 1766px no-repeat;
@@ -116,8 +114,7 @@ nav em {
   left: 286px; top: 3px; width: 56px; height: 56px; border-radius: 50%;
   background-position: -435px -79px; background-size: 512px 1112px;
 }
-.settings nav, .handoff .grid nav, .carry .grid nav { left: calc(50% - 137px) }
-.settings nav em, .handoff .grid nav em, .carry .grid nav em { display: none }
+.settings nav { left: calc(50% - 137px) }
 
 /* A two-column strip, using the app's glyphs. */
 section {
@@ -143,22 +140,6 @@ section::before {
   height: 76px; background: var(--home) center -541px / 402px 874px no-repeat;
 }
 .running section::before, .empty section::before { display: none }
-.handoff section { padding-right: 88px }
-.handoff section::after {
-  content: "•••\A More"; white-space: pre; position: absolute; right: 0; width: 84px;
-  top: calc(50% - 25px); line-height: 25px; color: var(--timer);
-}
-.carry .grid section { padding-bottom: 50px }
-.carry .grid section::after {
-  content: "Growth                  Note"; white-space: pre; position: absolute; bottom: 4px;
-  left: 0; right: 0; line-height: 44px; color: var(--timer);
-}
-.carry .five section::after { content: "Note" }
-.carry .history section {
-  display: flex; justify-content: space-around; bottom: 91px; font-size: 14px;
-}
-.carry .history section::before { display: none }
-.carry .history section div { height: 52px }
 
 .running .real-full { clip-path: inset(124px 0 450px) }
 .running section { bottom: 174px; grid-template-columns: repeat(3, 1fr) }
@@ -200,4 +181,3 @@ address::before {
 .small.five section div::before { transform: scale(.85) }
 .small.five section::before { height: 52px; background-position: center -514px; bottom: 100% }
 .small.five section { bottom: 101px }
-.carry .small.five section div { height: 46px }
