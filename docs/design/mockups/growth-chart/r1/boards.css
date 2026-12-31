@@ -1,0 +1,104 @@
+* { box-sizing:border-box }
+body { width:402px; height:874px; overflow:hidden }
+main {
+  display:grid; grid-template-columns:repeat(3,402px); place-items:center;
+  grid-auto-rows:874px; width:1206px; background:var(--separator);
+  transform-origin:top left; transform:scale(.33333333)
+}
+.shared { grid-template-columns:repeat(2,402px); width:804px; transform:scale(.5) }
+.phone {
+  transform:scale(.98); border-radius:28px; font:550 17px/22px var(--font-rounded);
+  font-variant-numeric:tabular-nums
+}
+.content { height:610px; background:var(--background) }
+.real-tabs { top:auto; bottom:0; height:148px; background-position-y:-726px }
+.real-tabs::after { content:""; position:absolute; bottom:0; width:100%; height:22px; background:var(--background) }
+.compact { width:375px; height:667px }
+.compact .content { width:375px; height:403px }
+.compact .real-full, .compact .real-tabs { transform-origin:left; transform:scaleX(.93284) }
+nav, header, header div, header strong, .picker, .focus, aside, article, footer, .key, .bars, .days {
+  display:flex; align-items:center; justify-content:space-between
+}
+nav, footer, aside, .total, .lead .focus { background:var(--surface-recessed) }
+nav, header, .picker, .key { height:48px; padding:0 24px }
+nav, .picker, .label, small, time, .source, .key, .bars, .days {
+  color:var(--text-secondary); font-size:15px
+}
+nav b, .picker b { color:var(--text-primary); line-height:45px; border-bottom:3px solid var(--run-bar) }
+b, strong { font-weight:700 }
+header { padding:0 16px; gap:10px; font-size:16px }
+header strong { flex:1 }
+header div { border-radius:var(--radius-pill); background:var(--surface-recessed); padding:3px; font-size:14px }
+header div > * { padding:3px 10px }
+header div b { background:var(--surface-raised); border-radius:inherit }
+i, aside { font-style:normal; color:var(--log-button-glyph) }
+i { font-size:26px }
+.focus { justify-content:center; gap:14px; min-height:54px }
+.focus strong, .total strong { font-size:34px; line-height:40px; font-weight:750 }
+.focus small { font-size:17px }
+.picker, .key { justify-content:center; gap:24px }
+.source { text-align:center; line-height:22px }
+.plot { position:relative; margin:22px 0 44px }
+svg { overflow:visible; fill:none; stroke:var(--text-secondary); stroke-width:1 }
+.grid { stroke:var(--separator) }
+rect { stroke:var(--text-primary); stroke-width:2 }
+circle, polyline { stroke:var(--run-bar); stroke-width:3; stroke-linejoin:round }
+circle { fill:var(--background) }
+.label { position:absolute; transform:translate(-50%,-50%); padding:0 4px; background:var(--background); white-space:nowrap; font-size:14px; line-height:18px }
+.start { transform:translateY(-50%) }
+.end { transform:translate(-100%,-50%) }
+.rank { font-weight:650 }
+aside { margin:0; padding:4px 12px 4px 24px; gap:12px; font-size:16px; min-height:56px }
+aside span { flex:1 }
+aside b { font-size:26px; width:44px; line-height:44px; text-align:center; font-weight:500 }
+footer, article { min-height:58px; padding:8px 24px; gap:12px }
+footer { font-weight:700; min-height:46px }
+footer i { font-size:17px }
+article { justify-content:flex-start; border-top:1px solid var(--separator) }
+article i, article small { margin-left:auto }
+article small + i { margin-left:0 }
+time { min-width:60px }
+article .focus { flex:1; justify-content:space-between; gap:4px; flex-wrap:wrap }
+article .focus strong { font-size:26px }
+article .focus small { font-size:15px }
+.trace .plot .focus { position:absolute; top:16px; left:24px; display:block }
+.trace .focus strong { font-size:28px; display:block; line-height:31px }
+.trace .plot:has(rect) .focus { top:auto; bottom:15px; left:175px }
+.compact nav, .compact header, .compact .picker { height:44px }
+.compact .focus { min-height:44px }
+.compact article { min-height:48px; padding:2px 18px; gap:8px }
+.compact .plot { margin:16px 0 36px }
+.compact .focus strong { font-size:22px }
+.compact footer { min-height:44px }
+.ax .content { padding:0 0 80px }
+.ax nav, .ax header { display:none }
+.ax .picker { height:74px; font-size:32px; line-height:34px; text-align:center; gap:18px }
+.ax .focus { font-size:36px; min-height:66px }
+.ax .focus strong { font-size:42px }
+.ax .label { font-size:30px; line-height:38px }
+.ax .plot { margin:24px 0 62px }
+.ax aside { font-size:32px; line-height:38px; padding-block:10px }
+.ax article { font-size:32px; line-height:40px; flex-wrap:wrap }
+.ax time { font-size:28px; width:100% }
+p { margin:64px 24px; text-align:center }
+p strong { display:block; font-size:24px; margin-bottom:12px }
+.total { padding:8px; text-align:center }
+.shared small { display:block }
+.shared header div > * { width:76px; text-align:center }
+.key b { display:inline-block; width:14px; height:14px; margin-right:6px; vertical-align:middle; border-radius:3px }
+.kind0 { background:var(--run-bar) }
+.kind1 { background:repeating-linear-gradient(-45deg, var(--text-secondary) 0 2px, var(--background) 2px 4px) }
+.kind2 { border:2px solid var(--text-secondary) }
+.bars {
+  height:100px; position:relative; margin-top:6px; border-bottom:1px solid;
+  background:linear-gradient(var(--separator) 1px, transparent 1px) 0 0 / 100% 50%
+}
+.bars div { height:100%; flex:1; display:flex; flex-direction:column-reverse; align-items:center }
+.bars div span { width:24px }
+.bars > span { position:absolute; background:var(--background); left:42px; top:0; transform:translateY(-50%); font-size:13px; padding:0 2px }
+.bars > span:nth-last-child(2) { top:50% }
+.bars > span:last-child { top:100% }
+.days { justify-content:space-around; margin:4px 0 30px }
+.days span { width:14%; text-align:center }
+.group { padding:12px 24px; font-weight:700 }
+.shared article { border:none }
