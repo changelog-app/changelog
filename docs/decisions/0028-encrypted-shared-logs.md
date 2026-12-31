@@ -112,7 +112,7 @@ An entry that doesn't fit 512 KiB stays here and is shown like a conflict. The o
 
 ### Birth date and sex
 
-One line in the upload box, type `birthDetails`, with the `changes` object `put_birth_details` takes: birth date, sex or both, each with ID, value or removed, clock, `seen`, `agreed`. Both fields count against the same starting `revision`.
+One line in the upload box, `v` 2, type `birthDetails`, with the `changes` object `put_birth_details` takes: birth date, sex or both, each with ID, value or removed, clock, `seen`, `agreed`. Both fields count against the same starting `revision`.
 Not a journal entry; the phone sorts it out. Up to 32 KiB, because `seen` grows with changes made offline.
 
 Every phone reads uploads in the same order. It runs the rules of [sync design §3.7](../sync-design.md#birth-date-and-sex) (`BirthDetailsServer`) over the changes in that order and gets the same result as every other phone.
@@ -129,7 +129,8 @@ Goes: table `birth_details`, its function, its live channel and request. The ser
 Core sees no encryption. One row = cursor + accepted lines + number of refused lines; the app's transport opens and seals.
 
 - **One gate** for every line from outside (catch-up, join, return), before anything else looks at it: one line, 4096 bytes, `v`, ID, clock with a counter
-  at most 2^31−1, no correction that observes itself. The clock moves to the next millisecond when its counter is full; replay only ever looks at fewer corrections than before. A bad line or a box that doesn't open is skipped and never blocks
+  at most 2^31−1, no correction that observes itself. The clock moves to the next millisecond when its counter is full; replay only ever looks at fewer corrections than before.
+  Replay limit per entry: 4096 + number of its corrections, in folds. Above it, that entry goes by clock order, the rule for old corrections without a list. Otherwise a modified app could freeze the other phone. A bad line or a box that doesn't open is skipped and never blocks
   the rest. Its upload ID stays in the checkpoint, Settings shows the number, and this phone publishes no widget box. The same gate runs before sealing: what others would refuse isn't sent and is shown like a conflict.
 - **Sent** = an upload came back from the server, opened, and merge counts its line as equal ([§3.1](../sync-design.md#31-merge)). Another version under the same event ID → conflict: this phone keeps its own and doesn't call it sent. A pass: catch up, send each waiting request once, catch up again. The separate read-back by ID goes.
 - Reading stays as it is: up to the newest upload, then one merge, then the cursor. Pages of 50, the look at the newest row without its box.

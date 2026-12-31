@@ -245,6 +245,10 @@ Previously installed controls stop working after the update. App Shortcuts and t
 Only the app process may write journal entries. The app removes the retired App Group
 `nursingRunning` Boolean at launch and on phone erase.
 
+## Keys of shared logs
+[ADR 0028](0028-encrypted-shared-logs.md), not in use yet. Keychain only, no file: one item on this iPhone, one in
+iCloud Keychain. Erase and a fresh start delete the first; the app never deletes the second.
+
 ## First run and reinstall
 [Owner choice A on #885](https://github.com/changelog-app/changelog/issues/885) (from chat): deleted and
 reinstalled app starts signed out. The Keychain outlives the app, so a provably fresh start clears the

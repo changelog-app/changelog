@@ -353,6 +353,16 @@ proof of enforcement.
   local session, key, binding, staged token or removal ID remains. A push or
   widget reload cannot restore the journal. A copied widget key may still work
   until server revocation.
+- Shared log keys ([ADR 0028](decisions/0028-encrypted-shared-logs.md); code there, nothing uses it yet). Two Keychain
+  items per log, both in the app's private group, out of the widget's reach:
+  - `com.kivarsha.changelog.logkey`: this iPhone only, after first unlock, never synced.
+  - `com.kivarsha.changelog.logkey.icloud`: iCloud Keychain, after first unlock. Never deleted by the app. Replaced
+    only by a key that fits the log's `key_check`.
+
+  Erase and a fresh start delete the first and check it's gone. The second stays, on this iPhone too while
+  iCloud Keychain is on: whoever can read it can open that log's boxes, but gets none from the server without
+  membership. No key write during an unfinished erase. Key, values made from it and QR text never go into logs,
+  diagnostics, errors, files, clipboard or backups; types that hold them print only their name.
 - Keychain outlives a deleted app. [#885 choice A](https://github.com/changelog-app/changelog/issues/885):
   a reinstalled app starts signed out. A provably fresh start clears session and widget key before anything
   reads them; shared log back only after a new Apple sign-in. Keychain refuses → no first run yet, retry at the

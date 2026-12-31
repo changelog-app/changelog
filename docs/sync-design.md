@@ -152,6 +152,7 @@ twice = once. Old file kept beside journal as protected copy
 - Receive: `w = max(lastW, remoteW, nowMs)`; `c = max(lastC, remoteC) + 1` if
   `lastW == remoteW == w`; `lastC + 1` if only `lastW == w`; `remoteC + 1` if
   only `remoteW == w`; else 0. Persist both.
+- `c` at most 2^31−1 (server column is `integer`). Full → next millisecond, `c = 0`, for local events and on receive.
 - Order: `(w, c, id)`.
 - Persisted in `sync-state.json`. On open: clock = max(persisted, newest
   non-quarantined stamp in journal), so a crash before the checkpoint never
@@ -189,6 +190,11 @@ Cases: `fixtures/sync/*.json` (`events` = v2 lines; `expect` = timeline,
     new builds show one side. Keep all correction IDs so supersession and undo work as before.
   - Correction X supersedes Y if Y ∈ X.observed. Concurrent corrections: higher
     HLC wins, tie by ID. Quarantined HLC can't win (`Timeline(events:now:)`).
+  - Replay always ends. What a correction had seen never includes itself, so each step looks at fewer
+    corrections. An edit that lists itself never wins; a delete that lists itself still deletes.
+    Limit per entry: 4096 + number of its corrections, in folds. Above it (only made-up histories, like many
+    deletes that list each other), that entry goes by HLC order as if every correction had seen all earlier ones.
+    The count doesn't depend on arrival order.
   - Legacy corrections (no `observed`) saw every earlier event of the entry by
     HLC order, so single-phone history keeps its old result. They always saw an imported feed's
     stop, whose HLC differs per phone (§3.1).
@@ -385,7 +391,9 @@ Keep the server log, account, membership, other iPhones and earlier backups inta
    `notRegistered`. Offline, timeout or server error means `unconfirmed`. Continue
    in all three cases without waiting for cancelled work.
 3. Block session writes before logout. Limit the network wait to another 5 seconds.
-   Clear local credentials, including the shared Keychain widget key. Verify
+   Clear local credentials, including the shared Keychain widget key and this iPhone's copies of log keys
+   ([ADR 0028](decisions/0028-encrypted-shared-logs.md); not in use yet). Log keys in iCloud Keychain stay: deleting
+   one there deletes it on every device. The check doesn't look at them. Verify
    credentials are absent before clearing stores and again afterward.
 4. End local and legacy practice Live Activities. Clear journals (including practice, archives and upgrade copies),
    sync state and widget data. Verify stores, binding, `PendingDeviceRevocation`

@@ -256,6 +256,14 @@ requires fresh confirmation. On relaunch, it blocks sync, push registration
 and widget publication. Local logging still works; timer reconciliation only
 dismisses cards without a matching open local session.
 No server account or membership changes.
+
+## Keys and boxes for shared logs
+
+[ADR 0028](decisions/0028-encrypted-shared-logs.md), first step: code and tests, nothing calls it yet.
+`App/Sync`: `LogKey` (values made from the key, upload ID), `LogBox` (seal, open), `LogKeyCode` (QR text),
+`LogKeychain` (both copies). CryptoKit stays in the app; Core sees no encryption.
+Core `ArrivingLine`: one check for every line from outside: entry, birth details or refused. `Journal.merge` keeps
+its own rule until the switch.
 Last local step: `PhoneSettingsReset` puts log buttons, shortcuts, ring, estimate, units, Live Activity,
 last backup date and first-run progress back to their start. New stored setting → add its key there.
 
