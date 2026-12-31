@@ -1,18 +1,19 @@
 # Pebble addendum: space after Last diaper
 
-**Approved design: pending owner pick.** Round 2 follows [owner feedback on #915](https://github.com/changelog-app/changelog/issues/915#issuecomment-8239947365).
+**Approved design: the last six hours, round 2, variant 1.**
+[Owner approval on #915](https://github.com/changelog-app/changelog/issues/915#issuecomment-8240701679).
 After [first run](first-run-addendum.md), keep [Today](main-screen-addendum.md) and [Bands](flat-addendum.md).
 Practice entries never count.
 
 ## A. What belongs here?
 
-**Recommend the last six hours.** Give the [day line](widgets-addendum.md) both lanes and the full width.
+Give the [day line](widgets-addendum.md) both lanes and the full width.
 No lane titles, “Last 6 hr”, card, targets or ratings. The estimate stays in its own row.
 
 | Board | Light | Dark |
 |---|---|---|
-| Today and history | [Light](mockups/first-screen/r2/today-light.png) | [Dark](mockups/first-screen/r2/today-dark.png) |
-| Line details and small phones | [Light](mockups/first-screen/r2/cases-light.png) | [Dark](mockups/first-screen/r2/cases-dark.png) |
+| Today and history | <img src="mockups/first-screen/today-light.png" width="300" alt="Six-hour line at rest, nursing, with five buttons and scrolled, light"> | <img src="mockups/first-screen/today-dark.png" width="300" alt="Six-hour line at rest, nursing, with five buttons and scrolled, dark"> |
+| Line details and small phones | <img src="mockups/first-screen/cases-light.png" width="300" alt="Empty, single, clustered and overnight entries, plus small phones, light"> | <img src="mockups/first-screen/cases-dark.png" width="300" alt="Empty, single, clustered and overnight entries, plus small phones, dark"> |
 
 [Main captures](https://github.com/changelog-app/changelog/actions/runs/52733153851), synthetic logs.
 Read across, then down: 402 × 874 pt at rest, nursing, five buttons, then history after another wet diaper.
@@ -33,7 +34,7 @@ Bottom: 375 × 667 pt QA frame at rest and nursing, then the unchanged history h
 
 ## B. What fits?
 
-**Recommend measuring the existing spacer, never the phone model.** [Pebble §§6, 8, 10–11](pebble-spec.md).
+Measure the existing spacer, never the phone model. [Pebble §§6, 8, 10–11](pebble-spec.md).
 Lay out summary, diaper, estimate when present, controls, first-day edge and tab clearance first.
 Center the plot in the remainder. It scrolls away with the spacer. Never expand the first screen,
 wrap existing controls or introduce scrolling. Keep the estimate hidden during nursing.
@@ -51,7 +52,7 @@ wrap existing controls or introduce scrolling. Keep the estimate hidden during n
 
 ## C. When does it change?
 
-**Recommend a quiet fade inside fixed bounds.** [Pebble §§12, 14–16](pebble-spec.md).
+Fade inside fixed bounds. [Pebble §§12, 14–16](pebble-spec.md).
 Drop a form as soon as it cannot fit. Require 8 pt spare to promote again after a drop.
 Fade in over 0.2 s after layout settles. No movement. Reduce Motion: swap without animation.
 Keep the first history header stable during a drag. Never move focus on refresh.
@@ -65,3 +66,9 @@ automatic announcements or focus stop when absent. Verify both forms, Stop and t
 
 “In the last six hours, three feeds, one pump and three diapers were logged.”
 Count entries, not stacks. Omit absent kinds. Empty: “No feeds, pumps or diapers logged in the last six hours.”
+
+## Rejected
+
+- Round 1, dots and diamonds: [the owner chose app icons](https://github.com/changelog-app/changelog/issues/915#issuecomment-8239947365) to distinguish entry kinds and free the label column.
+- Round 1, finished-entry totals: sums hide the spacing between feeds and changes.
+- Round 1, lighthouse: the scene gives no timing information.

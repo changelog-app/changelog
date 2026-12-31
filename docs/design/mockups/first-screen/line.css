@@ -66,13 +66,13 @@ i.stack { box-shadow: calc(var(--size) * .18) 0 var(--fill) }
 i.live { --fill: var(--stop-fill); z-index: 1 }
 i.live::before, .duration { background: var(--run-bar) }
 .duration { position: absolute; right: 0; top: -5px; height: 13px; width: 8.611%; border-radius: 8px }
-.bottle { --icon: url(../../../../../App/Assets.xcassets/glyph-bottle.imageset/glyph-bottle.svg) }
-.pump { --icon: url(../../../../../App/Assets.xcassets/glyph-pump.imageset/glyph-pump.svg) }
-.left { --icon: url(../../../../../App/Assets.xcassets/glyph-nurse.imageset/glyph-nurse.svg) }
-.right { --icon: url(../../../../../App/Assets.xcassets/glyph-nurseR.imageset/glyph-nurseR.svg) }
-.wet { --icon: url(../../../../../App/Assets.xcassets/glyph-wet.imageset/glyph-wet.svg) }
-.dirty { --icon: url(../../../../../App/Assets.xcassets/glyph-dirty.imageset/glyph-dirty.svg) }
-.mixed { --icon: url(../../../../../App/Assets.xcassets/glyph-mixed.imageset/glyph-mixed.svg) }
+.bottle { --icon: url(../../../../App/Assets.xcassets/glyph-bottle.imageset/glyph-bottle.svg) }
+.pump { --icon: url(../../../../App/Assets.xcassets/glyph-pump.imageset/glyph-pump.svg) }
+.left { --icon: url(../../../../App/Assets.xcassets/glyph-nurse.imageset/glyph-nurse.svg) }
+.right { --icon: url(../../../../App/Assets.xcassets/glyph-nurseR.imageset/glyph-nurseR.svg) }
+.wet { --icon: url(../../../../App/Assets.xcassets/glyph-wet.imageset/glyph-wet.svg) }
+.dirty { --icon: url(../../../../App/Assets.xcassets/glyph-dirty.imageset/glyph-dirty.svg) }
+.mixed { --icon: url(../../../../App/Assets.xcassets/glyph-mixed.imageset/glyph-mixed.svg) }
 i:not(.stack)::after {
   content: ""; width: 65%; height: 65%; background: var(--icon) center / contain no-repeat;
   filter: invert(24%) sepia(60%) saturate(900%) hue-rotate(352deg);
