@@ -205,11 +205,15 @@ Today is one lazy `List` (`TimelineScreen`): banner, diaper band, estimate and l
 first row, then day lines and entries. `FirstScreenSpace` gives that row the list's visible height as minimum,
 so the buttons end above the tab bar; it follows the height only at the top of the list. Accessibility sizes keep separate
 rows without a minimum: one shared row squeezes the buttons.
+`TimelineReveal` decides when days exist: off at launch, on at the first scroll off the top or VoiceOver's "Show entries".
+Before that no window, group, day line or row is built; one blank row, one screen high, gives the drag room.
 List gets only loaded days (`TimelineWindow`): today and 13 days before, then 14 more ending at
-the newest unloaded entry each time the oldest loaded day appears. Loaded days stay until relaunch
-or erase; nothing stored. Totals, estimate, Trends, widgets, sync and export read the whole log.
+the newest unloaded entry while loaded days end less than two screens below the visible part. Loaded days stay until relaunch
+or erase; nothing stored. Bottom content margin stands in for unloaded days (entries × average height per loaded entry),
+so the scroll bar stays steady. Not a row: List ignores the height of a row far off screen.
+Totals, estimate, Trends, widgets, sync and export read the whole log.
 `StopPlacement` picks the grid or the bottom accessory for Stop nursing. Scrolling publishes only
-that choice and whether the list is at the top, so no scroll frame or timer tick regroups entries.
+that choice, whether the list is at the top and `TimelineReveal.Place`, so no scroll frame or timer tick regroups entries.
 `MainScreenRouting` is the one route in: widget links, timer and Siri intents and Live Activity taps select
 Today and scroll to the top, as reselecting the tab does. Coming back from Trends, Settings or an edit drawer keeps the position.
 
@@ -245,6 +249,34 @@ requires fresh confirmation. On relaunch, it blocks sync, push registration
 and widget publication. Local logging still works; timer reconciliation only
 dismisses cards without a matching open local session.
 No server account or membership changes.
+Last local step: `PhoneSettingsReset` puts log buttons, shortcuts, ring, estimate, units, Live Activity,
+last backup date and first-run progress back to their start. New stored setting → add its key there.
+
+### First run
+
+`FirstRunGate.decide` = one pure rule. First match wins:
+
+1. Unfinished erase or account deletion → Today.
+2. Unconfirmed removal → warning. OK → page 1.
+3. Finished marker → Today.
+4. Saved page → resume. Log with entries while on Begin or Bring = import cut off → units.
+5. Saved state without page = erase completed (written before its record goes, survives relaunch) → page 1, also behind
+   an empty log. Entries since → write marker.
+   Same state with `signsOut` = fresh start waits for the Keychain. Page 1 once the old session is gone. Entries
+   since → clear session, write marker.
+6. No marker: journal and membership provably absent → page 1. Any log, even empty → write marker. Unreadable → Today,
+   decide again at the next foreground.
+
+Runs in `ChangelogApp.init`, before anything reads a session. `FirstRunView` replaces the tabs inside `PebbleRoot`;
+account, sync and store tasks keep running. Drawer request from widget or Siri meanwhile → dropped at the end.
+`FirstRunFile` (`Application Support/FirstRun/state.json`): page, how the log arrived, whether a backup set the units,
+finished marker, start due (`signsOut`), removal warning. Unit choices = the normal unit settings.
+Fresh start writes both units once: US measurement system → fl oz, lb/in; else mL, kg/cm. Code defaults stay mL and metric.
+Practice: `RadialPractice` sends ring and drawer results to a closure; its store has no journal on disk and no publisher.
+Settings replay = `FirstRunProgress.replay()`: no file, lookup or writes.
+UI tests start with a saved finished marker, the rule still runs. `-qaFirstRun YES` starts without it.
+
+### Caregivers
 
 Caregivers uses the signed-in Apple account for log membership. Redeeming an
 invite grants immediate access. A member's other phone needs none:

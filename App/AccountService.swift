@@ -39,6 +39,15 @@ enum AccountRequestError: Error {
   case deletionStatus(Int)
 }
 
+/// What an erase tells the introduction.
+struct EraseReport {
+  /// Kept before the erase record goes, so that no launch can lose it. The subject is what the
+  /// server didn't confirm, nil when nothing is open.
+  var erased: @MainActor (FirstRunSubject?) throws -> Void = { _ in }
+  /// Everything worked, and no record of it is left.
+  var finished: @MainActor () -> Void = {}
+}
+
 typealias AccountCleanup = @MainActor (_ eraseThisIPhone: Bool) async throws -> Void
 
 @MainActor @Observable
@@ -62,7 +71,8 @@ final class UnconfiguredAccountService: AccountService {
     storeURLs: [URL], stopSync: @escaping @MainActor () async -> Void,
     drainWrites: @escaping @MainActor () async -> Void, cleanup: @escaping AccountCleanup,
     checkRecovery: @escaping @MainActor () throws -> Void,
-    verifyCredentials: @escaping @MainActor () throws -> Void, phone: PhoneErase? = nil
+    verifyCredentials: @escaping @MainActor () throws -> Void, phone: PhoneErase? = nil,
+    report: EraseReport = EraseReport()
   ) {
     self.init(perform: {
       try checkRecovery()
@@ -78,7 +88,9 @@ final class UnconfiguredAccountService: AccountService {
           try checkRecovery()
           try verifyCredentials()
         }, eraseStores: { try await cleanup(true) })
+      try report.erased(removal == .unconfirmed ? .phone : nil)
       try phone?.finish()
+      report.finished()
       return removal
     })
   }
@@ -111,6 +123,7 @@ final class SessionAccountService: AccountService {
   private let phone: PhoneErase?
   private let simulatedRemoval: PhoneRemoval
   private let verifyCredentials: @MainActor () throws -> Void
+  private let report: EraseReport
   private(set) var isErasing = false
   private var busy = false
   @ObservationIgnored private var sessionTask: Task<Void, Never>?
@@ -125,7 +138,8 @@ final class SessionAccountService: AccountService {
     storeURLs: [URL] = [], stopSync: @escaping @MainActor () async -> Void = {},
     drainWrites: @escaping @MainActor () async -> Void = {},
     phone: PhoneErase? = nil, simulatedRemoval: PhoneRemoval = .notRegistered,
-    verifyCredentials: @escaping @MainActor () throws -> Void = {}
+    verifyCredentials: @escaping @MainActor () throws -> Void = {},
+    report: EraseReport = EraseReport()
   ) {
     self.deletion = deletion
     self.authenticate = authenticate
@@ -137,6 +151,7 @@ final class SessionAccountService: AccountService {
     self.phone = phone
     self.simulatedRemoval = simulatedRemoval
     self.verifyCredentials = verifyCredentials
+    self.report = report
     self.state = (try? deletion.state()) ?? .recoveryUnavailable
   }
 
@@ -153,7 +168,7 @@ final class SessionAccountService: AccountService {
       stopSync: @escaping @MainActor () async -> Void = {},
       drainWrites: @escaping @MainActor () async -> Void = {},
       phone: PhoneErase? = nil,
-      simulatedRemoval: PhoneRemoval = .notRegistered
+      simulatedRemoval: PhoneRemoval = .notRegistered, report: EraseReport = EraseReport()
     ) {
       var signedIn = state == .signedIn
       let subject = "synthetic-apple"
@@ -175,7 +190,7 @@ final class SessionAccountService: AccountService {
           try await logout()
           signedIn = false
         }, cleanup: cleanup, storeURLs: storeURLs, stopSync: stopSync, drainWrites: drainWrites,
-        phone: phone, simulatedRemoval: simulatedRemoval)
+        phone: phone, simulatedRemoval: simulatedRemoval, report: report)
     }
   #endif
 
@@ -260,8 +275,10 @@ final class SessionAccountService: AccountService {
           }
           try verifyCredentials()
         }, eraseStores: { try await cleanup(true) })
+      try report.erased(removal == .unconfirmed ? .phone : nil)
       try phone?.finish()
     }
+    report.finished()
     return removal
   }
 
@@ -271,6 +288,7 @@ final class SessionAccountService: AccountService {
       let intent = try await deletion.request(erase: eraseThisIPhone)
       try await finish(intent)
     }
+    report.finished()
   }
 
   func finishDeletionLocally(eraseThisIPhone: Bool) async throws {
@@ -278,6 +296,7 @@ final class SessionAccountService: AccountService {
       let intent = try await deletion.localChoice(erase: eraseThisIPhone)
       try await finish(intent)
     }
+    report.finished()
   }
 
   private func finish(_ intent: AccountDeletionIntent) async throws {
@@ -290,6 +309,7 @@ final class SessionAccountService: AccountService {
     try deletion.checkOwner(intent)
     if deletion.session() != nil { try await logout() }
     try deletion.checkOwner(intent)
+    if intent.eraseRequested { try report.erased(intent.confirmed ? nil : .account) }
     try deletion.store.save(nil)
   }
 }

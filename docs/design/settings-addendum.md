@@ -49,7 +49,7 @@ Settings stays a sheet opened by Today's gear: inline title "Settings", Done (`s
 | CUSTOMIZE | Log buttons, Time shortcuts, Bottle amount shortcuts, [Live Activity](live-activity-addendum.md#a-settings) | none |
 | UNITS | Bottle volume, Growth units | none |
 | DATA | Export backup; Restore backup and Import from Huckleberry (only while sync is off); Erase this iPhone | Erase busy and result text, when present |
-| ABOUT | Version, Account, Sync (problems only), Last backup (when known), Copy diagnostics | "Diagnostics copied." after copying; source and terms of the growth standards |
+| ABOUT | Version, Account, Sync (problems only), Last backup (when known), Copy diagnostics, [Show introduction again](first-run-addendum.md#f-replay-and-access) | "Diagnostics copied." after copying; source and terms of the growth standards |
 
 Spacing, on a 4 pt grid:
 
@@ -88,7 +88,7 @@ One component, `SettingsRow`, for every row on the page and its subpages:
 
 | Kind | Used by | Spec |
 |---|---|---|
-| Disclosure | Account, Caregivers, Log buttons, Time shortcuts, Export, Restore, Import | `chevron.right`, 15 pt Semibold, `textSecondary`. Row is a `NavigationLink` with `PebbleButtonStyle` press feedback |
+| Disclosure | Account, Caregivers, Log buttons, Time shortcuts, Export, Restore, Import, Show introduction again | `chevron.right`, 15 pt Semibold, `textSecondary`. Row is a `NavigationLink` with `PebbleButtonStyle` press feedback; Show introduction again opens a full-screen cover |
 | Switch | Sync, Show next feed estimate, Time ring, each log button, Live Activity | `PebbleSwitchStyle` (section 5) |
 | Value menu | Feed interval | `Picker(.menu)` whose label is the whole row. Trailing value in `.body`, `textSecondary`, then `chevron.up.chevron.down` 15 pt Semibold, gap 5 |
 | Two-option toggle | Bottle volume, Growth units | Section 5 |
@@ -157,22 +157,24 @@ A raised capsule, height 44 (`pillHeight`), padding 16 leading, 12 trailing, `pi
 | Export backup | `settingsExport` | Disclosure | none | Unchanged |
 | Restore backup | `settingsRestore` | Disclosure | none | Only while sync is off |
 | Import from Huckleberry | `huckleberryImport` | Disclosure | none | Only while sync is off. Opens Files |
-| Erase this iPhone | `erase-phone` | None, destructive | none | Moves from Account and sharing to Data. Same dialog, busy line and result (`erase-phone-result`), shown as the Data footnote |
+| Erase this iPhone | `erase-phone` | None, destructive | none | Moves from Account and sharing to Data. Same dialog and busy line. Success opens the [first run](first-run-addendum.md#b-when-does-it-run); a failure (`erase-phone-result`) shows as the Data footnote |
 | Version | `versionFooter` | Info value | "1.0 (1423)" | Was a plain text line |
 | Account | `diagnosticsAccount` | Info value | Account status text | Label "Account", value status (QA check unchanged) |
 | Sync | `diagnosticsSync` | Info value | Shared journal problem | Hide when healthy or not sharing. Copy diagnostics keeps the full sync state. |
 | Last backup | `lastBackupShared` (new) | Info value | "16 Dec, 9:12 PM" | Only when `lastBackupSharedAt` exists |
 | Copy diagnostics | `copyDiagnostics` | None | After copy: trailing "Copied" in `textSecondary` | Disabled until the account service loads. Report fields unchanged; add nothing |
+| Show introduction again | `showIntroduction` | Disclosure | none | Full screen, four pages. Done or Skip returns to this row. Writes nothing |
 
 ### Erase this iPhone
 
-Keep the confirmation dialog and “Erasing this iPhone” busy line. Show the
-full result in the Data footnote (`erase-phone-result`). Wrap at AX5.
-Announce the result once with VoiceOver. Read the cached role before draining sync.
+Keep the confirmation dialog and “Erasing this iPhone” busy line. Success opens the
+[first run](first-run-addendum.md#b-when-does-it-run). Unconfirmed removal shows there before page 1, until OK.
+Failures stay in the Data footnote (`erase-phone-result`). Wrap at AX5.
+Announce a failure once with VoiceOver. Read the cached role before draining sync.
 
 | Result | Copy |
 | --- | --- |
-| Removed or never registered | Erased from this iPhone. |
+| Removed or never registered | No message. Page 1 opens. |
 | Removal unconfirmed, partner | Erased from this iPhone. Couldn't confirm this iPhone was removed from the shared log. The log's owner can remove you in Settings > Caregivers. That stops sync on all your iPhones. |
 | Removal unconfirmed, owner | Erased from this iPhone. Couldn't confirm this iPhone was removed from the shared log. Your partner can leave the log, or you can end sharing from another iPhone signed in as you. Ending sharing stops sync for everyone. |
 | Local failure or interrupted erase on relaunch | Couldn't finish erasing this iPhone. Try again. |
@@ -214,7 +216,8 @@ Pushed from Customize. Inline title "Log buttons", system back button. Mockups: 
 
 Rules:
 - At least one button stays shown. Disable the last shown button's switch.
-- Erase this iPhone resets Log buttons, Time shortcuts and Bottle amount shortcuts to defaults.
+- Erase this iPhone resets Log buttons, Time shortcuts, Bottle amount shortcuts, Live Activity, the feed estimate
+  and both units to their start.
 - Running nursing always shows its Stop in its slot, even if its button is hidden (pump addendum §2).
 - Reorder: drag the handle. Implementer's call between `List` with `.onMove` and a custom drag; keep the Pebble rows.
 - Today's grid: slots are pairs in the user's order. A hidden button's row partner spans its row; a fifth button spans the last row; hidden Growth takes no slot; two or fewer shown sit in one row ([quick-log addendum](quick-log-addendum.md) §5.1, owner D9).
@@ -309,6 +312,7 @@ Test at AX5 on the smallest supported iPhone.
 | `settingsExport`, `settingsRestore`, `huckleberryImport` | Data rows | Unchanged |
 | `erase-phone`, `erase-phone-result` | Erase row and its result | Unchanged IDs; moved to Data |
 | `versionFooter`, `diagnosticsAccount`, `copyDiagnostics` | About rows | Unchanged IDs; version is now a row |
+| `showIntroduction` | About row, opens the introduction | New (#885) |
 | `syncEnabled`, `diagnosticsSync`, `lastBackupShared` | Sync switch, About sync and backup rows | New |
 | `settingsLogButtons`, `settingsTimeShortcuts` | Customize rows | New |
 | `logButtonBottle`, `logButtonDiaper`, `logButtonNursing`, `logButtonPump`, `logButtonGrowth` | Log buttons page rows | New |
@@ -356,9 +360,9 @@ Partner Off reuses #408 Leave copy. Owner Off uses [End sharing](sharing-addendu
 
 ## 12. Tests and QA tour
 
-- **`QATour/SharingExitTour.swift`:** check the unconfirmed warning, then relaunch to an empty Today. After interrupted erase, relaunch, log locally, and check the Data footnote. Check wrapping at AX5 and one VoiceOver announcement on device.
+- **`QATour/SharingExitTour.swift`:** check the unconfirmed warning on the first-run screen, then leave the introduction to an empty Today. After interrupted erase, relaunch, log locally, and check the Data footnote. Check wrapping at AX5 and one VoiceOver announcement on device.
 
-- **`QATour/steps/settings.json`:** retake every `settings` and `settings-about` frame (light, dark, ax5). The erase steps show the Data row (`erase-phone`), dialog, result, then the empty Today.
+- **`QATour/steps/settings.json`:** retake every `settings` and `settings-about` frame (light, dark, ax5). The erase steps show the Data row (`erase-phone`), dialog, the first run, then the empty Today.
 - **New steps:** `light:settings-log-buttons`, `dark:settings-log-buttons`, `ax5:settings-log-buttons`, `light:settings-time-shortcuts`, `dark:settings-time-shortcuts`, `light:settings-sync-off`.
 - **`QATour/SettingsTour.swift`:** check Automatic in the `feedInterval` menu.
 - **UI tests:** `settingsExport` and `settingsRestore` keep their IDs (`QuickLogUITests/BackupScreens.swift`).

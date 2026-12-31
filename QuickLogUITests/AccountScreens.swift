@@ -29,10 +29,12 @@ extension QuickLogScreenshotTests {
     try shoot(app, scroll: sheet, named: "account-light-delete-erase")
     tapWhenEnabled(app.buttons["confirmAccountDelete"])
 
+    // The erased iPhone starts over at the introduction's first page.
+    XCTAssertTrue(
+      element("firstRunHeading", in: app).waitForExistence(timeout: Self.busyTimeout))
     XCTAssertTrue(signIn.waitForExistence(timeout: Self.busyTimeout), "Still signed in")
     XCTAssertFalse(delete.exists)
-    goBack(from: "Account", in: app)
-    closeSettings(in: app)
+    app.leaveFirstRun()
     assertEmptyLog(in: app)
   }
 }

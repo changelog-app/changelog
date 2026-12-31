@@ -40,9 +40,8 @@ struct RadialSlotControl: View {
   var shortcuts = ShortcutSettings()
 
   var body: some View {
-    let times = shortcuts.value.ringMinutes(stopping: slot.isStop)
-    let choices = slot.choices(
-      store: store, unit: unit, times: times, bottleAmounts: shortcuts.bottleAmounts(in: unit))
+    let times = ringTimes
+    let choices = ringChoices(times)
     let ready = enabled && store.phase == .ready
     let canHold = ready && radial != nil && !voiceOver && !switchControl
     let actions =
@@ -66,18 +65,13 @@ struct RadialSlotControl: View {
       RadialMenuControl(
         primary: primary, label: label, id: id, hint: hint, enabled: enabled, canHold: canHold,
         actions: actions, store: store, pressed: $pressed, focus: focusRequest(ready: ready),
-        clearance: clearance, animatesReveal: !reduceMotion,
+        clearance: clearance, animatesReveal: !reduceMotion, practice: radial?.practice,
         update: { state, origin, point, frame in
-          let times = shortcuts.value.ringMinutes(stopping: slot.isStop)
+          let times = ringTimes
           let anchor = RadialInteraction.Anchor(
             slot: slot, face: face, frame: frame, accessibility: typeSize.isAccessibilitySize,
             times: times)
-          let liveChoices =
-            state == .began
-            ? slot.choices(
-              store: store, unit: unit, times: times,
-              bottleAmounts: shortcuts.bottleAmounts(in: unit))
-            : []
+          let liveChoices = state == .began ? ringChoices(times) : []
           radial?.update(
             state, anchor: anchor, choices: liveChoices, location: (origin, point), store: store)
         })
@@ -85,6 +79,17 @@ struct RadialSlotControl: View {
     .onChange(of: canHold) { _, current in
       if !current { radial?.cancel() }
     }
+  }
+
+  private var ringTimes: [Int] {
+    radial?.practice?.times ?? shortcuts.value.ringMinutes(stopping: slot.isStop)
+  }
+
+  private func ringChoices(_ times: [Int]) -> [RadialSlot.Choice] {
+    let practice = radial?.practice
+    return slot.choices(
+      store: store, unit: practice?.unit ?? unit, times: times,
+      bottleAmounts: practice?.amounts ?? shortcuts.bottleAmounts(in: unit))
   }
 
   private func focusRequest(ready: Bool) -> ((UIButton) -> Void)? {
@@ -108,6 +113,7 @@ private struct RadialMenuControl: UIViewRepresentable {
   var focus: ((UIButton) -> Void)?
   let clearance: ListClearance?
   let animatesReveal: Bool
+  let practice: RadialPractice?
   var update: (UIGestureRecognizer.State, CGPoint, CGPoint, CGRect) -> Void
 
   func makeCoordinator() -> Coordinator { Coordinator() }
@@ -131,6 +137,8 @@ private struct RadialMenuControl: UIViewRepresentable {
   func updateUIView(_ button: Button, context: Context) {
     context.coordinator.update = update
     context.coordinator.canHold = canHold
+    context.coordinator.hold.touched = practice?.touched
+    context.coordinator.hold.released = practice?.released
     button.clearance = clearance
     button.animatesReveal = animatesReveal
     context.coordinator.primary = primary
@@ -141,7 +149,7 @@ private struct RadialMenuControl: UIViewRepresentable {
     button.accessibilityIdentifier = id
     button.accessibilityCustomActions = actions.map { option in
       UIAccessibilityCustomAction(name: option.title) { (_: UIAccessibilityCustomAction) -> Bool in
-        option.save(to: store, now: RadialSlot.now)
+        option.save(to: store, now: RadialSlot.now, practice: practice)
         return true
       }
     }

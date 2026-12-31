@@ -37,6 +37,11 @@ Never extrapolate another feed. The widget shows an upcoming estimate.
 Save progress on this phone. Show Welcome before Today only on a fresh phone without a log.
 An existing log, even empty, skips introduction on update. Finishing counts even without a first entry.
 Erasing everything on this iPhone clears the checkpoint. Signing out doesn't.
+Deleting the app and installing it again starts signed out
+([owner choice A](https://github.com/changelog-app/changelog/issues/885), from chat). A shared log needs a new Apple sign-in.
+
+Erase opens page 1 once it has fully worked. Unconfirmed removal comes first: “Before you start again”, the
+[existing warning](settings-addendum.md#erase-this-iphone) and OK. It returns after a relaunch until OK.
 
 Resume the last unfinished page and unit choices. A completed join, import or restore takes precedence over an old page.
 Never repeat a write or reopen the camera, file picker or Apple prompt on launch.
