@@ -234,14 +234,16 @@ made mergeable by one agent on a free Mac. Planning, review and release stay.
   |---|---|
   | Author = factory App by account ID, title and body exactly what `canary.red_body` writes, never edited (GitHub's `lastEditedAt`). App is not on the list of trusted authors | `changed`. A copy by anyone else: ignored as before |
   | Idea ready by the rules for his (`eligible`): plan, no open question, no stop label, never with Copilot | `plan` |
-  | Newest result of the failed job on `main` is red, nightly build and full suite looked up apart from pushes | `gone` |
-  | That job ended as `failure` and names an error in an app or test file: annotation of a failed test, compiler error in its log. #757 = time limit → no. Compiled since, then failed at signing → no | `unclear` |
+  | Newest result of the failed job on `main` is red, nightly build and full suite looked up apart from pushes | `gone`: all its jobs green → controller closes it, names the run (below) |
+  | That job ended as `failure` and names an error in an app or test file: annotation of a failed test, compiler error in its log. #757 = time limit → no. Lost Mac = no log (404), says nothing → no. Compiled since, then failed at signing → no | `unclear` |
   | Plan names no workflow, factory, signing or upload file | `files` |
   | Nothing merged since that run changed a file with an error or one the plan names | `moved`, until the job's next run |
 
   Starts from `main` only, never on top of an open PR: the proof is about `main`. A blocker → waits for its merge.
   Not started = stays open: one comment per reason on the idea (`builder-restart`), board says "Stopped, needs a look by hand". Person fixes it
   or closes it; no way around the rule by hand. Fix round of a repair: only an edit or a job that passed again stops it.
+  Green again → `autonomy.close_green` closes it with one line that names the run (decided by factory 2026-12-31, #963): open, it kept the next red `main`
+  from getting an idea. Only text the App wrote, never under `factory:halt`, nor with an open PR or a build under way.
   Weak spots: `moved` compares files, so a fix merged elsewhere that no newer run has tested yet still looks red. So the brief says: can't see why it
   fails → run the named test first; passes and no cause → `builder stuck`. Errors only Xcode 26.6 reports (nightly `build`) can't be
   reproduced on the builder's Mac. Compiler crash without an error line (#736's first run) → `unclear`. Brief has the error lines, because the Mac
@@ -285,6 +287,9 @@ made mergeable by one agent on a free Mac. Planning, review and release stay.
     `main` (choice above), and nothing tells a Linux-only error apart by itself.
   - Ended without a new version (stuck, out of time or credits) → job `say` (Linux) puts the reason on the PR as the factory's bot
     (`factory-builder-stuck:v1:<head>`). Privacy or secret hit: comment says only `privacy check failed`.
+    First build too (2026-12-31, #938: out of credits after 3 h, idea showed nothing): same comment on the idea, once per run
+    (`factory-builder-ended:v1:<run>`), plus `base` and `resume` to go on by hand. Nothing starts by itself. Not for a replay, a closed or halted idea.
+  - Out of credits = 90% used. From there the CLI gives the agent no tools: run 53055683677 went on for 39 empty turns, then said "ran out of time".
   - `builder stuck --wrong WHY` = review wrong in all it asks for. Comment links that review, so it is the author's reply (`review.answered`), same rule as
     in the third round. Nothing red, no conflict → next review of the same version reads it, once per verdict, inside the usual limits (three verdicts,
     then the last review). Nobody could judge it, twice → not admitted.

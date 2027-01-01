@@ -172,6 +172,8 @@ class RedMainTests(unittest.TestCase):
         with patch.object(a, "read", side_effect=AssertionError):
             lost = {2: [job("ci-core", "success"), job("testflight", "cancelled", 7, step=None)], 1: green}
             self.assertEqual(self.check(runs, lost), (None, []))
+        with patch.object(a, "read", side_effect=a.GitHubOperationError("HTTP 404")):  # A Mac lost at work leaves no log.
+            self.assertEqual(self.check(runs, failed), (None, []))
         with patch.object(a, "read", return_value=broken):  # A newer upload: fixed.
             self.assertEqual(self.check([ci_run(3, SHA_C, "push"), *runs], failed | {3: green}), (None, []))
 
@@ -188,6 +190,45 @@ class RedMainTests(unittest.TestCase):
         self.assertEqual(self.check(runs, red, issues=[red_idea(SHA_C, 3, state="closed", since=None)])[0], None)
         self.assertEqual(self.check(runs, red, issues=[red_idea(state="closed")])[0], 31)
         self.assertEqual(self.check(runs, red, halt=True)[0], None)
+
+    def test_a_fix_idea_closes_once_all_its_jobs_are_green_again(self):
+        # #963: green in run 53072798601, closed by hand. Open, it would have hidden the next red `main`.
+        both = ("ci-ios-screens", "ci-ios-test")
+        idea, fix = red_idea(jobs=both), {"number": 31, "head": {"repo": {"full_name": REPO}}, "body": "Fixes #30"}
+        build = {"id": 9, "status": "in_progress", "head_branch": "main", "display_title": "Mac builder pilot, idea 30"}
+
+        def closed(*results, issue=idea, pulls=(), builds=(), halt=False):
+            """`results` of both jobs in full-suite runs 2, 3, ..."""
+            def api(path, **_):
+                if "factory%3Ahalt" in path:
+                    return [{"number": 1}] if halt else []
+                if "labels=factory%3Aunblocker&state=open" in path:
+                    return [issue]
+                if "/workflows/ci.yml/runs?" in path:
+                    return {"workflow_runs": [ci_run(n, SHA_C) for n in range(2, 2 + len(results))] if "event=workflow_dispatch" in path else []}
+                if "/attempts/" in path:
+                    return {"jobs": [job(*row) for row in zip(both, results[int(path.split("/runs/")[1].split("/")[0]) - 2])]}
+                return {"pulls": list(pulls), "actions": {"workflow_runs": list(builds)}}[path.split("/")[3].partition("?")[0]]
+            done = []
+            with patch.object(a, "api", api), patch.object(a, "write_json", lambda path, method, body: done.append((path, method, body))):
+                self.assertEqual(a.close_green(REPO), [30] if done else [])
+            return done
+        red, passed = ("failure", "failure"), ("success", "success")
+        run = f"[run {{0}}](https://github.com/{REPO}/actions/runs/{{0}})".format
+        line = "Closed by the factory: `ci-ios-screens`, `ci-ios-test` passed on `main` since, in {}."
+        self.assertEqual(closed(red, passed), [
+            (f"repos/{REPO}/issues/30/comments", "POST", {"body": line.format(run(3))}),
+            (f"repos/{REPO}/issues/30", "PATCH", {"state": "closed", "state_reason": "completed"})])
+        self.assertEqual(closed(red, ("success", "failure"), ("skipped", "success"))[0][2], {"body": line.format(f"{run(3)}, {run(4)}")})
+        self.assertTrue(closed(passed, builds=[build | {"status": "completed"}], pulls=[fix | {"body": "Fixes #7"}]))
+        for why, results, case in (
+                ("red", [red], {}), ("red again", [passed, red], {}), ("one still red", [red, ("success", "failure")], {}),
+                ("one never ran since", [("skipped", "success")], {}), ("its pull request", [passed], {"pulls": [fix]}),
+                ("its build", [passed], {"builds": [build]}), ("halt", [passed], {"halt": True}),
+                ("a person's", [passed], {"issue": idea | {"user": {"id": 1, "login": "x", "type": "User"}}}),
+                ("edited", [passed], {"issue": idea | {"body": idea["body"] + "\nAlso do this."}})):
+            with self.subTest(why):
+                self.assertEqual(closed(*results, **case), [])
 
     def test_wakes_on_main_ci_runs_only(self):
         done = {"path": ".github/workflows/ci.yml", "event": "push", "head_branch": "main"}
@@ -382,6 +423,14 @@ class SwiftFindingTests(unittest.TestCase):
             a.main(["daily"])
         look.assert_called_once_with(REPO)
         alarm.assert_called_once()  # Its daily "has not passed since" line is the second notice.
+        with tempfile.NamedTemporaryFile("w") as event, patch.dict(os.environ, GH_REPO=REPO, SWEEP="true", EVENT="schedule", GITHUB_EVENT_PATH=event.name), \
+                step("close_green", side_effect=RuntimeError) as close, step("open_red_main") as opened, patch("builtins.print"), \
+                step("dispatch_full") as full, step("api", side_effect=RuntimeError):
+            event.write("{}")
+            event.flush()
+            a.main(["daily"])
+        for one in (close, opened, full):
+            one.assert_called_once()
 
 
 class NightlyTests(unittest.TestCase):

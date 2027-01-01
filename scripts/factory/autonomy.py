@@ -14,11 +14,11 @@ import subprocess
 import sys
 from urllib.parse import quote
 
-from .canary import APP_LOGIN, CODEQL, JOBS, UNBLOCKER, main_red, red_body, red_title
+from .canary import APP_LOGIN, CODEQL, JOBS, RED, UNBLOCKER, main_red, red_body, red_title
 from . import guardrail_report, parts
 from .. import ci_flow, ci_paths
 from .owner_identity import is_owner
-from .watchdog import BOT_ID, LOG, api, read, timestamp, write_json
+from .watchdog import BOT_ID, LOG, GitHubOperationError, api, read, timestamp, write_json
 
 # Owner 2026-12-22: #147 Factory status retired; lines go to the bot log (LOG, #84). The owner's daily heartbeat
 # Automation still edits its comment on closed #147 (owner decision 2026-12-13, option A): wake only.
@@ -149,6 +149,16 @@ def unbuilt(log):
     return bool(SWIFT_ERROR.search(log)) or "** ARCHIVE FAILED **" in log and not SIGNING.search(log)
 
 
+def job_log(root, job):
+    """What a job printed. One whose Mac was lost never gets a log (404, run 53061715763): it says nothing."""
+    try:
+        return read("--allow-escape-sequences", f"{root}/actions/jobs/{int(job['id'])}/logs")
+    except GitHubOperationError as error:
+        if str(error) != "HTTP 404":
+            raise
+        return ""
+
+
 def verdicts(root, run):
     """{job: red} for required jobs that finished in this attempt. Superseded (never started) jobs give none; a
     cancel with steps counts only on its timeout annotation. `build` is red only when a compile step failed, `testflight`
@@ -167,8 +177,7 @@ def verdicts(root, run):
         if job["name"] == "testflight":
             if job["conclusion"] == "success":
                 found["testflight"] = False
-            elif job["conclusion"] == "failure" and unbuilt(
-                    read("--allow-escape-sequences", f"{root}/actions/jobs/{int(job['id'])}/logs")):
+            elif job["conclusion"] == "failure" and unbuilt(job_log(root, job)):
                 found["testflight"] = True
             continue
         if job["conclusion"] in ("success", "failure", "timed_out"):
@@ -224,6 +233,33 @@ def newest(repo, jobs):
         results = verdicts(root, run) if rows else {}
         found |= {name: (run, job, results.get(name)) for name, job in rows.items() if name in results or job["conclusion"] == "failure"}
     return found
+
+
+def green(found, jobs):
+    """Each of these jobs passed in its `newest` result."""
+    return len(found) == len(jobs) and all(red is False for *_, red in found.values())
+
+
+def close_green(repo):
+    """Closes a red-main idea once all its jobs have passed again, and names the run: while it is open, `open_red_main` files no
+    other. Not while a pull request or a Mac build is at work on it."""
+    from .assignment import BUILDER_RUNS, ahead, ideas, named
+    root, closed = f"repos/{repo}", []
+    if api(f"{root}/issues?labels=factory%3Ahalt&state=open&per_page=1"):
+        return closed
+    for issue in api(f"{root}/issues?labels={quote(UNBLOCKER)}&state=open&per_page=100"):
+        n, jobs = issue["number"], main_red(issue) and RED.search(issue["body"])[3].split(",")
+        if not jobs or not green(found := newest(repo, jobs), jobs):
+            continue
+        at_work = named(api(f"{root}/pulls?state=open&per_page=100", paginate=True), repo) | ideas(ahead(api(f"{root}/{BUILDER_RUNS}")["workflow_runs"]))
+        if n in at_work:
+            continue
+        runs = sorted({run["id"] for run, *_ in found.values()})
+        post(repo, n, f"Closed by the factory: {', '.join(f'`{job}`' for job in jobs)} passed on `main` since, in "
+                      f"{', '.join(f'[run {run}](https://github.com/{repo}/actions/runs/{run})' for run in runs)}.")
+        write_json(f"{root}/issues/{n}", "PATCH", {"state": "closed", "state_reason": "completed"})
+        closed.append(n)
+    return closed
 
 
 def open_red_main(repo):
@@ -433,6 +469,10 @@ def main(argv):
             payload = json.load(source)
         woke = os.environ.get("SWEEP") == "true" or main_ci(os.environ.get("EVENT"), payload)
         if woke:
+            try:
+                print(f"Red main ideas closed, green again: {close_green(repo)}")
+            except ERRORS:
+                print("::warning::Green red-main ideas skipped.")
             print(f"Red main fix idea: {open_red_main(repo)}")
     except ERRORS:
         woke = False

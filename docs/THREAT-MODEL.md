@@ -156,10 +156,11 @@ proof of enforcement.
   line `Stands on` no PR opens by itself, with it only their change since the parent commit is scanned again; review and checks see all of it.
   Worst case: PR underneath thrown out, one build wasted. `builder-restart` comments once more per dropped build: fixed text plus numbers.
   2026-12-29: a fix run that gives up says why on the PR. Job `say` in `mac-builder.yml`: `main`, owner account only, Linux, env `factory` for
-  the private word list, main's code only, `pull-requests: write` on GitHub's own token, no App key; invariants pin that. The agent's words: scanned
+  the private word list, main's code only, `pull-requests: write` on GitHub's own token, no App key; invariants pin that. 2026-12-31: a first build that
+  ends without a PR says so on its idea, so `issues: write` too. The agent's words: scanned
   like the PR text, at most 1,500 characters, in one code block, without `@`, `#`, `<`, `>`, backticks or invisible characters, so no mention, link or factory
   marker. A hit → only `privacy check failed`. The next review reads them as a claim to check. Worst case: a wrong claim costs one review inside the
-  usual limits, or a bug comments on or changes PRs as the bot.
+  usual limits, or a bug comments on or changes PRs or ideas as the bot.
 - The deterministic QA tour uses DEBUG simulator hooks and a separate
   synthetic journal. It does not publish widget snapshots. The QA job checks
   that the Release executable contains no QA launch keys or probe.

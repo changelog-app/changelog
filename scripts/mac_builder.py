@@ -687,7 +687,8 @@ def agent():
             credits = round(json.loads(usage.read_text())["totalNanoAiu"] / 1e9, 1)
             update(credits=credits)
             print(f"[credits] {credits}", flush=True)
-            if credits >= CREDITS:
+            # From there on the CLI gives the agent no tools: run 53055683677 went on for 39 empty turns.
+            if credits >= CREDITS * .9 and not load().get("finished"):
                 update(finished="credits")
     save(key)
 
@@ -1252,23 +1253,33 @@ def private(words):
 
 
 def say():
-    """A fix round that ended without a new version says why on the pull request, as the factory's bot. If its agent finds the review wrong,
-    that counts as the author's reply to it (`review.replied`), so the next review reads it. Its words stay data: searched like
-    those of `push`, in a code block, without a sign that could make a link, a mention or a marker."""
-    repo, number, head = os.environ["GH_REPO"], int(os.environ["NUMBER"]), os.environ["BASE"]
+    """A build that ended without a result says why, as the factory's bot: a fix round on its pull request, a first build on its idea, once.
+    If a fix round's agent finds the review wrong, that counts as the author's reply to it (`review.replied`), so the next review reads it.
+    Its words stay data: searched like those of `push`, in a code block, without a sign that could make a link, a mention or a marker."""
+    repo, head, run, first = os.environ["GH_REPO"], os.environ["BASE"], os.environ["GITHUB_RUN_ID"], not os.environ["NUMBER"]
+    number = int(os.environ["ISSUE" if first else "NUMBER"])
+    comments = pages(f"issues/{number}/comments")
+    mark = f"<!-- factory-builder-{f'ended:v1:{run}' if first else f'stuck:v1:{head}'} -->"
+    if first and (why := "this was a replay" if os.environ["UNTIL"] else held(api(f"issues/{number}")) or any(
+            c["user"]["id"] == BOT and mark in c["body"] for c in comments) and "it has this comment already"):
+        return print(f"Nothing said on #{number}: {why}.")
     state = load(Path(os.environ["RESULT"]) / "state.json")
     said = str(state.get("reason") or {"stuck": "It gave no reason.", "credits": "It has used up its credits.", "done": "Files changed after their "
               "last test."}.get(state.get("finished"), "It ran out of time."))
-    why = " ".join(re.sub(r"[@`<>#]", " ", "".join(SEEN.findall(said))).split())[:1500]
+    # Nor the first line of a plan: a second one on the idea would hold up its next build (`decisions.verified_plan`).
+    why = " ".join(re.sub(r"[@`<>#]", " ", "".join(SEEN.findall(said))).replace("(v1)", "(v 1)").split())[:1500]
     hidden = private(f"{said}\n{why}")
-    given = factory("factory.review").verdicts(reviewed(pages(f"issues/{number}/comments"), head))
+    given = not first and factory("factory.review").verdicts(reviewed(comments, head))
     wrong = state.get("wrong") and not hidden and given and given[-1][1] == "must-fix"
-    text = (f"The Mac builder ended this fix round without a new version. It says that [the factory review]({given[-1][2]['html_url']}) is wrong"
-            if wrong else "The Mac builder ended this fix round without a new version")
+    text = f"The Mac builder ended this {'build without a pull request' if first else 'fix round without a new version'}"
+    if wrong:
+        text += f". It says that [the factory review]({given[-1][2]['html_url']}) is wrong"
+    saved = (f"Its work is saved for 14 days. To go on from there, start [Mac builder pilot](https://github.com/{repo}/actions/workflows/"
+             f"mac-builder.yml) with the issue number {number}, `base` `{head}` and `resume` `{run}`.\n\n") * first
     block = "\n".join(textwrap.wrap("privacy check failed" if hidden else why, 100))
     sh("gh", "api", "--method", "POST", f"repos/{repo}/issues/{number}/comments", "--input", "-", quiet=True, input=json.dumps({"body": (
-        f"{text}. Its own words, a claim to check ([run](https://github.com/{repo}/actions/runs/{os.environ['GITHUB_RUN_ID']})):\n\n"
-        f"```\n{block}\n```\n\n<!-- factory-builder-stuck:v1:{head} -->")}).encode())
+        f"{text}. Its own words, a claim to check ([run](https://github.com/{repo}/actions/runs/{run})):\n\n"
+        f"```\n{block}\n```\n\n{saved}{mark}")}).encode())
 
 
 def check_paths(*git, main=""):

@@ -55,7 +55,7 @@ BROKEN = re.compile(r"(?:^|[\s/])((?:%s)[\w+./-]+\.swift):(\d+(?::\d+)?): error:
 WAITS = {
     "changed": "its text is not the one the factory filed",
     "plan": "it is closed, or has no valid plan, an open question or a label that holds it",
-    "gone": "the job that failed has passed on `main` since. Close it if nothing is left",
+    "gone": "the job that failed has passed on `main` since. The factory closes it",
     "unclear": "the newest result of that job names no error in an app or test file, like a time limit, a lost Mac or a crash",
     "files": "its plan names a file that is not the builder's to repair: a workflow, the factory, signing or the upload",
     "moved": "`main` has changed the files in question since that job failed. Its next run tells whether it still fails"}
@@ -455,7 +455,7 @@ def builder_base(repo, number, allowed, given=""):
 
 
 def log(repo, job):
-    return diagnose.ANSI.sub("", autonomy.read("--allow-escape-sequences", f"repos/{repo}/actions/jobs/{job['id']}/logs"))
+    return diagnose.ANSI.sub("", autonomy.job_log(f"repos/{repo}", job))
 
 
 def listed(name, own):
@@ -499,7 +499,7 @@ def failing(read, issue, allowed, base="main", fix=False):
             return "plan", ""
     jobs = RED.search(issue["body"])[3].split(",")
     found = autonomy.newest(read.repo, jobs)
-    if len(found) == len(jobs) and all(red is False for *_, red in found.values()):
+    if autonomy.green(found, jobs):
         return "gone", ""
     silent = {name for name in jobs if name not in found or found[name][2] is not False}
     for name, (run, job, red) in found.items():
@@ -553,7 +553,7 @@ def select(repo, allowed):
     # Until its first build. No answer: it waits, and nobody is told.
     repairs = {i["number"]: (unrecorded(read, failing, read, i, allowed) or ("unknown",))[0] for i in issues
                if starts and red_idea(i) and not labels(i) & STOP and unrecorded(read, had_build, read, i) is False}
-    told = [[n, why, WAITS[why]] for n, why in repairs.items() if WAITS.get(why) and why != "plan"] + (
+    told = [[n, why, WAITS[why]] for n, why in repairs.items() if WAITS.get(why) and why not in ("plan", "gone")] + (
         unrecorded(read, left, issues, pulls, allowed, repo) or [])
 
     def tell(**said):  # `builder-restart` says the first two on the ideas, and starts none again that waits for `first`.

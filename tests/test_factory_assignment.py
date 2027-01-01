@@ -8,6 +8,7 @@ from unittest.mock import patch
 
 from scripts.factory import assignment as a, autonomy, canary, decided
 from scripts.factory.planner import revision
+from scripts.factory.watchdog import GitHubOperationError
 from tests.factory_fixtures import FAILED_SESSION
 from tests.test_autonomy import APP, ci_run, red_idea
 from tests.test_assignment_isolation import WORKFLOWS, load_workflow
@@ -607,6 +608,27 @@ class AssignmentTests(unittest.TestCase):
             with patch.object(autonomy, "verdicts", return_value={"build": True}):
                 self.assertEqual(a.failing(read, item, ALLOWED), ("unclear", ""))
 
+    def test_a_job_that_lost_its_mac_has_no_log_and_hides_no_other_one(self):
+        # Run 53061715763, 2027-01-01: the planner died of that 404, and #963 got no plan.
+        jobs = ["ci-ios-screens", "ci-ios-test"]
+        read, item = self.broken_main(title=canary.red_title("b" * 40), body=red_idea(jobs=jobs)["body"])
+        notes = {1: {"path": ".github", "message": "The hosted runner lost communication with the server."},
+                 2: {"path": "QuickLogUITests/A.swift", "message": "failed"}}
+
+        def api(path):
+            if "/runs?" in path:
+                return {"workflow_runs": [ci_run(2, "b" * 40)] if "event=workflow_dispatch" in path else []}
+            if "/annotations" in path:
+                return [{"annotation_level": "failure", "start_line": 4, "title": "T.testA"} | notes[int(path.split("/")[4])]]
+            return {"jobs": [{"name": name, "id": n, "conclusion": "failure", "steps": []} for n, name in enumerate(jobs, 1)]}
+        with patch.object(autonomy, "api", side_effect=api), patch.object(autonomy, "read", side_effect=GitHubOperationError("HTTP 404")) as log:
+            self.assertEqual(a.failing(read, item, ALLOWED, fix=True), ("", "- ci-ios-test, QuickLogUITests/A.swift:4: T.testA failed"))
+            self.assertEqual(a.failing(read, item, ALLOWED), ("unclear", ""))  # No Mac starts on half of it.
+            self.assertEqual(a.unnoted(REPO, jobs[0], {"id": 1}), [])
+            log.side_effect = GitHubOperationError("HTTP 502")  # That log may be there.
+            with self.assertRaises(GitHubOperationError):
+                a.failing(read, item, ALLOWED, fix=True)
+
     def test_a_repair_of_main_goes_to_the_mac_or_waits_for_a_person(self):
         def chosen(switch="on", past=(), own=(), **case):
             read, item = self.broken_main(**{"log": self.error} | case)
@@ -621,6 +643,7 @@ class AssignmentTests(unittest.TestCase):
         self.assertEqual(chosen(switch="off"), (None, []))
         self.assertEqual(chosen(own=[issue(30, "factory:halt")]), (None, []))
         self.assertEqual(chosen(log=""), (None, ["unclear"]))
+        self.assertEqual(chosen(runs=[ci_run(8, "c" * 40)]), (None, []))  # Green again: the factory closes it (`autonomy.close_green`).
         self.assertEqual(chosen(edited="2026-01-01T12:00:00Z"), (None, ["changed"]))
         self.assertEqual(chosen(body="Do something else"), (None, ["changed"]))  # The App's, but no longer its words.
         self.assertEqual(chosen(labels=[{"name": a.UNBLOCKER}]), (None, []))  # Its plan is still being written.
