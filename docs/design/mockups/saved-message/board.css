@@ -24,14 +24,14 @@ main:not(.cases) { row-gap: 107px; margin-top: 1px; }
   --settings: url(../baseline/growth-button-settings-dark.png);
   --ax: url(../baseline/running-feed-ax5-dark.png);
 }
-.phone { --real: var(--rest); --top: 63px; }
-.running { --real: var(--running); }
-.five { --real: var(--five); }
-.trends { --real: var(--trends); --top: 163px; }
-.settings { --real: var(--settings); --top: 109px; }
-.ax { --real: var(--ax); --top: 118px; }
+.phone { --real: var(--rest); --top: 63px; --low: 548px; }
+.running { --real: var(--running); --low: 539px; }
+.five { --real: var(--five); --low: 485px; }
+.trends { --real: var(--trends); --low: 652px; }
+.settings { --real: var(--settings); --low: 717px; }
+.ax { --real: var(--ax); --low: 363px; }
 .small {
-  --real: var(--small); --top: 0px;
+  --real: var(--small); --low: 358px;
   width: 375px; height: 667px; margin: auto;
 }
 .small .real-full { left: -13px; top: -118px; }
@@ -48,7 +48,7 @@ main:not(.cases) { row-gap: 107px; margin-top: 1px; }
   background-position: -129px -388px;
 }
 aside {
-  position: absolute; top: var(--top); left: 0; right: 0;
+  position: absolute; top: var(--low); left: 0; right: 0;
   display: flex; align-items: center; gap: 8px; padding: 8px 16px 8px 24px;
   background: var(--surface-raised); font: 600 15px/19px var(--font-rounded);
 }
@@ -63,6 +63,6 @@ button:only-of-type { margin-right: 76px; }
 .ax aside div { grid-column: span 2; height: 104px; max-height: none; }
 .ax small { font: 500 38px/46px var(--font-rounded); }
 .ax button { height: 60px; font-size: 48px; }
-.failure aside { flex-wrap: wrap; min-height: 100px; }
+.failure aside { top: var(--top); flex-wrap: wrap; min-height: 100px; }
 .failure div { flex-basis: 100%; max-height: none; }
 .failure button:first-of-type { background: var(--stop-fill); color: var(--stop-label); }
