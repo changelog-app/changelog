@@ -22,7 +22,7 @@
     ) async throws -> SyncSession {
       try await journal.finishJoin(
         logID: log, joinID: enrollment, choice: choice, summary: journal.joinSummary(),
-        lines: store.rows.map(\.line), scope: scope(enrollment))
+        arrived: store.arrived, scope: scope(enrollment))
       return try SyncSession.live(
         journal: journal, transport: store, scope: scope(enrollment), caregiverID: enrollment)
     }
@@ -140,7 +140,7 @@
       }
     }
 
-    @Test func largeEntryAndRefusedEntryStayWhole() async throws {
+    @Test func largeEntryAndConflictGoUpWhole() async throws {
       try await withJournalFile { url in
         let journal = Journal(url: url)
         let live = try await share(journal, as: mine)
@@ -155,55 +155,20 @@
         try await live.synchronize()
         #expect(await store.requests.map(\.count) == [101])
 
-        // The log has other text under one of the next feed's IDs: its start can't go alone.
+        // The log has other text under one of the next feed's IDs. It gets this version too.
         let start = event(20, .nursingStart(side: nil), by: mine)
         let end = event(25, .nursingStop(startID: start.id), by: mine)
         try await store.add([
           CareEvent(id: end.id, date: began, kind: .diaper(.wet), by: partner)
         ])
-        await store.disconnect(true)
         for event in [start, end, event(30, .diaper(.wet), by: mine)] {
           try await journal.append(event)
         }
-        let batch = try await journal.scopedPending(scope(mine), author: mine, only: nil)[0]
-        let receipt = try await store.upload(batch.map(\.line), scope: scope(mine))
-        #expect(receipt.storedLines.count == 1)
-        await store.disconnect(false)
         #expect(try await live.synchronize().aggregate == .synced)
         #expect(try await live.diagnostics().integrityConflictCount == 1)
-        #expect(await !store.rows.contains { $0.cursor.id == start.id })
-        #expect(await store.rows.count == 103)
-      }
-    }
-
-    @Test func anotherMembersUnsentEntryBlocksNothingElse() async throws {
-      try await withJournalFile { url in
-        // Two people used this phone. The other one is still in the log.
-        let journal = Journal(url: url)
-        await store.admit(partner)
-        let before = event(0, .diaper(.wet), by: mine)
-        let start = event(1, .nursingStart(side: .left), by: partner)
-        let stop = event(5, .nursingStop(startID: start.id), by: mine)
-        let after = event(6, .bottle(amount: nil), by: mine)
-        for event in [before, start, stop, after] { try await journal.append(event) }
-        let live = try await share(journal, as: mine)
-        try await live.synchronize()
-        #expect(await Set(store.rows.map(\.cursor.id)) == [before.id, after.id])
-        let report = try await live.diagnostics()
-        #expect(report.pendingCount == 0 && report.integrityConflictCount == 1)
-        #expect(report.status == .synced && report.lastErrorCode == nil)
-        let later = event(7, .diaper(.wet), by: mine)
-        try await journal.append(later)
-        try await live.synchronize()
-        #expect(await store.requests.last == [later.id])
-
-        // Its author uploads it after all. From then on it's an ordinary entry here too.
-        try await store.add(journal.load().filter { [start.id, stop.id].contains($0.id) })
-        #expect(try await live.synchronize().aggregate == .synced)
-        try await change(journal, start.id, to: nil, by: mine)
-        try await live.synchronize()
-        #expect(await store.requests.last?.count == 1)
-        #expect(await store.rows.count == 6)
+        #expect(await store.requests.last?.contains(start.id) == true)
+        #expect(await store.requests.last?.contains(end.id) == true)
+        #expect(await store.rows.count == 105)
       }
     }
 

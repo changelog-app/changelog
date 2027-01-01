@@ -5,9 +5,17 @@ import SwiftUI
 struct SharedLogReturnSection: View {
   let flow: CaregiverFlow
   @Environment(\.pebblePalette) private var palette
+  @State private var scanner = false
   private typealias Size = Pebble.Size.SettingsGroup
 
-  @ViewBuilder var body: some View {
+  var body: some View {
+    VStack(spacing: 0) { content }
+      .sheet(isPresented: $scanner) {
+        CaregiverScanner { value in Task { await flow.scan(value) } }
+      }
+  }
+
+  @ViewBuilder private var content: some View {
     let logs = flow.offeredLogs
     switch flow.logReturn.phase {
     case .loading:
@@ -22,6 +30,17 @@ struct SharedLogReturnSection: View {
       .frame(minHeight: Pebble.Size.BusyRow.minHeight)
       .accessibilityElement(children: .combine)
       .accessibilityIdentifier("logReturnLoading")
+    case .paused where flow.logReturn.problem == .keyMissing:
+      needsKey
+    case .paused where flow.logReturn.problem == .needsUpdate:
+      SettingsTray(title: "Shared log") {
+        Text(CaregiverFlow.updateMessage)
+          .font(Pebble.TypeStyle.rowTitle.weight(.regular))
+          .foregroundStyle(palette.textPrimary)
+          .modifier(ReturnRow())
+          .accessibilityIdentifier("logReturnNeedsUpdate")
+        row("Continue", "logReturnContinue") { await flow.continueReturn() }
+      }
     case .paused:
       SettingsTray(title: "Shared log") {
         summary(
@@ -38,12 +57,20 @@ struct SharedLogReturnSection: View {
             "Which log do you want on this phone?",
             "New entries on this iPhone will sync with the log you choose.")
           ForEach(logs) { log in
-            row(log.returnTitle, "logReturnChoice", started: log.startedAt) {
-              await flow.useLog(log)
+            if log.hasKey {
+              row(log.returnTitle, "logReturnChoice", started: log.startedAt) {
+                await flow.useLog(log)
+              }
+            } else {
+              row("Scan a code: \(log.returnTitle)", "logReturnScan", started: log.startedAt) {
+                scanner = true
+              }
             }
           }
         }
         .disabled(flow.busy)
+      } else if let log = logs.first, !log.hasKey {
+        needsKey.disabled(flow.busy)
       } else if let log = logs.first {
         SettingsTray(title: "Shared log") {
           summary(
@@ -52,26 +79,31 @@ struct SharedLogReturnSection: View {
           useButton(log)
         }
         .disabled(flow.busy)
-      } else if flow.lostLog {
-        SettingsTray(title: "Shared log") {
-          Text(CaregiverFlow.lostLogMessage)
-            .font(Pebble.TypeStyle.rowTitle.weight(.regular))
-            .foregroundStyle(palette.textPrimary)
-            .modifier(ReturnRow())
-            .accessibilityIdentifier("logReturnLost")
-        }
       }
     }
   }
 
-  private func summary(_ title: LocalizedStringKey, _ detail: LocalizedStringKey) -> some View {
+  private var needsKey: some View {
+    SettingsTray(title: "Shared log") {
+      summary(
+        "Your log is encrypted, and its key isn’t on this iPhone yet.",
+        "Scan a code from another iPhone in the log. "
+          + "With iCloud Keychain on, the key can also come by itself.",
+        id: "logReturnNeedsKey")
+      row("Scan a code", "logReturnScan") { scanner = true }
+    }
+  }
+
+  private func summary(
+    _ title: String, _ detail: String, id: String = "logReturnSummary"
+  ) -> some View {
     VStack(alignment: .leading, spacing: 4) {
       Text(title).font(Pebble.TypeStyle.rowTitle).foregroundStyle(palette.textPrimary)
       Text(detail).font(Pebble.TypeStyle.rowSubtitle).foregroundStyle(palette.textSecondary)
     }
     .modifier(ReturnRow())
     .accessibilityElement(children: .combine)
-    .accessibilityIdentifier("logReturnSummary")
+    .accessibilityIdentifier(id)
   }
 
   private func useButton(_ log: AccountLog) -> some View {
@@ -92,14 +124,15 @@ struct SharedLogReturnSection: View {
   }
 
   private func row(
-    _ title: String, _ id: String, started: Date? = nil,
+    _ title: String, _ id: String, started: Date? = nil, destructive: Bool = false,
     perform: @escaping @MainActor () async -> Void
   ) -> some View {
     Button {
       Task { await perform() }
     } label: {
       VStack(alignment: .leading, spacing: 4) {
-        Text(title).font(Pebble.TypeStyle.rowTitle).foregroundStyle(palette.timer)
+        Text(title).font(Pebble.TypeStyle.rowTitle).foregroundStyle(
+          destructive ? palette.destructiveText : palette.timer)
         if let started {
           Text("Started \(started.formatted(date: .long, time: .omitted))")
             .font(Pebble.TypeStyle.rowSubtitle)

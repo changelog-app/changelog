@@ -96,15 +96,20 @@ Never promote practice enrollment or upload samples.
 Verify [transport and status in isolated QA](../sync-rollout.md#real-journal-checks-524).
 Create and Add exclude entries already removed on this phone.
 
+## Encrypted log
+
+[ADR 0028](../decisions/0028-encrypted-shared-logs.md) decides. Create says once who can read the log and how it can be lost.
+Code warning: the code holds the key. Key missing on a phone: say so in Caregivers, offer Scan of the
+owner's invite code. Codes from other iPhones and starting over without a key: #939. End sharing needs the key.
+First launch after a readable log: one alert, “Share your log again”. It stays until read.
+
 ## Turning off
 
 - **Partner:** confirm Leave. All devices for that membership stop. Owner keeps the log.
 - **Owner:** “End sharing for everyone?” Confirm with “End sharing” or Cancel.
-  All devices stop. Keep the server log. Never call Delete shared log. Keep that separate, explicit action in Manage sharing.
-  Use `end_sharing`. To share again, start a new log from local entries.
-  In Caregivers › Manage sharing, owners can confirm “Delete ended log” for a specific ended log
-  ([#523 choice A](https://github.com/changelog-app/changelog/issues/523#issuecomment-7955518400)),
-  or “Delete practice log” for one left over from practice sharing.
+  Load what is new first, then delete the log on the server ([ADR 0028](../decisions/0028-encrypted-shared-logs.md#end-sharing)).
+  Loading fails: delete nothing, say so. To share again, start a new log from local entries.
+  No list of ended or practice logs.
 - **Remove:** name the partner and explain all-device scope. Owner returns to solo. Removed devices show “Sharing ended” on detection.
 
 Each device keeps its local entries. Unsent entries won’t sync. Keep the switch on until confirmation succeeds.

@@ -1,0 +1,42 @@
+{
+  "area": "EncryptedSharing",
+  "minutes": 4.3,
+  "tests": [
+    "QuickLogScreenshotTests/testEncryptedSharing"
+  ],
+  "paths": [
+    "App/CaregiverFlow+Submit.swift",
+    "App/CaregiverFlow+Switch.swift",
+    "App/KeyCodePicture.swift",
+    "App/QAEncryptedLog.swift",
+    "App/SharingPauseSection.swift"
+  ],
+  "light": [
+    "encrypted-birth-light",
+    "encrypted-code-light",
+    "encrypted-create-light",
+    "encrypted-end-light",
+    "encrypted-end-sheet-light",
+    "encrypted-key-lost-light",
+    "encrypted-key-missing-light",
+    "encrypted-removed-light",
+    "encrypted-switch-light",
+    "encrypted-unreadable-light",
+    "encrypted-update-light",
+    "encrypted-warning-light"
+  ],
+  "dark": [
+    "encrypted-birth-dark",
+    "encrypted-code-dark",
+    "encrypted-create-dark",
+    "encrypted-end-dark",
+    "encrypted-end-sheet-dark",
+    "encrypted-key-lost-dark",
+    "encrypted-key-missing-dark",
+    "encrypted-removed-dark",
+    "encrypted-switch-dark",
+    "encrypted-unreadable-dark",
+    "encrypted-update-dark",
+    "encrypted-warning-dark"
+  ]
+}

@@ -164,7 +164,8 @@ struct AccountJournalFilesTests {
     try await real.append(CareEvent(kind: .diaper(.wet)))
     _ = try await real.prepareSharing()
     try await real.finishJoin(
-      logID: scope.logID, joinID: joinID, choice: .archive, summary: real.joinSummary(), lines: [],
+      logID: scope.logID, joinID: joinID, choice: .archive, summary: real.joinSummary(),
+      arrived: ArrivedUploads(lines: []),
       scope: scope)
     let checkpoint = directory.appending(path: "CareJournal", directoryHint: .isDirectory)
       .appending(path: "live-real-\(scope.accountID.uuidString)-\(scope.logID.uuidString).json")

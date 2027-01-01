@@ -24,70 +24,54 @@ public struct SyncCursor: Codable, Comparable, Sendable {
   }
 }
 
-public struct SyncRow: Sendable {
-  public let cursor: SyncCursor
-  public let line: String
+/// Whole entries sealed for the log. The same entries give the same ID, so it's stored once.
+public struct OutgoingUpload: Equatable, Sendable {
+  public let id: UUID
+  public let box: Data
+  public let entries: [[String]]
 
-  public init(cursor: SyncCursor, line: String) {
-    self.cursor = cursor
-    self.line = line
+  public init(id: UUID, box: Data, entries: [[String]]) {
+    self.id = id
+    self.box = box
+    self.entries = entries
   }
 }
 
-/// Everything after a cursor, up to the newest row when the read began. Part of it can hold half
-/// an entry, so a reader never passes on less.
-public struct SyncPage: Sendable {
-  public let scope: SyncScope
-  public let rows: [SyncRow]
+public struct OutgoingUploads: Equatable, Sendable {
+  public var uploads: [OutgoingUpload]
+  /// Entries that can't be sent. They stay on this phone.
+  public var kept: [[String]]
 
-  public init(scope: SyncScope, rows: [SyncRow]) {
-    self.scope = scope
-    self.rows = rows
+  public init(uploads: [OutgoingUpload] = [], kept: [[String]] = []) {
+    self.uploads = uploads
+    self.kept = kept
   }
 }
 
-public struct SyncUploadReceipt: Sendable {
-  public let scope: SyncScope
-  /// Fewer than sent: the server refused the request because it holds other text under these IDs.
-  public let storedLines: [String]
-  public let serverTime: Date?
+public struct UploadAnswer: Equatable, Sendable {
+  /// The log had an upload with this ID before.
+  public let wasThere: Bool
+  public let tookWidgetBox: Bool
 
-  public init(scope: SyncScope, storedLines: [String], serverTime: Date?) {
-    self.scope = scope
-    self.storedLines = storedLines
-    self.serverTime = serverTime
+  public init(wasThere: Bool, tookWidgetBox: Bool) {
+    self.wasThere = wasThere
+    self.tookWidgetBox = tookWidgetBox
   }
 }
 
-public struct SyncSummary: Sendable {
-  public let lastFeedAtMs: Int64?
-  public let lastDiaperAtMs: Int64?
-  public let nursingSinceMs: Int64?
-  public let nursingBy: UUID?
-  public let stamp: CareEvent.HLC
-  /// What a widget shows. The server takes it only from a phone that has the whole log.
-  public let content: WidgetContent?
-  /// The newest entry in the log this phone has.
-  public let through: UUID?
-
-  public init(
-    lastFeedAtMs: Int64?, lastDiaperAtMs: Int64?, nursingSinceMs: Int64?, nursingBy: UUID?,
-    stamp: CareEvent.HLC, content: WidgetContent? = nil, through: UUID? = nil
-  ) {
-    self.lastFeedAtMs = lastFeedAtMs
-    self.lastDiaperAtMs = lastDiaperAtMs
-    self.nursingSinceMs = nursingSinceMs
-    self.nursingBy = nursingBy
-    self.stamp = stamp
-    self.content = content
-    self.through = through
-  }
-}
+/// Behind: the log has something newer, so catch up first.
+public enum WidgetBoxAnswer: Sendable { case done, behind }
 
 public enum SyncFailure: String, Error {
   case offline, unavailable, authentication, unauthorized, invalidResponse
-  /// The log will never take one of these lines, such as another member's entry it doesn't have.
-  case refused
+  /// Too many entries from this account for now.
+  case limitReached
+  /// The key isn't on this phone, or isn't this log's.
+  case keyMissing
+  /// Before the first unlock.
+  case keyNotReadable
+  /// The log holds something from a newer version.
+  case needsUpdate
 
   public static func classify(_ error: Error, fallback: Self = .unavailable) -> Self {
     if let failure = error as? Self { return failure }
@@ -99,29 +83,26 @@ public enum SyncFailure: String, Error {
   }
 }
 
-public protocol LiveSyncTransport: SyncTransport {
-  func upload(_ lines: [String], scope: SyncScope) async throws -> SyncUploadReceipt
-  /// `summary`: what the log looks like once these lines are in it.
-  func upload(
-    _ lines: [String], scope: SyncScope, summary: SyncSummary
-  ) async throws -> SyncUploadReceipt
-  func read(scope: SyncScope, after: SyncCursor?) async throws -> SyncPage
-  func putSummary(_ summary: SyncSummary, scope: SyncScope) async throws
-  func birthDetails(scope: SyncScope) async throws -> BirthDetailsRow
-  /// - Returns: The row afterwards. The server decides about each change once, however often it is
-  ///   sent.
-  func putBirthDetails(
-    _ waiting: WaitingBirthDetails, scope: SyncScope
-  ) async throws -> BirthDetailsRow
-}
-
-extension LiveSyncTransport {
-  public func endSharing(logID: UUID) async throws { throw SyncFailure.unauthorized }
-  public func upload(_ lines: [String]) async throws -> Set<UUID> { throw SyncFailure.unauthorized }
-  public func upload(
-    _ lines: [String], scope: SyncScope, summary: SyncSummary
-  ) async throws -> SyncUploadReceipt { try await upload(lines, scope: scope) }
-  public func catchUp(after cursor: SyncCursor?) async throws -> SyncBatch {
-    throw SyncFailure.unauthorized
-  }
+/// One encrypted log for one account. Seals and opens: Core never sees a box's key.
+public protocol LiveSyncTransport: Sendable {
+  /// Works without a key.
+  func membership(scope: SyncScope) async throws -> MembershipStatus
+  /// - Throws: `keyMissing` or `keyNotReadable`.
+  func checkKey(scope: SyncScope) async throws
+  func read(scope: SyncScope, after: SyncCursor?) async throws -> ArrivedUploads
+  /// - Parameters:
+  ///   - entries: Each with all lines that belong together.
+  ///   - unreadable: Uploads in the log this phone couldn't open.
+  func pack(
+    _ entries: [[String]], unreadable: Set<UUID>, scope: SyncScope
+  ) async throws -> OutgoingUploads
+  /// - Parameters:
+  ///   - seen: The newest upload this phone has read.
+  ///   - widget: What widgets show once this upload is in the log.
+  func send(
+    _ upload: OutgoingUpload, seen: UUID?, widget: WidgetContent?, scope: SyncScope
+  ) async throws -> UploadAnswer
+  func putWidgetBox(
+    _ content: WidgetContent, through upload: UUID, scope: SyncScope
+  ) async throws -> WidgetBoxAnswer
 }

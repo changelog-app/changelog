@@ -39,11 +39,25 @@ extension PushDevices {
           "register_widget_key",
           params: ["device_id": binding.device.uuidString, "key_hash": "\\x" + digest]
         ).execute()
+        // Without the value the widget shows what this phone knows. The next start tries again.
+        if let value = try? widgetValue(member) {
+          try? WidgetCredentials.update(widgetValue: value, log: member.log)
+        }
       },
       uploadWidgetToken: { binding, token in
         try await database.from("devices").update(["widget_token": token])
           .eq("id", value: binding.device).eq("user_id", value: user)
           .eq("log_id", value: binding.member.log).select("id").single().execute()
       })
+  }
+
+  /// Opens only the box a widget shows, nothing else in the log.
+  private static func widgetValue(_ member: CaregiverFlow.LiveMembership) throws -> Data? {
+    let file = CaregiverMembershipFile(
+      directory: URL.applicationSupportDirectory, project: CaregiverIdentity.project,
+      userID: member.user)
+    guard let record = try file.read(), record.logID == member.log else { return nil }
+    return try LogKeychain(group: PhoneCredentials.keychainGroup)
+      .read(for: member.log, check: record.keyCheck).widgetValue.withUnsafeBytes { Data($0) }
   }
 }

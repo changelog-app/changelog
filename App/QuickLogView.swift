@@ -70,6 +70,7 @@ struct QuickLogView: View {
       guard candidate != nil, await noSheetInTheWay() else { return }
       if await request.take(candidate) { showEntry(request.sheet == .pump ? .pump : .bottle) }
     }
+    .modifier(SharingSwitchAlert(flow: flow))
     .routedLogSheet(item: $sheet, onDismiss: sheetDismissed, content: sheetContent)
   }
 

@@ -25,9 +25,10 @@
         #expect(server.uploads == [diaper])
         #expect(try await woken.store.journal.load().map(\.id) == [diaper, timer])
         // Stopped, the session goes up whole.
-        let stop = try await woken.save(.stopNursing, in: directory)
+        _ = try await woken.save(.stopNursing, in: directory)
         try await wait { woken.time.givenBack == 1 }
-        #expect(server.uploads == [diaper, timer, stop])
+        #expect(server.uploads == [diaper, timer])
+        #expect(try await notSent(woken, member, server).isEmpty)
         await woken.live.stop()
       }
     }
@@ -131,7 +132,7 @@
       }
     }
 
-    /// The server has the row, the phone never heard. The next wake sends it again and it stays one.
+    /// The server has the row, the phone never heard. The next wake finds it there and sends nothing.
     @Test func timeOutAfterTheServerStoredTheRowLeavesOneRow() async throws {
       try await withSharedPhone { member, directory, server in
         let phone = try launch(member, in: directory, server: server)
@@ -149,7 +150,7 @@
         server.afterUpload = nil
         let woken = try launch(member, in: directory, server: server)
         try await woken.wake()
-        #expect(server.uploads == [id, id] && server.stored == [id])
+        #expect(server.uploads == [id] && server.stored == [id])
         #expect(try await notSent(woken, member, server).isEmpty)
         #expect(try await woken.store.journal.load().map(\.id) == [id])
         await woken.live.stop()

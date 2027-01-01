@@ -123,7 +123,9 @@
       let last = try #require(seen)
       _ = try await owner.requests.putWidgetBox(content, through: last, with: key)
       let reading = try await guest.requests.uploads(after: nil, with: key)
-      #expect(reading.uploads.map(\.content) == lines.map { .lines($0, refused: 0) })
+      #expect(
+        reading.uploads
+          == zip(reading.uploads, lines).map { ArrivedUpload(position: $0.position, lines: $1) })
       _ = try await guest.requests.uploads(after: reading.uploads[0].position, with: key)
       _ = try await guest.requests.people(in: logID)
       try await askForTheWidget(key: key.key, user: guest.account)

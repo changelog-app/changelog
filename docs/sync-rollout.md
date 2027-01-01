@@ -24,8 +24,8 @@ Use synthetic entries only.
 2. Run `CoreAppTests` in Debug. `CaregiverFlowTests` covers setup and sharing exits.
    `SharingDataBoundaryTests` checks bulk write restrictions and checkpoint cleanup
    on sign-out, account deletion and phone erase.
-   `SupabaseSyncTransportTests` checks real membership, upload and read-back with
-   synthetic HTTP responses. Run `supabase test db` against local migrations.
+   `EncryptedPassTests`, `EncryptedEndTests`, `EncryptedSwitchTests` and `LogKeyRecoveryTests` run whole made-up
+   phones against `PretendLogServer`. Run `supabase test db` against local migrations.
 3. Run `QuickLogScreenshotTests/testRealJournalSharing`, then the caregiver QATour.
    Debug simulator only: `-qaJournal <fresh UUID> -qaCaregivers owner --fake-account-signed-in`
    or replace `owner` with `join`. The journal lives under `QATour` in temporary
@@ -33,7 +33,8 @@ Use synthetic entries only.
    roster, Synced, Leave and End. `join` starts with 132 entries;
    `-qaRealSyncHistory YES` starts with two from an earlier shared log.
    `-qaSyncOutage YES` keeps the server down and shows the clock warning until Retry.
-   `-qaLeftoverPractice YES` adds a practice log to delete.
+   `-qaSwitch YES` starts with a readable log from before, `-qaKeyLost YES` without the key,
+   `-qaStoredBox newer` or `damaged` with a box this phone can't read.
    Use `-qaSharingStatus waiting`, `-qaSharingStatus offline` or
    `-qaSharingStatus failed` to stage sync status after Add.
    Check the entry count, date range, Offline, Couldn’t sync and entries waiting.

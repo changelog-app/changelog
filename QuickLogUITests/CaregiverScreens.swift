@@ -79,12 +79,9 @@ extension QuickLogScreenshotTests {
     app.launchArguments[interrupt + 1] = "NO"
     app.launch()
     openSettings("settingsCaregivers", in: app)
-    let resume = app.buttons["caregiverResume"]
-    XCTAssertTrue(resume.waitForExistence(timeout: Self.busyTimeout), "The join can't go on")
-    reach(resume, in: page)
-    tapWhenEnabled(resume)
     XCTAssertTrue(
-      element("caregiverMemberPeer", in: app).waitForExistence(timeout: Self.busyTimeout))
+      element("caregiverMemberPeer", in: app).waitForExistence(timeout: Self.busyTimeout),
+      "The join didn't go on")
 
     goBack(from: "Caregivers", in: app)
     closeSettings(in: app)

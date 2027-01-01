@@ -21,7 +21,7 @@ public enum SharingReturn: Equatable, Sendable {
   case first
   /// Nothing new here: sharing resumed.
   case resumed
-  /// Something is new. Ask again after comparing with the log's lines.
+  /// Something is new. Ask again after comparing with the log.
   case compare
   case choose(JoinSummary)
 }
@@ -39,11 +39,6 @@ extension Journal {
     return try JSONDecoder().decode(StoppedSharing.self, from: bytes)
   }
 
-  /// This phone never shared this log, or an unfinished sign-in is all it knows of it.
-  func isNew(_ scope: SyncScope) throws -> Bool {
-    try stoppedSharing(scope).map { $0.signIn == .first } ?? true
-  }
-
   /// An answer covers one unbroken stretch: this account, this log, this caregiver ID, until
   /// sharing stops here.
   /// Sign-out, Leave, End and removal end it. A relaunch or an outage doesn't.
@@ -53,12 +48,14 @@ extension Journal {
     try stopSharing { $0.accountID != account }
   }
 
-  func stopSharing(where stops: (JoinReceipt) -> Bool) throws {
+  /// - Parameter askAboutAll: Coming back then asks about everything the log lacks.
+  func stopSharing(askAboutAll: Bool = false, where stops: (JoinReceipt) -> Bool) throws {
     try dropOpenBirthDetailsAnswer(where: stops)
     let receipts = try joinReceipts().filter { stops($0.receipt) }
     guard !receipts.isEmpty else { return }
     // An unreadable journal counts as all new: that asks again instead of uploading unasked.
-    let events = (try? Set(Self.replay(verifiedJournalBytes()).events.map(\.id))) ?? []
+    let known = askAboutAll ? nil : try? Self.replay(verifiedJournalBytes()).events.map(\.id)
+    let events = Set(known ?? [])
     for (file, receipt) in receipts {
       // An interrupted answer never started sharing. Drop it, so that it's asked again.
       if receipt.completed, let account = receipt.accountID {
@@ -75,23 +72,23 @@ extension Journal {
   }
 
   /// Coming back to a log this phone shared before, under the same or a new enrollment.
-  /// - Parameter lines: Everything in the log. Needed only after `.compare`.
+  /// - Parameter arrived: Everything in the log. Needed only after `.compare`.
   public func returnToLog(
-    joinID: UUID, scope: SyncScope, lines: [String]? = nil
+    joinID: UUID, scope: SyncScope, arrived: ArrivedUploads? = nil
   ) throws -> SharingReturn {
     try requireSharing()
     try stopSharing { !$0.isAnswer(for: scope, as: joinID) }
     try forgetSignIn(scope)
     guard let stopped = try stoppedSharing(scope) else { return .first }
-    return try resume(stopped, as: joinID, scope: scope, lines: lines)
+    return try resume(stopped, as: joinID, scope: scope, arrived: arrived)
   }
 
   /// Back to a log by signing in. A phone that never shared it compares too, so only entries
   /// the log lacks are asked about. Joining by code asks about everything here.
-  /// - Parameter lines: Everything in the log.
+  /// - Parameter arrived: Everything in the log.
   /// - Returns: `.choose` with a count of 0 if a phone new to this log has nothing to add.
   public func returnBySignIn(
-    joinID: UUID, scope: SyncScope, lines: [String]
+    joinID: UUID, scope: SyncScope, arrived: ArrivedUploads
   ) throws -> SharingReturn {
     try requireSharing()
     try prepareSharing()
@@ -102,9 +99,9 @@ extension Journal {
         choice: .add, conflictCount: nil, removedRoots: [], events: [], signIn: .first)
     if stopped.signIn != .first {
       stopped.signIn = .again
-      return try resume(stopped, as: joinID, scope: scope, lines: lines)
+      return try resume(stopped, as: joinID, scope: scope, arrived: arrived)
     }
-    stopped.inLog = same(lines, as: try Self.replay(verifiedJournalBytes()))
+    stopped.inLog = same(arrived, as: try Self.replay(verifiedJournalBytes()))
     try staged.replace(stoppedURL(scope), with: JSONEncoder().encode(stopped))
     return .choose(try summary(stopped))
   }
@@ -118,13 +115,13 @@ extension Journal {
   }
 
   private func resume(
-    _ stopped: StoppedSharing, as joinID: UUID, scope: SyncScope, lines: [String]?
+    _ stopped: StoppedSharing, as joinID: UUID, scope: SyncScope, arrived: ArrivedUploads?
   ) throws -> SharingReturn {
     var stopped = stopped
     let history = try Self.replay(verifiedJournalBytes())
     if !stopped.events.isSuperset(of: history.events.map(\.id)) {
-      guard let lines else { return .compare }
-      stopped.inLog = same(lines, as: history)
+      guard let arrived else { return .compare }
+      stopped.inLog = same(arrived, as: history)
       try staged.replace(stoppedURL(scope), with: JSONEncoder().encode(stopped))
       let missing = try summary(stopped)
       if missing.count > 0 { return .choose(missing) }
@@ -134,12 +131,14 @@ extension Journal {
     }
     // The journal may have been archived meanwhile. Read the log from the start.
     try clearCheckpoint(scope)
+    try markStretch()
     try record(
       JoinReceipt(
         logID: scope.logID, choice: stopped.choice, summary: nil, completed: true,
         conflictCount: stopped.conflictCount, accountID: scope.accountID, enrollmentID: joinID,
-        removedRoots: lines == nil ? stopped.removedRoots : try privateRoots(.add, scope: scope)),
-      joinID: joinID)
+        removedRoots: arrived == nil ? stopped.removedRoots : try privateRoots(.add, scope: scope),
+        startedAt: now()),
+      joinID: joinID, scope: scope)
     try finishReturn(scope)
     return .resumed
   }
@@ -192,10 +191,10 @@ extension Journal {
 
   /// Archive holds only what the log lacks or has in another version. Its own entries came back
   /// from the server. Entries stay whole, so that an archive can be restored on its own.
-  func trimArchive(_ archive: URL, scope: SyncScope, lines: [String]) throws {
+  func trimArchive(_ archive: URL, scope: SyncScope, arrived: ArrivedUploads) throws {
     guard try stoppedSharing(scope) != nil, let bytes = try verifiedSidecar(archive) else { return }
     let history = try Self.replay(bytes)
-    let inLog = same(lines, as: history)
+    let inLog = same(arrived, as: history)
     let returned = Timeline.index(history.events).histories.values.map { $0.all.map(\.id) }
       .filter { inLog.isSuperset(of: $0) }.joined()
     let gone = Set(returned)
@@ -206,7 +205,8 @@ extension Journal {
   }
 
   /// What the log has and this history doesn't contradict.
-  private func same(_ lines: [String], as history: Replay) -> Set<UUID> {
+  private func same(_ arrived: ArrivedUploads, as history: Replay) -> Set<UUID> {
+    let lines = arrived.uploads.flatMap(\.entries)
     let merged = sort(lines, into: history, clock: HybridClock(last: .init(wall: 0, counter: 0)))
     return Set(merged.matching).subtracting(merged.conflicts)
   }

@@ -132,7 +132,7 @@ struct EraseRecoveryAuthTests {
         key: storageKey, value: try JSONEncoder().encode(Network.session(expired: true)))
       let relaunched = SyncClient(config: syncConfig, storage: storage, network: network)
       try await SyncClient.override.withValue(relaunched) {
-        #expect(LiveMembershipClient().userID == nil)
+        #expect(MembershipClient.live.userID == nil)
         #expect(SyncClient.shared == nil)
         #expect(relaunched.eraseAuth?.currentUser?.id == Network.user)
         #expect(Network.requests.withLock { $0.isEmpty })
@@ -159,7 +159,7 @@ struct EraseRecoveryAuthTests {
       key: storageKey, value: try JSONEncoder().encode(Network.session(expired: false)))
     let control = SyncClient(config: config, storage: storage, network: network)
     SyncClient.override.withValue(control) {
-      #expect(LiveMembershipClient().userID == Network.user)
+      #expect(MembershipClient.live.userID == Network.user)
     }
   }
 

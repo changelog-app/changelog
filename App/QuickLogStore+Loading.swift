@@ -193,6 +193,8 @@ extension QuickLogStore {
     return sharing?.liveMembership?.join
   }
 
+  var author: UUID? { localAuthor ?? sharing?.savedAuthor }
+
   var syncEnabled: Bool { localAuthor != nil }
 
   private func name(for author: UUID?) -> String? {

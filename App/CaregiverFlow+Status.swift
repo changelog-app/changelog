@@ -97,13 +97,11 @@ extension CaregiverFlow {
       do {
         try await operation()
         if self.record == nil { self.membershipFailure = nil }
-      } catch MembershipError.invalidInvite {
-        throw MembershipError.invalidInvite
-      } catch MembershipError.invalidName {
-        throw MembershipError.invalidName
+      } catch  where Self.isAboutInput(error) {
+        throw error
       } catch {
         if let user, self.currentUser == user, !Task.isCancelled {
-          let failure = SyncFailure.classify(error)
+          let failure = SyncFailure.reason(error)
           // A cached enrollment can open offline before the first server reply.
           var status: MembershipFailure
           if failure == .offline, case .opening = self.page, self.liveMembership != nil {

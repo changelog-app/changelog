@@ -49,7 +49,7 @@
           selection: { .init(mode: .real, member: saved) }, access: { access },
           known: { try CareWidgetFile.known(for: $0, in: container) },
           phone: { try CareWidgetFile.phone(in: container) },
-          fetch: { _, _ in try await server.widget() })
+          fetch: { _ in await server.widget() })
         let provider = CareWidgetProvider(sources: sources) {
           try CareWidgetFile.read(in: container)
         }
@@ -67,7 +67,7 @@
           member, in: home.directory, server: server, publisher: home.publisher,
           publishKnown: { known, _ in
             try CareWidgetFile.writeKnown(
-              .init(member: home.saved, times: known.times, shared: known.shared),
+              .init(member: home.saved, upload: known.upload, shared: known.shared),
               in: home.container)
           })
       }
@@ -94,13 +94,13 @@
     private func partnerSaves(_ log: UUID, in directory: URL, server: RealStore) async throws {
       let (partner, start) = try await home(log, in: directory, server: server)
       await server.afterUpload { [server] in
-        await server.failSummary(true)
+        await server.failBoxes(true)
         throw SyncFailure.unavailable
       }
       let phone = try start()
       try await saveFromWidget(.wet, on: phone, in: partner.directory)
       await phone.live.stop()
-      await server.failSummary(false)
+      await server.failBoxes(false)
     }
 
     enum Loss: CaseIterable { case nothing, snapshot, unsent }
@@ -141,9 +141,9 @@
       }
       let shown = try await mine.drawn(server)
       #expect(shown.volumeUnit == .fluidOunces)
-      // Its own unsent diaper is on no other phone. A total would leave it out.
+      // Its own unsent diaper is in no box, so this phone shows what it has, without a total.
       guard loss != .unsent else {
-        return #expect(shown.totals(now: .now) == nil && shown.marks?.count == 3)
+        return #expect(shown.totals(now: .now) == nil && shown.marks?.count == 2)
       }
 
       let woken = try start()

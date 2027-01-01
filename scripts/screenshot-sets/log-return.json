@@ -1,6 +1,6 @@
 {
   "area": "LogReturn",
-  "minutes": 4,
+  "minutes": 3.2,
   "tests": [
     "QuickLogScreenshotTests/testLogReturn"
   ],
@@ -14,8 +14,6 @@
     "log-return-caregivers-light",
     "log-return-history-light",
     "log-return-loading-light",
-    "log-return-lost-ax5-light",
-    "log-return-lost-light",
     "log-return-members-light",
     "log-return-offer-ax5-light",
     "log-return-offer-light",
@@ -26,8 +24,6 @@
     "log-return-caregivers-dark",
     "log-return-history-dark",
     "log-return-loading-dark",
-    "log-return-lost-ax5-dark",
-    "log-return-lost-dark",
     "log-return-members-dark",
     "log-return-offer-ax5-dark",
     "log-return-offer-dark",

@@ -102,7 +102,7 @@ struct FirstRunWelcome: View {
   private func signIn(_ flow: CaregiverFlow) async {
     await flow.signIn()
     guard flow.account.state == .signedIn, flow.message == nil, flow.offeredLogs.isEmpty,
-      !flow.lostLog, flow.logReturn.phase == nil, !flow.holdsLog, !flow.asksHistory
+      flow.logReturn.phase == nil, !flow.holdsLog, !flow.asksHistory
     else { return }
     // Nothing to bring back: signing in was all.
     if progress.page == .welcome { progress.next() }
@@ -121,7 +121,7 @@ extension CaregiverFlow {
   /// Joined, with entries from before to keep or add.
   var choosesHistory: Bool {
     switch page {
-    case .choice, .resuming: true
+    case .choice: true
     default: false
     }
   }

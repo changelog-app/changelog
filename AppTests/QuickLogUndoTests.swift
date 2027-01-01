@@ -161,7 +161,7 @@ struct QuickLogUndoTests {
       let flow = CaregiverFlow(
         account: SessionAccountService(
           state: .signedIn, authenticate: {}, logout: {}, deleteRemote: {}, cleanup: { _ in }),
-        client: InMemoryMembershipHub().endpoint(userID: user),
+        client: SharingWire(account: user).client,
         directory: url.deletingLastPathComponent(),
         project: "test", realJournal: env.journal, recoveryKey: { id, _, _ in id })
       store.sharing = flow

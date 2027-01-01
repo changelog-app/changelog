@@ -33,14 +33,15 @@ struct WidgetContentTests {
       volumeUnit: .fluidOunces)
   }
 
-  private func reply(_ content: String?, changed: Double = 0) throws -> PracticeWidgetTimes {
-    let feed = Int64((noon.timeIntervalSince1970 - 3600) * 1000)
-    let updated = Int64((noon.timeIntervalSince1970 + changed * 60) * 1000)
-    let json = """
-      {"last_feed_at_ms":\(feed),"last_diaper_at_ms":null,"nursing_since_ms":null,\
-      "updated_at_ms":\(updated)\(content.map { ",\"content\":\($0)" } ?? "")}
-      """
-    return try JSONDecoder().decode(PracticeWidgetTimes.self, from: Data(json.utf8))
+  /// - Parameter content: As its publisher wrote it. Nil, or unreadable: nothing to open.
+  private func reply(
+    _ content: String?, changed: Double = 0, upload: UUID = UUID()
+  ) -> LogWidgetAnswer {
+    LogWidgetAnswer(
+      upload: upload, uploadedAt: noon + changed * 60,
+      content: content.flatMap {
+        try? JSONDecoder().decode(WidgetContent.self, from: Data($0.utf8))
+      })
   }
 
   private func json(_ content: WidgetContent?) throws -> String {
@@ -139,52 +140,53 @@ struct WidgetContentTests {
 
   // MARK: When another phone's content counts
 
-  /// Before the content existed, or while something here waits: times only, as before.
+  /// Nothing to open, or something here the log lacks: this phone's own times, without totals.
   @Test(arguments: [false, true])
-  func withoutProofTheTimesDecide(missing: Bool) throws {
+  func withoutProofTheOwnTimesStay(missing: Bool) throws {
     let own = [event(-120, .bottle(amount: milliliters)), event(-90, .diaper(.wet))]
     let theirs = own + [event(-60, .bottle(amount: milliliters))]
     let content = try json(WidgetContent(events: theirs, now: noon, calendar: utc))
     let local = missing ? nil : WidgetSnapshot(summary: Summary(events: own), generatedAt: noon)
-    let known = WidgetSnapshot(
-      serverFeed: noon - 7200, serverDiaper: noon - 5400, changedAt: noon - 5400)
-    let times = WidgetSnapshot.merging(
-      remote: try reply(nil).snapshot, known: known, local: local, automaticEstimate: false)
-    #expect(times.totals(now: noon) == nil && times.lastFeed == nil)
-    typealias Phone = PhoneWidgetState
-    func shown(_ server: PracticeWidgetTimes, _ shared: UUID?, _ phone: Phone?) -> WidgetSnapshot {
-      .showing(
-        server: server, known: known, shared: shared, local: local, phone: phone)
+    func shown(
+      _ answer: LogWidgetAnswer?, _ shared: UUID?, _ phone: PhoneWidgetState?
+    ) -> WidgetSnapshot? {
+      .showing(answer, known: UUID(), shared: shared, local: local, phone: phone)
     }
-    let server = try reply(content)
     let unsent = own + [event(-10, .diaper(.dirty))]
-    #expect(shown(server, own.revision, phone(own)).totals(now: noon)?.feeds == 2)
-    #expect(shown(server, own.revision, phone(unsent)) == times)
-    #expect(shown(server, nil, phone(own)) == times)
-    #expect(shown(server, own.revision, nil) == times)
-    #expect(shown(try reply(nil), own.revision, phone(own)) == times)
-    for damaged in ["{\"feeds\":\"2\"}", "[]", "null", "7"] {
-      #expect(shown(try reply(damaged), own.revision, phone(own)) == times)
-    }
+    let answer = reply(content)
+    #expect(shown(answer, own.revision, phone(own))?.totals(now: noon)?.feeds == 2)
     // A record without a revision must not match a phone that never caught up.
     let unknown = PhoneWidgetState(
       summary: Summary(events: own), revision: nil, estimate: .off, volumeUnit: .fluidOunces)
-    #expect(shown(server, nil, unknown) == times)
+    var without = [
+      shown(answer, own.revision, phone(unsent)), shown(answer, nil, phone(own)),
+      shown(answer, own.revision, nil), shown(answer, nil, unknown),
+    ]
+    for damaged in [nil, "{\"feeds\":\"2\"}", "[]", "null", "7"] {
+      without.append(shown(reply(damaged), own.revision, phone(own)))
+    }
+    for shown in without {
+      #expect(shown?.lastFeed == local?.lastFeed && (shown == nil) == missing)
+      #expect(shown?.totals(now: noon) == nil)
+    }
+    #expect(shown(nil, own.revision, phone(own)) == local, "No answer changes nothing")
+    let empty = LogWidgetAnswer(upload: nil, uploadedAt: nil, content: nil)
+    #expect(shown(empty, own.revision, phone(own)) == local)
   }
 
   @Test func ownSnapshotStandsUntilTheLogChanges() throws {
     let own = [event(-60, .bottle(amount: milliliters))]
     let local = WidgetSnapshot(summary: Summary(events: own), generatedAt: noon)
     let content = try json(WidgetContent(events: own, now: noon, calendar: utc))
-    let known = WidgetSnapshot(serverFeed: noon - 3600, serverDiaper: nil, changedAt: noon)
-    func shown(_ local: WidgetSnapshot?) throws -> WidgetSnapshot {
+    let known = UUID()
+    func shown(_ local: WidgetSnapshot?) -> WidgetSnapshot? {
       .showing(
-        server: try reply(content), known: known, shared: own.revision, local: local,
+        reply(content, upload: known), known: known, shared: own.revision, local: local,
         phone: phone(own))
     }
-    #expect(try shown(local) == local)
-    // Gone, and nothing new on the server: the content brings all of it back.
-    let restored = try shown(nil)
+    #expect(shown(local) == local)
+    // Gone, and nothing new in the log: the content brings all of it back.
+    let restored = try #require(shown(nil))
     #expect(restored.lastFeed == local.lastFeed && restored.marks == local.marks)
     #expect(restored.totals(now: noon)?.bottleTotal == 90 && restored.volumeUnit == .fluidOunces)
   }
@@ -197,9 +199,10 @@ struct WidgetContentTests {
     let events = evening + [event(-660, .bottle(amount: nil)), event(-60, .diaper(.wet))]
     func shown(by publisher: Date) throws -> WidgetSnapshot {
       let content = try json(WidgetContent(events: events, now: publisher, calendar: utc))
-      return .showing(
-        server: try reply(content), known: nil, shared: evening.revision, local: nil,
-        phone: phone(evening))
+      return try #require(
+        .showing(
+          reply(content), known: nil, shared: evening.revision, local: nil,
+          phone: phone(evening)))
     }
     let widget = try shown(by: noon)
     let opened = WidgetSnapshot(summary: Summary(events: events), generatedAt: noon)
@@ -227,8 +230,9 @@ struct WidgetContentTests {
     }
     let own: [CareEvent] = []
     let content = try json(WidgetContent(events: events, now: now, calendar: calendar))
-    let shown = WidgetSnapshot.showing(
-      server: try reply(content), known: nil, shared: own.revision, local: nil, phone: phone(own))
+    let shown = try #require(
+      WidgetSnapshot.showing(
+        reply(content), known: nil, shared: own.revision, local: nil, phone: phone(own)))
     let totals = [0, 60, 7200, 7260].map { shown.totals(now: now + $0)?.bottleTotal }
     #expect(totals == [270, 180, 180, 90])
   }
@@ -244,8 +248,9 @@ struct WidgetContentTests {
     ] {
       let old = content.replacingOccurrences(of: field, with: less)
       #expect(old != content)
-      let shown = WidgetSnapshot.showing(
-        server: try reply(old), known: nil, shared: own.revision, local: nil, phone: phone(own))
+      let shown = try #require(
+        WidgetSnapshot.showing(
+          reply(old), known: nil, shared: own.revision, local: nil, phone: phone(own)))
       #expect(shown.totals(now: noon) == nil && shown.countsAreCurrent)
       #expect(shown.lastFeed?.amount == 90 && shown.marks?.count == 1)
     }
@@ -262,13 +267,14 @@ struct WidgetContentTests {
 
   @Test func timerRunningHereJoinsTheOthersEntries() throws {
     let own = [event(-700, .diaper(.wet)), event(-90, .nursingStart(side: .left))]
-    let known = WidgetSnapshot(serverFeed: nil, serverDiaper: noon - 42000, changedAt: noon - 9000)
+    let known = UUID()
     func shown(_ theirs: [CareEvent]) throws -> WidgetSnapshot {
       let content = try json(
         WidgetContent(events: [own[0]] + theirs, now: noon, calendar: utc))
-      return .showing(
-        server: try reply(content), known: known, shared: own.revision, local: nil,
-        phone: phone(own, estimate: .fixed(180)))
+      return try #require(
+        .showing(
+          reply(content), known: known, shared: own.revision, local: nil,
+          phone: phone(own, estimate: .fixed(180))))
     }
     let later = try shown([event(-60, .bottle(amount: milliliters))])
     #expect(later.runningFeedStart == noon - 5400 && later.runningFeedSide == .left)
@@ -280,9 +286,10 @@ struct WidgetContentTests {
     // It began before the line does. Nor does a start from a fast clock count.
     #expect(try shown([]).totals(now: noon + 11 * 3600)?.feeds == 0)
     let ahead = [own[0], event(24 * 60, .nursingStart(side: .left))]
-    let early = WidgetSnapshot.showing(
-      server: try reply(try json(WidgetContent(events: [own[0]], now: noon, calendar: utc))),
-      known: known, shared: ahead.revision, local: nil, phone: phone(ahead))
+    let early = try #require(
+      WidgetSnapshot.showing(
+        reply(try json(WidgetContent(events: [own[0]], now: noon, calendar: utc))),
+        known: known, shared: ahead.revision, local: nil, phone: phone(ahead)))
     #expect(early.runningFeedStart == noon + 86400 && early.totals(now: noon)?.feeds == 0)
   }
 }

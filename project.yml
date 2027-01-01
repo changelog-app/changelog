@@ -128,8 +128,11 @@ targets:
       - App/CaregiverFlow+ReturnMerge.swift
       - App/CaregiverFlow+Setup.swift
       - App/CaregiverFlow+Status.swift
+      - App/CaregiverFlow+Submit.swift
+      - App/CaregiverFlow+Switch.swift
       - App/CaregiverIdentity.swift
       - App/CaregiverMembershipRecord.swift
+      - App/KeyCodePicture.swift
       - App/CareLog.swift
       - App/ChangelogShortcuts.swift
       - App/DiagnosticsReport.swift
@@ -154,7 +157,6 @@ targets:
       - App/OpenQuickLogIntents.swift
       - App/Pebble
       - App/MembershipClient.swift
-      - App/InMemoryMembershipHub.swift
       - App/LiveMembershipClient.swift
       - App/PracticeLiveSync.swift
       - App/PracticeWidgetPublication.swift

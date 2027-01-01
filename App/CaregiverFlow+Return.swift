@@ -12,10 +12,12 @@ extension CaregiverFlow {
 
   struct LogReturn {
     /// Never on disk: it holds names.
-    var found: AccountLogs?
+    var found: [AccountLog]?
     var phase: LogReturnPhase?
     /// The server registered this phone. Only then does the app retry by itself.
     var accepted = false
+    /// Why loading paused. Only some reasons go away by themselves.
+    var problem: SyncFailure?
     var continues = false
     var asking = false
     var severalDevices: Set<UUID> = []
@@ -23,9 +25,6 @@ extension CaregiverFlow {
     var spoken: UUID?
   }
 
-  static let lostLogMessage =
-    "This account is no longer in a shared log. You need a code to join one. "
-    + "Your entries stay on this iPhone."
   static let changedEntriesMessage =
     "Your entries have changed. Check the count and dates before choosing."
 
@@ -36,16 +35,9 @@ extension CaregiverFlow {
 
   var offeredLogs: [AccountLog] {
     switch page {
-    case .home, .ended, .create, .unusableInvite: canReturn ? logReturn.found?.logs ?? [] : []
+    case .home, .ended, .create, .unusableInvite: canReturn ? logReturn.found ?? [] : []
     default: []
     }
-  }
-
-  var lostLog: Bool {
-    guard case .home = page, canReturn, !sharingEnded, let found = logReturn.found else {
-      return false
-    }
-    return found.logs.isEmpty && found.wasInLog
   }
 
   var asksHistory: Bool {
@@ -65,9 +57,7 @@ extension CaregiverFlow {
     guard let found = try? await scope.client.accountLogs(), (try? check(scope)) != nil,
       revision == start, record == nil
     else { return }
-    let wasLost = lostLog
     logReturn.found = found
-    if lostLog, !wasLost { announce(Self.lostLogMessage) }
   }
 
   func openHome(_ scope: Scope) async throws {
@@ -78,17 +68,17 @@ extension CaregiverFlow {
 
   func findSeveralDevices(_ scope: Scope, _ old: CaregiverMembershipRecord) async {
     let start = revision
-    let several = try? await scope.client.membersOnSeveralDevices(logID: old.logID)
+    let several = try? await scope.client.membersOnSeveralDevices(old.logID)
     guard revision == start, record == old else { return }
     logReturn.severalDevices = several ?? []
   }
 
   func useLog(_ log: AccountLog) async {
-    guard !busy, !account.isErasing, offeredLogs.contains(log) else { return }
+    guard !busy, !account.isErasing, offeredLogs.contains(log), log.hasKey else { return }
     startLoading()
     await run(Self.returnFailure) {
       let scope = try self.scope()
-      try self.save(PendingLogReturn(logID: log.id), scope)
+      try self.save(PendingLogReturn(logID: log.id, keyCheck: log.keyCheck), scope)
       try await self.load(scope, accepting: true)
     }
     settle()
@@ -103,7 +93,9 @@ extension CaregiverFlow {
   }
 
   func retryReturn() async {
-    guard !busy, logReturn.phase == .paused, logReturn.accepted else { return }
+    guard !busy, logReturn.phase == .paused, logReturn.accepted,
+      logReturn.problem != .needsUpdate
+    else { return }
     await refresh()
   }
 
@@ -153,7 +145,7 @@ extension CaregiverFlow {
   /// Leaving from the history question. No membership file exists yet.
   func finishReturnExit(_ scope: Scope, key: UUID) async throws -> Bool {
     guard try scope.file.readReturn() != nil, let record else { return false }
-    let known = try await scope.client.recoverLog(caregiverID: key)
+    let known = try await scope.client.recoverLog(nonce: key)
     try check(scope)
     if known == nil {
       try await verifyEnded(scope, record)

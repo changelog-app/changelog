@@ -108,7 +108,8 @@ struct LogUploadsTests {
     #expect([first.upload, second.upload] == [.stored, .there])
     let reading = try await phone.requests.uploads(after: nil, with: key)
     #expect(reading.uploads.map(\.position.id) == [upload.id])
-    #expect(reading.uploads.map(\.content) == [.lines(upload.entries[0], refused: 0)])
+    let position = try #require(reading.uploads.first?.position)
+    #expect(reading.uploads == [ArrivedUpload(position: position, lines: upload.entries[0])])
   }
 
   // MARK: Reading
@@ -165,16 +166,19 @@ struct LogUploadsTests {
     let reading = try await phone.requests.uploads(after: nil, with: key)
     #expect(!reading.needsUpdate)
     #expect(reading.uploads.map(\.position.id) == ids)
+    let positions = reading.uploads.map(\.position)
+    try #require(positions.count == 5)
     #expect(
-      reading.uploads.map(\.content) == [
-        .lines(good, refused: 0), .unreadable, .unreadable, .lines([good[0]], refused: 1),
-        .lines(good, refused: 2),
+      reading.uploads == [
+        ArrivedUpload(position: positions[0], lines: good), ArrivedUpload(unreadableAt: positions[1]),
+        ArrivedUpload(unreadableAt: positions[2]), ArrivedUpload(position: positions[3], lines: [good[0], nil]),
+        ArrivedUpload(position: positions[4], lines: good + [nil, nil]),
       ])
   }
 
   @Test func readsPagesOf50UpToTheNewestRow() async throws {
     let (phone, key) = try await started()
-    #expect(try await phone.requests.uploads(after: nil, with: key) == LogReading())
+    #expect(try await phone.requests.uploads(after: nil, with: key) == ArrivedUploads())
     let ids = try store(120, with: key)
     let sent = reads().count
     let reading = try await phone.requests.uploads(after: nil, with: key)
@@ -187,7 +191,7 @@ struct LogUploadsTests {
     let rest = try await phone.requests.uploads(after: reading.uploads[99].position, with: key)
     #expect(rest.uploads == Array(reading.uploads[100...]))
     let last = try #require(reading.uploads.last)
-    #expect(try await phone.requests.uploads(after: last.position, with: key) == LogReading())
+    #expect(try await phone.requests.uploads(after: last.position, with: key) == ArrivedUploads())
     #expect(reads().count == sent + 4 + 2 + 1)
   }
 

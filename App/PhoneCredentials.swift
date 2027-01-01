@@ -5,6 +5,9 @@ enum PhoneCredentials {
   static let deviceService = "com.kivarsha.changelog.device"
   static let authService = "supabase.gotrue.swift"
 
+  /// Empty in a build without one: then nothing is found and nothing can be saved.
+  static var keychainGroup: String { (try? privateGroup()) ?? "" }
+
   private static func privateGroup() throws -> String {
     guard let group = Bundle.main.object(forInfoDictionaryKey: "ChangelogKeychainGroup") as? String,
       !group.isEmpty

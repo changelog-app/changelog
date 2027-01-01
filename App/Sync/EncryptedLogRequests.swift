@@ -2,8 +2,8 @@ import Core
 import Foundation
 import Supabase
 
-/// Every request about encrypted logs, for one account (ADR 0028). Nothing calls it before the
-/// switch. No request repeats itself: the caller knows whether that is safe.
+/// Every request about encrypted logs, for one account (ADR 0028). No request repeats itself:
+/// the caller knows whether that is safe.
 struct EncryptedLogRequests: Sendable {
   let accountID: UUID
   private let database: @Sendable () async throws -> PostgrestClient
@@ -112,7 +112,7 @@ struct EncryptedLogRequests: Sendable {
     }
   }
 
-  private func call<Answer: Decodable>(
+  func call<Answer: Decodable>(
     _ function: String, _ values: [String: AnyJSON]
   ) async throws -> Answer {
     try await send { try $0.rpc(function, params: values) }
@@ -286,9 +286,9 @@ private struct PutWidgetBox: Decodable {
 }
 
 extension UUID {
-  fileprivate var json: AnyJSON { .string(uuidString.lowercased()) }
+  var json: AnyJSON { .string(uuidString.lowercased()) }
 }
 
 extension Data {
-  fileprivate var json: AnyJSON { .string(LogBytes.text(self)) }
+  var json: AnyJSON { .string(LogBytes.text(self)) }
 }

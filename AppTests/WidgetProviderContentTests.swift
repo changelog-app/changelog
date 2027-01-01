@@ -15,36 +15,29 @@
         volumeUnit: .milliliters)
     }
 
-    private func reply(_ events: [CareEvent]) throws -> PracticeWidgetTimes {
-      let content = try #require(WidgetContent(events: events, now: now, calendar: .current))
-      let json = try #require(String(data: JSONEncoder().encode(content), encoding: .utf8))
-      let reply = """
-        {"last_feed_at_ms":1,"last_diaper_at_ms":1,"nursing_since_ms":null,\
-        "updated_at_ms":9000000000000,"content":\(json)}
-        """
-      return try JSONDecoder().decode(PracticeWidgetTimes.self, from: Data(reply.utf8))
+    private func answer(_ events: [CareEvent]) -> LogWidgetAnswer {
+      LogWidgetAnswer(
+        upload: UUID(), uploadedAt: now,
+        content: WidgetContent(events: events, now: now, calendar: .current))
     }
 
     /// A save while the request was out: only this phone's new snapshot has it.
     @Test(arguments: [false, true])
     func saveDuringTheRequestKeepsTheWholeOwnSnapshot(saves: Bool) async throws {
       let own = [CareEvent(date: now, kind: .diaper(.wet))]
-      let answer = try reply(own + [CareEvent(date: now, kind: .bottle(amount: nil))])
+      let answer = answer(own + [CareEvent(date: now, kind: .bottle(amount: nil))])
       let phone = Mutex(record(own))
       let after = record(own + [CareEvent(date: now, kind: .diaper(.dirty))])
       let access = WidgetCredentials.Access(
         device: UUID(), user: member.user, log: member.log, join: member.join,
         endpoint: try #require(URL(string: "https://example.invalid")), key: Data(), real: true)
       let known = CareWidgetFile.Known(
-        member: member,
-        times: WidgetSnapshot(
-          practiceRunningFeedStart: nil, lastFeedStart: nil, lastDiaper: nil,
-          generatedAt: .distantPast, practice: false), shared: own.revision)
+        member: member, upload: UUID(), shared: own.revision)
       let sources = CareWidgetProvider.Sources(
         projection: { [member] in .real(generation: member.log) },
         selection: { [member] in .init(mode: .real, member: member) }, access: { access },
         known: { _ in known }, phone: { phone.withLock { $0 } },
-        fetch: { _, _ in
+        fetch: { _ in
           if saves { phone.withLock { $0 = after } }
           return answer
         })

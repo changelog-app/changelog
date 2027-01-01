@@ -132,7 +132,7 @@ final class QuickLogStore {
 
   func save(_ draft: CareEvent, radialMinutes: Int? = nil) async -> Bool {
     let event =
-      localAuthor.map {
+      author.map {
         CareEvent(id: draft.id, date: draft.date, kind: draft.kind, by: $0)
       }
       ?? draft
@@ -160,7 +160,7 @@ final class QuickLogStore {
     }
     let start = CareEvent(
       date: end.addingTimeInterval(-duration), kind: .nursingStart(side: side),
-      by: localAuthor)
+      by: author)
     let stop = CareEvent(date: end, kind: .nursingStop(startID: start.id), by: start.by)
     pastFeedStops[start.id] = stop
     return await savePastFeed(start: start, stop: stop, recovering: false)

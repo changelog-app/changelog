@@ -30,7 +30,7 @@
       snapshots.withLock { $0.removeAll() }
       try await journal.finishJoin(
         logID: member.log, joinID: member.join, choice: .archive, summary: journal.joinSummary(),
-        lines: [], scope: member.scope)
+        arrived: .init(), scope: member.scope)
       try scope.file.write(record)
       try await flow.restoreForPush()
       #expect(await live.fetch(flow: flow) == .newData)

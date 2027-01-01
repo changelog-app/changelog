@@ -127,7 +127,7 @@ extension EncryptedLogRequestsTests {
       )
     }
     let reading = try await pages.uploads(after: nil, with: checked)
-    #expect(reading.uploads.allSatisfy { $0.content == .unreadable })
+    #expect(reading.uploads.allSatisfy { $0 == ArrivedUpload(unreadableAt: $0.position) })
     return .array(
       reading.uploads.map {
         [

@@ -56,9 +56,8 @@ On success use the existing shared status and roster. Start syncing new entries.
 ## D. Who sees a message? (§§14, 16)
 
 If the account never belonged to a log, leave the signed-in Account page unchanged.
-Only confirmed departure, removal or ended sharing with no active log gets this inline message:
-
-> This account is no longer in a shared log. You need a code to join one. Your entries stay on this iPhone.
+No row for an account whose log is gone: encrypted logs leave no trace to tell it by.
+A phone that was in the log says “Sharing ended” as before.
 
 Stop a pending return on lost access. Keep local entries. Show no former names, dates or device details.
 If other active logs remain, offer only those.

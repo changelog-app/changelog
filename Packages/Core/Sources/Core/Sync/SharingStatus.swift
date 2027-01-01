@@ -178,6 +178,10 @@ public struct SharingStatus: Equatable, Sendable {
       let label = conflicts == 1 ? "1 conflict" : "\(conflicts) conflicts"
       lines.append("\(label) · This iPhone kept its copy.")
     }
+    if report.unreadableCount > 0 {
+      let saves = report.unreadableCount == 1 ? "1 save" : "\(report.unreadableCount) saves"
+      lines.append("\(saves) from the shared log can’t be read on this iPhone.")
+    }
     let held = report.heldCount
     if held > 0 { lines.append(held == 1 ? "1 entry on hold" : "\(held) entries on hold") }
     if report.clockSkewWarning {

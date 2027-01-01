@@ -12,7 +12,7 @@ from urllib.parse import unquote, urlsplit
 from uuid import uuid4
 
 PSQL = ["psql", "-XqAt", "-v", "ON_ERROR_STOP=1", "-v", "VERBOSITY=verbose"]
-SWITCH = Path(__file__).parent / "encrypted_switch.psql"
+SWITCH = Path(__file__).parents[1] / "migrations" / "20270103000000_encrypted_switch.sql"
 
 
 def sql(query):

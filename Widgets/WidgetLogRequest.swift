@@ -2,7 +2,7 @@ import Core
 import CryptoKit
 import Foundation
 
-/// Asks what an encrypted log's widgets show (ADR 0028). Unused before the switch.
+/// Asks what an encrypted log's widgets show (ADR 0028).
 enum WidgetLogRequest {
   typealias Fetch = @Sendable (URLRequest) async throws -> (Data, URLResponse)
 

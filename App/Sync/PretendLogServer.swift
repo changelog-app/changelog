@@ -43,13 +43,13 @@
       }
     }
 
-    struct Member: Sendable {
+    struct Member: Codable, Sendable {
       let user: UUID
       let caregiver: UUID
       let nameBox: Data
     }
 
-    struct Upload: Sendable {
+    struct Upload: Codable, Sendable {
       let id: UUID
       let box: Data
       /// Microseconds since 1970, like the server's column.
@@ -74,7 +74,7 @@
       var consumedBy: UUID?
     }
 
-    struct Phone: Hashable, Sendable {
+    struct Phone: Codable, Hashable, Sendable {
       let log: UUID
       let user: UUID
       let nonce: UUID
@@ -89,6 +89,9 @@
       /// For the next new caregivers. Random once it's empty.
       var caregiverIDs: [UUID] = []
       var widgetKeys: [Data: (user: UUID, log: UUID)] = [:]
+      var inviteSeconds: Int64 = 600
+      /// Accounts that `members_on_several_devices` names.
+      var onSeveralDevices: Set<UUID> = []
       var withoutApple: Set<UUID> = []
       /// Accounts that have used up their bytes.
       var full: Set<UUID> = []

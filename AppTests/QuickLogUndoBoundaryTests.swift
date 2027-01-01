@@ -135,7 +135,7 @@ import Testing
         state: .signedIn, authenticate: {}, logout: {}, deleteRemote: {},
         cleanup: { _ in }, stopSync: { [weak store] in store?.invalidateRemovalUndo() })
       let flow = CaregiverFlow(
-        account: account, client: InMemoryMembershipHub().endpoint(userID: user),
+        account: account, client: SharingWire(account: user).client,
         directory: directory, project: "test", realJournal: store.journal,
         recoveryKey: { id, _, _ in id })
       store.sharing = flow

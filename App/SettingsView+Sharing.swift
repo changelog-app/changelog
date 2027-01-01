@@ -180,14 +180,9 @@ private struct EndSharingSheet: View {
           .multilineTextAlignment(.center)
           .accessibilityAddTraits(.isHeader)
         SettingsTray(title: "Shared log") {
-          SettingsRow(
-            title: "Everyone stops syncing", symbol: "person.2",
-            subtitle: "The shared log won’t be deleted."
-          ) {}.accessibilityElement(children: .combine)
-          SettingsRow(
-            title: "Each device keeps its entries", symbol: "iphone",
-            subtitle: "Anything still waiting won’t sync."
-          ) {}.accessibilityElement(children: .combine)
+          fact("Every iPhone stops syncing and keeps its entries.", "person.2")
+          fact("The copy on the server is deleted and can’t be brought back.", "trash")
+          fact("Entries another iPhone hasn’t sent yet stay on that iPhone.", "iphone")
         }
         Button(item.button, role: .destructive, action: confirm)
           .buttonStyle(PebbleDestructiveButtonStyle())
@@ -204,5 +199,9 @@ private struct EndSharingSheet: View {
     .presentationDetents(height > 0 ? [.height(height)] : [.large])
     .presentationDragIndicator(.visible)
     .presentationBackground(palette.sheetBackground)
+  }
+
+  private func fact(_ text: LocalizedStringKey, _ symbol: String) -> some View {
+    SettingsRow(title: text, symbol: symbol) {}.accessibilityElement(children: .combine)
   }
 }

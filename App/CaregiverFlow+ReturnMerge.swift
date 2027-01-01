@@ -32,16 +32,21 @@ extension CaregiverFlow {
   func load(_ scope: Scope, accepting: Bool) async throws {
     record = nil
     scannedCode = nil
-    page = .home
+    // After a code the page itself waits. The person asked for this just now.
+    let byCode = try scope.file.readReturn()?.byCode == true
+    page = byCode ? .opening : .home
     logReturn.asking = false
-    if logReturn.phase == nil { logReturn.phase = .loading }
+    logReturn.problem = nil
+    if logReturn.phase == nil, !byCode { logReturn.phase = .loading }
     do {
       try await advance(scope, accepting: accepting)
     } catch {
       guard currentUser == scope.user, record == nil,
         let pending = try scope.file.readReturn()
       else { throw error }
+      page = .home
       logReturn.accepted = pending.joinID != nil
+      logReturn.problem = SyncFailure.reason(error)
       logReturn.phase = .paused
       let message = "Loading paused"
       if !Task.isCancelled, logReturn.event?.message != message { announce(message) }
@@ -56,7 +61,9 @@ extension CaregiverFlow {
     let joinID: UUID?
     if pending.joinID == nil, accepting {
       do {
-        joinID = try await scope.client.returnToLog(logID: pending.logID, caregiverID: key)
+        // The server registers a phone only once it can read the log.
+        _ = try scope.client.key(of: pending.logID, check: pending.keyCheck)
+        joinID = try await scope.client.returnToLog(pending.logID, nonce: key)
       } catch MembershipError.forbidden {
         joinID = nil
       }
@@ -71,7 +78,7 @@ extension CaregiverFlow {
     sharingEnded = false
     membershipFailure = nil
     logReturn.accepted = true
-    logReturn.phase = .loading
+    if pending.byCode != true { logReturn.phase = .loading }
     do {
       try await merge(scope, pending, joinID, journal)
     } catch MembershipError.forbidden {
@@ -87,74 +94,136 @@ extension CaregiverFlow {
   private func knownJoin(
     _ scope: Scope, _ pending: PendingLogReturn, _ key: UUID
   ) async throws -> UUID? {
-    let known = try await scope.client.recoverLog(caregiverID: key)
+    let known = try await scope.client.recoverLog(nonce: key)
     guard let known, known.logID == pending.logID,
-      pending.joinID == nil || pending.joinID == known.joinID
+      known.keyCheck == pending.keyCheck,
+      pending.joinID == nil || pending.joinID == known.caregiverID
     else { return nil }
-    return known.joinID
+    return known.caregiverID
   }
 
   private func merge(
     _ scope: Scope, _ pending: PendingLogReturn, _ joinID: UUID, _ journal: Journal
   ) async throws {
-    let value = CaregiverMembershipRecord(logID: pending.logID, joinID: joinID)
+    let value = CaregiverMembershipRecord(
+      logID: pending.logID, joinID: joinID, keyCheck: pending.keyCheck,
+      wasOwner: pending.created)
     let syncScope = binding(scope, value).scope
-    let status = try await scope.client.membership(logID: value.logID)
+    let status = try await scope.client.status(of: value.logID)
     try check(scope)
     guard status == .active || status == .owner else { throw MembershipError.forbidden }
     isOwner = status == .owner
     let receipt = try await journal.joinAnswer(joinID: joinID, scope: syncScope)
-    if receipt?.completed == true { return try await completeReturn(scope, value, journal) }
+    if receipt?.completed == true {
+      return try await completeReturn(scope, value, journal, asked: pending.byCode != true)
+    }
 
-    let lines = try await joinLines(scope, value, journal)
+    let arrived = try await arrived(scope, value, pending, journal)
+    guard !arrived.needsUpdate else { throw SyncFailure.needsUpdate }
+    _ = try await journal.stageBirthDetails(arrived, joinID: joinID, scope: syncScope)
+    try check(scope)
     var pending = pending
     let changed = try await dropChangedAnswer(&pending, value, scope)
-    var answer: (choice: JoinChoice, summary: JoinSummary?)?
+    // Whoever started the log on this phone already said yes to every entry here.
+    let created = pending.created == true && isOwner && !changed
+    var answer: Answer?
     if let receipt, !changed {
       // The merge may have begun. Its own answer finishes it, unless the entries changed.
       answer = (receipt.choice, receipt.summary)
-    } else {
-      switch try await journal.returnBySignIn(joinID: joinID, scope: syncScope, lines: lines) {
-      case .resumed: break
-      case .choose(let missing) where missing.count == 0: answer = (.add, missing)
-      case .choose(let missing):
-        guard let choice = pending.choice, pending.summary == missing else {
-          try await ask(scope, pending, value, missing)
-          if changed { message = BirthDetailsQuestion.changedNote }
-          return
-        }
+    } else if created {
+      answer = (.add, try await journal.joinSummary())
+    } else if let missing = try await missingEntries(pending, arrived, joinID, syncScope, journal) {
+      if let choice = pending.choice, pending.summary == missing {
         answer = (choice, missing)
-      case .first, .compare: throw MembershipError.unavailable
+      } else if missing.count == 0, pending.byCode != true {
+        answer = (.add, missing)
+      } else {
+        try await ask(scope, pending, value, missing)
+        if changed { message = BirthDetailsQuestion.changedNote }
+        return
       }
     }
+    guard try await finish(answer, scope, pending, value, (arrived, created)) else { return }
+    try await completeReturn(scope, value, journal, asked: pending.byCode != true)
+  }
+
+  /// - Returns: Whether the entries are in. False: it asks again.
+  private func finish(
+    _ answer: Answer?, _ scope: Scope, _ pending: PendingLogReturn,
+    _ value: CaregiverMembershipRecord, _ log: (arrived: ArrivedUploads, created: Bool)
+  ) async throws -> Bool {
+    let journal = selectedJournal()
     try check(scope)
     invalidateUndo()
+    var (answer, pending) = (answer, pending)
     while let next = answer {
       do {
         try await journal.finishJoin(
-          logID: value.logID, joinID: joinID, choice: next.choice, summary: next.summary,
-          lines: lines, scope: syncScope)
+          logID: value.logID, joinID: value.joinID, choice: next.choice, summary: next.summary,
+          arrived: log.arrived, scope: binding(scope, value).scope)
         answer = nil
       } catch let change as JoinHistoryChanged {
-        guard change.latest.count == 0 else {
-          return try await ask(scope, pending, value, change.latest)
+        guard log.created || (change.latest.count == 0 && pending.byCode != true) else {
+          try await ask(scope, pending, value, change.latest)
+          return false
         }
         answer = (.add, change.latest)
+      } catch is BirthDetailsChanged {
+        _ = try await dropChangedAnswer(&pending, value, scope)
+        try await ask(scope, pending, value, try await journal.joinSummary())
+        message = BirthDetailsQuestion.changedNote
+        return false
       }
       try check(scope)
     }
-    try await completeReturn(scope, value, journal)
+    return true
   }
 
-  /// This phone's birth date or sex changed after "include": the whole choice is asked again.
+  private typealias Answer = (choice: JoinChoice, summary: JoinSummary?)
+
+  /// - Returns: What only this phone has. Nil: it goes on with the log it already shared.
+  private func missingEntries(
+    _ pending: PendingLogReturn, _ arrived: ArrivedUploads, _ joinID: UUID, _ scope: SyncScope,
+    _ journal: Journal
+  ) async throws -> JoinSummary? {
+    let back =
+      pending.byCode == true
+      ? try await journal.returnToLog(joinID: joinID, scope: scope, arrived: arrived)
+      : try await journal.returnBySignIn(joinID: joinID, scope: scope, arrived: arrived)
+    return switch back {
+    case .resumed: nil
+    case .choose(let summary): summary
+    case .first, .compare: try await journal.joinSummary()
+    }
+  }
+
+  /// Everything in the log, read while this phone was still in it.
+  private func arrived(
+    _ scope: Scope, _ value: CaregiverMembershipRecord, _ pending: PendingLogReturn,
+    _ journal: Journal
+  ) async throws -> ArrivedUploads {
+    let arrived = try await scope.client.arrived(in: value.logID, check: value.keyCheck)
+    try check(scope)
+    guard let id = try await journal.sharingCaregiverID() else { throw MembershipError.forbidden }
+    try check(scope)
+    let known = try await knownJoin(scope, pending, recoveryKey(id, scope.user, project))
+    try check(scope)
+    guard known == value.joinID else { throw MembershipError.forbidden }
+    return arrived
+  }
+
+  /// Birth date or sex changed after "include", here or in the log: the whole choice is asked again.
   private func dropChangedAnswer(
     _ pending: inout PendingLogReturn, _ value: CaregiverMembershipRecord, _ scope: Scope
   ) async throws -> Bool {
-    if try await answerHolds(value, scope) { return false }
-    (pending.choice, pending.summary) = (nil, nil)
+    let journal = selectedJournal()
+    let syncScope = binding(scope, value).scope
+    let holds = try await journal.birthDetailsAnswerHolds(joinID: value.joinID, scope: syncScope)
+    try check(scope)
+    if holds { return false }
+    (pending.choice, pending.summary, pending.created) = (nil, nil, nil)
     try scope.file.writeReturn(pending)
-    try await selectedJournal().dropBirthDetailsAnswer(
-      joinID: value.joinID, scope: binding(scope, value).scope)
+    try await journal.dropBirthDetailsAnswer(joinID: value.joinID, scope: syncScope)
     try check(scope)
     return true
   }
@@ -173,7 +242,7 @@ extension CaregiverFlow {
     page = .choice(missing)
     logReturn.phase = nil
     logReturn.accepted = false
-    logReturn.asking = true
+    logReturn.asking = pending.byCode != true
     try await refreshRoster(scope, value)
   }
 
@@ -204,7 +273,8 @@ extension CaregiverFlow {
   }
 
   private func completeReturn(
-    _ scope: Scope, _ old: CaregiverMembershipRecord, _ journal: Journal
+    _ scope: Scope, _ old: CaregiverMembershipRecord, _ journal: Journal,
+    asked: Bool
   ) async throws {
     let receipt = try await journal.joinAnswer(
       joinID: old.joinID, scope: binding(scope, old).scope)
@@ -215,6 +285,9 @@ extension CaregiverFlow {
     value.completed = true
     try scope.file.write(value)
     try scope.file.clearReturn()
+    try scope.file.clearSwitch()
+    sharingSwitch = nil
+    scope.client.keychain.repairICloud(for: value.logID, check: value.keyCheck)
     record = value
     enableSync(scope, value)
     await refreshJournal()
@@ -222,7 +295,7 @@ extension CaregiverFlow {
     page = isOwner ? .owner : .joined(conflicts: receipt?.conflictCount)
     logReturn.phase = nil
     logReturn.accepted = false
-    announce("Your shared log is ready")
+    if asked { announce("Your shared log is ready") }
     try await refreshRoster(scope, value)
   }
 

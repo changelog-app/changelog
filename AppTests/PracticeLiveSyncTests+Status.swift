@@ -40,14 +40,15 @@
     }
 
     private func withOpenPhone(
-      hub: InMemoryMembershipHub = InMemoryMembershipHub(),
+      wire: SharingWire? = nil,
       _ prepare: (ListenerProbe) -> Void, _ test: (Screen, ListenerProbe) async throws -> Void
     ) async throws {
       let directory = URL.cachesDirectory.appending(path: UUID().uuidString)
       defer { try? FileManager.default.removeItem(at: directory) }
       let server = ListenerProbe()
       let live = PracticeLiveSync { _, _ in server }
-      let flow = makeFlow(live, directory: directory, user: UUID(), hub: hub)
+      let wire = wire ?? SharingWire()
+      let flow = makeFlow(live, directory: directory, user: wire.account, wire: wire)
       let store = QuickLogStore(journal: flow.selectedJournal(), publisher: .discarding)
       let screen = Screen(flow, store, live)
       live.store = store
@@ -166,24 +167,24 @@
         })
     }
 
-    @Test func summaryThatFailedIsRetriedInSilence() async throws {
+    @Test func widgetBoxThatFailedIsRetriedInSilence() async throws {
       try await withOpenPhone(
         { _ in },
         { screen, server in
           try await #require(server.callbacks).subscribed(#require(server.scope))
-          server.summaryFailure = .invalidResponse
+          server.boxFailure = .invalidResponse
           #expect(await screen.store.save(.diaper(.wet)))
           try await wait { screen.retries.count >= 3 }
           #expect(Array(screen.retries.prefix(3)) == [1, 2, 4])
           #expect(screen.says.isEmpty && screen.error == nil)
           #expect(server.uploads.count == 1 && screen.store.pendingSyncCount == 0)
 
-          server.summaryFailure = nil
-          let failed = server.summaries
-          try await wait { server.summaries > failed }
+          server.boxFailure = nil
+          let failed = server.boxes
+          try await wait { server.boxes > failed }
           // Through: later passes have nothing left to publish.
           for _ in 0..<2 { try await ring(server) }
-          #expect(server.summaries == failed + 1 && server.uploads.count == 1)
+          #expect(server.boxes == failed + 1 && server.uploads.count == 1)
         })
     }
 
@@ -213,12 +214,12 @@
           server.pageFailure = nil
           try await wait {
             screen.live.diagnostics?.integrityConflictCount == 1 && screen.error == nil
+              && screen.says.isEmpty
           }
-          #expect(screen.says.isEmpty)
           let status = screen.status
           #expect(status.showsProblem && status.retry == nil && status.reportState == .failed)
           #expect(await store.save(.diaper(.dirty)))
-          try await wait { server.uploads.count == 1 && store.pendingSyncCount == 0 }
+          try await wait { server.uploads.count == 2 && store.pendingSyncCount == 0 }
           #expect(screen.says.isEmpty)
 
           // A real failure still speaks, and takes only its own message along.
@@ -263,15 +264,14 @@
 
     @Test(arguments: Refused.allCases)
     func refusedPassOfAnEndedLogStops(_ kind: Refused) async throws {
-      let hub = InMemoryMembershipHub()
+      let wire = SharingWire()
       try await withOpenPhone(
-        hub: hub, { _ in },
+        wire: wire, { _ in },
         { screen, server in
           #expect(await screen.store.save(.diaper(.wet)))
           try await wait { server.uploads.count == 1 }
           let member = try #require(screen.flow.liveMembership)
-          try await hub.endpoint(userID: member.scope.accountID).endSharing(
-            logID: member.scope.logID)
+          wire.server.change { $0.logs[member.log] = nil }
           try await refuse(kind, screen, server)
           try await wait { screen.flow.sharingEnded && !screen.live.isReady(for: screen.flow) }
           let (pages, asked) = (server.pages, screen.pauses.count)
@@ -285,10 +285,10 @@
     /// A failed question never proves that access ended.
     @Test func refusedPassSurvivesAFailedCheck() async throws {
       var fails = false
-      let hub = InMemoryMembershipHub(
-        checkStatus: { if fails { throw MembershipError.unavailable } })
+      let wire = SharingWire()
+      wire.before["log_status"] = { if fails { throw MembershipError.unavailable } }
       try await withOpenPhone(
-        hub: hub, { _ in },
+        wire: wire, { _ in },
         { screen, server in
           let member = screen.flow.liveMembership
           fails = true
@@ -305,9 +305,10 @@
     func slowCheckHoldsUpNoRetry(connected: Bool) async throws {
       var hangs = false
       let (gate, open) = AsyncStream<Void>.makeStream()
-      let hub = InMemoryMembershipHub(checkRoster: { if hangs { for await _ in gate {} } })
+      let wire = SharingWire()
+      wire.before["log_people"] = { if hangs { for await _ in gate {} } }
       try await withOpenPhone(
-        hub: hub, { _ in },
+        wire: wire, { _ in },
         { screen, server in
           screen.live.confirmLimit = .milliseconds(20)
           hangs = true

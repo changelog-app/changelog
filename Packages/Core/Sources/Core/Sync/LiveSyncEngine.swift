@@ -23,18 +23,17 @@ actor LiveSyncEngine {
   private var catchUpFailed = false
   private var lastError: SyncFailure?
   private var skew = ClockSkewMonitor()
-  private var detailsFailed = false
-  private let detailsLimit: Duration
+  private var owesBox = false
+  /// When the log took each upload of this pass, by this phone's clock.
+  private var arrivals: [UUID: Date] = [:]
 
   init(
-    journal: Journal, scope: SyncScope, transport: any LiveSyncTransport, author: UUID,
-    detailsLimit: Duration = .seconds(15)
+    journal: Journal, scope: SyncScope, transport: any LiveSyncTransport, author: UUID
   ) {
     self.journal = journal
     self.scope = scope
     self.transport = transport
     self.author = author
-    self.detailsLimit = detailsLimit
   }
 
   func invalidate() async {
@@ -68,7 +67,7 @@ actor LiveSyncEngine {
     try await withJournal { try $0.loadWithNewerEntries() }
   }
 
-  func knownWidget() async throws -> (times: WidgetSnapshot, shared: UUID?)? {
+  func knownWidget() async throws -> (upload: UUID?, shared: UUID?)? {
     try await withJournal { [scope] in try $0.knownWidget(scope) }
   }
 
@@ -82,7 +81,7 @@ actor LiveSyncEngine {
       try $0.scopedSnapshot(scope, author: author, failed: failed, catchUpFailed: catchUpFailed)
     }
     if lastError != nil { snapshot.passStatus = .failed }
-    if detailsFailed { snapshot.summaryPending = true }
+    snapshot.summaryPending = owesBox
     return snapshot
   }
 
@@ -94,34 +93,37 @@ actor LiveSyncEngine {
     return SyncDiagnostics(
       lastSync: state.lastSync, pendingCount: snapshot.pendingCount,
       heldCount: timeline.heldCount + (state.held?.count ?? 0),
-      integrityConflictCount: state.conflicts.count, lastErrorCode: lastError?.rawValue,
+      integrityConflictCount: state.conflictCount,
+      unreadableCount: state.unreadable.count, lastErrorCode: lastError?.rawValue,
       serverMaybePaused: lastError == .unavailable, clockSkewWarning: skew.warning,
       status: snapshot.aggregate)
   }
 
   private func canSynchronize() async throws -> Bool {
     try checkActive()
-    if !sharingEnded {
-      do {
-        let status = try await transport.membership(logID: scope.logID)
+    do {
+      if !sharingEnded {
+        let status = try await transport.membership(scope: scope)
         try checkActive()
         guard status != .pending else { throw SyncFailure.unauthorized }
         sharingEnded = status == .none
-      } catch {
+      }
+      if !sharingEnded {
+        try await transport.checkKey(scope: scope)
         try checkActive()
-        lastError = SyncFailure.classify(error)
-        catchUpFailed = true
-        return false
+        return true
       }
-    }
-    if sharingEnded {
-      if !cleared {
-        try await withJournal { [scope] in try $0.clearSyncState(scope) }
-        cleared = true
-      }
+    } catch {
+      try checkActive()
+      lastError = SyncFailure.classify(error)
+      catchUpFailed = true
       return false
     }
-    return true
+    if !cleared {
+      try await withJournal { [scope] in try $0.clearSyncState(scope) }
+      cleared = true
+    }
+    return false
   }
 
   private func refresh() async throws -> SyncFailure? {
@@ -136,158 +138,127 @@ actor LiveSyncEngine {
     }
   }
 
-  func runPass(only eligible: Set<UUID>?) async throws -> SyncStateSnapshot {
+  func runPass(
+    only eligible: Set<UUID>?, readsOnly: Bool
+  ) async throws -> SyncStateSnapshot {
     guard try await canSynchronize() else { return try await snapshot() }
-    if let failure = try await refresh() {
-      lastError = failure
-      return try await snapshot()
-    }
-    var outgoing = try await waiting(eligible)
-    var errorCode: SyncFailure?
-    let ids = outgoing.joined().map(\.id)
-    do {
-      var oneByOne = false
-      while try await !upload(outgoing, oneByOne: &oneByOne) {
-        outgoing = try await waiting(eligible, limit: oneByOne ? 1 : 100)
-      }
-      failed.subtract(ids)
-    } catch {
-      try checkActive()
-      failed.formUnion(ids)
-      errorCode = SyncFailure.classify(error, fallback: .invalidResponse)
-    }
-    // Read our own entries back too: only then does this phone know everything the server has.
-    if !ids.isEmpty, errorCode == nil, let failure = try await refresh() {
-      errorCode = failure
-    }
+    lastError = try await refresh()
+    guard lastError == nil, !readsOnly else { return try await snapshot() }
+    var sent: [Sent] = []
+    var failure = try await send(eligible, sent: &sent)
+    // Only reading an upload back confirms it.
+    if !sent.isEmpty, let missed = try await refresh() { failure = failure ?? missed }
     if !catchUpFailed {
-      // Every entry is through by now. A summary that isn't stays pending for the next pass.
-      do { try await putSummaryIfDirty() } catch { try checkActive() }
+      failure = try await settle(sent) ?? failure
+      if !catchUpFailed { failure = try await putOwedBox() ?? failure }
     }
-    try await exchangeBirthDetails()
     try checkActive()
-    lastError = errorCode
-    if errorCode == nil { try await withJournal { [scope] in try $0.recordSync(scope) } }
+    lastError = failure
+    if failure == nil { try await withJournal { [scope] in try $0.recordSync(scope) } }
     return try await snapshot()
   }
 
-  private func waiting(
-    _ eligible: Set<UUID>?, limit: Int = 100
-  ) async throws -> [[Journal.PendingLine]] {
-    try await withJournal { [scope, author] in
-      try $0.scopedPending(scope, author: author, only: eligible, limit: limit)
+  private struct Sent {
+    let upload: OutgoingUpload
+    let answer: UploadAnswer
+  }
+
+  /// Each upload once. What didn't arrive goes up again in a later pass, under the same ID.
+  private func send(_ eligible: Set<UUID>?, sent: inout [Sent]) async throws -> SyncFailure? {
+    let waiting = try await withJournal { [scope, author] in
+      try $0.scopedPending(scope, author: author, only: eligible)
+    }
+    guard !waiting.entries.isEmpty else { return nil }
+    var ids = Set(waiting.entries.joined().flatMap(Journal.sentIDs))
+    do {
+      let packed = try await transport.pack(
+        waiting.entries, unreadable: waiting.unreadable, scope: scope)
+      try checkActive()
+      if !packed.kept.isEmpty {
+        let kept = Set(packed.kept.joined().flatMap(Journal.sentIDs))
+        try await withJournal { [scope] in try $0.keepHere(kept, scope) }
+        ids.subtract(kept)
+      }
+      for upload in packed.uploads {
+        // Several uploads: this phone publishes after it has read them all back.
+        let isAlone = packed.uploads.count == 1
+        // Every request directly follows a disk operation, and each of those checks the receipt.
+        let (seen, widget) = try await withJournal { [scope] journal in
+          let sending = Set(upload.entries.joined().flatMap(Journal.sentIDs))
+          return try (
+            journal.scopedState(scope).cursor?.id,
+            isAlone ? journal.widgetContent(scope, sending: sending) : nil
+          )
+        }
+        let answer = try await transport.send(upload, seen: seen, widget: widget, scope: scope)
+        try checkActive()
+        if !answer.wasThere { arrivals[upload.id] = Date() }
+        sent.append(Sent(upload: upload, answer: answer))
+      }
+      failed.subtract(ids)
+      return nil
+    } catch {
+      try checkActive()
+      failed.formUnion(ids)
+      return SyncFailure.classify(error, fallback: .invalidResponse)
     }
   }
 
-  /// False once the server refused a request. Another line has one of its IDs, or it holds an
-  /// entry the log won't take: find that one alone. It stays here as a conflict, so look again at
-  /// what may still go up.
-  /// Every request directly follows a disk operation, and each of those checks the receipt.
-  private func upload(
-    _ outgoing: [[Journal.PendingLine]], oneByOne: inout Bool
-  ) async throws -> Bool {
-    // More than one request: this phone publishes after it has read them all back.
-    var summary: SyncSummary?
-    if outgoing.count == 1 {
-      let ids = Set(outgoing[0].map(\.id))
-      summary = try await withJournal { [scope] in try $0.uploadSummary(scope, sending: ids) }
+  /// Looks once from the log's start for an upload that is there and was never read, then gives up.
+  private func settle(_ sent: [Sent]) async throws -> SyncFailure? {
+    for item in sent where item.answer.tookWidgetBox {
+      try await withJournal { [scope] in try $0.finishBox(item.upload.id, scope) }
     }
-    for batch in outgoing {
-      let receipt: SyncUploadReceipt
-      do {
-        let lines = batch.map(\.line)
-        receipt =
-          if let summary {
-            try await transport.upload(lines, scope: scope, summary: summary)
-          } else { try await transport.upload(lines, scope: scope) }
-      } catch SyncFailure.refused {
-        try checkActive()
-        if oneByOne { try await withJournal { [scope] in try $0.keepHere(batch[0].id, scope) } }
-        oneByOne = true
-        return false
-      }
-      let arrival = Date()
-      try checkActive()
-      let ids = receipt.storedLines.compactMap(Journal.remoteID)
-      guard receipt.scope == scope, !ids.isEmpty, ids.count == receipt.storedLines.count,
-        Set(ids).count == ids.count, Set(ids).isSubset(of: batch.map(\.id))
-      else { throw SyncFailure.invalidResponse }
-      _ = try await withJournal { [scope, author] in
-        try $0.mergeScoped(receipt.storedLines, scope: scope, author: author)
-      }
-      if let time = receipt.serverTime { skew.record(serverTime: time, arrival: arrival) }
-      if ids.count < batch.count { return false }
+    let uploads = sent.filter(\.answer.wasThere).map(\.upload)
+    guard !uploads.isEmpty else { return nil }
+    let again = try await withJournal { [scope, author] in
+      try $0.startOver(for: uploads, scope: scope, author: author)
     }
-    return true
+    guard again else { return nil }
+    if let failure = try await refresh() { return failure }
+    _ = try await withJournal { [scope, author] in
+      try $0.startOver(for: uploads, scope: scope, author: author)
+    }
+    return nil
   }
 
   private func catchUp() async throws {
     let start = try await withJournal { [scope] in try $0.scopedState(scope).cursor }
-    let page = try await transport.read(scope: scope, after: start)
+    let arrived = try await transport.read(scope: scope, after: start)
     try checkActive()
-    guard page.scope == scope else { throw SyncFailure.invalidResponse }
     var cursor = start
-    for row in page.rows {
-      guard Journal.remoteID(row.line) == row.cursor.id, cursor.map({ $0 < row.cursor }) != false
-      else { throw SyncFailure.invalidResponse }
-      cursor = row.cursor
-    }
-    guard !page.rows.isEmpty else { return }
-    _ = try await withJournal { [scope, author, cursor] in
-      try $0.mergeScoped(page.rows.map(\.line), scope: scope, author: author, cursor: cursor)
-    }
-  }
-
-  private func putSummaryIfDirty() async throws {
-    let dirty = try await withJournal { [scope] in
-      try $0.scopedSummary(scope)
-    }
-    guard let (summary, revision) = dirty else { return }
-    try checkActive()
-    try await transport.putSummary(summary, scope: scope)
-    try checkActive()
-    try await withJournal { [scope] in try $0.finishSummary(scope, revision: revision) }
-  }
-}
-
-extension LiveSyncEngine {
-  /// Entries go first and never fail with this. A request that hangs holds the next pass only until
-  /// `detailsLimit`. A later pass tries again: the server decides about each change once.
-  private func exchangeBirthDetails() async throws {
-    let exchange = Task { try await readAndSendBirthDetails() }
-    let limit = Task { [detailsLimit] in
-      try await Task.sleep(for: detailsLimit)
-      exchange.cancel()
-    }
-    defer { limit.cancel() }
-    do {
-      try await withTaskCancellationHandler {
-        try await exchange.value
-      } onCancel: {
-        exchange.cancel()
+    for upload in arrived.uploads {
+      guard cursor.map({ $0 < upload.position }) != false else { throw SyncFailure.invalidResponse }
+      cursor = upload.position
+      if let arrival = arrivals.removeValue(forKey: upload.position.id) {
+        skew.record(serverTime: upload.position.createdAt, arrival: arrival)
       }
-      detailsFailed = false
+    }
+    _ = try await withJournal { [scope, author] in
+      try $0.mergeScoped(arrived, scope: scope, author: author)
+    }
+    if arrived.needsUpdate { throw SyncFailure.needsUpdate }
+  }
+
+  private func putOwedBox() async throws -> SyncFailure? {
+    do {
+      for attempt in 0...1 {
+        let owed = try await withJournal { [scope] in try $0.owedBox(scope) }
+        owesBox = owed != nil
+        guard let (upload, content) = owed else { return nil }
+        if try await transport.putWidgetBox(content, through: upload, scope: scope) == .done {
+          try checkActive()
+          try await withJournal { [scope] in try $0.finishBox(upload, scope) }
+          owesBox = false
+          return nil
+        }
+        try checkActive()
+        if attempt == 0, let failure = try await refresh() { return failure }
+      }
     } catch {
+      // Every entry is through by now. The box stays owed for the next pass.
       try checkActive()
-      detailsFailed = true
     }
-  }
-
-  private func readAndSendBirthDetails() async throws {
-    try await receive(try await transport.birthDetails(scope: scope))
-    let waiting = try await withJournal { [scope, author] in
-      try $0.waitingBirthDetails(scope, author: author)
-    }
-    guard let waiting else { return }
-    let row = try await transport.putBirthDetails(waiting, scope: scope)
-    try await receive(row, sent: waiting)
-  }
-
-  private func receive(
-    _ row: BirthDetailsRow, sent: WaitingBirthDetails? = nil
-  ) async throws {
-    try await withJournal { [scope, author] in
-      try $0.receiveBirthDetails(row, sent: sent, scope: scope, author: author)
-    }
+    return nil
   }
 }

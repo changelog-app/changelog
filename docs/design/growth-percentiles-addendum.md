@@ -70,7 +70,7 @@ Two independent rows: “Birth date” and “Sex”. Each starts at “Not set�
 
 Shared logs show this in Settings and inside each drawer above the picker, before any choice:
 
-> Everyone in this log can see and change birth date and sex. The server stores both with the log.
+> Everyone in this log can see and change birth date and sex. Both are encrypted before they leave your iPhone.
 
 Tap a row for a date-only picker through today or a checked choice of “Female” or “Male”.
 Follow [#881](https://github.com/changelog-app/changelog/issues/881) and [#882](https://github.com/changelog-app/changelog/issues/882).

@@ -39,16 +39,19 @@ extension CaregiverFlow {
 
   /// - Returns: Nil if the question shows now.
   func decideDetails(
-    _ answer: BirthDetailsAnswer?, name: String? = nil, _ scope: Scope, logID: UUID? = nil,
-    changed: Bool = false
+    _ answer: BirthDetailsAnswer?, name: String? = nil, _ scope: Scope,
+    joined: CaregiverMembershipRecord? = nil
   ) async throws -> BirthDetailsDecision? {
     if let answer, !answer.includes { return .skip }
     let values = try await selectedJournal().birthDetails().details.values
     try check(scope)
     guard !values.isEmpty else { return .skip }
     var row = BirthDetailsRow()
-    if let logID {
-      row = try await scope.client.birthDetails(logID: logID)
+    if let joined {
+      let arrived = try await scope.client.arrived(in: joined.logID, check: joined.keyCheck)
+      try check(scope)
+      row = try await selectedJournal().stageBirthDetails(
+        arrived, joinID: joined.joinID, scope: binding(scope, joined).scope)
       try check(scope)
     }
     let question = answer?.question
@@ -56,47 +59,17 @@ extension CaregiverFlow {
       return .include(values, seeing: row)
     }
     detailsQuestion = BirthDetailsQuestion(
-      name: name, values: values, row: row, changed: changed || answer != nil)
+      name: name, values: values, row: row, changed: answer != nil)
     return nil
   }
 
   /// - Returns: Nil if the question shows now. An archive never sends either detail.
   func details(
     for choice: JoinChoice, _ answer: BirthDetailsAnswer?, _ record: CaregiverMembershipRecord,
-    _ scope: Scope, changed: Bool = false
+    _ scope: Scope
   ) async throws -> BirthDetailsDecision? {
     guard choice == .add else { return .skip }
-    return try await decideDetails(answer, scope, logID: record.logID, changed: changed)
-  }
-
-  /// - Returns: False if the question shows now. A choice made earlier already has its answer,
-  /// asked again only if this phone's details or the log's changed since.
-  func settleDetails(
-    _ choice: JoinChoice, _ answer: BirthDetailsAnswer?, _ record: CaregiverMembershipRecord,
-    _ scope: Scope
-  ) async throws -> Bool {
-    let resumes = record.choice != nil && answer == nil
-    if resumes, try await answerHolds(record, scope) { return true }
-    guard let decision = try await details(for: choice, answer, record, scope, changed: resumes)
-    else { return false }
-    try await keepDetails(decision, record, scope)
-    return true
-  }
-
-  func answerHolds(_ record: CaregiverMembershipRecord, _ scope: Scope) async throws -> Bool {
-    let journal = selectedJournal()
-    let syncScope = binding(scope, record).scope
-    let holdsHere = try await journal.birthDetailsAnswerHolds(
-      joinID: record.joinID, scope: syncScope)
-    let open = try await journal.hasOpenBirthDetailsAnswer(joinID: record.joinID, scope: syncScope)
-    try check(scope)
-    guard holdsHere, open else { return holdsHere }
-    let row = try await scope.client.birthDetails(logID: record.logID)
-    try check(scope)
-    let holds = try await journal.birthDetailsAnswerHolds(
-      joinID: record.joinID, scope: syncScope, seeing: row)
-    try check(scope)
-    return holds
+    return try await decideDetails(answer, scope, joined: record)
   }
 
   /// Call before `finishJoin`: from then on the log takes what is kept here.

@@ -1,4 +1,5 @@
-"""Two sessions at once on a readable log, and the upgrade from 20261219030000. Goes with the switch (#938)."""
+"""Two sessions at once on a readable log, before the switch, and the upgrade up to it from
+20261219030000. The switch itself runs here only in transactions that are taken back."""
 
 import json
 import subprocess

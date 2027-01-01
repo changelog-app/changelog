@@ -6,26 +6,6 @@ import Testing
 struct WidgetSnapshotTests {
   private let midnight = Date(timeIntervalSince1970: 86_400)
 
-  @Test func partialResponseCannotEraseFallbackTimes() {
-    let partial = Data(#"{"updated_at_ms":70000}"#.utf8)
-    #expect(throws: DecodingError.self) {
-      try JSONDecoder().decode(PracticeWidgetTimes.self, from: partial)
-    }
-  }
-
-  @Test func realServerSnapshotKeepsOnlyTimes() throws {
-    let snapshot = WidgetSnapshot(
-      practiceRunningFeedStart: midnight, lastFeedStart: midnight, lastDiaper: midnight,
-      generatedAt: midnight, practice: false)
-    let data = try JSONEncoder().encode(snapshot)
-    let fields = try #require(JSONSerialization.jsonObject(with: data) as? [String: Any])
-    #expect(fields["practice"] as? Bool == false)
-    #expect(
-      Set(fields.keys) == [
-        "practice", "runningFeedStart", "lastFeedStart", "lastDiaper", "generatedAt",
-      ])
-  }
-
   @Test(arguments: [false, true])
   func noCareTimesWithoutEntries(includeOrphanStop: Bool) {
     let stop = CareEvent(date: midnight, kind: .nursingStop(startID: UUID()))

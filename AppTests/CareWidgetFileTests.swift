@@ -130,20 +130,17 @@ struct CareWidgetFileTests {
     #expect(try select(.real, normalLaunch: true))
   }
 
-  private func knownTimes(_ member: CareWidgetFile.Member) -> CareWidgetFile.Known {
-    let times = WidgetSnapshot(
-      practiceRunningFeedStart: nil, lastFeedStart: .now, lastDiaper: nil, generatedAt: .now,
-      practice: false)
-    return CareWidgetFile.Known(member: member, times: times, shared: UUID())
+  private func known(_ member: CareWidgetFile.Member) -> CareWidgetFile.Known {
+    CareWidgetFile.Known(member: member, upload: UUID(), shared: UUID())
   }
 
-  @Test func serverTimesBelongToOneMemberAndGoWithTheLog() throws {
+  @Test func knownUploadBelongsToOneMemberAndGoWithTheLog() throws {
     let container = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
     defer { try? FileManager.default.removeItem(at: container) }
     let local = WidgetSnapshot(summary: Summary(events: []), generatedAt: .distantPast)
     try CareWidgetFile.write(local, in: container)
     _ = try CareWidgetFile.selectMember(member, in: container, normalLaunch: true)
-    let known = knownTimes(member)
+    let known = known(member)
     #expect(try CareWidgetFile.writeKnown(known, in: container))
     #expect(try !CareWidgetFile.writeKnown(known, in: container))
     #expect(try CareWidgetFile.known(for: member, in: container) == known)
@@ -312,22 +309,21 @@ extension CareWidgetFileTests {
 }
 
 extension CareWidgetFileTests {
-  /// The record of an older build stands for the times alone.
-  @Test func recordsSurviveAnUpdateAndGoWithAnErase() throws {
+  /// A record from before logs were encrypted proves nothing about an upload.
+  @Test func recordsFromAnOlderBuildSayNothingAndGoWithAnErase() throws {
     let container = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
     defer { try? FileManager.default.removeItem(at: container) }
     let folder = container.appending(path: "Library/Application Support/WidgetSnapshot")
-    #expect(try CareWidgetFile.writeKnown(knownTimes(member), in: container))
+    #expect(try CareWidgetFile.writeKnown(known(member), in: container))
     let file = folder.appending(path: "shared.json")
     var fields = try #require(
       JSONSerialization.jsonObject(with: Data(contentsOf: file)) as? [String: Any])
-    // Builds through 2836 didn't compare amounts and diaper kinds.
-    let proof = fields.removeValue(forKey: "sharedInFull")
-    fields["shared"] = try #require(proof)
-    fields["automaticEstimate"] = false
+    for name in ["upload", "shared"] { fields.removeValue(forKey: name) }
+    fields["sharedInFull"] = UUID().uuidString
+    fields["times"] = ["practice": false, "generatedAt": 60]
     try JSONSerialization.data(withJSONObject: fields).write(to: file)
-    let old = try #require(try CareWidgetFile.known(for: member, in: container))
-    #expect(old.shared == nil && old.times.lastFeedStart != nil)
+    let old = try? CareWidgetFile.known(for: member, in: container)
+    #expect(old?.upload == nil && old?.shared == nil)
 
     let events = [CareEvent(kind: .diaper(.wet))]
     let phone = PhoneWidgetState(
