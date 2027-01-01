@@ -7,7 +7,7 @@ import time
 from types import SimpleNamespace
 from uuid import uuid4
 
-from sessions import PSQL, SWITCH, Sessions, signed_in, sql
+from sessions import PSQL, SWITCH, Sessions, signed_in, sql, without_the_switch
 
 UPGRADE = []
 
@@ -45,7 +45,8 @@ class ReadableRaces(Sessions):
                 values ('{cls.log}', '{cls.timer}', 'synthetic-channel', 'open', 1);
             {cls.entry(cls, cls, cls.owner) * 2}
         """)
-        subprocess.run(UPGRADE, check=True)
+        with without_the_switch():
+            subprocess.run(UPGRADE, check=True)
         cls.upgraded = sql(f"""
             select bool_and(bg_dirty and widget_dirty and previous_bg_push_at = last_bg_push_at) from devices
                 where id in ('{cls.phone}', '{cls.tablet}');

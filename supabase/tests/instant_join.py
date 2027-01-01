@@ -23,8 +23,7 @@ if __name__ == "__main__":
     connect()
     # Readable logs first: they are there before the upgrade, and their setup runs it. Without the switch, they still work.
     readable_races.UPGRADE = switch_upgrade.UPGRADE = sys.argv[1:]
-    with switch_upgrade.without_the_switch():
-        run(readable_races)
+    run(readable_races)
     run(switch_upgrade)
     run(encrypted_races)
     kept_data.run(sys.argv[1:2])

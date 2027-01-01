@@ -12,6 +12,8 @@ select no_plan();
 \set tablet '20000000-0000-4000-8000-000000000002'
 \set ben_phone '20000000-0000-4000-8000-000000000003'
 \set new_log '10000000-0000-4000-8000-000000000001'
+\set twin '00000000-0000-4000-8000-000000000005'
+\set twin_log '10000000-0000-4000-8000-000000000005'
 insert into auth.users(id) values (:'anna'), (:'ben'), (:'cleo'), (:'plain');
 insert into auth.identities(user_id, provider_id, provider, identity_data)
   select id, id::text, 'apple', jsonb_build_object('sub', id) from auth.users where id in (:'anna', :'ben', :'cleo');
@@ -45,6 +47,10 @@ insert into members(log_id, user_id, caregiver_id, display_name, role, status) v
 update logs set created_at = now() - interval '9 days' where id = :'log';
 update members set created_at = now() - interval '2 days' where log_id = :'old_log';
 update members set created_at = now() - interval '1 day' where log_id = :'log';
+-- Phones chose their ID once (20261217140000), so two accounts can have the same. The second gets a new one when it shares.
+insert into auth.users(id) values (:'twin');
+insert into logs(id, owner_id) values (:'twin_log', :'twin');
+insert into members(log_id, user_id, caregiver_id, display_name, role, status) values (:'twin_log', :'twin', :'ben_id', 'Kim', 'owner', 'active');
 -- A log that is encrypted already stays as it is.
 insert into logs(id, owner_id, key_check) values (:'new_log', :'cleo', sha256('key'));
 insert into members(log_id, user_id, caregiver_id, display_name, name_box, role, status)
@@ -86,6 +92,8 @@ select is_empty('select from membership_private.recovery r join logs l on l.id =
                 'no phone finds one');
 select is_empty('select from invites i join logs l on l.id = i.log_id where l.key_check is null and i.consumed_by is null and i.expires_at > clock_timestamp()',
                 'and no code opens one');
+select is((select count(*) from membership_private.caregivers where caregiver_id = :'ben_id'), 1::bigint, 'two accounts never keep one ID');
+delete from auth.users where id = :'twin';
 select results_eq('select user_id, caregiver_id from membership_private.caregivers order by user_id',
   format('values (%L::uuid, %L::uuid), (%L, %L), (%L, %L)', :'anna', :'anna_id', :'ben', :'ben_id', :'cleo', pg_temp.own_id(:'log', :'cleo')),
   'each account keeps the ID of the log it came to last, no practice');
@@ -200,6 +208,14 @@ delete from auth.users where id = :'anna';
 select is_empty(format('select from %s where log_id = %L', name, :'log'), 'Delete account: ' || name)
 from unnest(array['members', 'events', 'summary', 'birth_details', 'invites', 'membership_private.device_recovery']) name;
 select is((select count(*) from logs where id = :'old_log'), 1::bigint, 'others keep theirs');
+set local role service_role;
+delete from logs where owner_id = :'ben';
+delete from members where user_id = :'ben';
+reset role;
+delete from auth.users where id = :'ben';
+select is_empty(format('select user_id from %s where user_id = %L', name, :'ben'), 'Delete account of someone who joined: ' || name)
+from unnest(array['members', 'membership_private.device_recovery', 'membership_private.caregivers']) name;
+select is_empty(format('select from logs where id = %L', :'old_log'), 'his log that had ended goes too');
 
 select * from finish();
 rollback;
