@@ -7,11 +7,11 @@ extension QATourTests {
     step("pinned-timer-controls", flow: "nursing") {
       assertPinned("switchSide", "stopNursing")
       assertTrayInset()
-      app.tabBars.buttons["Trends"].tap()
+      app.buttons["trendsTab"].tap()
       XCTAssertTrue(app.buttons["stopNursing"].waitForExistence(timeout: 10))
       assertPinned("stopNursing")
       assertTrayInset()
-      app.tabBars.buttons["Today"].tap()
+      app.buttons["todayTab"].tap()
       app.buttons["switchSide"].tap()
       let switched = XCTNSPredicateExpectation(
         predicate: NSPredicate(format: "label == %@", "Nursing, right side"),
@@ -28,7 +28,7 @@ extension QATourTests {
 
   @MainActor
   private func assertPinned(_ ids: String...) {
-    let tabBar = app.tabBars.firstMatch
+    let tabBar = app.bottomBar
     for id in ids {
       let control = app.buttons[id]
       XCTAssertTrue(control.isHittable, id)
@@ -44,6 +44,6 @@ extension QATourTests {
     XCTAssertTrue(tray.waitForExistence(timeout: 10))
     XCTAssertGreaterThan(tray.frame.minX, app.frame.minX)
     XCTAssertLessThan(tray.frame.maxX, app.frame.maxX)
-    XCTAssertLessThanOrEqual(tray.frame.maxY, app.tabBars.firstMatch.frame.minY)
+    XCTAssertLessThanOrEqual(tray.frame.maxY, app.bottomBar.frame.minY)
   }
 }

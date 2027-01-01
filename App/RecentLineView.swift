@@ -4,7 +4,7 @@ import SwiftUI
 /// The free space above the estimate or the buttons, with the last six hours drawn over it where they fit.
 struct RecentLineSlot: View {
   let store: QuickLogStore
-  /// Nil: nothing to show, like a log with only unreadable entries.
+  /// Nil: nothing to show, like an empty log.
   let line: ((Date) -> RecentLine)?
   let form: RecentLineForm?
   /// The gap that follows the slot belongs to the free space too.

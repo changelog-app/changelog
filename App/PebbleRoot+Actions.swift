@@ -66,16 +66,21 @@ extension PebbleRoot {
     return { try await account.erasePhone() }
   }
 
-  func withPinnedStop<Content: View>(
-    includesSwitch: Bool, @ViewBuilder content: () -> Content
-  ) -> some View {
-    VStack(spacing: 0) {
-      // Keep the sheet owner mounted. At standard sizes, clip outside the visible screen.
-      content().clipShape(Rectangle().inset(by: typeSize.isAccessibilitySize ? 0 : -4096))
-      if typeSize.isAccessibilitySize, store.summary?.openNursing != nil {
-        RunningFeedAccessory(store: store, includesSwitch: includesSwitch).pinnedFeedTray()
-      }
-    }
+  /// One of the three pages: clear of the footer, and named for VoiceOver although no title shows.
+  func page<Content: View>(_ title: String, @ViewBuilder content: () -> Content) -> some View {
+    content()
+      .toolbarVisibility(.hidden, for: .tabBar)
+      .environment(\.footerHeight, footerSpace.footer)
+      .accessibilityElement(children: .contain)
+      .accessibilityLabel(title)
+  }
+
+  var isLogBusy: Bool { account.service?.isErasing == true || store.phase == .working }
+
+  /// The opened page has no visible title, and focus is wherever the link came from.
+  func announcePage(_ hour: TimelineHour) {
+    let title = routing.page == .today ? hour.pageTitle : routing.page.title
+    AccessibilityNotification.Announcement(title).post()
   }
 
   private var failureAnnouncement: String? {
@@ -90,16 +95,25 @@ extension PebbleRoot {
   }
 
   func navigation<Content: View>(
-    _ palette: PebblePalette, @ViewBuilder content: () -> Content
+    @ViewBuilder content: () -> Content
   ) -> some View {
-    NavigationStack {
-      content()
-        .background {
-          PebbleBackground()
-          NavigationTitleStyle(color: UIColor(palette.textPrimary))
-            .frame(width: 0, height: 0)
-            .accessibilityHidden(true)
-        }
-    }
+    NavigationStack { content().clearOfFooter().background { PebbleBackground() } }
   }
+}
+
+extension TimelineHour {
+  var pageTitle: String {
+    (6..<20).contains(Calendar.current.component(.hour, from: start)) ? "Today" : "Tonight"
+  }
+}
+
+extension UIApplication {
+  private var root: UIViewController? {
+    connectedScenes.compactMap { ($0 as? UIWindowScene)?.keyWindow }.first?.rootViewController
+  }
+
+  var presentsSheet: Bool { root?.presentedViewController != nil }
+
+  /// Also what a page opened by itself, like an alert or the file picker.
+  func closeSheets() { root?.dismiss(animated: true) }
 }

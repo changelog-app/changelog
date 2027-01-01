@@ -1,6 +1,6 @@
 import XCTest
 
-/// Pictures of the first screen (#880): log buttons above the tab bar, free space where there is room.
+/// Pictures of the first screen (#880): log buttons above the bottom bar, free space where there is room.
 extension QuickLogScreenshotTests {
   @MainActor
   func testFirstScreen() throws {
@@ -29,7 +29,7 @@ extension QuickLogScreenshotTests {
   private func captureFirstScreen() throws {
     // The timer runs on the later of both clocks: a past date would show days of nursing.
     let nursing = try launchFirstScreen(["-qaDayLineFixture", "YES"], now: "2030-01-15T15:00")
-    assertButtonsAtBottom(nursing, lowest: "stopNursing")
+    assertButtonsAtBottom(nursing, lowest: "logPump")
     try shoot(nursing, named: "first-screen-nursing-light")
 
     let app = try launchFirstScreen(["-qaDayLineFixture", "YES"])
@@ -102,7 +102,7 @@ extension QuickLogScreenshotTests {
   private func assertButtonsAtBottom(_ app: XCUIApplication, lowest id: String) {
     let button = app.buttons[id].firstMatch
     XCTAssertTrue(settled(button, enabled: true))
-    let gap = app.tabBars.firstMatch.frame.minY - button.frame.maxY
+    let gap = app.dockTop - button.frame.maxY
     XCTAssertGreaterThanOrEqual(gap, 8, id)
     XCTAssertLessThanOrEqual(gap, 40, id)
   }

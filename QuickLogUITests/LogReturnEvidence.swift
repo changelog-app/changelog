@@ -74,15 +74,15 @@ extension QuickLogScreenshotTests {
       element("logReturnLost", in: app), in: app, name: "log-return-lost-ax5-light")
   }
 
-  /// Takes the page once the whole row is at rest between the navigation bar and the bottom edge.
+  /// Takes the page once the whole row is at rest between the navigation bar and the tabs.
   @MainActor
   private func shootReturnRow(
     _ row: XCUIElement, in app: XCUIApplication, name: String
   ) throws {
     XCTAssertTrue(row.waitForExistence(timeout: Self.busyTimeout), name)
     restReturnRow(row)
-    let top = app.navigationBars.firstMatch.frame.maxY
-    let bottom = app.frame.maxY
+    let top = app.pageTop
+    let bottom = app.dockTop
     for _ in 0..<4 where row.frame.minY < top { dragReturnPage(app, from: 0.35, to: 0.6) }
     for _ in 0..<4 where row.frame.maxY > bottom { dragReturnPage(app, from: 0.7, to: 0.45) }
     if row.elementType == .button { XCTAssertTrue(row.isHittable, name) }
@@ -127,6 +127,6 @@ extension QuickLogScreenshotTests {
   private func openReturnSettings(in app: XCUIApplication) {
     tapWhenEnabled(app.buttons["settings"])
     let link = app.buttons["settingsAccount"]
-    for _ in 0..<6 where !link.isHittable { app.scrollViews["settingsScroll"].swipeUp() }
+    for _ in 0..<6 where !app.canTap(link) { app.scrollViews["settingsScroll"].swipeUp() }
   }
 }

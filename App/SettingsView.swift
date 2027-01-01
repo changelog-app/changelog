@@ -22,11 +22,14 @@ struct SettingsView: View {
 
   let store: QuickLogStore
   let account: AccountHolder
-  let focusEstimate: Bool
+  let routing: MainScreenRouting
+  private let focusEstimate: Bool
 
-  @Environment(\.dismiss) private var dismiss
   @Environment(PracticeLiveSync.self) var live
   @Environment(\.pebblePalette) private var palette
+  @Environment(\.footerHeight) private var footer
+  @State private var feedback: CGFloat = 0
+  @State private var height: CGFloat = 0
   @AccessibilityFocusState private var estimateFocused: Bool
   private var preferences = SettingsPreferences()
   @State private var lastBackupSharedAt: Date?
@@ -35,21 +38,27 @@ struct SettingsView: View {
   @State private var backupBusy = false
   @State var accountBusy = false
   @State private var introduction: FirstRunProgress?
-  @State var syncSetup = SettingsSyncSetup()
+  @State var syncSetup: SettingsSyncSetup
 
-  init(store: QuickLogStore, account: AccountHolder, focusEstimate: Bool) {
+  init(store: QuickLogStore, account: AccountHolder, routing: MainScreenRouting) {
     self.store = store
     self.account = account
-    self.focusEstimate = focusEstimate
+    self.routing = routing
+    let link = routing.settings.link
+    focusEstimate = link == .estimate
+    var destination: SettingsSyncSetup.Destination?
+    if case .settings(let page) = link { destination = page }
+    _syncSetup = State(initialValue: SettingsSyncSetup(destination: destination))
   }
 
   var body: some View {
-    let openToday = NotificationCenter.default.publisher(for: OpenTodayForTimerIntent.notification)
     NavigationStack {
       ScrollViewReader { proxy in
         settingsScroll
           .disabled(accountBusy)
-          .navigationDestination(item: $syncSetup.destination, destination: syncDestination)
+          .navigationDestination(item: $syncSetup.destination) {
+            syncDestination($0).clearOfFooter()
+          }
           .task {
             guard focusEstimate, !didFocusEstimate else { return }
             proxy.scrollTo("settingsEstimate", anchor: .top)
@@ -59,27 +68,24 @@ struct SettingsView: View {
             didFocusEstimate = true
           }
       }
+      .clearOfFooter()
       .foregroundStyle(palette.textPrimary)
       .background { PebbleBackground() }
       .navigationTitle("Settings")
       .navigationBarTitleDisplayMode(.inline)
-      .pebbleInlineTitleColor()
-      .toolbar {
-        ToolbarItem(placement: .confirmationAction) {
-          Button("Done") { dismiss() }
-            .frame(minWidth: Pebble.Size.minTapTarget, minHeight: Pebble.Size.minTapTarget)
-            .disabled(accountBusy)
-            .accessibilityIdentifier("settingsDone")
-        }
-      }
+      .toolbarVisibility(.hidden, for: .navigationBar)
       .onAppear { readLastBackup() }
+      .onDisappear { copied = false }
     }
-    .presentationBackground(palette.background)
-    .onReceive(openToday) { _ in
-      if !accountBusy && !backupBusy && account.service?.isErasing != true { dismiss() }
+    .environment(\.footerHeight, footer + feedback)
+    .onGeometryChange(for: CGFloat.self, of: \.size.height) { height = $0 }
+    // Over the pages behind Settings too: Stop works there, and can fail.
+    .overlay(alignment: .bottom) {
+      JournalFeedback(store: store, showsFailures: true, room: max(0, height - footer))
+        .onGeometryChange(for: CGFloat.self, of: \.size.height) { feedback = $0 }
+        .padding(.bottom, footer)
     }
-    .disabled(account.service?.isErasing == true)
-    .interactiveDismissDisabled(accountBusy || backupBusy || account.service?.isErasing == true)
+    .onChange(of: accountBusy || backupBusy) { routing.settingsBusy = $1 }
   }
 
   private func readLastBackup() {
@@ -106,6 +112,7 @@ struct SettingsView: View {
       .padding(Pebble.Spacing.screenMargin)
     }
     .accessibilityIdentifier("settingsScroll")
+    .fadesUnderStatusBar()
   }
 
   private var estimateEnabled: Binding<Bool> {

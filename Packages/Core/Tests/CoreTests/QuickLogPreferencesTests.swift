@@ -31,7 +31,19 @@ struct QuickLogPreferencesTests {
     preferences.toggle(.pump)
     #expect(preferences.rows() == [[.bottle, .growth], [.diaper, .nursing]])
     #expect(
-      preferences.rows(running: [.pump]) == [[.bottle, .growth], [.diaper, .nursing], [.pump]])
+      preferences.rows(running: [.pump]) == [[.bottle, .growth], [.diaper, .nursing]])
+  }
+
+  @Test func runningNursingLeavesTheButtons() {
+    var preferences = LogButtonPreferences()
+    #expect(preferences.rows(running: [.nursing]).count == 1, "Three left share one row")
+    #expect(preferences.rows(running: [.nursing])[0].count == 3)
+    preferences.toggle(.growth)
+    #expect(preferences.rows(running: [.nursing]).map(\.count) == [2, 2])
+    let only = LogButtonPreferences(
+      order: [.nursing], hidden: [.bottle, .diaper, .pump, .growth])
+    #expect(only.shown == [.nursing])
+    #expect(only.rows(running: [.nursing]).isEmpty)
   }
 
   @Test func hiddenGrowthTakesNoSlot() {
@@ -74,7 +86,7 @@ struct QuickLogPreferencesTests {
     preferences.move(.pump, to: 2)
     preferences.toggle(.pump)
     #expect(preferences.rows() == [[.nursing, .bottle], [.diaper]])
-    #expect(preferences.rows(running: [.pump]) == [[.nursing, .bottle], [.pump, .diaper]])
+    #expect(preferences.rows(running: [.pump]) == [[.nursing, .bottle], [.diaper]])
     preferences.toggle(.bottle)
     #expect(preferences.rows() == [[.nursing, .diaper]])
     preferences.toggle(.diaper)

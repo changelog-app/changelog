@@ -10,7 +10,7 @@ extension QuickLogScreenshotTests {
     // The timer runs on the later of both clocks: a past date would show days of nursing.
     let running = try launchMainScreen(now: "2030-01-15T15:00")
     try shoot(running, named: "main-top-nursing-light")
-    running.tabBars.buttons["Trends"].tap()
+    running.buttons["trendsTab"].tap()
     assertOneStop(in: running)
     try shoot(running, named: "main-trends-nursing-light")
     tapWhenEnabled(running.buttons["trendsTab.pumping"])

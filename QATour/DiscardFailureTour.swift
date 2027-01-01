@@ -18,7 +18,7 @@ extension QATourTests {
       XCTAssertTrue(discard.exists && discard.isEnabled)
       if mode == .ax5 {
         XCTAssertTrue(warning.isHittable && retry.isHittable && discard.isHittable)
-        XCTAssertLessThan(discard.frame.maxY, app.tabBars.firstMatch.frame.minY)
+        XCTAssertLessThan(discard.frame.maxY, app.bottomBar.frame.minY)
       } else {
         frameBanner(warning, through: discard)
       }
@@ -59,9 +59,9 @@ extension QATourTests {
     guard title.exists && last.exists else { return XCTFail("Banner content missing") }
     let scroll = app.journalScroll
     for _ in 0..<12 {
-      let top = max(scroll.frame.minY, app.navigationBars.firstMatch.frame.maxY)
+      let top = max(scroll.frame.minY, app.pageTop)
       let bottom =
-        mode == .ax5 ? app.tabBars.firstMatch.frame.minY : app.buttons["logDiaper"].frame.minY
+        mode == .ax5 ? app.bottomBar.frame.minY : app.buttons["logDiaper"].frame.minY
       let start = title.frame.minY
       let end = min(last.frame.maxY, start + bottom - top)
       if start >= top - 4 && end <= bottom + 4 && title.isHittable { return }

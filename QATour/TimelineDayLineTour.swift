@@ -78,8 +78,8 @@ extension QATourTests {
 
   @MainActor
   private var dayLineViewport: CGRect {
-    let top = app.navigationBars.firstMatch.frame.maxY
-    var bottom = app.tabBars.firstMatch.frame.minY
+    let top = app.pageTop
+    var bottom = app.bottomBar.frame.minY
     let tray = element("pinnedTray")
     if tray.exists { bottom = min(bottom, tray.frame.minY) }
     return CGRect(x: app.frame.minX, y: top, width: app.frame.width, height: max(0, bottom - top))

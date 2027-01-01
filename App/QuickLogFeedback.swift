@@ -208,14 +208,16 @@ struct JournalFeedback: View {
   let store: QuickLogStore
   /// The Undo offer to move VoiceOver to.
   var focusedOffer: UUID?
-  /// Failed saves, newest first. Trends and the largest text sizes keep them in the scrolled content.
+  /// Failed saves, newest first. Trends, and Today in large text, keep them in the scrolled content.
   var showsFailures = false
-  /// The height of the list with this footer.
+  /// The height that the page shares with this.
   var room: CGFloat?
   /// Set on Today: a new entry is followed by its details with Undo and Edit.
   var edit: ((TimelineEntry) -> Void)?
   private static let failuresInFull = 2
   private static let failuresHeight: CGFloat = 260
+  /// Of `room`, in large text: Retry shows under the title, and the page keeps a part.
+  private static let failuresShare: CGFloat = 0.75
   @AccessibilityFocusState private var undoFocused: Bool
   @Environment(\.pebblePalette) private var palette
   @Environment(\.dynamicTypeSize) private var typeSize
@@ -225,7 +227,10 @@ struct JournalFeedback: View {
     let failures = showsFailures ? store.failures.count : 0
     if store.banner != nil || offer != nil || failures > 0 {
       VStack(spacing: 4) {
-        if failures > Self.failuresInFull {
+        if failures > 0, typeSize.isAccessibilitySize {
+          VStack(spacing: 4) { FailedEntryBanners(store: store) }
+            .modifier(CappedHeight(limit: room.map { $0 * Self.failuresShare }))
+        } else if failures > Self.failuresInFull {
           ScrollView { FailedEntryBanners(store: store) }
             .frame(height: Self.failuresHeight)
         } else if failures > 0 {
@@ -298,24 +303,30 @@ struct JournalFeedback: View {
 struct ShortDetails: ViewModifier {
   /// The height that the footer and the list share. Nil: enough for everything.
   let room: CGFloat?
-  @State private var natural: CGFloat?
   @ScaledMetric(relativeTo: .headline) private var oneLine: CGFloat = 34
   @ScaledMetric(relativeTo: .headline) private var undoAndList: CGFloat = 70
 
   func body(content: Content) -> some View {
-    if let room {
-      let limit = max(oneLine, room - undoAndList)
-      ScrollView { measured(content) }
-        .scrollBounceBehavior(.basedOnSize)
-        .frame(height: min(natural ?? limit, limit))
-        .clipShape(RoundedRectangle(cornerRadius: Pebble.Radius.banner))
+    content.modifier(CappedHeight(limit: room.map { max(oneLine, $0 - undoAndList) }))
+  }
+}
+
+/// As high as the content, and scrolls it from `limit` on.
+private struct CappedHeight: ViewModifier {
+  let limit: CGFloat?
+  @State private var natural: CGFloat?
+
+  func body(content: Content) -> some View {
+    if let limit {
+      ScrollView {
+        content.onGeometryChange(for: CGFloat.self, of: \.size.height) { natural = $0 }
+      }
+      .scrollBounceBehavior(.basedOnSize)
+      .frame(height: min(natural ?? limit, limit))
+      .clipShape(RoundedRectangle(cornerRadius: Pebble.Radius.banner))
     } else {
       content
     }
-  }
-
-  private func measured(_ content: Content) -> some View {
-    content.onGeometryChange(for: CGFloat.self, of: \.size.height) { natural = $0 }
   }
 }
 

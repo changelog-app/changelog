@@ -23,7 +23,7 @@ extension ShippedFlowsTests {
       try checkAutomaticSetting(tour)
     }
     tour.step("timeline-estimate-learned", flow: "timeline") {
-      try tour.press(app.buttons["settingsDone"])
+      try tour.press(app.buttons["todayTab"])
       try tour.require(app.buttons["stopNursing"])
       try tour.check(!tour.element("nextFeedEstimate").exists, "Estimate during nursing")
       app.showTop()
@@ -188,11 +188,11 @@ extension ShippedFlowsTests {
     }
     tour.step("estimate-details-settings", flow: "estimate") {
       try tour.press(app.buttons["estimateSettings"])
-      try tour.require(app.navigationBars["Settings"])
+      try tour.require(app.scrollViews["settingsScroll"])
       try tour.check(app.switches["estimateEnabled"].isHittable, "Estimate setting not in view")
     }
     tour.step("estimate-details-running", flow: "estimate") {
-      try tour.press(app.buttons["settingsDone"])
+      try tour.press(app.buttons["todayTab"])
       try openEstimateDetails(tour)
       notify_post("com.kivarsha.changelog.qa-estimate-nursing")
       try tour.require(app.buttons["stopNursing"])

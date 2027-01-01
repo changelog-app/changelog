@@ -1,27 +1,78 @@
 import SwiftUI
 
-enum MainPage: Hashable { case today, trends }
+enum MainPage: Hashable, CaseIterable { case today, trends, settings }
 
-/// The selected tab and the one way back to the top of Today.
+/// Names the place it opens. A tap on a tab goes back to where that tab was left.
+enum MainLink: Equatable {
+  case today
+  /// The switch for the next feed estimate, on Settings itself.
+  case estimate
+  /// A page behind Settings.
+  case settings(SettingsSyncSetup.Destination)
+}
+
+/// The selected tab, the links that change it, and the one way back to the top of Today.
 @Observable @MainActor
 final class MainScreenRouting {
   private(set) var page = MainPage.today
   /// Goes up with each request to show the top of Today.
   private(set) var topRequests = 0
   private(set) var animatesTop = false
-
-  func openToday() {
-    page = .today
-    showTop(animated: false)
+  /// Goes up with each tap on +.
+  private(set) var addRequests = 0
+  /// What Settings opened at, and a new number for each time a link opened it: the stack starts again there.
+  private(set) var settings: (link: MainLink?, number: Int) = (nil, 0)
+  private(set) var linksOpened = 0
+  /// Goes up when a link leaves Settings: its sheets have to close.
+  private(set) var sheetCloses = 0
+  /// The newest link, while something runs that it must not interrupt.
+  private(set) var waiting: MainLink?
+  /// The log is being replaced or erased.
+  var logBusy = false {
+    didSet { deliver() }
   }
+  /// A backup or account action runs on a page of Settings.
+  var settingsBusy = false {
+    didSet { deliver() }
+  }
+  var isBusy: Bool { logBusy || settingsBusy }
 
   func select(_ next: MainPage) {
     if next == page, next == .today { showTop(animated: true) }
     page = next
   }
 
+  func add() { addRequests += 1 }
+
+  func open(_ link: MainLink) {
+    waiting = link
+    deliver()
+  }
+
   func open(_ url: URL) {
-    if url == CareWidgetFile.todayURL { openToday() }
+    if url == CareWidgetFile.todayURL { open(.today) }
+  }
+
+  /// The first run replaced the pages, maybe in the middle of an account action that can't report its end anymore.
+  func startOver() {
+    waiting = nil
+    settings = (nil, settings.number + 1)
+    page = .today
+    settingsBusy = false
+  }
+
+  private func deliver() {
+    guard !isBusy, let link = waiting else { return }
+    waiting = nil
+    linksOpened += 1
+    if link == .today {
+      if page == .settings { sheetCloses += 1 }
+      page = .today
+      showTop(animated: false)
+    } else {
+      settings = (link, settings.number + 1)
+      page = .settings
+    }
   }
 
   private func showTop(animated: Bool) {

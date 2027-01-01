@@ -39,13 +39,13 @@ extension QATourTests {
       press(app.navigationBars["Caregivers"].buttons.firstMatch)
       let link = app.buttons["settingsCaregivers"]
       XCTAssertTrue(link.waitForExistence(timeout: 10))
-      if !link.isHittable { app.scrollViews["settingsScroll"].swipeUp() }
+      if !app.canTap(link) { app.scrollViews["settingsScroll"].swipeUp() }
       XCTAssertTrue(link.isHittable)
       XCTAssertEqual(link.value as? String, "Shared with Sage")
       XCTAssertEqual(app.buttons["settingsAccount"].value as? String, "Signed in with Apple")
     }
     step("caregiver-sync-online-today", flow: "caregivers") {
-      press(app.buttons["settingsDone"])
+      press(app.buttons["todayTab"])
       press(app.buttons["logDiaper"])
       app.saveDiaper("Wet")
       assertSaved("Wet diaper saved")
@@ -58,11 +58,11 @@ extension QATourTests {
       XCTAssertFalse(unsentTimelineRows.firstMatch.exists)
     }
     step("caregiver-about-status", flow: "caregivers") {
-      press(app.tabBars.buttons["Today"])
+      press(app.buttons["todayTab"])
       press(app.buttons["settings"])
       let copy = app.buttons["copyDiagnostics"]
       let scroll = app.scrollViews["settingsScroll"]
-      for _ in 0..<12 where !copy.isHittable { scroll.swipeUp() }
+      for _ in 0..<12 where !app.canTap(copy) { scroll.swipeUp() }
       XCTAssertTrue(copy.isHittable)
       XCTAssertFalse(element("diagnosticsSync").exists)
     }
@@ -98,7 +98,7 @@ extension QATourTests {
     step("caregiver-sync-offline-save", flow: "caregivers") {
       press(app.navigationBars["Sync status"].buttons.firstMatch)
       press(app.navigationBars["Caregivers"].buttons.firstMatch)
-      press(app.buttons["settingsDone"])
+      press(app.buttons["todayTab"])
       requireOfflineSyncIcon()
       press(app.buttons["logDiaper"])
       app.saveDiaper("Wet")
@@ -128,11 +128,11 @@ extension QATourTests {
     }
     step("caregiver-sync-offline-settings", flow: "caregivers") {
       press(app.navigationBars["Caregivers"].buttons.firstMatch)
-      press(app.tabBars.buttons["Today"])
+      press(app.buttons["todayTab"])
       press(app.buttons["settings"])
       let settings = app.buttons["settingsCaregivers"]
       let scroll = app.scrollViews["settingsScroll"]
-      for _ in 0..<4 where !settings.isHittable { scroll.swipeUp() }
+      for _ in 0..<4 where !app.canTap(settings) { scroll.swipeUp() }
       XCTAssertTrue(settings.isHittable)
       let value = try XCTUnwrap(settings.value as? String)
       XCTAssertTrue(value.contains("Couldn’t sync"))
@@ -165,7 +165,7 @@ extension QATourTests {
     if mode == .light {
       step("caregiver-sync-delivered", flow: "caregivers") {
         press(app.navigationBars["Caregivers"].buttons.firstMatch)
-        press(app.buttons["settingsDone"])
+        press(app.buttons["todayTab"])
         XCTAssertTrue(app.buttons["offlineSync"].waitForNonExistence(timeout: 10))
         app.showEntries()
         XCTAssertTrue(element("timelineRow").waitForExistence(timeout: 10))

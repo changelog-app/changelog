@@ -12,7 +12,7 @@ final class QuickLogScreenshotTests: EvidenceTestCase {
     let row = timelineRow("Bottle, 75 milliliters", in: app)
     XCTAssertTrue(app.timelineList.waitForExistence(timeout: 10))
     XCTAssertFalse(row.exists && row.isHittable, "The row must need scrolling")
-    for _ in 0..<6 where !(row.exists && row.isHittable) {
+    for _ in 0..<6 where !app.canTap(row) {
       drag(app.timelineList, from: 0.7, to: 0.3)
     }
     XCTAssertTrue(settled(row))
@@ -35,7 +35,7 @@ final class QuickLogScreenshotTests: EvidenceTestCase {
     leaveAndReturn(to: app)
     XCTAssertTrue(row.wait(for: \.frame, toEqual: place, timeout: 10), "Today lost its place")
 
-    tapWhenEnabled(app.tabBars.buttons["Today"])
+    tapWhenEnabled(app.buttons["todayTab"])
     tapWhenEnabled(app.buttons["logBottle"])
     // The day's last bottle fills in 120: typing replaces it.
     enterAmount("75", in: app)

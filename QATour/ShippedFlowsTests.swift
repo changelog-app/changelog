@@ -37,7 +37,7 @@ final class ShippedFlowsTests: XCTestCase {
 
     tour.launch("light", automaticAppearance: true, hour: "03")
     tour.step("automatic-dark") {
-      try tour.require(tour.app.navigationBars["Tonight"])
+      try tour.require(tour.labeled("Tonight"))
       try tour.require(tour.app.buttons["logBottle"])
       try tour.requireDarkPixels()
     }

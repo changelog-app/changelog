@@ -1,0 +1,16 @@
+{
+  "area": "BottomBarCases",
+  "minutes": 4,
+  "tests": [
+    "QuickLogScreenshotTests/testBottomBarCases"
+  ],
+  "paths": [
+    "App/OfflineRow.swift"
+  ],
+  "light": [
+    "bottom-bar-cases-light"
+  ],
+  "dark": [
+    "bottom-bar-cases-dark"
+  ]
+}

@@ -152,6 +152,7 @@
         var tokens: [Int32] = []
         let sizes: [(String, DynamicTypeSize)] = [
           ("large", .large), ("xxxLarge", .xxxLarge), ("accessibility1", .accessibility1),
+          ("accessibility5", .accessibility5),
         ]
         for (name, size) in sizes {
           var token: Int32 = 0

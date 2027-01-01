@@ -1,16 +1,41 @@
 import Core
 import SwiftUI
 
+/// Stands in for the bands and the six-hour line until something is logged.
+struct EmptyLogPrompt: View {
+  @Environment(\.pebblePalette) private var palette
+  @Environment(\.dynamicTypeSize) private var typeSize
+
+  var body: some View {
+    VStack(spacing: 0) {
+      if typeSize.isAccessibilitySize {
+        Color.clear.frame(height: Pebble.Spacing.readingInset)
+      } else {
+        Spacer(minLength: Pebble.Spacing.readingInset).frame(maxHeight: 100)
+      }
+      VStack(spacing: 4) {
+        Text("Nothing here yet.").font(.title2.weight(.semibold))
+        Text("Your first entry starts the day.").foregroundStyle(palette.textSecondary)
+      }
+      .multilineTextAlignment(.center)
+      .fixedSize(horizontal: false, vertical: true)
+      .frame(maxWidth: .infinity)
+      .accessibilityElement(children: .ignore)
+      .accessibilityLabel("Nothing here yet. Your first entry starts the day.")
+      .accessibilityAddTraits(.isStaticText)
+    }
+    .padding(.horizontal, Pebble.Spacing.readingInset)
+  }
+}
+
 struct FeedCard: View {
   let store: QuickLogStore
   let summary: Summary
   let now: Date
-  let switchSide: (UUID, Side) -> Void
   let editRunning: (UUID) -> Void
 
   @Environment(\.pebblePalette) private var palette
   @AppStorage("bottleVolumeUnit") private var unit = VolumeUnit.milliliters
-  @Environment(\.dynamicTypeSize) private var typeSize
   @ScaledMetric(relativeTo: .largeTitle) private var lastValueSize: CGFloat = 48
 
   var body: some View {
@@ -40,27 +65,10 @@ struct FeedCard: View {
     .buttonStyle(.plain)
     .accessibilityHint("Opens the entry")
     .accessibilityIdentifier("runningFeed")
-    let start = Text(started)
+    Text(started)
       .font(Pebble.TypeStyle.rowSubtitle)
       .foregroundStyle(palette.textSecondary)
       .accessibilityHidden(true)
-    if typeSize.isAccessibilitySize {
-      start
-    } else {
-      let control = NursingSwitchButton(current: summary.openSide) { side in
-        switchSide(open.id, side)
-      }
-      ViewThatFits(in: .horizontal) {
-        HStack(spacing: 12) {
-          start
-          control
-        }
-        VStack(spacing: 4) {
-          start
-          control
-        }
-      }
-    }
   }
 
   @ViewBuilder private var lastFeed: some View {
@@ -98,12 +106,9 @@ struct FeedCard: View {
       )
     } else {
       header("Last feed", image: Image("glyph-nurse"))
-      Text(
-        store.entries.isEmpty
-          ? "Nothing here yet. Your first entry starts the day." : "No feeds yet."
-      )
-      .font(Pebble.TypeStyle.rowSubtitle)
-      .foregroundStyle(palette.textSecondary)
+      Text("No feeds yet.")
+        .font(Pebble.TypeStyle.rowSubtitle)
+        .foregroundStyle(palette.textSecondary)
     }
   }
 

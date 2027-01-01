@@ -120,7 +120,7 @@ extension QATourTests {
   private func revealRealSharingRow(_ row: XCUIElement) {
     let scroll = app.scrollViews.firstMatch
     let viewport = scroll.frame.intersection(app.frame)
-    let top = max(viewport.minY, app.navigationBars.firstMatch.frame.maxY)
+    let top = max(viewport.minY, app.pageTop)
     for _ in 0..<4 where row.frame.minY < top { drag(scroll, from: 0.3, to: 0.55) }
     for _ in 0..<4 where row.frame.maxY > viewport.maxY { drag(scroll, from: 0.7, to: 0.45) }
     XCTAssertGreaterThanOrEqual(row.frame.minY, top)

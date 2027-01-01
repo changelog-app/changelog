@@ -39,7 +39,7 @@ put the practice switch in the redesign, before real-entry sharing.
 
 ## 3. Layout
 
-Settings stays a sheet opened by Today's gear: inline title "Settings", Done (`settingsDone`), one `ScrollView` (`settingsScroll`) with `PebbleBackground`. Top to bottom:
+Settings is the third tab ([bottom bar](bottom-bar-addendum.md)): no title row, no Done, one `ScrollView` (`settingsScroll`) with `PebbleBackground`. Another tab and back keeps the open page and the scroll. Top to bottom:
 
 | Section header | Rows | Footnote |
 |---|---|---|
@@ -62,7 +62,7 @@ Spacing, on a 4 pt grid:
 | Separator | 1 pt `separator`, from x = 58 inside the tray to the trailing edge. None above the first row |
 | Footnote | `estimateFootnote` (13/17 Regular), `textSecondary`, 8 below the tray, leading inset 12 |
 | Between sections | 28 from a tray or footnote to the next header |
-| First header | 15 below the Done button |
+| First header | At the safe area |
 
 Export and Restore show one navigation exit:
 
@@ -71,7 +71,7 @@ Export and Restore show one navigation exit:
 | Start, archive list, restore result | Back |
 | Export or restore preview | Cancel |
 | Backup shared | Done |
-| Work in progress | None. Back and swipe-down dismissal are blocked. |
+| Work in progress | None. Back is blocked. Tabs stay usable, the work goes on; links wait for its end. |
 
 ## 4. Row anatomy
 
@@ -303,7 +303,7 @@ Test at AX5 on the smallest supported iPhone.
 
 | ID | Element | Status |
 |---|---|---|
-| `settingsDone`, `settingsScroll` | Done, the sheet's scroll view | Unchanged |
+| `settings`, `settingsScroll` | The tab, its scroll view | `settingsDone` retired |
 | `settingsAccount`, `settingsCaregivers` | Account and Caregivers rows | Unchanged |
 | `settingsEstimate` | Next feed estimate section (scroll target) | Unchanged |
 | `birthDetails-birthDate`, `birthDetails-sex` | Birth date and sex rows | New (#884) |

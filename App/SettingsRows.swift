@@ -155,7 +155,7 @@ struct SettingsChevron: View {
   @ViewBuilder destination: @escaping () -> Destination
 ) -> some View {
   NavigationLink {
-    destination()
+    destination().clearOfFooter()
   } label: {
     SettingsRow(title: title, symbol: symbol, subtitle: subtitle) {
       SettingsChevron()

@@ -120,7 +120,7 @@ extension QuickLogScreenshotTests {
         "-qaJournal", UUID().uuidString, "-qaNow", now, "-growthUnits", units,
         "-percentileHintHidden", hintHidden ? "YES" : "NO",
       ] + (readings.map { ["-qaPercentiles", $0] } ?? []) + Self.english + extra)
-    tapWhenEnabled(app.tabBars.buttons["Trends"])
+    tapWhenEnabled(app.buttons["trendsTab"])
     let growth = app.buttons["trendsTab.growth"]
     XCTAssertTrue(growth.waitForExistence(timeout: Self.busyTimeout))
     if !growth.isSelected { tapWhenEnabled(growth) }

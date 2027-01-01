@@ -4,93 +4,15 @@ import Testing
 
 @MainActor
 struct MainScreenTests {
-  private func placement(
-    nursing: Bool = true, page: MainPage = .today, large: Bool = false, clear: Bool
-  ) -> StopPlacement {
-    StopPlacement(nursing: nursing, page: page, accessibilitySize: large, slotClear: clear)
-  }
-
-  @Test func stopHasOnePlace() {
-    for clear in [true, false] {
-      #expect(placement(nursing: false, clear: clear) == .hidden)
-      #expect(placement(page: .trends, clear: clear) == .accessory)
-      #expect(placement(large: true, clear: clear) == .tray)
-      #expect(placement(page: .trends, large: true, clear: clear) == .tray)
+  @Test func stopStandsAboveTheBarOnAllTabs() {
+    for page in MainPage.allCases {
+      for large in [true, false] {
+        #expect(PinnedStop(nursing: false, page: page, accessibilitySize: large) == nil)
+        let stop = PinnedStop(nursing: true, page: page, accessibilitySize: large)
+        #expect(stop?.isStacked == large)
+        #expect(stop?.hasRing == (page == .today))
+      }
     }
-    #expect(placement(clear: true) == .grid)
-    #expect(placement(clear: false) == .accessory)
-  }
-
-  /// Down and back up: Stop leaves before the bar touches the slot, and returns once the slot is whole again.
-  @Test func stopFollowsTheSlotBothWays() {
-    let clearance = ListClearance()
-    let owner = UUID()
-    clearance.show(CGRect(x: 0, y: 116, width: 402, height: 674))
-    clearance.scroll(atTop: false)
-    func scrolled(to top: CGFloat) -> StopPlacement {
-      clearance.place(slot: CGRect(x: 24, y: top, width: 175, height: 60), owner: owner)
-      return placement(clear: clearance.stopSlotClear)
-    }
-    let stops: [(CGFloat, StopPlacement)] = [
-      (513, .grid), (116, .grid), (110, .accessory), (-200, .accessory),
-      (110, .accessory), (116, .grid), (513, .grid),
-    ]
-    for (top, expected) in stops { #expect(scrolled(to: top) == expected, "\(top)") }
-
-    // A footer over the slot, then the slot dropped by the list.
-    clearance.show(CGRect(x: 0, y: 116, width: 402, height: 420))
-    #expect(!clearance.stopSlotClear)
-    clearance.show(CGRect(x: 0, y: 116, width: 402, height: 674))
-    #expect(clearance.stopSlotClear)
-    clearance.removeSlot(owner: UUID())
-    #expect(clearance.stopSlotClear)
-    clearance.removeSlot(owner: owner)
-    #expect(!clearance.stopSlotClear)
-  }
-
-  /// At the top the free space moves the slot out from under a message or the accessory: Stop waits for it.
-  @Test func stopStaysAtTheTopWhileTheSpaceSettles() async throws {
-    let clearance = ListClearance()
-    let owner = UUID()
-    let full = CGRect(x: 0, y: 116, width: 402, height: 675)
-    let withMessage = CGRect(x: 0, y: 116, width: 402, height: 611)
-    func place(_ top: CGFloat) {
-      clearance.place(slot: CGRect(x: 24, y: top, width: 175, height: 60), owner: owner)
-    }
-    #expect(clearance.stopSlotClear, "Launch while nursing shows no accessory first")
-    clearance.show(full)
-    place(699)
-    clearance.show(withMessage)
-    #expect(clearance.stopSlotClear)
-    place(635)
-    #expect(clearance.stopSlotClear)
-
-    clearance.show(full)
-    clearance.scroll(atTop: false)
-    place(68)
-    #expect(!clearance.stopSlotClear)
-    clearance.show(CGRect(x: 0, y: 116, width: 402, height: 619))
-    place(699)
-    #expect(!clearance.stopSlotClear)
-    clearance.scroll(atTop: true)
-    #expect(clearance.stopSlotClear, "Only the accessory covered it")
-
-    // No free space left: the message keeps covering the slot.
-    clearance.show(withMessage)
-    for _ in 0..<50 where clearance.stopSlotClear { try await Task.sleep(for: .milliseconds(100)) }
-    #expect(!clearance.stopSlotClear)
-  }
-
-  /// "Feed started" and the new Stop come together, before the free space gives way.
-  @Test func newStopWaitsForTheSpaceToo() async throws {
-    let clearance = ListClearance()
-    let owner = UUID()
-    clearance.show(CGRect(x: 0, y: 116, width: 402, height: 611))
-    clearance.place(slot: CGRect(x: 24, y: 699, width: 175, height: 60), owner: owner)
-    #expect(clearance.stopSlotClear)
-    clearance.place(slot: CGRect(x: 24, y: 635, width: 175, height: 60), owner: owner)
-    try await Task.sleep(for: .milliseconds(700))
-    #expect(clearance.stopSlotClear)
   }
 
   @Test func coveredButtonScrollsJustIntoView() {
@@ -101,29 +23,29 @@ struct MainScreenTests {
     #expect(clearance.distance(to: CGRect(x: 0, y: 300, width: 100, height: 60)) == 0)
   }
 
-  @Test func buttonsEndAboveTheTabBar() {
+  @Test func buttonsEndAboveTheFooter() {
     var space = FirstScreenSpace()
     #expect(space.rowHeight(accessibilitySize: false) == nil, "Not measured yet")
     space.show(height: 674)
-    #expect(space.rowHeight(accessibilitySize: false) == 658)
+    #expect(space.rowHeight(accessibilitySize: false) == 665)
     #expect(space.rowHeight(accessibilitySize: true) == nil)
 
     space.show(height: 600)
-    #expect(space.rowHeight(accessibilitySize: false) == 584, "A message at the top")
+    #expect(space.rowHeight(accessibilitySize: false) == 591, "A message at the top")
 
     space.scroll(atTop: false)
     space.show(height: 674)
-    #expect(space.rowHeight(accessibilitySize: false) == 584, "The rows being read stay put")
+    #expect(space.rowHeight(accessibilitySize: false) == 591, "The rows being read stay put")
     space.scroll(atTop: true)
-    #expect(space.rowHeight(accessibilitySize: false) == 658)
+    #expect(space.rowHeight(accessibilitySize: false) == 665)
   }
 
   @Test func everyRouteEndsAtTheTopOfToday() throws {
-    for start in [MainPage.today, .trends] {
+    for start in MainPage.allCases {
       let routing = MainScreenRouting()
       routing.select(start)
       var before = routing.topRequests
-      routing.openToday()
+      routing.open(.today)
       #expect(routing.page == .today && routing.topRequests == before + 1)
       #expect(!routing.animatesTop)
 
@@ -146,6 +68,50 @@ struct MainScreenTests {
     routing.select(.trends)
     routing.open(try #require(URL(string: "changelog://unknown")))
     #expect(routing.page == .trends && routing.topRequests == 1)
+  }
+
+  @Test func newestLinkWaitsWhileBusyAndOpensOnce() {
+    let routing = MainScreenRouting()
+    routing.settingsBusy = true
+    routing.logBusy = true
+    routing.open(.today)
+    routing.open(.settings(.account))
+    routing.open(.settings(.caregivers))
+    #expect(routing.page == .today && routing.settings.number == 0)
+    routing.settingsBusy = false
+    #expect(routing.settings.number == 0, "The log is still being replaced")
+    routing.logBusy = false
+    #expect(routing.page == .settings && routing.settings.number == 1)
+    #expect(routing.settings.link == .settings(.caregivers))
+    #expect(routing.topRequests == 0, "The older links are gone")
+
+    routing.select(.trends)
+    routing.logBusy = true
+    routing.logBusy = false
+    #expect(routing.page == .trends && routing.settings.number == 1)
+  }
+
+  @Test func firstRunAfterDeletingTheAccountLeavesNothingBusy() {
+    let routing = MainScreenRouting()
+    routing.open(.settings(.account))
+    routing.settingsBusy = true
+    routing.open(.estimate)
+    routing.startOver()
+    #expect(routing.page == .today && routing.settings.link == nil)
+
+    routing.open(.settings(.caregivers))
+    #expect(routing.page == .settings)
+  }
+
+  @Test func onlyALinkStartsSettingsAgain() {
+    let routing = MainScreenRouting()
+    routing.open(.estimate)
+    for page in [MainPage.today, .settings, .settings] { routing.select(page) }
+    #expect(routing.settings.number == 1 && routing.sheetCloses == 0)
+    routing.open(.today)
+    #expect(routing.settings.number == 1 && routing.sheetCloses == 1)
+    routing.open(.today)
+    #expect(routing.sheetCloses == 1, "No sheet of Today closes")
   }
 
   @Test func diaperBandCopy() throws {

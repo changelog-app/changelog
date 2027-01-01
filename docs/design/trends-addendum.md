@@ -19,7 +19,7 @@ Follow [Pebble](pebble-spec.md) and [Flat](flat-addendum.md). These rules supers
 
 | Decision | Approved rule |
 |---|---|
-| A. Tab (§§9–10) | Trends, `chart.bar`. Replace Growth in place. Keep the inline title. |
+| A. Tab (§§9–10) | Trends, `chart.bar`. Replace Growth in place. No title row, + beside the tabs in every category ([bottom bar](bottom-bar-addendum.md)). |
 | B. Category (§§7–8) | Keep Feeding, Diapers, Pumping and Growth in one row. Underline the active category. |
 | C. Dates (§10) | Put the date range between arrows on the left. Keep Week and Month visible in a segmented switch on the right. Growth adds All time, without arrows. |
 | D. Feeding (§§6, 14) | Plot bottle volume only. Show bottle volume and completed nursing session count above the chart. Repeat both for the selected day below. Never sum nursing minutes. |
@@ -32,7 +32,7 @@ Follow [Pebble](pebble-spec.md) and [Flat](flat-addendum.md). These rules supers
 
 Plot recorded values in Trends only. Growth adds percentiles, reference lines and All time by the [growth percentiles addendum](growth-percentiles-addendum.md), for weight also a soft shade until today by [growth chart E](growth-chart-addendum.md#e-what-fits-next-pebble-10-1415) and [ADR 0027](../decisions/0027-weight-band.md). No targets, judgments or advice. Calculate on iPhone from the local log. No new server data. Aggregate once per change, reuse daily values when selecting and load rows lazily.
 
-- Open Feeding for the current calendar week. Respect local first weekday, time zone and calendar month boundaries. Assign finished sessions to their start day, even across midnight or a clock change. Keep the running accessory separate. Exclude active timers from totals and rows.
+- Open Feeding for the current calendar week. Respect local first weekday, time zone and calendar month boundaries. Assign finished sessions to their start day, even across midnight or a clock change. Keep the running timer separate. Exclude active timers from totals and rows.
 - Keep the period when changing category. Switching week/month anchors on the chosen day, otherwise today for the current period or the first visible date for past periods. Disable forward at the current period. Clear day selection on period or category change.
 - Show one position per day. Start columns at zero. Use solid, striped and outlined marks with matching words (§§3, 15). Count mixed once, never as both wet and dirty. Bottle stacks use breast milk, formula and unknown milk type. Pumping uses one solid column. Follow Settings for mL or fl oz throughout, rounding only for display.
 - Keep missing amounts in the list. Count them beside the chart, even alongside known amounts. If all amounts are absent, show “No amounts recorded” instead of zero. Nursing never counts as a missing amount. Show minutes and side only in each nursing entry. Use “Side not recorded” when needed.

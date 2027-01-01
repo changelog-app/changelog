@@ -27,7 +27,7 @@ extension QuickLogScreenshotTests {
     XCTAssertTrue(growth.waitForValue("1", timeout: Self.busyTimeout))
     try shoot(app, scroll: page, named: "growth-button-settings-light")
     tapWhenEnabled(app.navigationBars["Log buttons"].buttons.firstMatch)
-    tapWhenEnabled(app.buttons["settingsDone"])
+    tapWhenEnabled(app.buttons["todayTab"])
   }
 
   @MainActor
@@ -61,7 +61,7 @@ extension QuickLogScreenshotTests {
     let page = openLogButtons(in: app)
     try shoot(app, scroll: page, named: "growth-button-settings-ax5-light-1")
     let growthSwitch = app.switches["logButtonGrowth"]
-    for _ in 0..<8 where !(growthSwitch.exists && growthSwitch.isHittable) {
+    for _ in 0..<8 where !app.canTap(growthSwitch) {
       drag(page, from: 0.75, to: 0.3)
     }
     drag(page, from: 0.75, to: 0.3)
@@ -75,7 +75,7 @@ extension QuickLogScreenshotTests {
     let settings = app.scrollViews["settingsScroll"]
     let link = app.buttons["settingsLogButtons"]
     XCTAssertTrue(settings.waitForExistence(timeout: Self.busyTimeout))
-    for _ in 0..<10 where !(link.exists && link.isHittable) {
+    for _ in 0..<10 where !app.canTap(link) {
       drag(settings, from: 0.65, to: 0.35)
     }
     tapWhenEnabled(link)

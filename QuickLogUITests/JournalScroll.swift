@@ -6,6 +6,36 @@ extension XCUIApplication {
   @MainActor
   var timelineList: XCUIElement { collectionViews["timelineList"] }
 
+  /// The three tabs and + at the bottom of every page.
+  @MainActor
+  var bottomBar: XCUIElement {
+    descendants(matching: .any).matching(identifier: "bottomBar").firstMatch
+  }
+
+  /// Where a page starts: below its navigation bar, and below the clock on the three tabs, which have none.
+  @MainActor
+  var pageTop: CGFloat {
+    let bar = navigationBars.firstMatch
+    return bar.exists ? bar.frame.maxY : 62
+  }
+
+  /// The top of what stands at the bottom of every page: Stop and Switch while a feed runs, else the bar.
+  @MainActor
+  var dockTop: CGFloat {
+    let tray = descendants(matching: .any).matching(identifier: "pinnedTray").firstMatch
+    return tray.exists ? tray.frame.minY : bottomBar.frame.minY
+  }
+
+  /// A row under the bar counts as hittable, and a tap on it opens a tab. Under a sheet the bar is out of the way.
+  @MainActor
+  func canTap(_ control: XCUIElement) -> Bool {
+    guard control.exists, control.isHittable else { return false }
+    let tab = buttons["todayTab"]
+    guard tab.exists, tab.isHittable else { return true }
+    let dock = dockTop
+    return control.frame.midY < dock - 8 || control.frame.minY >= dock
+  }
+
   /// What scrolls on the open tab: Today is a List, Trends is a scroll view.
   @MainActor
   var journalScroll: XCUIElement { timelineList.exists ? timelineList : scrollViews.firstMatch }
@@ -13,7 +43,7 @@ extension XCUIApplication {
   /// Opens Today at the top: a tap on its selected tab scrolls there.
   @MainActor
   func showTop() {
-    let today = tabBars.buttons["Today"]
+    let today = buttons["todayTab"]
     if !today.isSelected { today.tap() }
     today.tap()
   }

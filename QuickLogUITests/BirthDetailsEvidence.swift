@@ -73,7 +73,7 @@ extension QuickLogScreenshotTests {
     goBack(from: "Restore backup", in: app)
     let credit = element("growthStandardsCredit", in: app)
     let settings = app.scrollViews["settingsScroll"]
-    for _ in 0..<12 where !credit.isHittable { settings.swipeUp() }
+    for _ in 0..<12 where !app.canTap(credit) { settings.swipeUp() }
     settings.swipeUp()
     try board.add(app, in: self, "about-light")
 
@@ -131,7 +131,7 @@ extension QuickLogScreenshotTests {
     openSettings(in: app)
     reach(app.buttons["birthDetails-sex"], in: app.scrollViews["settingsScroll"])
     let birthDate = app.buttons["birthDetails-birthDate"]
-    for _ in 0..<6 where !birthDate.isHittable {
+    for _ in 0..<6 where !app.canTap(birthDate) {
       drag(app.scrollViews["settingsScroll"], from: 0.4, to: 0.6)
     }
     XCTAssertTrue(birthDate.isHittable)

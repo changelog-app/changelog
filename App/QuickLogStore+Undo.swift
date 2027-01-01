@@ -269,10 +269,6 @@ extension QuickLogStore {
     if undoOffer?.pendingID == nil, leftHeldTab || wasExpired || activeUndo == nil { clearUndo() }
   }
 
-  func leaveUndoTab() {
-    if holdsRemovalUndo, undoOffer?.pendingID == nil { clearUndo() }
-  }
-
   func clearUndo() {
     undoExpiry?.cancel()
     undoExpiry = nil

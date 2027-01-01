@@ -187,7 +187,7 @@ extension QuickLogScreenshotTests {
     XCTAssertTrue(settled(row), "The replay must end at its row")
 
     let erase = app.buttons["erase-phone"]
-    for _ in 0..<8 where !erase.isHittable {
+    for _ in 0..<8 where !app.canTap(erase) {
       drag(app.scrollViews["settingsScroll"], from: 0.4, to: 0.7)
     }
     tapWhenEnabled(erase)

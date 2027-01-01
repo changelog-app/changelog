@@ -1,7 +1,8 @@
 # Pebble addendum: one main screen
 
 **Approved design: Today, round 3, variant 1.** [Owner approval on #798, 2026-12-28](https://github.com/changelog-app/changelog/issues/798#issuecomment-8147627392).
-Today replaces the separate Today and Timeline tabs. Trends stays the second tab.
+Today replaces the separate Today and Timeline tabs. Trends stays the second tab, Settings became the third.
+[Bottom bar](bottom-bar-addendum.md) replaces the toolbar, the Stop in the grid and the accessory; the boards below show the old places.
 Built with [#798](https://github.com/changelog-app/changelog/issues/798).
 
 [Main run 52263626398](https://github.com/changelog-app/changelog/actions/runs/52263626398) supplies the real controls and Timeline.
@@ -21,13 +22,13 @@ until the first scroll (owner 2026-12-30). The free space scrolls away with the 
 Mockups below the first screen still hold; the top frames predate the free space.
 Keep [Bands](flat-addendum.md) over [Pebble §§2–11](pebble-spec.md): same palettes, type, glyphs, insets and row heights.
 
-Keep Today/Tonight in the inline title. Leave the large Last feed banner unchanged.
+No title row; VoiceOver names the page Today or Tonight. Leave the large Last feed banner unchanged.
 Place a smaller full-width `surfaceRecessed` band 12 pt below it. Center the diaper glyph and “Last diaper”,
 then elapsed time in `timelineElapsed` (22/28 pt bold at default size), then kind and caregiver when shared.
 Give elapsed time the full line so “8h 50min ago” stays together. Keep the Timeline time column for history only.
 
 The estimate and two-column strip follow. Everything scrolls in one list. Reverse the scroll to bring each control back.
-Only the toolbar stays above history. Remove the separate last bottle, nursing and pump rows.
+Nothing stays above history. Remove the separate last bottle, nursing and pump rows.
 Keep the estimate source, disclosure and detail sheet.
 Never collapse controls under an active press, radial gesture or assistive focus. A scroll cancels a tap.
 Clip hit testing to the visible list. Reveal a partly covered target fully before activation; never log from a sliver.
@@ -36,7 +37,7 @@ Keep a 44 pt minimum target and scroll clearance above footers.
 ## B. Navigation and history
 
 Use one list with two scroll destinations ([Pebble §10](pebble-spec.md#10-screens)).
-Launch at the top. Keep Settings at top left and Add entry at top right at every depth.
+Launch at the top. Keep Settings and + in the [bottom bar](bottom-bar-addendum.md) at every depth.
 Use the existing picker, including Note and past entries. Trends keeps its own navigation.
 
 - Today links, the widget Today URL, timer intents and Live Activity opens select the top, even from deep history.
@@ -58,22 +59,20 @@ Pump in the grid, the widget and the + picker opens the same Pump sheet directly
 Keep the amount and time rings. Pump entries stay editable in history and never count as feeds.
 Logging a pump leaves nursing and the estimate rules unchanged.
 
-Use one full-width Stop nursing control in the bottom accessory ([Pebble §11](pebble-spec.md#11-components)).
-During nursing, replace Last feed with the nursing band and Switch. Keep the diaper below it and hide the estimate.
+Pin Stop nursing and Switch right above the tabs on every page ([bottom bar §C](bottom-bar-addendum.md#c-what-stays-reachable-pebble-11-1516)).
+During nursing, replace Last feed with the nursing band. Keep the diaper below it and hide the estimate.
 
-At the top, Stop nursing replaces Nursing even if normally hidden. Before the slot loses full clearance,
-move Stop nursing to the accessory. Show it immediately on direct entry into history.
-Restore the grid control only when fully visible. Never expose two active copies.
-Stop at tap time. Keep radial actions and Undo. A failed stop leaves Stop nursing reachable.
-Trends keeps its nursing accessory.
+Nursing leaves the grid while a feed runs; three buttons left form one row. Stop shows even if Nursing is hidden. Never two active copies.
+Stop at tap time. Keep radial actions on Today and Undo. A failed stop leaves Stop nursing reachable.
 
 ## D. Empty, offline and feedback
 
-Use one feedback area above the accessory or tabs ([Pebble §§11, 14–16](pebble-spec.md#14-copy)).
+Use one feedback area above Offline, Stop and tabs ([Pebble §§11, 14–16](pebble-spec.md#14-copy)).
 
 - Empty: “Nothing here yet. Your first entry starts the day.” Omit missing diaper, empty charts and duplicate empty text.
+  Center the text in the upper free space, without a Last feed band or six-hour line ([board](bottom-bar-addendum.md)).
   Keep the estimate's first-feed or off state and all configured actions. With entries but no feed, show “No feeds yet.”
-- Keep [Offline](sharing-addendum.md) beside Settings when shared sync is unavailable. It opens Caregivers.
+- Keep [Offline](sharing-addendum.md) in Today's footer, above Stop, when shared sync is unavailable. It opens Settings › Caregivers.
   Keep local logging, unsent row indicators and newer-entry notices. Healthy sync stays silent.
 - Confirm local saves once: a new entry for eight seconds with [Undo and Edit](quick-log-addendum.md#38-after-a-save-on-today-banner-with-undo-and-edit),
   an [amount slide](timeline-amount-addendum.md) for eight with Undo, other saves for four. On failure keep the entry, time, reason, Retry and Discard.
@@ -97,14 +96,13 @@ Use native scrolling at all accessibility sizes ([Pebble §15](pebble-spec.md#15
 - At the top the first day title stays hidden, else it shows cut off beside the floating tab bar. VoiceOver keeps it.
 - Before the first scroll VoiceOver and Switch Control find one button after the actions, “Show entries”. It builds the days and
   moves focus to the newest day heading. Same at accessibility sizes.
-- At the top Stop waits half a second before it moves to the accessory: the free space clears it first.
 - At accessibility sizes, put failures first, then full-width log actions in slot order **above** the bands.
-  While nursing, pin Stop nursing and Switch above tabs from the start. Stack when needed.
+  Stack the pinned Stop nursing and Switch.
   Wrap all details, move times under titles and keep the AM/PM day lines. At AX5 while nursing,
   let long feedback details scroll with the list; keep Undo reachable above the tray. Inset by measured footer height.
-- VoiceOver follows visual order: Settings, Offline if present, title, Add entry, summary, diaper, estimate, actions,
+- VoiceOver follows visual order: summary, diaper, estimate, actions,
   day heading, line, part headings and entries. At accessibility sizes read actions before summary.
-  Keep pinned controls a separate group before tabs. Focus the visible Stop after a non-radial start.
+  Then Offline if present, Stop and Switch, tabs, +. Focus the visible Stop after a non-radial start.
   Read elapsed time on focus only. Keep Edit as default and one Delete action per eligible row.
   Reveal focused items fully. Announce save results once. Preserve focus when controls move.
 - Reduce Motion: direct scroll only. Swap pinned states without sliding, scaling, snapping or animated number changes.

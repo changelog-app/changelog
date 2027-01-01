@@ -14,10 +14,31 @@ struct RecentLineFormTests {
     #expect(form(rows: 3) == .small)
     #expect(form(760, rows: 3) == .small)
     #expect(form(640) == .small)
+    #expect(form(663) == .full)
+    #expect(form(662) == .small)
     #expect(form(674, .xLarge) == .small)
     #expect(form(760, .xxLarge) == .full)
     #expect(form(900, .accessibility1) == nil)
     #expect(form(0) == nil)
+  }
+
+  /// Nursing frees room on the smallest iPhone: no line may appear there that leaves again with Stop.
+  @Test func noLineWhereItNeedsARunningFeed() {
+    #expect(form(578) == nil)
+    #expect(form(610) == .small)
+    #expect(form(673, rows: 3) == nil)
+    #expect(form(674, rows: 3) == .small)
+  }
+
+  /// Start adds Stop to the footer. The height that picks the line leaves it out.
+  @Test func startAndStopKeepTheLine() {
+    var space = FooterSpace(page: 778)
+    space.footer = 49
+    let idle = form(space.idleHeight)
+    space.footer = 125
+    #expect(idle == .full && form(space.idleHeight) == idle)
+    space.offline = 44
+    #expect(space.idleHeight == 685)
   }
 
   @Test func bothFormsKeepTwelvePointsOfAir() {

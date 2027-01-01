@@ -10,6 +10,9 @@ keep the tabs fixed on Settings, keep the six-hour line the same size while nurs
 | Main | <img src="mockups/bottom-bar/fixed-main-light.png" width="300" alt="Today, Trends and Settings in light mode"> | <img src="mockups/bottom-bar/fixed-main-dark.png" width="300" alt="Today, Trends and Settings in dark mode"> |
 | Fit and access | <img src="mockups/bottom-bar/fixed-cases-light.png" width="300" alt="Small phone, empty log, offline, nursing, AX5 and Log in light mode"> | <img src="mockups/bottom-bar/fixed-cases-dark.png" width="300" alt="Small phone, empty log, offline, nursing, AX5 and Log in dark mode"> |
 
+**Built:** own three tabs in system glass, system bar hidden. The system bar centers itself and changes its width with a
+bottom accessory, so tabs would move and cover +. `TabView` still keeps each page. Values: `bottomBar` in `pebble-tokens.json`.
+
 Read across, then down. [Main captures](https://github.com/changelog-app/changelog/actions/runs/52867055003), synthetic logs, independent clocks.
 The boards join native bar, selection, gear and + crops. Use system glass in the app.
 
@@ -54,6 +57,8 @@ Disable bar minimization. Reserve height above the bar; never overlay a row, + o
 Keep the [shared-log offline rule](pebble-spec.md#offline-button). Pin `icloud.slash` and Offline in Today's footer,
 above nursing when present. Tap to open Settings › Caregivers. Clear after successful sync.
 Keep feedback above pinned controls. Scroll content clear of the entire footer. Healthy sync takes no space.
+Settings and pages behind it: failed saves with Retry and Discard stand there too, at every text size.
+In large text they take at most three quarters of the free height and scroll inside.
 
 ## D. Where does a return land? ([Pebble §§10, 16](pebble-spec.md#16-behavior-rules-that-affect-the-design))
 

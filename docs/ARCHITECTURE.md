@@ -64,7 +64,7 @@ flowchart LR
 
 | App view | Responsibility |
 |---|---|
-| `App/SettingsView.swift` | Pebble Settings sheet on Today. Customize stores time and per-unit Bottle amount shortcuts in local defaults. Log button order and visibility use App Group defaults for the Quick log widget. None enter journal backups or `WidgetSnapshot`. About shows version, sync status when available, last backup shared and local-only diagnostics. |
+| `App/SettingsView.swift` | Pebble Settings tab. Customize stores time and per-unit Bottle amount shortcuts in local defaults. Log button order and visibility use App Group defaults for the Quick log widget. None enter journal backups or `WidgetSnapshot`. About shows version, sync status when available, last backup shared and local-only diagnostics. |
 
 App records bottles with optional milk type, a nursing timer,
 side switches, past feeds, pumps with amount and duration, diapers, measurements, notes and corrections.
@@ -206,10 +206,14 @@ a temporary broadcast channel and a dummy authorization code.
 `supabase/functions/_shared/apns.ts` signs APNs requests. Isolates share one
 provider JWT through `apns_token_cache` (`supabase/migrations/`).
 
-Today and Trends are the only tabs ([main screen](design/main-screen-addendum.md)). Today's gear opens Settings, its + the six-kind picker.
+Today, Trends and Settings are the tabs ([bottom bar](design/bottom-bar-addendum.md)). + stands beside them: six-kind picker on Today,
+Add measurement on Trends, empty slot on Settings.
+`TabView` keeps each page's state; its own bar is hidden. `PinnedFooter` lies over all pages: Offline (Today), Stop and Switch, `BottomBar`
+(system glass). Reason: the system bar centers itself and gets wider or narrower with a bottom accessory, so no fixed place for +.
+`FooterSpace` measures the footer. Each page and each page behind Settings keeps clear with `clearOfFooter()`.
 Today is one lazy `List` (`TimelineScreen`): banner, diaper band, estimate and log strip are its
 first row, then day lines and entries. `FirstScreenSpace` gives that row the list's visible height as minimum,
-so the buttons end above the tab bar; it follows the height only at the top of the list.
+so the buttons end above the footer; it follows the height only at the top of the list.
 `RecentLineSlot` is the free space in that row; the [six-hour line](design/first-screen-addendum.md) is drawn over it and adds no height.
 `RecentLineForm` picks its size, `RecentLineSpace` whether it shows; the same state removes the newest day's line. Accessibility sizes keep separate
 rows without a minimum: one shared row squeezes the buttons.
@@ -220,14 +224,16 @@ the newest unloaded entry while loaded days end less than two screens below the 
 or erase; nothing stored. Bottom content margin stands in for unloaded days (entries × average height per loaded entry),
 so the scroll bar stays steady. Not a row: List ignores the height of a row far off screen.
 Totals, estimate, Trends, widgets, sync and export read the whole log.
-`StopPlacement` picks the grid or the bottom accessory for Stop nursing. Scrolling publishes only
-that choice, whether the list is at the top and `TimelineReveal.Place`, so no scroll frame or timer tick regroups entries.
+`PinnedStop` says how the one Stop nursing looks: stacked with Switch or beside it, ring on Today only. Scrolling publishes only
+whether the list is at the top and `TimelineReveal.Place`, so no scroll frame or timer tick regroups entries.
 Minute tick stays in `EachMinute`, around what shows a relative time: last feed, last diaper, six-hour line, estimate,
 newest day's line, Trends. `PebbleRoot` ticks on full hours (`EveryHour`); list gets `TimelineHour`, no minute: days, Tonight,
 part-of-day bands, title and colors change only then. New relative time on Today → own `EachMinute`, never a `now` from the root.
 Log buttons build VoiceOver's time actions when asked, not when drawn.
 `MainScreenRouting` is the one route in: widget links, timer and Siri intents and Live Activity taps select
-Today and scroll to the top, as reselecting the tab does. Coming back from Trends, Settings or an edit drawer keeps the position.
+Today and scroll to the top, as reselecting the tab does. Tab taps keep Settings' depth and scroll, Trends' period, Today's place.
+Links to Settings (estimate, Account, Caregivers) start its stack again at their target. While a backup, account action or erase runs,
+links wait: newest wins, opens once after. A link to Today closes Settings' open sheet.
 
 Edit drawer (#882): `EntryEditSheet` draws, `EntryEditSession` holds draft + opened entry. Sheet `onDismiss` in Today and Trends calls
 `EntryEditHost`, which closes the session: Done, swipe, tap outside, VoiceOver escape run one path, one write. Not `onDisappear`: a text size

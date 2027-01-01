@@ -13,7 +13,6 @@ import UIKit
 
 extension EnvironmentValues {
   @Entry var stopAccessibilityFocus: StopAccessibilityFocus?
-  @Entry var ownsStopFocus = false
 }
 
 struct RadialSlotControl: View {

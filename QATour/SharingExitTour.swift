@@ -39,7 +39,7 @@ extension QATourTests {
       step("caregiver-rejoin-choice", flow: "caregivers") {
         // Asks again only because this iPhone has something the log lacks.
         press(app.navigationBars["Caregivers"].buttons.firstMatch)
-        press(app.buttons["settingsDone"])
+        press(app.buttons["todayTab"])
         press(app.buttons["logDiaper"])
         app.saveDiaper("Wet")
         assertSaved("Wet diaper saved")
@@ -198,7 +198,7 @@ extension QATourTests {
       launchCaregivers(mode, role: "owner", journal: journal, signedOut: true, extra: fixture)
       app.showEntries()
       XCTAssertTrue(element("timelineRow").waitForExistence(timeout: 10))
-      press(app.tabBars.buttons["Today"])
+      press(app.buttons["todayTab"])
       press(app.buttons["logDiaper"])
       app.saveDiaper("Dirty")
       assertSaved("Dirty diaper saved")
@@ -207,7 +207,7 @@ extension QATourTests {
       XCTAssertTrue(result.waitForExistence(timeout: 10))
       XCTAssertEqual(result.label, "Couldn't finish erasing this iPhone. Try again.")
       let scroll = app.scrollViews["settingsScroll"]
-      for _ in 0..<4 where !result.isHittable { scroll.swipeUp() }
+      for _ in 0..<4 where !app.canTap(result) { scroll.swipeUp() }
       XCTAssertTrue(result.isHittable)
     }
   }
@@ -226,7 +226,7 @@ extension QATourTests {
       press(app.buttons["caregiverSubmit"])
       XCTAssertTrue(element("caregiverOwner").waitForExistence(timeout: 10))
       press(app.navigationBars["Caregivers"].buttons.firstMatch)
-      XCTAssertTrue(app.navigationBars["Settings"].waitForExistence(timeout: 5))
+      XCTAssertTrue(app.scrollViews["settingsScroll"].waitForExistence(timeout: 5))
       revealSettingsErase()
       press(app.buttons["erase-phone"])
       press(confirmButton(.erase))
@@ -260,16 +260,16 @@ extension QATourTests {
       app.saveDiaper("Wet")
       assertSaved("Wet diaper saved")
       press(app.buttons["settings"])
-      XCTAssertTrue(app.navigationBars["Settings"].waitForExistence(timeout: 5))
+      XCTAssertTrue(app.scrollViews["settingsScroll"].waitForExistence(timeout: 5))
       revealSettingsErase()
     }
     exerciseDialog(
       .erase,
       canceled: {
-        self.press(self.app.buttons["settingsDone"])
+        self.press(self.app.buttons["todayTab"])
         self.app.showEntries()
         XCTAssertTrue(self.element("timelineRow").waitForExistence(timeout: 5))
-        self.press(self.app.tabBars.buttons["Today"])
+        self.press(self.app.buttons["todayTab"])
         self.press(self.app.buttons["settings"])
         self.revealSettingsErase()
       },
@@ -291,7 +291,7 @@ extension QATourTests {
   @MainActor
   private func revealSettingsErase() {
     let erase = app.buttons["erase-phone"]
-    for _ in 0..<6 where !erase.isHittable { app.scrollViews["settingsScroll"].swipeUp() }
+    for _ in 0..<6 where !app.canTap(erase) { app.scrollViews["settingsScroll"].swipeUp() }
     XCTAssertTrue(erase.isHittable)
     XCTAssertGreaterThan(erase.frame.minY, app.buttons["settingsExport"].frame.minY)
   }

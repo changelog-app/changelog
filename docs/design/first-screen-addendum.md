@@ -28,7 +28,7 @@ Bottom: 375 × 667 pt QA frame at rest and nursing, then the unchanged history h
   Mark every full local hour, the window's first instant included. Label odd clock hours: 9 AM, 11 AM, 1 PM at 3 PM;
   7, 9, 11 PM at 12:15 AM. Leave out a label that would touch “now” or pass the left margin, never shift it.
   End with the bold “now” and endpoint dot.
-  Keep the bare axis for an empty window. Plot even one mark at its actual time. Never invent earlier entries.
+  Keep the bare axis for an empty window. An empty log has [no line](main-screen-addendum.md#d-empty-offline-and-feedback). Plot even one mark at its actual time. Never invent earlier entries.
 - Above: bottle, pump and nursing starts. Keep the app’s left and right half circles, solid circle for both,
   outline for unknown. Below: use `glyph-wet`, `glyph-dirty` and `glyph-mixed` from the app.
   History currently uses one diaper outline. Leave that unchanged. Omit notes and growth.
@@ -41,7 +41,7 @@ Bottom: 375 × 667 pt QA frame at rest and nursing, then the unchanged history h
 ## B. What fits?
 
 Screen height without messages, rows of log buttons and text size pick the size (`RecentLineForm`).
-Nursing is no input. The measured free space only decides shown or not, never swaps the size. [Pebble §§6, 8, 10–11](pebble-spec.md).
+Offline counts against the height. Nursing is no input: Start and Stop change nothing. The measured free space only decides shown or not, never swaps the size. [Pebble §§6, 8, 10–11](pebble-spec.md).
 Lay out summary, diaper, estimate when present, controls, first-day edge and tab clearance first.
 Center the plot in the remainder. It scrolls away with the spacer. Never expand the first screen,
 wrap existing controls or introduce scrolling. Keep the estimate hidden during nursing.
@@ -53,7 +53,8 @@ wrap existing controls or introduce scrolling. Keep the estimate hidden during n
   122 pt for full, 88 pt for small at default text. Less room: no line.
 - Skip for accessibility sizes, and where a message or notice takes the room.
   Text size changed to one of them while the plot shows: newest day gets its line back at once.
-  Five buttons on a 402 × 874 pt screen leave 67 pt at rest: no line. While nursing about 138 pt: small.
+  Five buttons on a 402 × 874 pt screen: small, at rest and while nursing ([bottom bar §B](bottom-bar-addendum.md#b-what-replaces-the-toolbar-pebble-811)).
+  375 × 667 pt: no line.
   Keep the existing accessibility layout and reading order when absent.
 - While the plot shows, the newest day starts with date or Tonight, counts, then grouped entries.
   Keep it that way as the plot scrolls offscreen. No second line or disclosure.

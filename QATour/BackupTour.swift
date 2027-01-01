@@ -51,7 +51,6 @@ extension ShippedFlowsTests {
     } else if let expected {
       try tour.check(exits.first?.identifier == expected, "Wrong exit on \(title)")
     }
-    try tour.check(!tour.app.buttons["settingsDone"].isHittable, "Settings Done is reachable")
   }
 
   @MainActor
@@ -66,7 +65,7 @@ extension ShippedFlowsTests {
       try requireBackupExit("back", on: "Restore backup", tour)
       tour.preserveEvidence(audit: false)
       try tour.press(app.navigationBars["Restore backup"].buttons.firstMatch)
-      try tour.require(app.buttons["settingsDone"])
+      try tour.require(app.scrollViews["settingsScroll"])
     }
   }
 
@@ -80,8 +79,12 @@ extension ShippedFlowsTests {
       try tour.press(app.buttons["qaBackupOpenToday"])
       try requireBusyBackup(title, tour)
       try tour.check(
+        tour.tab("Today").wait(for: \.isSelected, toEqual: true, timeout: 20),
+        "Today did not open after the backup")
+      try tour.press(app.buttons["settings"])
+      try tour.check(
         app.buttons["backupShare"].waitForExistence(timeout: 20),
-        "Export preview did not open after the Open Today request")
+        "The Open Today request took the finished backup away")
       try tour.press(app.buttons["backupShare"])
       try requireBusyBackup(title, tour)
       try tour.check(tour.labeled("Save to Files").waitForExistence(timeout: 20), "No share sheet")
@@ -150,7 +153,7 @@ extension ShippedFlowsTests {
       try tour.press(app.buttons["backupCancel"])
       try tour.check(
         confirm.waitForNonExistence(timeout: 10), "Cancel did not dismiss the preview")
-      try tour.press(app.buttons["settingsDone"])
+      try tour.press(app.buttons["todayTab"])
       tour.app.showEntries()
       try tour.require(tour.row("Diaper, dirty"))
       try tour.check(tour.rows("").count == 1, "Cancel changed the journal")
@@ -269,7 +272,7 @@ extension QATourTests {
     let scroll = app.scrollViews["settingsScroll"]
     let row = app.buttons[id]
     XCTAssertTrue(scroll.waitForExistence(timeout: 10))
-    for _ in 0..<4 where !row.isHittable { scroll.swipeUp() }
+    for _ in 0..<4 where !app.canTap(row) { scroll.swipeUp() }
     press(row)
   }
 }

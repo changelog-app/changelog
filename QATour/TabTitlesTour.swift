@@ -5,17 +5,14 @@ final class TabTitlesTour: XCTestCase {
   private static let journal = UUID(uuidString: "00000000-0000-4000-8000-000000000346")!
   private static let flow = "tab-titles"
   private static let voiceOver =
-    "Manual VoiceOver: enter this tab and confirm the title receives focus and is spoken first."
+    "Manual VoiceOver: open this tab and confirm the page is named, with its tab spoken as selected."
 
   private enum Tab: String, CaseIterable {
     case today = "Today"
     case trends = "Trends"
 
-    var toolbar: [String] {
-      switch self {
-      case .today: ["settings", "logAnything"]
-      case .trends: ["addMeasurement"]
-      }
+    var bar: [String] {
+      ["todayTab", "trendsTab", "settings", self == .today ? "logAnything" : "addMeasurement"]
     }
   }
 
@@ -29,8 +26,8 @@ final class TabTitlesTour: XCTestCase {
         tour.note = (before ? "Base capture; inline checks disabled. " : "") + Self.voiceOver
         if tab == .today && !before {
           try tour.require(tour.tab(tab.rawValue))
-          let labels = tour.app.tabBars.buttons.allElementsBoundByIndex.map(\.label)
-          try tour.check(labels == Tab.allCases.map(\.rawValue), "Unexpected tab bar: \(labels)")
+          let labels = tab.bar.prefix(3).map { tour.app.buttons[$0].label }
+          try tour.check(labels == ["Today", "Trends", "Settings"], "Unexpected tabs: \(labels)")
         }
         try select(tab, in: tour)
         try assertTitle(tab.rawValue, on: tab, in: tour, before: before)
@@ -87,39 +84,24 @@ final class TabTitlesTour: XCTestCase {
     for choice in ["Growth", "Month"] { try tour.press(tour.app.buttons[choice]) }
   }
 
+  /// No title shows: the page has its name, starts below the clock, and the bar stays clear at the bottom.
   @MainActor
   private func assertTitle(
     _ label: String, on tab: Tab, in tour: QATour, before: Bool
   ) throws {
-    let bar = tour.app.navigationBars[label]
-    let title = bar.staticTexts[label]
-    try tour.require(bar)
-    try tour.require(title)
+    try tour.require(tour.labeled(label))
     let rows = topRows(on: tab, in: tour)
     try tour.require(rows.first)
-    let buttons = tab.toolbar.map { id in
-      let button = bar.buttons[id]
-      if before && id == "settings" && !button.exists {
-        let menu = bar.buttons["journalMenu"]
-        return menu.exists ? menu : bar.buttons["backupSettings"]
-      }
-      return button
-    }
-    for button in buttons { try tour.require(button) }
     guard !before else { return }
 
-    let barFrame = bar.frame
-    let titleFrame = title.frame
-    try tour.check(!titleFrame.isEmpty && barFrame.contains(titleFrame), "\(label) title clipped.")
-    for button in buttons {
-      let buttonFrame = button.frame
-      try tour.check(button.isHittable && button.isEnabled, "\(button.identifier) not hittable.")
-      try tour.check(!titleFrame.intersects(buttonFrame), "\(label) overlaps \(button.identifier).")
-      try tour.check(abs(titleFrame.midY - buttonFrame.midY) <= 2, "\(label) is not inline.")
+    try tour.check(!tour.app.navigationBars.firstMatch.exists, "\(label) still has a title row.")
+    for id in tab.bar {
+      let button = tour.app.buttons[id]
+      try tour.require(button)
+      try tour.check(button.isHittable && button.isEnabled, "\(id) not hittable.")
     }
     let pixels = try TabTitlePixels(screen: tour.app.frame)
-    try pixels.assertTextPrimary(in: titleFrame, mode: tour.mode, title: label, tour: tour)
-    try assertRows(tab, rows: rows, below: barFrame, pixels: pixels, tour: tour)
+    try assertRows(tab, rows: rows, below: tour.app.pageTop, pixels: pixels, tour: tour)
   }
 
   @MainActor
@@ -136,22 +118,22 @@ final class TabTitlesTour: XCTestCase {
 
   @MainActor
   private func assertRows(
-    _ tab: Tab, rows: (first: XCUIElement, next: XCUIElement), below bar: CGRect,
+    _ tab: Tab, rows: (first: XCUIElement, next: XCUIElement), below top: CGFloat,
     pixels: TabTitlePixels, tour: QATour
   ) throws {
     let first = rows.first.frame
-    try tour.check(first.minY >= bar.maxY, "\(tab.rawValue) content overlaps title.")
+    try tour.check(first.minY >= top, "\(tab.rawValue) content reaches the clock.")
     if tab == .today && tour.mode == "ax5" {
       let bottle = tour.app.buttons["logBottle"]
       try tour.require(bottle)
-      try tour.check(bottle.frame.minY >= bar.maxY, "Log strip overlaps title.")
+      try tour.check(bottle.frame.minY >= top, "Log strip reaches the clock.")
       return
     } else if tab == .trends {
       let picker = tour.element("trendsSpan")
       try tour.require(picker)
       let frame = picker.frame
       try tour.check(
-        frame.minY >= bar.maxY && frame.maxY <= first.minY, "Period picker overlaps content.")
+        frame.minY >= top && frame.maxY <= first.minY, "Period picker overlaps content.")
     }
     try tour.require(rows.next)
     let next = rows.next.frame

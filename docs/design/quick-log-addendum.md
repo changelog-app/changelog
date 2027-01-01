@@ -6,7 +6,7 @@ Extends [`pebble-spec.md`](pebble-spec.md), [`pump-addendum.md`](pump-addendum.m
 - **Taps:** every log button opens its sheet ([#831](https://github.com/changelog-app/changelog/issues/831), section 4.4).
 - **Not here:** the Settings pages (Log buttons, Time shortcuts) are in settings §7 and §8. Section 9 lists the values this design reads.
 
-**Status: confirmed by the owner 2026-12-19.** Ring T2 "Slim band", WHEN stepper, rows keep their place when a button is hidden, "+" in Today's toolbar. Decisions are in section 1.
+**Status: confirmed by the owner 2026-12-19.** Ring T2 "Slim band", WHEN stepper, rows keep their place when a button is hidden, "+" beside the tabs since the [bottom bar](bottom-bar-addendum.md). Decisions are in section 1.
 
 **Mockups:** in `mockups/quick-log/`.
 - Phone frames: iPhone 17, 402 × 874 pt at 3x. Boards: 1.25x.
@@ -28,7 +28,7 @@ Extends [`pebble-spec.md`](pebble-spec.md), [`pump-addendum.md`](pump-addendum.m
 | D7 | Time ring on by default, with a switch in Settings (settings §8) | owner, chat 2026-12-19 |
 | D8 | Sheets: a WHEN **stepper**. Not chosen: a pill row, a segmented control | owner, chat 2026-12-19 |
 | D9 | Hidden buttons: rows keep their place; a hidden button's row partner spans the row, so a Stop never moves. Not chosen: refill in order, one row of tiles | owner, chat 2026-12-19 |
-| D10 | "+" in Today's toolbar, at every scroll depth. Not chosen: a slot among the log buttons, a floating button | owner, chat 2026-12-19 |
+| D10 | "+" at every scroll depth; first in Today's toolbar, now beside the tabs ([bottom bar §A](bottom-bar-addendum.md#a-when-does--appear-pebble-1011)). Not chosen: a slot among the log buttons, a floating button | owner, chat 2026-12-19 |
 | D11 | Hiding a button removes it from Today's log buttons and the Quick log widget's Settings defaults. "+" and Siri log every kind | owner, chat 2026-12-19; widget slots in [§5.4](#54-quick-log-widget-widgets-addendum-6) |
 | D12 | Rings, not floating circles: a band with notches; ring 2 concentric outside ring 1 | owner, chat 2026-12-19 |
 | D13 | Log sheets sized to content; Log sits right under the content | owner, chat 2026-12-19 |
@@ -101,7 +101,7 @@ opens the sheet or stops the timer. A recognized hold cancels the tap. Button id
 | Last-used marker | 5 pt dot under the matching amount label | 7 pt |
 | Target | Hit areas are angular wedges across the whole zone. Arc at the band: ring 1 ≥ 61 pt (38°), ring 2 ≥ 61 pt; at the labels ring 1 ≥ 44 pt (38° at r 66) | Larger |
 | Reach | Rings end at r 152 | 216 |
-| Safe frame | Screen inset 8; below the nav bar (y ≥ 104); above the tab bar (y ≤ 788) | Same |
+| Safe frame | Screen inset 8; below the status bar; above the bottom bar | Same |
 
 **Placement** (deterministic, once when the ring opens):
 1. Preferred centre: 90° (up) if the origin is below the screen's middle, else −90° (down). Log button origins open up; AX rows near the top open down.
@@ -306,7 +306,7 @@ The stacked rows (§15) drop hidden kinds; order unchanged. Pinned Stops follow 
 
 <img src="mockups/quick-log/plus-toolbar-light.png" width="170"> <img src="mockups/quick-log/plus-picker-light.png" width="170"> <img src="mockups/quick-log/plus-picker-night.png" width="170">
 
-- `ToolbarItem(placement: .topBarTrailing)`, 44 pt glass circle, `plus`, label "Log", identifier `logAnything`. Replaces Add note (`addNote`); Note moves into the picker.
+- Glass circle beside the tabs ([bottom bar](bottom-bar-addendum.md); first picture shows the old place), `plus`, label "Log", identifier `logAnything`. Replaces Add note (`addNote`); Note moves into the picker.
 - **Picker:** a sheet sized to content (412), title "Log", leading close (`xmark`, "Cancel").
   - 3 × 2 raised tiles, 104 tall, radius 28, gap 12: Bottle, Diaper, Nursing / Pump, Growth, Note. Glyph 32 `logButtonGlyph` above `headline`.
   - Every kind, hidden or not (D11).
@@ -488,4 +488,4 @@ All in `mockups/quick-log/`.
 | `sheet-diaper-{light,night}.png` | Diaper sheet, full size |
 | `menu-diaper-{light,night}.png`, `menu-nursing-{light,night}.png` | History: menus with "Earlier…", gone since #831 |
 | `drawer-{light,night}.png`, `drawer-widget-{light,night}.png` | Hidden buttons; Quick log widget |
-| `plus-toolbar-{light,night}.png`, `plus-picker-{light,night}.png` | "+" in the toolbar; the picker |
+| `plus-toolbar-{light,night}.png`, `plus-picker-{light,night}.png` | "+" in the old toolbar; the picker |

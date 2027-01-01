@@ -1,6 +1,6 @@
 # Pebble addendum: Account in Settings
 
-Extends `docs/design/pebble-spec.md`. Section numbers (§) refer to that file. Settings itself (the gear on Today, the sheet, its other sections) comes from #345 and PR #366. This addendum adds the Account and Caregivers rows, the account line in About, the Account page in every state, and the Delete account and Erase journal sheets. It replaces the More tab from #380 (#383).
+Extends `docs/design/pebble-spec.md`. Section numbers (§) refer to that file. Settings itself comes from #345 and PR #366; it is a tab since the [bottom bar](bottom-bar-addendum.md). This addendum adds the Account and Caregivers rows, the account line in About, the Account page in every state, and the Delete account and Erase journal sheets. It replaces the More tab from #380 (#383).
 
 Mockups are in `mockups/account/`. Frame numbers below refer to `mockups/account/board-light.png` and `mockups/account/board-night.png`. All data is synthetic.
 
@@ -14,7 +14,7 @@ Mockups are in `mockups/account/`. Frame numbers below refer to `mockups/account
 - **Delete confirm button:** Stop colors (#382, card A).
 - **Erase switch:** reads "Also erase the journal on this iPhone". When it's on, the confirm button reads "Delete account and erase journal".
 - **Cancel** in the delete sheets stays a text button.
-- **Tabs** are Today and Trends ([main screen](main-screen-addendum.md)). Remove More.
+- **Tabs** are Today, Trends and Settings ([bottom bar](bottom-bar-addendum.md)). Remove More.
 
 ## 2. Settings
 
@@ -75,8 +75,7 @@ Mockups are in `mockups/account/`. Frame numbers below refer to `mockups/account
 **While busy:**
 - Every control on the page is `.disabled(true)` at opacity 0.4.
 - Hide the back button (`.navigationBarBackButtonHidden(true)`).
-- Disable Settings' Done button.
-- Set `.interactiveDismissDisabled(true)` on the Settings sheet.
+- Tabs stay usable and the page stays open. Links wait until the work ends, then the newest opens once.
 
 ## 4. States
 
@@ -315,13 +314,13 @@ Test at AX5 on the smallest supported iPhone.
 ## 12. Tests and QA tour
 
 - **`QATour/AccountTour.swift`:**
-  - Open Settings with the Today gear instead of the More tab.
+  - Open the Settings tab.
   - Expect "Account deleted" where it expected "Local cleanup pending".
   - Expect "Account data cleared. No journal entries were erased in this step." whether the earlier attempt stopped before or after erasure.
   - With the journal erased, expect the first run, leave it, then check Settings › Account.
 - **`QuickLogUITests/AccountScreens.swift`:** go through Settings › Account. Capture frames 4, 7, 9 and 10 in light and dark, plus the signed-out and delete-sheet frames at AX5.
 - **Diagnostics:** the QA check on label "Account" and value "Signed in with Apple" now targets `diagnosticsAccount` in About.
-- **Deletion discoverability** (App Review 5.1.1(v)): Today gear › Settings › Account › Delete account, three taps from Today.
+- **Deletion discoverability** (App Review 5.1.1(v)): Settings › Account › Delete account, three taps from Today.
 
 ## 13. Frames
 

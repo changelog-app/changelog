@@ -48,10 +48,13 @@ public struct LogButtonPreferences: Equatable, Sendable {
   }
 
   public func rows(running: Set<LogButtonKind> = []) -> [[LogButtonKind]] {
-    let visible = order.filter { !hidden.contains($0) || running.contains($0) }
-    if visible.count <= 2 { return [visible] }
+    // A running session has its own controls: its button leaves.
+    let leaving = running.subtracting(hidden)
+    let visible = shown.filter { !leaving.contains($0) }
+    if visible.isEmpty { return [] }
+    if visible.count <= (leaving.isEmpty ? 2 : 3) { return [visible] }
     // A hidden button keeps its slot, so the others stay in their rows. Hidden Growth never had one.
-    let slots = order.filter { $0 != .growth || visible.contains($0) }
+    let slots = order.filter { !leaving.contains($0) && ($0 != .growth || visible.contains($0)) }
     return stride(from: 0, to: slots.count, by: 2)
       .map { slots[$0..<min($0 + 2, slots.count)].filter { visible.contains($0) } }
       .filter { !$0.isEmpty }

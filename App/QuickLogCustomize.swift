@@ -21,7 +21,7 @@ struct QuickLogCustomize: View {
       .accessibilityValue(timeSubtitle)
       .accessibilityIdentifier("settingsTimeShortcuts")
       NavigationLink {
-        BottleShortcutsSettings(unit: unit)
+        BottleShortcutsSettings(unit: unit).clearOfFooter()
       } label: {
         SettingsRow(
           title: "Bottle amount shortcuts", symbol: "", subtitle: bottleSubtitle,

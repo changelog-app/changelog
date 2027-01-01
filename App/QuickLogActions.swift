@@ -6,7 +6,6 @@ enum QuickLogSheet: Identifiable {
   case picker, bottle, estimateDetails
   case entry(LogPicker.Kind)
   case edit(EntryEditSession)
-  case settings(focusEstimate: Bool)
 
   var id: String {
     switch self {
@@ -15,7 +14,6 @@ enum QuickLogSheet: Identifiable {
     case .estimateDetails: "estimateDetails"
     case .entry(let kind): kind.rawValue
     case .edit(let session): "edit-\(session.id)"
-    case .settings: "settings"
     }
   }
 
@@ -30,9 +28,9 @@ enum QuickLogSheet: Identifiable {
 
 extension QuickLogStore {
   func canOpen(
-    _ requested: LogSheetRequest.Sheet, _ account: AccountHolder, over sheet: QuickLogSheet?
+    _ requested: LogSheetRequest.Sheet, _ routing: MainScreenRouting, over sheet: QuickLogSheet?
   ) -> Bool {
-    guard phase == .ready, account.service?.isErasing != true, journal === CareJournal.shared
+    guard phase == .ready, !routing.isBusy, routing.page == .today, journal === CareJournal.shared
     else { return false }
     switch sheet {
     case nil, .estimateDetails: return true
@@ -64,19 +62,23 @@ struct QuickLogActions: View {
       }
     } else {
       let rows = preferences.rows(running: running)
-      Grid(horizontalSpacing: GridSize.columnGap, verticalSpacing: GridSize.rowGap) {
-        ForEach(rows, id: \.self) { row in
-          GridRow {
-            ForEach(row, id: \.self) {
-              button($0).gridCellColumns(rows.count > 1 && row.count == 1 ? 2 : 1)
-            }
+      if !rows.isEmpty { grid(rows) }
+    }
+  }
+
+  private func grid(_ rows: [[LogButtonKind]]) -> some View {
+    Grid(horizontalSpacing: GridSize.columnGap, verticalSpacing: GridSize.rowGap) {
+      ForEach(rows, id: \.self) { row in
+        GridRow {
+          ForEach(row, id: \.self) {
+            button($0).gridCellColumns(rows.count > 1 && row.count == 1 ? 2 : 1)
           }
         }
       }
-      .fixedSize(horizontal: false, vertical: true)
-      .padding(8)
-      .pebbleRecessed(radius: 26)
     }
+    .fixedSize(horizontal: false, vertical: true)
+    .padding(8)
+    .pebbleRecessed(radius: 26)
   }
 
   @ViewBuilder private func button(_ kind: LogButtonKind) -> some View {
@@ -103,12 +105,11 @@ struct QuickLogActions: View {
       hint: "Opens the diaper drawer")
   }
 
-  @ViewBuilder private var nursing: some View {
-    if typeSize.isAccessibilitySize {
-      NursingSlot(store: store) { showEntry(.nursing) }
-    } else {
-      GridNursingSlot(store: store) { showEntry(.nursing) }
-    }
+  private var nursing: some View {
+    RadialSlotControl(
+      slot: .nursing, store: store, face: SlotFace(title: "Nursing", glyph: "glyph-nurse"),
+      label: "Start nursing", id: "logNursing", primary: { showEntry(.nursing) },
+      hint: "Opens the nursing drawer")
   }
 
   private var pump: some View {
@@ -146,7 +147,6 @@ struct NursingSwitchButton: View {
   let current: Side?
   let action: (Side) -> Void
   @Environment(\.pebblePalette) private var palette
-  @Environment(\.dynamicTypeSize) private var typeSize
   @ScaledMetric(relativeTo: .subheadline) private var glyphSize = Pebble.Size.pillGlyph
 
   var body: some View {
@@ -183,88 +183,33 @@ struct NursingSwitchButton: View {
         .fixedSize(horizontal: false, vertical: true)
     }
     .foregroundStyle(palette.logButtonGlyph)
-    .padding(.horizontal, Pebble.Size.pillPaddingHorizontal)
+    .padding(.horizontal, Pebble.Spacing.accessoryButtonGap)
     .padding(.vertical, 4)
     .frame(
-      maxWidth: typeSize.isAccessibilitySize ? .infinity : nil,
+      maxWidth: .infinity,
       minHeight: Pebble.Size.pillHeight)
   }
 }
 
-struct NursingSlot: View {
+struct StopNursingSlot: View {
   let store: QuickLogStore
-  var accessory = false
-  let open: () -> Void
-
-  @Environment(\.accessibilityReduceMotion) private var reduceMotion
-  @Environment(\.accessibilityVoiceOverEnabled) private var voiceOver
-  @Environment(\.accessibilitySwitchControlEnabled) private var switchControl
-  @Environment(\.ownsStopFocus) private var ownsStopFocus
+  let id: UUID
 
   var body: some View {
-    let still = reduceMotion || voiceOver || switchControl
-    let running = store.summary?.openNursing
-    Group {
-      if let running {
-        let face = SlotFace(
-          title: "Stop nursing", glyph: "glyph-nurse", stop: true, accessory: accessory)
-        RadialSlotControl(
-          slot: .stopNursing(running.id), store: store, face: face, label: "Stop nursing",
-          id: "stopNursing", primary: { stop(running.id) },
-          hint: "Ends and saves the feed",
-          focusStop: focusStop(for: running.id) ? running.id : nil
-        )
-        .transition(.opacity)
-      } else {
-        RadialSlotControl(
-          slot: .nursing, store: store,
-          face: SlotFace(title: "Nursing", glyph: "glyph-nurse", accessory: accessory),
-          label: "Start nursing", id: "logNursing", primary: open,
-          hint: "Opens the nursing drawer"
-        )
-        .transition(.opacity)
-      }
-    }
-    .animation(still ? nil : .spring(response: 0.35, dampingFraction: 0.9), value: running?.id)
+    RadialSlotControl(
+      slot: .stopNursing(id), store: store,
+      face: SlotFace(title: "Stop nursing", glyph: "glyph-nurse", stop: true, accessory: true),
+      label: "Stop nursing", id: "stopNursing", primary: stop, hint: "Ends and saves the feed",
+      focusStop: takesFocus ? id : nil)
   }
 
-  private func focusStop(for id: UUID) -> Bool {
-    guard ownsStopFocus, case .saved(let confirmed) = store.banner else { return false }
+  private var takesFocus: Bool {
+    guard case .saved(let confirmed) = store.banner else { return false }
     return confirmed.id == id && store.radialMinutes(for: id) == nil
   }
 
-  private func stop(_ id: UUID) {
+  private func stop() {
     let tapTime = RadialSlot.now
     Task { _ = await store.save(.nursingStop(startID: id), at: tapTime) }
-  }
-}
-
-/// The grid's Nursing or Stop nursing slot. An inert copy keeps its place while Stop is in the accessory.
-struct GridNursingSlot: View {
-  let store: QuickLogStore
-  let open: () -> Void
-  @Environment(\.listClearance) private var clearance
-  @State private var owner = UUID()
-
-  var body: some View {
-    let placement = StopPlacement(
-      nursing: store.summary?.openNursing != nil, page: .today, accessibilitySize: false,
-      slotClear: clearance?.stopSlotClear ?? true)
-    Group {
-      if placement == .accessory {
-        SlotFace(title: "Nursing", glyph: "glyph-nurse")
-          .opacity(Pebble.Size.disabledOpacity)
-          .hiddenBehindRing()
-          .accessibilityHidden(true)
-      } else {
-        NursingSlot(store: store, open: open)
-      }
-    }
-    .onGeometryChange(for: CGRect.self) {
-      $0.frame(in: .global)
-    } action: {
-      clearance?.place(slot: $0, owner: owner)
-    }
-    .onDisappear { clearance?.removeSlot(owner: owner) }
   }
 }
