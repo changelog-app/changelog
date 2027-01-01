@@ -609,6 +609,15 @@ class FollowupTests(unittest.TestCase):
             with self.subTest(change):
                 self.assertEqual(self.decide(self.said, **change), "decided_line")
 
+    def test_the_prompt_asks_for_what_the_script_checks(self):
+        prompt, critic = (Path(__file__).parents[1] / ".github/workflows/factory-planner.md").read_text().split("## agent: `plan-critic`")
+        asked = re.search(r"`(Owner decisions [^`]*)` \+ one Markdown link", prompt)[1]
+        self.assertTrue(decided.LINE.search(f"{asked}[names]({self.link})"))
+        example = re.search(r"how long, like `([^`]*)`", prompt)[1]
+        self.assertEqual(self.decide(self.said, point=example), "")
+        self.assertIn("`Ask the owner:`", prompt)
+        self.assertIn("`Must-fix: Ask the owner: `", critic)
+
     def test_money_and_an_undecided_privacy_idea_still_ask(self):
         money = {"body": self.private["body"].replace("[ ] Money", "[x] Money")}
         self.assertEqual(self.decide(self.said, issue=self.private | money), "sensitive_no_decision")
@@ -739,12 +748,12 @@ class UpcomingTests(unittest.TestCase):
 
     def test_the_owners_comments_and_what_fails_on_main_reach_the_planner(self):
         # #857: cause and fix stood on the idea before its plan. Neither the planner nor the builder saw them.
-        rows = [{"user": user, "body": body, "created_at": at} for user, body, at in (
+        rows = [{"user": user, "body": body, "created_at": at, "updated_at": at if at != "7" else "9", "html_url": f"link{at}"} for user, body, at in (
             (self.OWNER, "Cause: the text is too long.", "1"), ({"login": "someone", "id": 5}, "Do this instead.", "2"),
             (self.BOT, "Bot line.", "3"), (None, "Deleted account.", "4"), (self.OWNER, "/replan", "5"),
             (self.OWNER, "Posted for him. <!-- factory-x:v1 -->", "6"), (self.OWNER, "No longer parked.", "7"),
             (self.OWNER, "Coordinator: on hold.", "8"))]
-        said = "1:\nCause: the text is too long.\n\n7:\nNo longer parked."
+        said = "link1, 1:\nCause: the text is too long.\n\nlink7, 7, edited:\nNo longer parked."
         red, normal = {"number": 1, "user": {"id": upcoming.APP_ID}, "labels": [], "body": "<!-- factory-main-red:"}, {
             "number": 1, "user": self.OWNER, "labels": [], "body": "<!-- factory-main-red:"}
         with patch.object(upcoming, "comments", return_value=rows), patch.object(upcoming, "failing") as failing:

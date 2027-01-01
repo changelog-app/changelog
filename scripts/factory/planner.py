@@ -62,6 +62,9 @@ class PlanReason(StrEnum):
 ADVICE = {PlanReason.BUILDER_FILES: (
     "builder_files: the plan had a file in backticks that the Mac builder may not change, under .github/ or scripts/factory/ or a .git* file. "
     "Take each one out. If the idea needs it, write the line By a person, with the path but no backticks"),
+    PlanReason.SENSITIVE_NO_DECISION: (
+    "sensitive_no_decision: a checked Money or billing box always asks. A checked Data or privacy box asks too, unless decided names the owner's "
+    "comment for every privacy point"),
     PlanReason.DECIDED_SOURCE: (
     "decided_source: a point of decided has no proven decision of the owner. It needs the URL of his own unedited comment on this idea, without a quote, "
     "code, indented lines or HTML, not ending in a question. Above any Decided by factory the comment names the point itself: two longer words in both, in "
@@ -297,7 +300,8 @@ def critic_ran(body, small=False):
     """Fail open: a missing or unavailable plan-critic line only flags the issue. A `small` idea leaves the critic out on purpose (ADR 0015);
     the same line on any other idea is flagged. Only a plan that relies on the owner's decisions is refused without it (`decided.check`)."""
     lines = [line.strip(" \t\r*_`") for line in re.findall(r"(?m)^Critic \(plan-critic\):(.*)$", body)]
-    return len(lines) == 1 and bool(re.search(r"\w", lines[0])) and not re.match("unavailable" if small else "unavailable|not run", lines[0], re.I)
+    return len(lines) == 1 and bool(re.search(r"\w", lines[0])) and not re.match(
+        r"unavailable|(?:failed|skipped|timed out|error)\b(?!\s+\w)" + ("" if small else "|not run"), lines[0], re.I)
 
 
 def check_plan(plan, body):
