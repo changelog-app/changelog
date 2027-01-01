@@ -122,12 +122,11 @@ SAMPLES = {
     f"alter table {OWN} add column later text": [],
     f"create index t_later on {OWN}(note)": [],
     # Values and statements
-    "update public.invites set expires_at = expires_at + interval '1 day'":
-        ["public.invites update ran", "public.invites.expires_at changed"],
+    "update public.events set line = '{}'": ["public.events update ran", "public.events.line changed"],
     "update public.members set display_name = 'x' where false": ["public.members update ran"],
     "merge into public.invites i using public.logs l on l.id = i.log_id when matched then delete":
         ["public.invites delete ran", "public.invites rows lost"],
-    "insert into public.logs(id, owner_id, key_check) select id, owner_id, sha256('key') from public.logs on conflict do nothing":
+    "insert into public.logs(id, owner_id) select id, owner_id from public.logs on conflict do nothing":
         ["public.logs insert ran"],
     f"delete from {OWN} where id > 1": [f"{OWN} delete ran"],
     # Triggers switched, skipped or left behind
@@ -161,14 +160,24 @@ SAMPLES = {
     "drop policy member_read on public.events; create policy member_read on public.events for select using (true)":
         ["public.events policy member_read redefined"],
     # Scheduled jobs
-    "select cron.schedule('kept_data_sample', '0 0 * * *', 'update public.invites set expires_at = expires_at + interval ''1 day''')":
-        ["public.invites.expires_at changed"],
+    "select cron.schedule('kept_data_sample', '0 0 * * *', 'update public.events set line = ''{}''')":
+        ["public.events.line changed"],
     "create or replace function push_private.sweep() returns void language sql as 'delete from public.summary'":
         ["public.summary rows lost"],
     "select cron.schedule('push-sweep', '* * * * *', 'select 1')": ["job push-sweep redefined"],
     "select cron.alter_job(jobid, active := false) from cron.job where jobname = 'push-sweep'":
         ["job push-sweep redefined"],
     "select cron.unschedule(jobid) from cron.job where schedule = '* * * * *'": ["job push-sweep lost"],
+    # The switch to encrypted logs. It takes no row away: a retired nonce is the key of its row, so that one shows as
+    # lost and added. Once the switch is a migration, these are its lines in intended_changes.txt.
+    "\\ir encrypted_switch.psql\nselect 1": [
+        "membership_private.caregivers insert ran", "membership_private.caregivers rows added",
+        "membership_private.device_recovery rows added", "membership_private.device_recovery rows lost",
+        "membership_private.device_recovery update ran", "membership_private.recovery update ran",
+        "membership_private.recovery.nonce_hash changed", "public.invites update ran", "public.invites.expires_at changed",
+        "public.logs policy owner_delete redefined", "public.logs policy owner_read redefined", "public.logs update ran",
+        "public.logs.ended_at changed", "public.members policy leave_or_remove redefined",
+        "public.members policy member_read redefined", "public.members update ran", "public.members.status changed"],
 }
 
 

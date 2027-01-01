@@ -6,7 +6,7 @@ A breaking change is fine.
 Replaces "No app-level end-to-end encryption" in [ADR 0017](0017-two-caregiver-sync-supabase.md) and the server row for birth date and sex from
 [#884](https://github.com/changelog-app/changelog/issues/884). The journal rules of [ADR 0002](0002-storage.md) stay.
 
-Describes the code since the switch below, except its step 4.
+Describes the target. Until the switch below ships, ADR 0017 and the [sync design](../sync-design.md) describe the code.
 
 ## Context
 A shared log is stored on Supabase in readable form. Every phone keeps the full journal, so the server only has to carry data, never to understand it.
@@ -268,14 +268,18 @@ App text says “encrypted”, never “locked”: that reads like “blocked”
 
 ## The switch
 
-1. **Server adds** the new tables and functions, closed. Done, `20270102000000_encrypted_logs.sql`. No encrypted log could exist before step 2, so the old tables and functions need no rule for them.
-2. **Switch: one change with a small migration and the app.** Done, [`20270103000000_encrypted_switch.sql`](../../supabase/migrations/20270103000000_encrypted_switch.sql) and the app of the same change. The migration ends every readable log exactly as End sharing does until then (`ended_at`, memberships off, recovery nonces retired, invites expired) and closes the old way in:
+1. **Server adds** the new tables and functions, closed. The app gets key and boxes, then requests and rules, unused.
+   Server: done, `20270102000000_encrypted_logs.sql`. No encrypted log can exist before step 2, so today's tables and functions need no rule for them.
+   App: done, nothing calls it: key and boxes; requests, uploads, start, join, take the key, end, birth date and sex, widget ([sync design §7.1](../sync-design.md#71-encrypted-logs)). Tested against a pretend server that gives the server's example answers.
+   Step 2's migration is written and tested, not applied: [`encrypted_switch.psql`](../../supabase/tests/encrypted_switch.psql).
+2. **Switch: one change with a small migration and the app.** The migration ends every readable log exactly as End sharing does until then (`ended_at`, memberships off, recovery nonces retired, invites expired) and closes the old way in:
    old functions answer “no log” or refuse, `events`, `summary`, `birth_details` and names take no more writes. In the same step it opens the new functions. The build arrives after it; until then nobody shares.
    - Old versions say “Sharing ended. Entries stay on this iPhone.” They ask for their membership before every pass, so they send no entry anymore. Create and Join fail there: “Couldn’t set up sharing. Your entries are
      safe on this iPhone.” (Create still sends the typed name first; the server doesn't keep it.) They have no way to say “update”.
    - The new version waits until the new functions answer; before that it changes nothing. Then it runs the cleanup for an ended log once and says: “Shared logs are now encrypted, so only your iPhones can read them. Share yours again: one of you starts it, the other scans the code. All your entries are on this iPhone. The old copy on the server isn’t encrypted. It’s deleted after 30 days.”
      It keeps its membership in a new file, so going back to an older build finds no log and sends nothing.
    - One phone starts the log with all its entries, the others scan and choose Add. Same event IDs, so nothing doubles. Never uploaded entries go up too, running timers when they stop.
+   - Decided by factory, 2027-01-01: two pull requests instead of one change, because the review can't show all of it at once. App first, then the server's migration, the step that can't be undone. Safe in between: the new app changes nothing until the server's new functions answer, and nobody shares a log right now (owner, from chat).
 3. **New iPhones** get the key from any phone in the log, or from iCloud Keychain.
 4. **Server deletes** the readable rows and everything that read them, 30 days after step 2.
 

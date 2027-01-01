@@ -271,10 +271,9 @@ proof of enforcement.
   ([list](sync-design.md#12-free-plan-behavior-and-limits)). Phone over a limit keeps logging, entries wait,
   sync warning shows. Stored entries stay. Live updates announce inserts and updates only. Removing a member
   expires the log's unused invites. Residual: no limit on how often an account asks.
-- Encrypted shared logs ([ADR 0028](decisions/0028-encrypted-shared-logs.md)): the only way to share since
-  `20270103000000_encrypted_switch.sql`. Readable rows from before stay 30 days, closed to every app and to writes;
-  whoever has server access can still read those. Clients reach encrypted logs only through
-  the functions and read rules in `access.test.sql`. What the server holds:
+- Encrypted shared logs ([ADR 0028](decisions/0028-encrypted-shared-logs.md)): tables and functions are on the server
+  since 2026-12-31, closed until the switch. No role may call or read them or make a log an encrypted one,
+  `service_role` included; `widget-summary?v=2` gives nothing out. What the server will hold then:
   - Unreadable: entries, names, birth date, sex, widget content. A table takes only version 1 and a fixed size. That
     keeps a readable line out, it doesn't prove encryption.
   - Readable: account, who is in which log since when and as what, uploader, time and size step of each
@@ -389,7 +388,7 @@ proof of enforcement.
   iCloud Keychain is on: whoever can read it can open that log's boxes, but gets none from the server without
   membership. No key write during an unfinished erase. Key, values made from it and QR text never go into logs,
   diagnostics, errors, files, clipboard or backups; types that hold them print only their name.
-  The widget's own item can also hold the widget value . It opens widget boxes, no upload or name.
+  The widget's own item can also hold the widget value. It opens widget boxes, no upload or name.
 - Keychain outlives a deleted app. [#885 choice A](https://github.com/changelog-app/changelog/issues/885):
   a reinstalled app starts signed out. A provably fresh start clears session and widget key before anything
   reads them; shared log back only after a new Apple sign-in. Keychain refuses → no first run yet, retry at the

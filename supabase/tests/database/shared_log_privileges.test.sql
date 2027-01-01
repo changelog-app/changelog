@@ -63,7 +63,7 @@ where relation in ('invites', 'push_jobs', 'push_deliveries', 'la_sessions', 'ap
    or op = 'truncate'
    or (relation = 'logs' and op in ('insert', 'update'))
    or (relation = 'members' and op in ('insert', 'update'))
-   or (relation = 'events' and op in ('insert', 'update', 'delete'))
+   or (relation = 'events' and op in ('update', 'delete'))
    or (relation = 'birth_details' and op in ('insert', 'update', 'delete'))
    or (relation = 'summary' and op in ('insert', 'update', 'delete'))
 order by relation, op;

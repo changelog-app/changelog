@@ -12,7 +12,7 @@ checked against official docs on 2026-12-15; sources at the end.
 | Topic | Owner decision |
 |---|---|
 | Backend | Supabase Free: Postgres + RLS, Realtime, Auth, Edge Functions. No card, no paid plan |
-| Encryption | Only phones in a log can read it: one key per log, never on the server ([ADR 0028](decisions/0028-encrypted-shared-logs.md), §7.1). Readable logs ended with `20270103000000_encrypted_switch.sql`; their rows stay, closed, for 30 days. Sections on `events`, `summary`, `add_events`, `create_log`, `accept_invite` describe those rows and functions, which refuse or answer “no log” now |
+| Encryption | None yet. Encrypted shared logs come with the switch ([ADR 0028](decisions/0028-encrypted-shared-logs.md)); the server has room for them, closed (§7.1), the app has requests and rules, unused |
 | Quiet-week pause | Accepted (no keep-awake job) |
 | Running timers | Stay on the device that started them. No pushed Live Activity on other devices (owner 2026-12-23, [#662](https://github.com/changelog-app/changelog/issues/662#issuecomment-8019061330)) |
 | Server deploys | Automatic after merge to `main`; no reviewer gate; post-merge privacy scan stays |
@@ -662,8 +662,9 @@ Keep the log and events until the owner deletes the log or their account
 
 ### 7.1 Encrypted logs
 
-In the database since `20270102000000_encrypted_logs.sql`, open since `20270103000000_encrypted_switch.sql`, the only way to
-share ([ADR 0028](decisions/0028-encrypted-shared-logs.md#the-switch)).
+In the database since `20270102000000_encrypted_logs.sql`, closed: no role may call or read any of it,
+`service_role` neither. The switch opens it
+([ADR 0028](decisions/0028-encrypted-shared-logs.md#the-switch), `supabase/tests/encrypted_switch.psql`).
 Contract for the app: the functions here, field by field with every refusal in
 [`encrypted_log.json`](../supabase/tests/examples/encrypted_log.json). Its database and function tests compare each
 example with the real answer; the app's tests read the same file. Answers are JSON, bytes are `\x` + hex, both ways.
@@ -728,7 +729,7 @@ Refusals: go by `code` in the body, not by the HTTP status or the message. Befor
   `removed`, `account_logs` no log. What writes is refused with `42501`. A request that was waiting meanwhile meets
   a trigger that refuses it. Readable rows stay, out of reach for everyone but Delete account.
 
-App side: written and tested, nothing calls it before the switch.
+App side: in use. Before the switch the server refuses every call, and the app changes nothing.
 
 - **Requests** (`EncryptedLogRequests`): one account each. Account and unfinished erase checked before and after. No
   retry by itself. Answer about another log or in an unknown form → failure, never success. Sealing and opening take
@@ -1183,7 +1184,8 @@ check):
 - Deno binary pinned by SHA-256. CI and deploy use the same SHA-256-pinned
   Supabase CLI. No additional trusted action.
 - `supabase start` (local stack), `supabase db reset`, `supabase test db`
-  (pgTAP in `supabase/tests/database/`): RLS allow and deny cases for every table
+  (pgTAP in `supabase/tests/database/`; what the switch to encrypted logs removes is in `before_switch/` there, and
+  `readable_races.py`): RLS allow and deny cases for every table
   and RPC, invite expiry and single use, events append-only, function-only tables
   unreadable. `access.test.sql` lists every policy, grant, client-callable function and live table;
   anything in the database but not on the list fails, and the other way round.
@@ -1195,9 +1197,11 @@ check):
   `supabase/tests/intended_changes.txt`. Check the full PR, merge-group
   or push range. For a push with no prior SHA, check the entire tree. Locally,
   `scripts/check.sh BASE HEAD` selects the same committed range explicitly.
-- `supabase/tests/instant_join.py`: upgrade from an old version with rows in it up to the switch, then two sessions at
-  once (`readable_races.py`); the switch itself (`switch_upgrade.py`: every row and right in a transaction that is taken
-  back, then for real, then the last readable build's requests from `old_build.py`); `encrypted_races.py`.
+- `supabase/tests/instant_join.py`: upgrade from an old version with rows in it, then two sessions at once:
+  `readable_races.py`, `encrypted_races.py`.
+- `encrypted_switch.psql`: the switch's server step, not a migration. Deploy reads only `migrations/` and
+  `functions/`. Tests of encrypted logs run it first, in a transaction that is taken back; `encrypted_switch.test.sql`
+  runs it over readable logs, `kept_data.py` over the made-up rows.
 - `supabase/tests/kept_data.py`, started by `instant_join.py`: database at the base's migrations, made-up
   rows in every table (`synthetic_rows.psql`), then one new migration after the other. Fails if a row or value
   is lost or different, a row is added, a column, constraint, index, trigger, policy, view, type or job is lost

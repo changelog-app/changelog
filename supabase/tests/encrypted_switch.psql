@@ -1,8 +1,8 @@
--- The server step of the switch to encrypted shared logs (ADR 0028, "The switch", step 2). The CLI runs this file in one
--- transaction: another session sees all of it or nothing.
+-- The server step of the switch to encrypted shared logs (ADR 0028, "The switch", step 2). Not applied: it isn't a
+-- migration, no deploy reads it. #938 moves it to supabase/migrations as it is. Until then only tests run it, in
+-- transactions that are taken back. It lies here because the test container sees nothing but supabase/tests.
 --
--- It takes no row away. Readable logs end and their rows stay, out of reach for every app, until the migration that
--- deletes them 30 days after this one. Delete account still works.
+-- It takes no row away. Readable logs end and their rows stay, out of reach for every app. Delete account still works.
 
 -- Whatever is on its way comes first, or finds everything below done. Policies and triggers need these locks anyway.
 do $$ begin

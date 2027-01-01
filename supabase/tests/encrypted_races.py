@@ -1,10 +1,14 @@
 """Two sessions at once on an encrypted log, as signed-in clients."""
 
 import json
+import re
 from types import SimpleNamespace
 from uuid import uuid4
 
-from sessions import Sessions, signed_in, sql
+from sessions import SWITCH, Sessions, signed_in, sql
+
+# The rights the switch gives. Nobody has them before, so these tests take them back.
+RIGHTS = re.findall(r"^grant [^;]+;", SWITCH.read_text(), re.MULTILINE)
 
 
 def box(size):
@@ -12,6 +16,13 @@ def box(size):
 
 
 class EncryptedRaces(Sessions):
+    @classmethod
+    def setUpClass(cls):
+        for right in RIGHTS:
+            taken = re.sub(r"^grant", "revoke", re.sub(r" to (\w+);$", r" from \1;", right))
+            cls.addClassCleanup(sql, taken)
+            sql(right)
+
     def family(self, *more):
         """Owner and guest in one log. `more` accounts aren't in it."""
         home = SimpleNamespace(**{name: uuid4() for name in ("owner", "guest", "log", "phone", *more)})

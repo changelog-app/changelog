@@ -11,16 +11,6 @@
 \set timer  'e0000000-0000-4000-8000-000000000003'
 \set job    'f0000000-0000-4000-8000-000000000001'
 
--- Readable logs take no writes anymore once the switch ran. Their rows are still there, so they are here too.
-select to_regprocedure('membership_private.closed()') is not null as switched \gset
-\if :switched
-alter table public.logs disable trigger closed;
-alter table public.members disable trigger closed;
-alter table public.events disable trigger closed;
-alter table public.summary disable trigger closed;
-alter table public.birth_details disable trigger closed;
-\endif
-
 insert into auth.users(id) values (:'anna'), (:'ben');
 insert into auth.identities(user_id, provider_id, provider, identity_data)
   select id, id::text, 'apple', jsonb_build_object('sub', id) from auth.users where id in (:'anna', :'ben');
@@ -85,12 +75,4 @@ insert into public.uploads(log_id, id, box, created_by, created_at)
   values (:'boxed', :'upload', decode('01' || repeat('ab', 2076), 'hex'), :'ben', '2027-01-02 00:01');
 insert into public.widget_boxes(log_id, box, through, created_by)
   values (:'boxed', decode('01' || repeat('ab', 8220), 'hex'), :'upload', :'ben');
-\endif
-
-\if :switched
-alter table public.logs enable trigger closed;
-alter table public.members enable trigger closed;
-alter table public.events enable trigger closed;
-alter table public.summary enable trigger closed;
-alter table public.birth_details enable trigger closed;
 \endif
