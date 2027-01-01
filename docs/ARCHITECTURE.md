@@ -637,7 +637,7 @@ bot log, no @mention (owner 2026-12-22). Labels show status, never authorization
 ([receipt checks](THREAT-MODEL.md#credentials-and-admission)); kickoff names choice + receipt link. One rule for the boxes, `planner.owes_question`: Money or billing always asks. Data or privacy asks too, unless his
 decisions on every privacy point are written down (owner 2026-12-31). High risk alone does not ask (owner 2026-12-22). Authentication box alone: factory decides (owner 2026-12-22 23:50Z); plan critic, build critic and trusted checks unchanged.
 Decided already = plan's JSON `decided`: per privacy point the URL of his comment on this idea. Not next to a question: a plan asks or relies on what he decided. `decided.check` proves each before the plan is published, by the route
-or by recovery: his numeric ID, unedited, older than the plan, names the point itself (two longer words in both; `yes for both` doesn't). Only the paragraphs above
+or by recovery: his numeric ID, unedited, older than the plan, names the point itself (two longer words in both; a bare `yes for both` doesn't). Only the paragraphs above
 `Decided by factory` count. Never: the idea's text, an ADR, answers on other ideas, coordinator notes, a comment with a quote, HTML, a code block, deep indentation or struck-out words, one that ends in a question. Plan shows them
 in one line, `Owner decisions this plan relies on:`, with links. `plan-critic` must have run; it reads the comments in full, a point without his decision → `Must-fix: Ask the owner:`.
 Fails → `decided_source` or `decided_line` retry. Comment edited or deleted when a start is chosen → `assignment.Withdrawn`: no start, one note on the idea. Owner classes
