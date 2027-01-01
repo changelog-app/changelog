@@ -83,7 +83,7 @@
     /// What the app leaves for its widget: written with each snapshot, and after a sync.
     func saved(
       _ preference: EstimatePreference
-    ) async throws -> (phone: PhoneWidgetState, known: (upload: UUID?, shared: UUID?)?) {
+    ) async throws -> (phone: PhoneWidgetState, known: KnownWidget?) {
       let events = try await journal.load()
       let phone = PhoneWidgetState(
         summary: Summary(events: events), revision: events.revision, estimate: preference,
@@ -95,7 +95,7 @@
   extension WidgetSnapshot {
     /// What the widget of a phone with its app closed shows now.
     static func closed(
-      _ left: (phone: PhoneWidgetState, known: (upload: UUID?, shared: UUID?)?),
+      _ left: (phone: PhoneWidgetState, known: KnownWidget?),
       _ store: RealStore, local: Self?
     ) async throws -> Self {
       try #require(

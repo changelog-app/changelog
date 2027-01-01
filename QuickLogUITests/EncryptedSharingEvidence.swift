@@ -113,6 +113,11 @@ extension QuickLogScreenshotTests {
     XCTAssertTrue(scan.waitForExistence(timeout: Self.busyTimeout))
     reach(scan, in: app.scrollViews.firstMatch)
     try shoot(app, scroll: app.scrollViews.firstMatch, named: "encrypted-key-lost-light")
+    tapWhenEnabled(scan)
+    tapWhenEnabled(app.buttons["caregiverFakeScan"])
+    XCTAssertTrue(
+      app.staticTexts["The key is on this iPhone."].waitForExistence(timeout: Self.busyTimeout))
+    try shoot(app, scroll: app.scrollViews.firstMatch, named: "encrypted-key-back-light")
     app.terminate()
   }
 

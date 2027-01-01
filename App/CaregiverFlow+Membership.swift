@@ -94,14 +94,17 @@ extension CaregiverFlow {
         if roster.contains(where: { $0.joinID == target.joinID }) {
           self.message = "This caregiver still has access. Try again."
         } else {
-          self.message =
-            "\(target.displayName) keeps what’s already on their iPhones and gets nothing new. "
-            + "For a new key, end sharing and share again."
+          self.message = Self.removedMessage(target.displayName)
         }
       } else {
         self.message = "Sharing is still on. Try again."
       }
     }
+  }
+
+  static func removedMessage(_ name: String) -> String {
+    "\(name) keeps what’s already on their iPhones and gets nothing new. "
+      + "For a new key, end sharing and share again."
   }
 
   /// Before this phone's own answer there is nothing it could load. Without the key it must not

@@ -20,6 +20,8 @@ enum CareWidgetFile {
     let upload: UUID?
     /// Names the entries here, if the server had all of them that a widget shows.
     let shared: UUID?
+    /// This phone couldn't read all of the log. Nil in files of older versions.
+    var hasGap: Bool?
   }
 
   private static let selectionLock = NSLock()

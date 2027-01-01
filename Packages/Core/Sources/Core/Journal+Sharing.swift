@@ -188,10 +188,11 @@ extension Journal {
         archiveID: try verifiedSidecar(archiveURL(joinID)) == nil ? nil : UUID())
       try record(receipt, at: receiptURL)
     }
-    if !receipt.completed {
-      if choice == .archive { try archiveOnce(receipt.archiveID ?? joinID) }
-      try clearCheckpoint(scope)
+    if !receipt.completed, choice == .archive {
+      try archiveOnce(receipt.archiveID ?? joinID)
     }
+    // A restored journal can lack entries from before its position.
+    try clearCheckpoint(scope)
     let conflicts = try mergeScoped(arrived, scope: scope, author: joinID)
     if receipt.completed { return receipt.conflictCount }
     if choice == .archive {

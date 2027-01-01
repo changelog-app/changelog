@@ -97,9 +97,7 @@ extension CaregiversScreen {
           + "Entries already on \(member.displayName)’s iPhones stay there. You keep the shared log."
           + " Unsent entries on their iPhones won’t sync."
       case .end:
-        "Every iPhone stops syncing and keeps its entries. "
-          + "The copy on the server is deleted and can’t be brought back. "
-          + "Entries another iPhone hasn’t sent yet stay on that iPhone."
+        SharingTexts.end
       }
     }
   }

@@ -67,7 +67,7 @@ actor LiveSyncEngine {
     try await withJournal { try $0.loadWithNewerEntries() }
   }
 
-  func knownWidget() async throws -> (upload: UUID?, shared: UUID?)? {
+  func knownWidget() async throws -> KnownWidget? {
     try await withJournal { [scope] in try $0.knownWidget(scope) }
   }
 

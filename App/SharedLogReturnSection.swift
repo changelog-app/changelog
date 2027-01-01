@@ -86,10 +86,7 @@ struct SharedLogReturnSection: View {
   private var needsKey: some View {
     SettingsTray(title: "Shared log") {
       summary(
-        "Your log is encrypted, and its key isn’t on this iPhone yet.",
-        "Scan a code from another iPhone in the log. "
-          + "With iCloud Keychain on, the key can also come by itself.",
-        id: "logReturnNeedsKey")
+        SharingTexts.needsKeyTitle, SharingTexts.needsKeyDetail, id: "logReturnNeedsKey")
       row("Scan a code", "logReturnScan") { scanner = true }
     }
   }

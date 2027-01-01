@@ -36,9 +36,7 @@ final class PracticeLiveSync {
   private let makeTransport: (CaregiverFlow, SyncScope) -> (any PracticeListeningTransport)?
   @ObservationIgnored private var transport: (any PracticeListeningTransport)?
   private var subscribed = false
-  typealias KnownPublisher = (
-    (upload: UUID?, shared: UUID?), CaregiverFlow.LiveMembership
-  ) throws -> Bool
+  typealias KnownPublisher = (KnownWidget, CaregiverFlow.LiveMembership) throws -> Bool
   private let publishKnown: KnownPublisher
 
   init(

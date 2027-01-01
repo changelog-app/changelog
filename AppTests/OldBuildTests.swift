@@ -86,5 +86,41 @@
       let archived = try await owner.journal.archivedLogIDs()
       #expect(archived.count == (choice == .archive ? 1 : 0))
     }
+
+    /// The old build's sign-out takes the membership and the position along. Its receipt stays and
+    /// says the entries were added once. That is no yes to what came later.
+    @Test func whatItSavedAfterItsSignOutIsAskedAbout() async throws {
+      let server = PretendLogServer()
+      let (owner, guest) = (EncryptedAppPhone(server), EncryptedAppPhone(server))
+      await owner.create()
+      try await guest.join(owner)
+      let kept = try await owner.log()
+      for phone in [owner, guest] { try await phone.sync() }
+
+      let files = FileManager.default
+      try files.removeItem(at: owner.directory.appending(path: "CaregiverMembership"))
+      let folder = owner.journalFile.deletingLastPathComponent()
+      for name in try files.contentsOfDirectory(atPath: folder.path) where name.hasPrefix("live-") {
+        try files.removeItem(at: folder.appending(path: name))
+      }
+      let note = CareEvent(kind: .note("A synthetic note"))
+      try await Journal(url: owner.journalFile).append(note)
+
+      let uploads = server.calls.count { $0 == "add_upload" }
+      owner.launch()
+      await owner.flow.refresh()
+      if let log = owner.flow.offeredLogs.first { await owner.flow.useLog(log) }
+      guard case .choice(let summary) = owner.flow.page else {
+        Issue.record("Not asked")
+        return
+      }
+      #expect(summary.count == 1 && owner.member == nil)
+      #expect(server.calls.count { $0 == "add_upload" } == uploads)
+      await owner.flow.choose(.add)
+      #expect(owner.member != nil)
+      for phone in [owner, guest] { try await phone.sync() }
+      #expect(try await guest.entries() == [kept.id, note.id])
+      #expect(server.calls.count { $0 == "add_upload" } == uploads + 1)
+    }
   }
 #endif

@@ -68,5 +68,36 @@
       try await guest.sync()
       #expect(try await shared(guest) == BirthDetailValues())
     }
+
+    enum Gap: CaseIterable { case beforeTheQuestion, beforeTheYes, afterTheYes }
+
+    /// What can't be read may hold a birth date already. The entries are added all the same.
+    @Test(arguments: Gap.allCases)
+    func nothingIsOfferedOrSentOverAGap(_ gap: Gap) async throws {
+      let owner = EncryptedAppPhone(server)
+      await owner.create()
+      let log = try #require(owner.member).log
+      let guest = try await phone()
+      let entry = try await guest.log()
+      let addGap = { [server] in _ = server.store(Data([1]) + Data(count: 2_076), in: log) }
+      if gap == .beforeTheQuestion { addGap() }
+      try await guest.join(owner)
+      if gap != .beforeTheQuestion {
+        #expect(guest.flow.detailsQuestion?.values == date && guest.member == nil)
+        if gap == .beforeTheYes { addGap() }
+        let reads = server.calls.count { $0 == "uploads" }
+        guest.wire.before["uploads"] = { [server] in
+          let isAnswered = server.calls.count { $0 == "uploads" } > reads
+          if gap == .afterTheYes, isAnswered, server.boxes(in: log).isEmpty { addGap() }
+        }
+        await guest.flow.answerDetails(including: true)
+      }
+      #expect(guest.flow.detailsQuestion == nil && guest.member != nil)
+      #expect(server.boxes(in: log).count == 1)
+      for phone in [guest, owner] { try await phone.sync() }
+      #expect(try await owner.entries() == [entry.id])
+      #expect(try await shared(owner) == BirthDetailValues())
+      #expect(try await guest.journal.ownBirthDetails().values == date)
+    }
   }
 #endif

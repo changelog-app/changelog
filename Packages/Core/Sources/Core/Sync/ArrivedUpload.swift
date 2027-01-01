@@ -47,6 +47,8 @@ public struct ArrivedUploads: Equatable, Sendable {
   public var uploads: [ArrivedUpload]
   /// The next upload comes from a newer version of the app. Nothing after it was read.
   public var needsUpdate: Bool
+  /// This phone has all of what it read.
+  public var isWhole: Bool { uploads.allSatisfy(\.isWhole) }
 
   public init(uploads: [ArrivedUpload] = [], needsUpdate: Bool = false) {
     self.uploads = uploads

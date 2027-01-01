@@ -12,42 +12,6 @@
     private let now = Date(timeIntervalSince1970: 1_798_800_000)
     private let device = UUID()
 
-    /// ADR 0028, "What the server holds": all a request may say outside its boxes.
-    private static let readable: [String: Set<String>] = [
-      "start_log": ["log_id", "key_check", "name_box", "device_nonce"],
-      "look_at_invite": ["code"],
-      "join_log": ["code", "name_box", "device_nonce"],
-      "my_logs": [],
-      "my_log_by_nonce": ["device_nonce"],
-      "log_status": ["log_id"],
-      "log_people": ["log_id"],
-      "add_upload": ["log_id", "id", "box", "seen", "widget_box"],
-      "put_widget_box": ["log_id", "through", "box"],
-      "uploads": ["log_id", "select", "order", "limit", "created_at"],
-      "logs": ["id", "owner_id", "practice", "select"],
-      "widget-summary": ["v"],
-    ]
-
-    private static let headers: Set<String> = [
-      "apikey", "authorization", "x-client-info", "accept", "content-type", "x-device-id",
-      "x-widget-key", "prefer",
-    ]
-
-    /// What someone typed or could read out of an entry. None could turn up in hex by chance.
-    private static let secrets = [
-      "Robin", "Sage", "Slept badly", "2026-08-06", "female", "birthDetails", "bottle", "diaper",
-      "dirty", "nursing", "pump", "growth", "note", "correction", "breastMilk", "hlc", "marks",
-      "4321.5", "43.21",
-    ]
-
-    private struct Everything {
-      let requests: [URLRequest]
-      let key: LogKey
-      /// IDs the server knows already or may know.
-      let ids: Set<String>
-      let codes: Set<String>
-    }
-
     private func line(_ event: CareEvent) throws -> String {
       try #require(String(bytes: Journal.line(for: event), encoding: .utf8))
     }
@@ -97,7 +61,7 @@
     }
 
     /// Uses every request there is.
-    private func everything() async throws -> Everything {
+    private func everything() async throws -> LogRequests {
       let owner = LogTestPhone(server, device: device)
       let guest = LogTestPhone(server, device: device)
       let started = try await owner.membership.start(name: "Robin", nonce: owner.nonce)
@@ -131,8 +95,8 @@
       try await askForTheWidget(key: key.key, user: guest.account)
       #expect(try await owner.membership.end(logID) {} == .ended)
       let ids = [logID, owner.account, guest.account, owner.nonce, guest.nonce] + uploads
-      return Everything(
-        requests: server.requests, key: key.key,
+      return LogRequests(
+        requests: server.requests, key: key.key, device: device,
         ids: Set(ids.map { $0.uuidString.lowercased() }),
         codes: [try #require(code.invite).serverCode])
     }
@@ -149,100 +113,19 @@
     @Test func requestsSayOnlyWhatTheServerMayRead() async throws {
       let all = try await everything()
       let asked = Set(all.requests.compactMap { $0.url?.lastPathComponent })
-      #expect(asked == Set(Self.readable.keys))
-      for request in all.requests {
-        let url = try #require(request.url)
-        let name = url.lastPathComponent
-        for (field, value) in try fields(request) {
-          #expect(Self.readable[name]?.contains(field) == true, "\(name) \(field)")
-          #expect(isExpected(value, field, all), "\(name) \(field)")
-        }
-        checkHeaders(request, all)
-      }
-    }
-
-    /// Query and body together. A field without a value isn't sent.
-    private func fields(_ request: URLRequest) throws -> [(String, String)] {
-      let url = try #require(request.url)
-      let query = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems ?? []
-      let body = try request.httpBody.map {
-        try JSONDecoder().decode([String: AnyJSON].self, from: $0)
-      }
-      return query.map { ($0.name, $0.value ?? "") }
-        + (body ?? [:]).filter { $0.value != .null }.map { ($0.key, $0.value.stringValue ?? "?") }
-    }
-
-    private func isExpected(_ value: String, _ field: String, _ all: Everything) -> Bool {
-      switch field {
-      case "log_id", "id", "owner_id", "device_nonce", "seen", "through":
-        let id = value.lowercased()
-        return all.ids.contains(id.hasPrefix("eq.") ? String(id.dropFirst(3)) : id)
-      case "code": return all.codes.contains(value)
-      case "key_check": return value == "\\x" + all.key.check.hex
-      case "name_box": return isBox(value, [256])
-      case "widget_box": return isBox(value, [8 * 1024])
-      case "box": return isBox(value, [2 * 1024, 8 * 1024])
-      case "created_at": return value.wholeMatch(of: /(gt|lte)\.[-0-9T:.]+Z/) != nil
-      default:
-        return [
-          "log_id,id,created_at", "log_id,id,box,created_at", "id", "eq.false", "1", "50", "2",
-          "created_at.asc.nullslast", "created_at.desc.nullslast",
-        ].contains(value)
-      }
-    }
-
-    private func isBox(_ text: String, _ sizes: [Int]) -> Bool {
-      text.hasPrefix("\\x01") && sizes.contains((text.count - 2) / 2 - 29)
-    }
-
-    private func checkHeaders(_ request: URLRequest, _ all: Everything) {
-      for (name, value) in request.allHTTPHeaderFields ?? [:] {
-        #expect(Self.headers.contains(name.lowercased()), "\(name)")
-        switch name.lowercased() {
-        case "x-device-id": #expect(value == device.uuidString)
-        case "apikey": #expect(value == "sb_publishable_synthetic")
-        case "authorization":
-          #expect(value.hasPrefix("Bearer ") && all.ids.contains(String(value.dropFirst(7))))
-        default: break
-        }
-      }
-    }
-
-    // MARK: Searches
-
-    private func bytes(_ request: URLRequest) -> Data {
-      let address = request.url?.absoluteString ?? ""
-      let headers = (request.allHTTPHeaderFields ?? [:]).map { "\($0): \($1)\n" }.joined()
-      return Data("\(address)\n\(headers)".utf8) + (request.httpBody ?? Data())
-    }
-
-    /// As bytes, hex and both kinds of Base64.
-    private func encodings(_ value: Data) -> [Data] {
-      let base64 = value.base64EncodedString().replacing("=", with: "")
-      let url = base64.replacing("+", with: "-").replacing("/", with: "_")
-      return [value] + [value.hex, value.hex.uppercased(), base64, url].map { Data($0.utf8) }
+      #expect(asked == Set(LogRequests.readable.keys))
+      try all.check()
     }
 
     @Test func noRequestHoldsAKeyOrAnythingTyped() async throws {
       let all = try await everything()
-      let values =
-        [all.key.bytes]
-        + [all.key.logValue, all.key.widgetValue].map { $0.withUnsafeBytes { Data($0) } }
-      let salt = withUnsafeBytes(of: all.key.logID.uuid) { Data($0) }
-      let idValue = HKDF<CryptoKit.SHA256>.deriveKey(
-        inputKeyMaterial: SymmetricKey(data: all.key.bytes), salt: salt,
-        info: Data("changelog/1/id".utf8), outputByteCount: 32
-      ).withUnsafeBytes { Data($0) }
-      let needles =
-        (values + [idValue]).flatMap(encodings)
-        + Self.secrets.map { Data($0.utf8) }
-        + ["Slept badly", "2026-08-06"].map { Data(Data($0.utf8).hex.utf8) }
+      let needles = all.needles
       for request in all.requests {
-        let sent = bytes(request)
+        let sent = LogRequests.bytes(request)
         let name = request.url?.lastPathComponent ?? ""
         #expect(!needles.contains { sent.range(of: $0) != nil }, "\(name)")
         // The check value goes out once, when the log starts.
-        let holdsCheck = encodings(all.key.check).contains { sent.range(of: $0) != nil }
+        let holdsCheck = LogRequests.encodings(all.key.check).contains { sent.range(of: $0) != nil }
         #expect(holdsCheck == (name == "start_log"), "\(name)")
       }
       // The search finds what it looks for.
@@ -274,7 +157,7 @@
       }
       let requests = server.requests.dropFirst(sent)
       #expect(requests.count == saves.count)
-      #expect(Set(requests.map { bytes($0).count }).count == 1)
+      #expect(Set(requests.map { LogRequests.bytes($0).count }).count == 1)
     }
   }
 #endif

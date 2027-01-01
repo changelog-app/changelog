@@ -32,12 +32,64 @@
       let invite = try #require(try LogKeyCode(text: code).invite).serverCode
       await guest.flow.scan(code)
       #expect(server.state.invites[invite]?.consumedBy == nil)
-      #expect(guest.flow.message == "The key is on this iPhone. Syncing continues.")
+      #expect(guest.flow.message == "The key is on this iPhone.")
       #expect(guest.phone.key(of: log) == key)
       try await guest.sync()
       try await owner.sync()
       #expect(try await owner.entries() == [theirs.id, mine.id])
       #expect(try await guest.entries() == [theirs.id, mine.id])
+    }
+
+    /// The key is there, but something only an update can read is in the log.
+    @Test func scannedKeyPromisesNoSync() async throws {
+      let server = PretendLogServer()
+      let (owner, guest) = (EncryptedAppPhone(server), EncryptedAppPhone(server))
+      await owner.create()
+      try await guest.join(owner)
+      let log = try #require(guest.member).log
+      for place in ["phone", "iCloud"] { guest.phone.keep(nil, for: log, in: place) }
+      guest.launch()
+      await guest.flow.refresh()
+      let code = try await owner.inviteCode()
+      server.store(Data([2]) + Data(count: 2_076), in: log)
+      await guest.flow.scan(code)
+      #expect(guest.flow.message == "The key is on this iPhone.")
+      #expect(try await guest.sync().catchUpFailed)
+    }
+
+    /// Its journal lacks an entry from before its position, and its membership file is gone.
+    @Test func restoredPhoneChecksTheKeyAndReadsFromTheStart() async throws {
+      let server = PretendLogServer()
+      let (owner, guest) = (EncryptedAppPhone(server), EncryptedAppPhone(server))
+      await owner.create()
+      try await guest.join(owner)
+      let log = try #require(owner.member).log
+      let (mine, theirs) = (try await owner.log(), try await guest.log(.diaper(.dirty)))
+      for phone in [owner, guest, owner] { try await phone.sync() }
+      let lines = try String(contentsOf: owner.journalFile, encoding: .utf8)
+        .split(separator: "\n").filter { !$0.lowercased().contains(theirs.id.uuidString.lowercased()) }
+      try Data((lines.joined(separator: "\n") + "\n").utf8).write(to: owner.journalFile)
+      try CaregiverMembershipFile(
+        directory: owner.directory, project: "test", userID: owner.phone.account
+      ).clear()
+      let uploads = server.boxes(in: log)
+
+      owner.launch()
+      let keys = ["phone", "iCloud"].map { ($0, owner.phone.key(of: log, in: $0)) }
+      for (place, _) in keys { owner.phone.keep(nil, for: log, in: place) }
+      await comeBack(owner)
+      #expect(owner.member == nil)
+      #expect(
+        owner.flow.logReturn.problem == .keyMissing
+          || owner.flow.offeredLogs.map(\.hasKey) == [false])
+      #expect(try await owner.entries() == [mine.id])
+
+      for (place, key) in keys { owner.phone.keep(key, for: log, in: place) }
+      await comeBack(owner)
+      #expect(owner.member?.log == log)
+      #expect(try await owner.entries() == [mine.id, theirs.id])
+      try await owner.sync()
+      #expect(server.boxes(in: log) == uploads)
     }
 
     /// The same iPhone restored without its membership file, or a new one of the same account.

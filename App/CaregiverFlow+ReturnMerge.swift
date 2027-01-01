@@ -113,16 +113,12 @@ extension CaregiverFlow {
     try check(scope)
     guard status == .active || status == .owner else { throw MembershipError.forbidden }
     isOwner = status == .owner
-    let receipt = try await journal.joinAnswer(joinID: joinID, scope: syncScope)
-    if receipt?.completed == true {
-      return try await completeReturn(scope, value, journal, asked: pending.byCode != true)
-    }
-
     let arrived = try await arrived(scope, value, pending, journal)
     guard !arrived.needsUpdate else { throw SyncFailure.needsUpdate }
+    var pending = pending
+    let receipt = try await savedAnswer(&pending, scope, joinID, syncScope, journal)
     _ = try await journal.stageBirthDetails(arrived, joinID: joinID, scope: syncScope)
     try check(scope)
-    var pending = pending
     let changed = try await dropChangedAnswer(&pending, value, scope)
     // Whoever started the log on this phone already said yes to every entry here.
     let created = pending.created == true && isOwner && !changed
@@ -145,6 +141,24 @@ extension CaregiverFlow {
     }
     guard try await finish(answer, scope, pending, value, (arrived, created)) else { return }
     try await completeReturn(scope, value, journal, asked: pending.byCode != true)
+  }
+
+  /// The answer this phone has on disk, finished or not. An older version that ran since ends it.
+  private func savedAnswer(
+    _ pending: inout PendingLogReturn, _ scope: Scope, _ joinID: UUID, _ syncScope: SyncScope,
+    _ journal: Journal
+  ) async throws -> JoinReceipt? {
+    let receipt = try await journal.joinAnswer(joinID: joinID, scope: syncScope)
+    try check(scope)
+    guard receipt?.completed == true else { return receipt }
+    // First: once the receipt is gone, a yes from before would cover what the older version saved.
+    if pending.created != nil || pending.choice != nil {
+      (pending.choice, pending.summary, pending.created) = (nil, nil, nil)
+      try scope.file.writeReturn(pending)
+    }
+    let stopped = try await journal.stopAfterOlderBuild()
+    try check(scope)
+    return stopped ? nil : receipt
   }
 
   /// - Returns: Whether the entries are in. False: it asks again.

@@ -29,6 +29,57 @@
       #expect(CaregiverFlow.explanation(SyncFailure.offline) == nil)
     }
 
+    /// ADR 0028, "When a phone has no key or a wrong one", and what the plan says at Create, Remove,
+    /// End sharing and after the switch.
+    @Test func textsAreTheAgreedOnes() throws {
+      #expect(
+        "\(SharingTexts.needsKeyTitle) \(SharingTexts.needsKeyDetail)"
+          == "Your log is encrypted, and its key isn’t on this iPhone yet. Scan a code from another "
+          + "iPhone in the log. With iCloud Keychain on, the key can also come by itself.")
+      #expect(
+        CaregiverFlow.explanation(SyncFailure.keyMissing)
+          == "This iPhone lost the key to your log. Scan a code from another iPhone in the log. "
+          + "Until then new entries stay here. Afterwards they’re sent.")
+      #expect(
+        CaregiverFlow.codeRefusal(LogMembership.Failure.codeDoesNotFit)
+          == "This code doesn’t fit. Show a new one on the other iPhone.")
+      #expect(
+        CaregiverFlow.explanation(LogMembership.Failure.keyNotSaved)
+          == "Couldn’t save the key on this iPhone. Sharing hasn’t started.")
+      #expect(
+        CaregiverFlow.explanation(SyncFailure.needsUpdate)
+          == "Update Changelog to keep sharing. New entries stay on this iPhone until then.")
+      #expect(
+        CaregiverFlow.codeRefusal(MembershipError.invalidInvite)
+          == "This invite can’t be used. Ask your partner for a new code.")
+      #expect(
+        SharingTexts.create
+          == "Only iPhones in this log can read it. A new iPhone gets the key from another iPhone "
+          + "in the log. If every iPhone with this log and every backup is gone, nobody can get it "
+          + "back.")
+      #expect(
+        CaregiverFlow.removedMessage("Sage")
+          == "Sage keeps what’s already on their iPhones and gets nothing new. For a new key, end "
+          + "sharing and share again.")
+      #expect(
+        CaregiverFlow.switchMessage
+          == "Shared logs are now encrypted, so only your iPhones can read them. Share yours again: "
+          + "one of you starts it, the other scans the code. All your entries are on this iPhone. "
+          + "The old copy on the server isn’t encrypted. It’s deleted after 30 days.")
+    }
+
+    @Test func endAsksAndAnOldCodeIsExplained() async throws {
+      #expect(
+        SharingTexts.end
+          == "Every iPhone stops syncing and keeps its entries. The copy on the server is deleted "
+          + "and can’t be brought back. Entries another iPhone hasn’t sent yet stay on that iPhone.")
+      let guest = EncryptedAppPhone(PretendLogServer())
+      await guest.scan(String(repeating: "a1", count: 16))
+      #expect(
+        guest.flow.message
+          == "That iPhone has an older version of Changelog. Update it, then show a new code.")
+    }
+
     /// VoiceOver hears all that the row shows, each as a sentence of its own.
     @Test func problemsAreSpoken() {
       func spoken(_ diagnostics: SyncDiagnostics) -> String {
@@ -38,7 +89,7 @@
             .init(displayName: "Robin", isSelf: true, isOwner: true),
             .init(displayName: "Sage", isSelf: false, isOwner: false),
           ], diagnostics: diagnostics)
-        return ([status.value] + status.details).joined(separator: ". ")
+        return status.spokenValue
       }
       let problems: [(SyncDiagnostics, [String])] = [
         (
@@ -47,7 +98,7 @@
         ),
         (
           SyncDiagnostics(lastSync: .now, unreadableCount: 1, status: .synced),
-          ["Shared with Sage", "1 save from the shared log can’t be read on this iPhone."]
+          ["Shared with Sage", ". 1 save from the shared log can’t be read on this iPhone."]
         ),
         (
           SyncDiagnostics(

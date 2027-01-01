@@ -53,6 +53,8 @@ extension CaregiverFlow {
       row = try await selectedJournal().stageBirthDetails(
         arrived, joinID: joined.joinID, scope: binding(scope, joined).scope)
       try check(scope)
+      // What this phone can't read may hold them already. Entries are still added.
+      guard arrived.isWhole else { return .skip }
     }
     let question = answer?.question
     if question?.values == values, question?.row == row, row.details.values.isEmpty {

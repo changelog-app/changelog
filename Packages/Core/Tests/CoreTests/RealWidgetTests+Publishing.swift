@@ -8,6 +8,21 @@
 
   /// What may go out, and when this phone's own widget may trust it.
   extension RealWidgetTests {
+    /// The position moves past an upload that doesn't open. What is here is no total then.
+    @Test func widgetKnowsAboutAGap() async throws {
+      try await withPhones { phone, _ in
+        try await phone.log(-90, .diaper(.wet))
+        try await phone.live.synchronize()
+        let whole = try #require(await phone.live.knownWidget())
+        #expect(!whole.hasGap && whole.shared != nil)
+        let unreadable = await store.add(nil)
+        try await phone.live.synchronize()
+        #expect(
+          try await phone.restarted(store).live.knownWidget()
+            == KnownWidget(upload: unreadable, shared: nil, hasGap: true))
+      }
+    }
+
     /// Another line has the ID of an entry here. The totals would miss the log's one.
     @Test func collisionKeepsTheBoxBack() async throws {
       try await withPhones { phone, _ in

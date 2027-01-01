@@ -187,6 +187,7 @@ targets:
       - App/SavedReceipt.swift
       - App/SettingsPreferences.swift
       - App/SettingsSyncSetup.swift
+      - App/SharingTexts.swift
       - App/SheetVolume.swift
       - App/SlotFace.swift
       - App/ShortcutDrafts.swift

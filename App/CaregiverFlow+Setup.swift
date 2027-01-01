@@ -97,7 +97,7 @@ extension CaregiverFlow {
     guard message == nil else { return }
     await retrySync()
     await checkMembership()
-    message = "The key is on this iPhone. Syncing continues."
+    message = "The key is on this iPhone."
   }
 
   private func take(_ code: LogKeyCode, for pending: PendingLogReturn) async {

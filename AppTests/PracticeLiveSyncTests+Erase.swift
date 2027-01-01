@@ -13,7 +13,7 @@
       try FileManager.default.createDirectory(at: marker, withIntermediateDirectories: true)
       let container = directory.appending(path: "widget")
       let member = PushDevices.Member(user: UUID(), log: UUID(), join: UUID())
-      let known: (upload: UUID?, shared: UUID?) = (UUID(), UUID())
+      let known = KnownWidget(upload: UUID(), shared: UUID())
       try PhoneErase.recordDirectory.withValue(marker) {
         let publishedKnown = try PracticeWidgetPublication.publishKnown(
           known, member: member, in: container)

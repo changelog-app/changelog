@@ -83,21 +83,41 @@
     }
 
     /// The timer goes on after a lost connection. An answer nobody understands waits for a tap.
-    @Test(arguments: [LogRequestFailure.offline, .invalidAnswer])
+    @Test(arguments: [LogRequestFailure.offline, .limitReached, .invalidAnswer])
     func timerRetriesOnlyWhatTimeEnds(_ failure: LogRequestFailure) async throws {
       let phone = try second(try await owner())
       await phone.flow.refresh()
       phone.wire.before["uploads"] = { throw failure }
       await phone.flow.useLog(try #require(phone.flow.offeredLogs.first))
       #expect(phone.flow.logReturn.phase == .paused && phone.flow.logReturn.accepted)
+      #expect(phone.flow.returnRetryDelay == .seconds(failure == .limitReached ? 60 : 10))
       phone.wire.before = [:]
       let calls = server.calls.count
       await phone.flow.retryReturn()
       await phone.flow.checkMembershipByTimer()
-      #expect((phone.member != nil) == (failure == .offline))
-      #expect((server.calls.count > calls) == (failure == .offline))
+      #expect((phone.member != nil) == (failure != .invalidAnswer))
+      #expect((server.calls.count > calls) == (failure != .invalidAnswer))
       if phone.member == nil { await phone.flow.continueReturn() }
       #expect(phone.member != nil)
+    }
+
+    /// Time brings back no key. Nothing is asked until someone scans or taps.
+    @Test(arguments: [nil, Data(repeating: 9, count: 32)])
+    func timerWaitsWithoutTheKey(wrong: Data?) async throws {
+      let phone = try second(try await owner())
+      await phone.flow.refresh()
+      let log = try #require(phone.flow.offeredLogs.first)
+      let key = phone.phone.key(of: log.id)
+      phone.wire.before["log_status"] = { [phone = phone.phone] in phone.keep(wrong, for: log.id) }
+      await phone.flow.useLog(log)
+      #expect(phone.flow.logReturn.accepted && phone.flow.logReturn.problem == .keyMissing)
+      phone.wire.before = [:]
+      let calls = server.calls.count
+      await phone.flow.retryReturn()
+      #expect(server.calls.count == calls && phone.member == nil)
+      phone.phone.keep(key, for: log.id)
+      await phone.flow.continueReturn()
+      #expect(phone.member?.log == log.id)
     }
   }
 #endif

@@ -39,7 +39,7 @@
         return known?.shared != nil && known?.shared == phone?.revision
       }
 
-      func drawn(_ server: RealStore) async throws -> WidgetSnapshot {
+      func drawn(_ server: RealStore, answers: Bool = true) async throws -> WidgetSnapshot {
         let (container, saved, generation) = (container, saved, UUID())
         let access = WidgetCredentials.Access(
           device: UUID(), user: member.user, log: member.log, join: member.join,
@@ -49,7 +49,10 @@
           selection: { .init(mode: .real, member: saved) }, access: { access },
           known: { try CareWidgetFile.known(for: $0, in: container) },
           phone: { try CareWidgetFile.phone(in: container) },
-          fetch: { _ in await server.widget() })
+          fetch: { _ in
+            guard answers else { throw URLError(.notConnectedToInternet) }
+            return await server.widget()
+          })
         let provider = CareWidgetProvider(sources: sources) {
           try CareWidgetFile.read(in: container)
         }
@@ -67,7 +70,9 @@
           member, in: home.directory, server: server, publisher: home.publisher,
           publishKnown: { known, _ in
             try CareWidgetFile.writeKnown(
-              .init(member: home.saved, upload: known.upload, shared: known.shared),
+              .init(
+                member: home.saved, upload: known.upload, shared: known.shared,
+                hasGap: known.hasGap),
               in: home.container)
           })
       }
@@ -155,6 +160,30 @@
       #expect((shown.runningFeedStart != nil) == (loss == .nothing))
       #expect(same(shown, opened))
       await woken.live.stop()
+    }
+
+    /// This phone's position is past an upload it couldn't open. Its own entries are no total.
+    @Test(.timeLimit(.minutes(2)), arguments: [true, false])
+    func totalsHideAfterAGap(answers: Bool) async throws {
+      let directory = URL.cachesDirectory.appending(path: UUID().uuidString)
+      defer { try? FileManager.default.removeItem(at: directory) }
+      let server = RealStore()
+      let (mine, start) = try await home(UUID(), in: directory, server: server)
+      let phone = try start()
+      try await phone.open()
+      let bottle = Volume(value: 90, unit: .milliliters)
+      #expect(await phone.store.save(.bottle(amount: bottle)))
+      _ = await phone.live.fetch(flow: phone.flow)
+      #expect(try await mine.drawn(server, answers: answers).totals(now: .now) != nil)
+
+      await server.add(nil)
+      _ = await phone.live.fetch(flow: phone.flow)
+      #expect(await phone.store.save(.nursingStart(side: .left)))
+      await phone.store.publisher.finishPublication()
+      await phone.live.stop()
+      let shown = try await mine.drawn(server, answers: answers)
+      #expect(shown.totals(now: .now) == nil)
+      #expect(shown.marks?.count == 1 && shown.runningFeedStart != nil)
     }
 
     private func same(_ shown: WidgetSnapshot, _ opened: WidgetSnapshot) -> Bool {

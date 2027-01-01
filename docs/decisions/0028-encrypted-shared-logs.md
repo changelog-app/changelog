@@ -229,6 +229,7 @@ A phone owes a widget box after every catch-up that moved its cursor, unless its
 
 The widget compares upload IDs, not times: same ID as at this phone's last catch-up → local snapshot. Newer, a box it can open, and the server had all this phone shows (`shared` revision) → that. Newer otherwise → what this phone knows, its own unsent
 entries and timers included, totals hidden. No answer → local snapshot.
+This phone skipped something (`unreadable` in the checkpoint) → totals hidden in every case, also without an answer. Its own entries and timers stay.
 
 No phone may call the new functions before the switch. Phones read `uploads` through row-level security, `is_member`. Order = commit order (per-log lock).
 `create_invite`, `return_to_log`, devices and push slots stay. End = delete the `logs` row.

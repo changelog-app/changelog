@@ -106,6 +106,13 @@ struct SharedBirthDetails: Codable, Equatable, Sendable {
     if waiting.sex?.holds(for: row) == false { waiting.sex = nil }
   }
 
+  /// A yes said the log had none. With a part of it unread, nobody knows. Changes made while sharing
+  /// stay.
+  fileprivate mutating func dropAnswer() {
+    if waiting.birthDate?.agreedRevision != nil { waiting.birthDate = nil }
+    if waiting.sex?.agreedRevision != nil { waiting.sex = nil }
+  }
+
   /// A new question starts over, what the log has decided stays.
   fileprivate func asked(seeing row: BirthDetailsRow) -> Self {
     var details = Self(enrollment: enrollment, row: row)
@@ -158,6 +165,13 @@ struct StoredBirthDetails: Codable, Equatable, Sendable {
   mutating func reachEnd(in enrollment: BirthDetailsEnrollment) {
     guard var details = shared(in: enrollment) else { return }
     details.reachEnd()
+    shared = details
+  }
+
+  /// This phone couldn't read all of the log.
+  mutating func dropAnswer(in enrollment: BirthDetailsEnrollment) {
+    guard var details = shared(in: enrollment) else { return }
+    details.dropAnswer()
     shared = details
   }
 

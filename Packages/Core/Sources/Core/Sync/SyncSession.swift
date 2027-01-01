@@ -130,7 +130,7 @@ public actor SyncSession {
   }
 
   /// For `WidgetSnapshot.showing(_:known:shared:local:phone:)`.
-  public func knownWidget() async throws -> (upload: UUID?, shared: UUID?)? {
+  public func knownWidget() async throws -> KnownWidget? {
     guard let live else { throw SyncSessionError.realDataBlocked }
     return try await live.knownWidget()
   }

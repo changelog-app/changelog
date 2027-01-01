@@ -11,10 +11,28 @@ extension PushDevices {
     guard session.user.id == user, auth.currentUser?.id == user else {
       throw AccountRequestError.unavailable
     }
+    return connection(
+      user: user, token: session.accessToken, url: url, key: key,
+      fetch: { try await network.data(for: $0) })
+  }
+
+  typealias ProvisionWidget = @MainActor (Binding, URL) throws -> WidgetCredentials.Access
+
+  /// All this iPhone tells the server about its pushes and its widget.
+  static func connection(
+    user: UUID, token: String, url: URL, key: String,
+    provision: @escaping ProvisionWidget = { binding, endpoint in
+      let member = binding.member
+      return try WidgetCredentials.provision(
+        device: binding.device, user: member.user, log: member.log, join: member.join,
+        endpoint: endpoint, practice: false)
+    },
+    fetch: @escaping @Sendable (URLRequest) async throws -> (Data, URLResponse)
+  ) -> Connection {
     let database = PostgrestClient(
       url: url.appending(path: "rest/v1"), headers: ["apikey": key],
-      logger: nil, fetch: { try await network.data(for: $0) }, retryEnabled: false
-    ).setAuth(session.accessToken)
+      logger: nil, fetch: fetch, retryEnabled: false
+    ).setAuth(token)
     return Connection(
       register: { binding, token in
         try await database.rpc(
@@ -31,9 +49,8 @@ extension PushDevices {
       },
       registerWidgetKey: { binding in
         let member = binding.member
-        let access = try WidgetCredentials.provision(
-          device: binding.device, user: member.user, log: member.log, join: member.join,
-          endpoint: url.appending(path: "functions/v1/widget-summary"), practice: false)
+        let access = try provision(
+          binding, url.appending(path: "functions/v1/widget-summary"))
         let digest = hex(Data(SHA256.hash(data: access.key)))
         try await database.rpc(
           "register_widget_key",

@@ -1,5 +1,21 @@
 import Foundation
 
+/// What a widget needs to know about this phone's last catch-up.
+public struct KnownWidget: Equatable, Sendable {
+  /// The log's newest upload then. Nil: the log was empty.
+  public let upload: UUID?
+  /// Names the entries here if the log had all a widget shows of them.
+  public let shared: UUID?
+  /// This phone skipped something in the log, so it can't tell the totals.
+  public let hasGap: Bool
+
+  public init(upload: UUID?, shared: UUID?, hasGap: Bool = false) {
+    self.upload = upload
+    self.shared = shared
+    self.hasGap = hasGap
+  }
+}
+
 /// What this phone tells other phones' widgets, and whether the log has all its own shows.
 extension Journal {
   /// What widgets show once these entries are in the log too. Nil if this phone can't tell: it
@@ -14,9 +30,7 @@ extension Journal {
       events: history.events.filter { inLog.contains($0.id) }, now: now(), calendar: .current)
   }
 
-  /// The log's newest upload when this phone last caught up. `shared` names the entries here if the
-  /// log had all a widget shows of them.
-  func knownWidget(_ scope: SyncScope) throws -> (upload: UUID?, shared: UUID?)? {
+  func knownWidget(_ scope: SyncScope) throws -> KnownWidget? {
     let state = try scopedState(scope)
     guard state.cursor != nil || state.lastSync != nil else { return nil }
     let history = try replayed(verifiedJournalBytes())
@@ -38,9 +52,12 @@ extension Journal {
         .filter { $0.date >= start }
     }
     let shared =
-      history.newerEntries == .none && !reopened && marks(events) == marks(confirmed)
+      state.unreadable.isEmpty && history.newerEntries == .none && !reopened
+      && marks(events) == marks(confirmed)
       && WidgetContent(events: events, now: now, calendar: .current)
         == WidgetContent(events: confirmed, now: now, calendar: .current)
-    return (state.cursor?.id, shared ? events.revision : nil)
+    return KnownWidget(
+      upload: state.cursor?.id, shared: shared ? events.revision : nil,
+      hasGap: !state.unreadable.isEmpty)
   }
 }

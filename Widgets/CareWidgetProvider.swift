@@ -12,6 +12,12 @@ struct CareWidgetEntry: WidgetKit.TimelineEntry {
       && snapshot.lastDiaper == nil
   }
 
+  /// Times stay. What this phone has is no total while it lacks a part of the log.
+  var withoutTotals: Self {
+    guard case .ready(let snapshot) = content else { return self }
+    return Self(date: date, content: .ready(snapshot.withoutTotals))
+  }
+
   var retryDate: Date? {
     switch content {
     case .unavailable, .demoMode: return date.addingTimeInterval(15 * 60)
@@ -155,13 +161,14 @@ struct CareWidgetProvider: TimelineProvider {
       guard try sources.selection() == selected else {
         return CareWidgetEntry(date: .now, content: .unavailable)
       }
-      return latest
+      return known?.hasGap == true ? latest.withoutTotals : latest
     }
     guard
       let snapshot = WidgetSnapshot.showing(
         answer, known: known?.upload, shared: known?.shared, local: local, phone: phone)
     else { return CareWidgetEntry(date: .now, content: .empty) }
-    return CareWidgetEntry(date: .now, content: .ready(snapshot))
+    let shown = CareWidgetEntry(date: .now, content: .ready(snapshot))
+    return known?.hasGap == true ? shown.withoutTotals : shown
   }
 
   func entry(isPreview: Bool, now: Date = .now) -> CareWidgetEntry {

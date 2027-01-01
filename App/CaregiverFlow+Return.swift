@@ -92,6 +92,9 @@ extension CaregiverFlow {
     settle()
   }
 
+  /// An account at its limit gets more time.
+  var returnRetryDelay: Duration { .seconds(logReturn.problem == .limitReached ? 60 : 10) }
+
   func retryReturn() async {
     guard !busy, logReturn.phase == .paused, logReturn.accepted,
       logReturn.problem?.needsSomeone != true

@@ -275,8 +275,7 @@ extension CaregiversScreen {
     SettingsFootnote {
       Text(
         """
-        Only iPhones in this log can read it. A new iPhone gets the key from another iPhone in \
-        the log. If every iPhone with this log and every backup is gone, nobody can get it back.
+        \(SharingTexts.create)
 
         Your existing and new entries will upload. They may include entries and notes from \
         earlier shared logs. Entries you already removed stay on this iPhone.

@@ -120,7 +120,7 @@ extension Journal {
     try requireSharing()
     try stopSharing { !$0.isAnswer(for: scope, as: joinID) }
     let enrollment = BirthDetailsEnrollment(scope, joinID)
-    try update { $0.apply(arrived.uploads, in: enrollment) }
+    try update { $0.apply(arrived, in: enrollment) }
     return try storedBirthDetails().row(in: enrollment)
   }
 
@@ -145,7 +145,7 @@ extension Journal {
   func receiveBirthDetails(_ arrived: ArrivedUploads, scope: SyncScope, author: UUID) throws {
     let enrollment = BirthDetailsEnrollment(scope, author)
     try update { stored in
-      stored.apply(arrived.uploads, in: enrollment)
+      stored.apply(arrived, in: enrollment)
       if !arrived.needsUpdate { stored.reachEnd(in: enrollment) }
     }
   }
@@ -182,13 +182,14 @@ extension Journal {
 
 extension StoredBirthDetails {
   fileprivate mutating func apply(
-    _ uploads: [ArrivedUpload], in enrollment: BirthDetailsEnrollment
+    _ arrived: ArrivedUploads, in enrollment: BirthDetailsEnrollment
   ) {
-    for upload in uploads {
+    for upload in arrived.uploads {
       for line in upload.birthDetails {
         apply(line, uploadedAt: upload.position.createdAt, in: enrollment)
       }
     }
+    if !arrived.isWhole { dropAnswer(in: enrollment) }
   }
 }
 

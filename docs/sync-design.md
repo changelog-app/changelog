@@ -982,6 +982,7 @@ one set of merge rules (§3).
   publishes after reading them back. Built from confirmed entries plus the ones in that request.
   Running timers stay out. No content from a phone that can't read one of the log's entries, or has
   another line under its ID: the totals would miss it. An entry the log refused doesn't count.
+- Same phone's own widget: no totals, whatever the server answers. Its entries and timers stay.
 - Builds through 2782 send times only and ignore `content`. Their new entry clears the stored
   content. Republishing the same log doesn't.
 
