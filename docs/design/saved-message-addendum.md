@@ -1,21 +1,18 @@
 # Pebble addendum: saved message
 
-**Approved design: pending.** [#969](https://github.com/changelog-app/changelog/issues/969), round 1. Placement only.
+**Approved design: top of page content, round 1, variant 1.**
+[Factory judge’s pick](https://github.com/changelog-app/changelog/pull/971#issuecomment-8278813437) for [#969](https://github.com/changelog-app/changelog/issues/969).
 
 ## A. Where can the message land? ([Pebble §§8, 10–11](pebble-spec.md#10-screens))
 
-**Recommend 1. Top of page content.** Float below the status bar, below Back on child pages
-and below the category and date controls on Trends. On Today the heading gives way briefly.
-The time, six-hour line and next feed estimate stay readable. Undo is farther from the thumb.
+Float below the status bar, below Back on child pages and below the category and date controls on Trends.
+On Today the band briefly covers the heading. Both times, the six-hour line and the estimate stay readable.
+Keep Undo and Edit away from the log buttons and the [fixed bar](bottom-bar-addendum.md).
 
-| Placement | Trade-off | Light: sequence / cases | Dark: sequence / cases |
-|---|---|---|---|
-| 1. Top | Clears the next log tap | [Sequence](mockups/saved-message/r1/top-light.png) / [Cases](mockups/saved-message/r1/top-cases-light.png) | [Sequence](mockups/saved-message/r1/top-dark.png) / [Cases](mockups/saved-message/r1/top-cases-dark.png) |
-| 2. Middle | Near the line, hides the last diaper time | [Sequence](mockups/saved-message/r1/middle-light.png) / [Cases](mockups/saved-message/r1/middle-cases-light.png) | [Sequence](mockups/saved-message/r1/middle-dark.png) / [Cases](mockups/saved-message/r1/middle-cases-dark.png) |
-| 3. Above controls | Short reach, covers the estimate at rest | [Sequence](mockups/saved-message/r1/low-light.png) / [Cases](mockups/saved-message/r1/low-cases-light.png) | [Sequence](mockups/saved-message/r1/low-dark.png) / [Cases](mockups/saved-message/r1/low-cases-dark.png) |
-
-The [fixed bar](bottom-bar-addendum.md) rules out replacing the tabs or +. Immediately above it sit
-Nursing and Pump, Growth, or Stop and Switch. Option 3 clears that whole group.
+| Board | Light | Dark |
+|---|---|---|
+| Sequence | <img src="mockups/saved-message/top-light.png" width="300" alt="Today before, during and after Pump saved in light mode"> | <img src="mockups/saved-message/top-dark.png" width="300" alt="Today before, during and after Pump saved in dark mode"> |
+| Cases | <img src="mockups/saved-message/top-cases-light.png" width="300" alt="Five buttons, Trends, Settings, AX5 nursing, removal and failure in light mode"> | <img src="mockups/saved-message/top-cases-dark.png" width="300" alt="Five buttons, Trends, Settings, AX5 nursing, removal and failure in dark mode"> |
 
 Read across: before, saved, expired. Rows: Today, 375 × 667 pt QA frame, nursing.
 The extra pump mark between 1 PM and now appears with the receipt and stays after expiry.
@@ -25,7 +22,7 @@ Settings shows a receipt carried from another page, not an Undo for changing pre
 
 ## B. What stays fixed? ([Pebble §§1, 10–12](pebble-spec.md#11-components))
 
-**Recommend one overlay outside list measurement.** No inset, spacer, scroll reset or dimming.
+Keep one overlay outside list measurement. No inset, spacer, scroll reset or dimming.
 Compare frames before, during, on replacement and after dismissal. Only changed data should affect layout.
 Keep the summaries, line, estimate, buttons, entries and bar in place, including while nursing.
 
@@ -36,7 +33,7 @@ No wait for dismissal. Keep failure wording, Retry, Discard and pending entries.
 
 ## C. Which actions stay live? ([Pebble §§3, 6, 8, 11](pebble-spec.md#11-components))
 
-**Recommend one flat [Band](flat-addendum.md), no shadow.** `surfaceRaised`, 24 pt reading inset,
+Use one flat [Band](flat-addendum.md), no shadow. `surfaceRaised`, 24 pt reading inset,
 16 pt trailing inset, 8 pt gaps. Default height 60 pt: 44 pt actions with 8 pt above and below.
 Same height per text size, including one-line edits. Keep Undo first. Leave Edit's place empty after removal.
 
@@ -51,7 +48,7 @@ strip inside the content area. Never move a target under a finger. No full-page 
 
 ## D. How does it leave? ([Pebble §§6, 12, 14](pebble-spec.md#12-motion))
 
-**Recommend swipe to dismiss, plus Dismiss as an accessibility action.** Keep 8 seconds with Undo,
+Support swipe to dismiss and a Dismiss accessibility action. Keep 8 seconds with Undo,
 4 without. Preserve longer VoiceOver and Switch Control access. Announce once without moving focus.
 Check traversal through message, Undo, Edit and Dismiss. Dismissing never undoes the save.
 Use opacity only, no transition with Reduce Motion.
@@ -59,3 +56,8 @@ Use opacity only, no transition with Reduce Motion.
 At AX5, pin both actions beneath the text. The board shows 104 pt of scrollable text and 60 pt actions.
 Only the text scrolls inside the band. Wrap without shrinking. Check the last line, both actions,
 Stop and Switch with VoiceOver and Switch Control. Dismiss to reveal any covered content immediately.
+
+## Rejected
+
+- Variant 2, middle: hides the last diaper time.
+- Variant 3, above controls: covers the estimate and puts Undo and Edit near the next log tap.

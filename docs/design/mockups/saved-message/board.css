@@ -7,31 +7,31 @@ main.cases { grid-template-columns: repeat(2, 402px); margin-left: 66px; }
 main:not(.cases) { row-gap: 107px; margin-top: 1px; }
 .real-full { background-image: var(--real); }
 .light {
-  --rest: url(../../baseline/recent-line-rest-light.png);
-  --small: url(../../baseline/recent-line-small-light.png);
-  --running: url(../../baseline/recent-line-nursing-light.png);
-  --five: url(../../baseline/recent-line-five-light.png);
-  --trends: url(../../baseline/main-trends-nursing-light.png);
-  --settings: url(../../baseline/growth-button-settings-light.png);
-  --ax: url(../../baseline/running-feed-ax5-light.png);
+  --rest: url(../baseline/recent-line-rest-light.png);
+  --small: url(../baseline/recent-line-small-light.png);
+  --running: url(../baseline/recent-line-nursing-light.png);
+  --five: url(../baseline/recent-line-five-light.png);
+  --trends: url(../baseline/main-trends-nursing-light.png);
+  --settings: url(../baseline/growth-button-settings-light.png);
+  --ax: url(../baseline/running-feed-ax5-light.png);
 }
 .dark {
-  --rest: url(../../baseline/recent-line-rest-dark.png);
-  --small: url(../../baseline/recent-line-small-dark.png);
-  --running: url(../../baseline/recent-line-nursing-dark.png);
-  --five: url(../../baseline/recent-line-five-dark.png);
-  --trends: url(../../baseline/main-trends-nursing-dark.png);
-  --settings: url(../../baseline/growth-button-settings-dark.png);
-  --ax: url(../../baseline/running-feed-ax5-dark.png);
+  --rest: url(../baseline/recent-line-rest-dark.png);
+  --small: url(../baseline/recent-line-small-dark.png);
+  --running: url(../baseline/recent-line-nursing-dark.png);
+  --five: url(../baseline/recent-line-five-dark.png);
+  --trends: url(../baseline/main-trends-nursing-dark.png);
+  --settings: url(../baseline/growth-button-settings-dark.png);
+  --ax: url(../baseline/running-feed-ax5-dark.png);
 }
-.phone { --real: var(--rest); --top: 63px; --middle: 293px; --low: 548px; }
-.running { --real: var(--running); --middle: 276px; --low: 539px; }
-.five { --real: var(--five); --low: 485px; }
-.trends { --real: var(--trends); --top: 163px; --middle: 327px; --low: 652px; }
-.settings { --real: var(--settings); --top: 109px; --middle: 261px; --low: 717px; }
-.ax { --real: var(--ax); --top: 118px; --middle: 225px; --low: 363px; }
+.phone { --real: var(--rest); --top: 63px; }
+.running { --real: var(--running); }
+.five { --real: var(--five); }
+.trends { --real: var(--trends); --top: 163px; }
+.settings { --real: var(--settings); --top: 109px; }
+.ax { --real: var(--ax); --top: 118px; }
 .small {
-  --real: var(--small); --top: 0px; --middle: 230px; --low: 358px;
+  --real: var(--small); --top: 0px;
   width: 375px; height: 667px; margin: auto;
 }
 .small .real-full { left: -13px; top: -118px; }
@@ -52,8 +52,6 @@ aside {
   display: flex; align-items: center; gap: 8px; padding: 8px 16px 8px 24px;
   background: var(--surface-raised); font: 600 15px/19px var(--font-rounded);
 }
-.middle aside { top: var(--middle); }
-.low aside { top: var(--low); }
 aside div { flex: 1; max-height: 44px; overflow: auto; }
 small { display: block; color: var(--text-secondary); font: 500 13px/17px var(--font-rounded); }
 button {
@@ -65,6 +63,6 @@ button:only-of-type { margin-right: 76px; }
 .ax aside div { grid-column: span 2; height: 104px; max-height: none; }
 .ax small { font: 500 38px/46px var(--font-rounded); }
 .ax button { height: 60px; font-size: 48px; }
-.failure aside { top: var(--top); flex-wrap: wrap; min-height: 100px; }
+.failure aside { flex-wrap: wrap; min-height: 100px; }
 .failure div { flex-basis: 100%; max-height: none; }
 .failure button:first-of-type { background: var(--stop-fill); color: var(--stop-label); }
