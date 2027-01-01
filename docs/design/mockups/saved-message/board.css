@@ -1,0 +1,68 @@
+body { width: 402px; height: 874px; overflow: hidden; background: var(--separator); }
+main {
+  display: grid; grid-template-columns: repeat(3, 402px); gap: 12px;
+  transform: scale(.32682); transform-origin: top left;
+}
+main.cases { grid-template-columns: repeat(2, 402px); margin-left: 66px; }
+main:not(.cases) { row-gap: 107px; margin-top: 1px; }
+.real-full { background-image: var(--real); }
+.light {
+  --rest: url(../baseline/recent-line-rest-light.png);
+  --small: url(../baseline/recent-line-small-light.png);
+  --running: url(../baseline/recent-line-nursing-light.png);
+  --five: url(../baseline/recent-line-five-light.png);
+  --trends: url(../baseline/main-trends-nursing-light.png);
+  --settings: url(../baseline/growth-button-settings-light.png);
+  --ax: url(../baseline/running-feed-ax5-light.png);
+}
+.dark {
+  --rest: url(../baseline/recent-line-rest-dark.png);
+  --small: url(../baseline/recent-line-small-dark.png);
+  --running: url(../baseline/recent-line-nursing-dark.png);
+  --five: url(../baseline/recent-line-five-dark.png);
+  --trends: url(../baseline/main-trends-nursing-dark.png);
+  --settings: url(../baseline/growth-button-settings-dark.png);
+  --ax: url(../baseline/running-feed-ax5-dark.png);
+}
+.phone { --real: var(--rest); --top: 63px; }
+.running { --real: var(--running); }
+.five { --real: var(--five); }
+.trends { --real: var(--trends); --top: 163px; }
+.settings { --real: var(--settings); --top: 109px; }
+.ax { --real: var(--ax); --top: 118px; }
+.small {
+  --real: var(--small); --top: 0px;
+  width: 375px; height: 667px; margin: auto;
+}
+.small .real-full { left: -13px; top: -118px; }
+
+/* Copy the native pump mark onto the same lane at 1:30 PM. */
+.saved::before {
+  content: ""; position: absolute; z-index: 1; left: 266px; top: 403px;
+  width: 34px; height: 34px; border-radius: 50%;
+  background: var(--real) -122px -403px / 402px 874px;
+}
+.running.saved::before { top: 429px; background-position-y: -429px; }
+.five.saved::before {
+  left: 273px; top: 388px; width: 20px; height: 20px;
+  background-position: -129px -388px;
+}
+aside {
+  position: absolute; top: var(--top); left: 0; right: 0;
+  display: flex; align-items: center; gap: 8px; padding: 8px 16px 8px 24px;
+  background: var(--surface-raised); font: 600 15px/19px var(--font-rounded);
+}
+aside div { flex: 1; max-height: 44px; overflow: auto; }
+small { display: block; color: var(--text-secondary); font: 500 13px/17px var(--font-rounded); }
+button {
+  border: none; border-radius: var(--radius-pill); min-width: 68px; height: 44px;
+  background: var(--chip-fill); color: var(--chip-glyph); font: 600 17px var(--font-rounded);
+}
+button:only-of-type { margin-right: 76px; }
+.ax aside { display: grid; grid-template-columns: 1fr 1fr; padding: 6px 16px; font: 600 44px/52px var(--font-rounded); }
+.ax aside div { grid-column: span 2; height: 104px; max-height: none; }
+.ax small { font: 500 38px/46px var(--font-rounded); }
+.ax button { height: 60px; font-size: 48px; }
+.failure aside { flex-wrap: wrap; min-height: 100px; }
+.failure div { flex-basis: 100%; max-height: none; }
+.failure button:first-of-type { background: var(--stop-fill); color: var(--stop-label); }
