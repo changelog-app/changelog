@@ -276,7 +276,7 @@ App text says “encrypted”, never “locked”: that reads like “blocked”
      It keeps its membership in a new file, so going back to an older build finds no log and sends nothing.
    - One phone starts the log with all its entries, the others scan and choose Add. Same event IDs, so nothing doubles. Never uploaded entries go up too, running timers when they stop.
 3. **New iPhones** get the key from any phone in the log, or from iCloud Keychain.
-4. **Server deletes** the readable rows and everything that read them, 30 days after step 2.
+4. **Server deletes** the readable rows and everything that read them, 30 days after step 2: 2027-01-31 at the earliest if step 2 goes live on 2027-01-01, later if that slips ([#966](https://github.com/changelog-app/changelog/issues/966)).
 
 **The 30 days.** Readable rows stay closed on the server: no app reads, changes or deletes them (Delete account does). Each phone has the full log, and what only one phone has arrives when it joins the new one. If something is still missing, it can be brought back from the rows until
 day 30. Decided by factory: a waiting time instead of comparing phones and server first, because it needs nobody to check anything. Accepted: an entry whose only copy was on the server and that nobody misses for 30 days is gone. So is one that was only on a lost iPhone and never uploaded.
