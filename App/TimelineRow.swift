@@ -93,15 +93,3 @@ struct TimelineRow: View {
 extension Entry {
   var timelineTime: String { date.formatted(date: .omitted, time: .shortened) }
 }
-
-extension View {
-  func swipeToDelete(_ allowed: Bool, perform: @escaping () -> Void) -> some View {
-    swipeActions(edge: .trailing, allowsFullSwipe: true) {
-      // Not `.destructive`: List would drop the row before the save is verified.
-      if allowed {
-        // iOS writes white in both modes: 6.1:1 on the light fill, 1.8:1 on the dark one.
-        Button("Delete", action: perform).tint(PebblePalette.light.stopFill)
-      }
-    }
-  }
-}

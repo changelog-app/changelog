@@ -116,6 +116,10 @@ earliest stop, held follow-ups, causal corrections
 on a closed session writes nothing and returns `alreadyStopped`.
 Journal actor builds log, summary and entry-to-event ID index (`RestoredSnapshot`); main thread
 only assigns them.
+A save reads the whole file twice: before the write, and after it in the same journal turn (`CareLog.Commit.log`). Store shows
+that log: entry, message and enabled buttons come in one update. Each redraw of Today compares all loaded days → root, page
+and list never read `phase`, `banner` or `savedCount`. `OffWhileSaving`, `SwipeToDelete`, `SaveFeedback`, `LogBusyWatch` do, by themselves.
+Time checks (ring, drawers) stop at the longest session before the new one (`Timeline.entries(reaching:)`).
 Timeline groups projected rows into day trays. Each header plots entry times
 from the same projection. From 8 PM to 6 AM the top tray is
 Tonight; its line spans 8 PM to 8 AM. Marks link to existing entry IDs. The line
@@ -220,8 +224,8 @@ rows without a minimum: one shared row squeezes the buttons.
 `TimelineReveal` decides when days exist: off at launch, on at the first scroll off the top or VoiceOver's "Show entries".
 Before that no window, group, day line or row is built; one blank row, one screen high, gives the drag room.
 List gets only loaded days (`TimelineWindow`): today and 13 days before, then 14 more ending at
-the newest unloaded entry while loaded days end less than two screens below the visible part. Loaded days stay until relaunch
-or erase; nothing stored. Bottom content margin stands in for unloaded days (entries × average height per loaded entry),
+the newest unloaded entry while loaded days end less than two screens below the visible part. After a second at the top only
+the newest 14 stay; nothing stored. Bottom content margin stands in for unloaded days (entries × average height per loaded entry),
 so the scroll bar stays steady. Not a row: List ignores the height of a row far off screen.
 Totals, estimate, Trends, widgets, sync and export read the whole log.
 `PinnedStop` says how the one Stop nursing looks: stacked with Switch or beside it, ring on Today only. Scrolling publishes only

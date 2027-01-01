@@ -87,7 +87,7 @@ public enum CorrectionValidator {
     if let end = span.end, end < span.start {
       return BackdateRejection(error: .endBeforeStart, boundary: span.start)
     }
-    for entry in timeline.entries where entry.id != event.id {
+    for entry in timeline.entries(reaching: span.start) where entry.id != event.id {
       guard let other = interval(entry.value), span.conflict == other.conflict,
         point ? other.contains(event.date) : span.overlaps(other)
       else { continue }
@@ -185,7 +185,7 @@ public enum CorrectionValidator {
       }
     }
     return
-      timeline.entries.lazy.filter { $0.id != id }
+      timeline.entries(reaching: span.start).lazy.filter { $0.id != id }
       .compactMap { interval($0.value) }.filter { other in
         if includesInstant, span.start == span.end, span.conflict == other.conflict {
           return other.start <= span.start && (other.end.map { span.start < $0 } ?? true)

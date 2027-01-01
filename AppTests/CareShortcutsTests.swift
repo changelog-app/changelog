@@ -111,7 +111,9 @@ struct CareShortcutsTests {
       let replacement = try #require(Summary(events: before).openNursing)
       #expect(replacement.id != first.id)
       let stopped = try #require(before.first { $0.kind == .nursingStop(startID: first.id) })
-      let result = await CareLog.commit(staleStop, journal: env.journal, publisher: .discarding)
+      let (result, log) = await CareLog.commit(
+        staleStop, journal: env.journal, publisher: .discarding)
+      #expect(log == nil)
       #expect(result == .alreadyStopped(by: nil, at: stopped.date))
       #expect(try await env.journal.load() == before)
     }

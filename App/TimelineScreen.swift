@@ -25,7 +25,7 @@ struct TimelineScreen<Header: View>: View {
   @State private var space = FirstScreenSpace()
   @State private var highlight: (entryID: UUID, stamp: UUID)?
   @State private var amountSlide = TimelineAmountSlide()
-  /// The days in the list. It keeps them until the app starts again or the log is erased.
+  /// The days in the list. Scrolling adds older ones, and a rest at the top lets them go again.
   @State private var loadedWindow: TimelineWindow?
   @State private var reveal = TimelineReveal()
   @AccessibilityFocusState private var focusedDay: Date?
@@ -148,6 +148,14 @@ struct TimelineScreen<Header: View>: View {
     .onChange(of: shown?.window) { _, window in
       if let window { loadedWindow = window }
     }
+    .task(id: space.atTop) {
+      // Not while the list still bounces. Nothing moves: blank space takes the place of the days.
+      guard space.atTop, (try? await Task.sleep(for: .seconds(1))) != nil,
+        var window = loadedWindow
+      else { return }
+      window.letGo(now: hour.start, calendar: calendar)
+      if window != loadedWindow { loadedWindow = window }
+    }
     .task(id: highlight?.stamp) {
       guard let stamp = highlight?.stamp else { return }
       do {
@@ -251,9 +259,8 @@ extension TimelineScreen {
           entry: entry, store: store, slide: amountSlide, open: { sheet = .edit(entry, in: store) },
           row: { entryButton(entry) }
         )
-        .swipeToDelete(store.canDeleteFromTimeline(entry.id)) {
-          remove(entry, scroll: scroll)
-        }
+        .modifier(
+          SwipeToDelete(id: entry.id, store: store) { remove(entry, scroll: scroll) })
       }
     }
   }
@@ -335,6 +342,6 @@ extension TimelineScreen {
       focusedEntry = entry.id
       focusRequest = nil
     }
-    .disabled(store.phase != .ready)
+    .modifier(OffWhileSaving(store: store))
   }
 }

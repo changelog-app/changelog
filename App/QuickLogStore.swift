@@ -261,10 +261,6 @@ final class QuickLogStore {
     phase = .unavailable
     show(.unreadable)
   }
-
-  func dismissSaved(_ eventID: UUID) {
-    if case .saved(let event) = banner, event.id == eventID { show(nil) }
-  }
 }
 
 extension QuickLogStore {
@@ -286,9 +282,10 @@ extension QuickLogStore {
   }
 
   func finish(
-    _ result: CommitResult, for event: CareEvent, scope: RemovalScope? = nil
+    _ result: CommitResult, for event: CareEvent, scope: RemovalScope? = nil,
+    log: RestoredSnapshot? = nil
   ) async -> Bool {
-    if case .saved = result { return await finishSaved(event, scope: scope) }
+    if case .saved = result { return await finishSaved(event, scope: scope, log: log) }
     guard checkRemovalResult(scope, id: event.id) else { return false }
     switch result {
     case .invalidEntry(let error):
@@ -339,9 +336,12 @@ extension QuickLogStore {
     }
   }
 
-  private func finishSaved(_ event: CareEvent, scope: RemovalScope?) async -> Bool {
-    // Reload entries written by shortcuts since the last refresh.
-    let loaded = await load(scope: scope)
+  private func finishSaved(
+    _ event: CareEvent, scope: RemovalScope?, log: RestoredSnapshot?
+  ) async -> Bool {
+    // `log` also has what shortcuts wrote since the last refresh. The entry and its message show in one update.
+    if let log, isCurrent(scope) { project(log) }
+    let loaded = if log == nil { await load(scope: scope) } else { true }
     guard isCurrent(scope) else { return await reconcileLandedRemoval(event) }
     if loaded {
       confirm(event)

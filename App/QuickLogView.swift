@@ -27,9 +27,6 @@ struct QuickLogView: View {
   private var shortScreen: Bool { height > 0 && height < Self.shortHeight }
 
   var body: some View {
-    let request = LogSheetRequest.shared
-    let candidate = request.candidate(
-      whenReady: scenePhase == .active && store.canOpen(request.sheet, routing, over: sheet))
     TimelineScreen(
       store: store, hour: hour, routing: routing, clearance: clearance, sheet: $sheet,
       recentLine: $recentLine
@@ -66,10 +63,7 @@ struct QuickLogView: View {
       if let sheet, case .estimateDetails = sheet { return }
       if sheet != nil { restoreEstimateFocus = false }
     }
-    .task(id: candidate) {
-      guard candidate != nil, await noSheetInTheWay() else { return }
-      if await request.take(candidate) { showEntry(request.sheet == .pump ? .pump : .bottle) }
-    }
+    .modifier(OpensRequestedDrawer(store: store, routing: routing, sheet: $sheet))
     .modifier(SharingSwitchAlert(flow: flow))
     .routedLogSheet(item: $sheet, onDismiss: sheetDismissed, content: sheetContent)
   }
@@ -167,13 +161,13 @@ struct QuickLogView: View {
       animated ? .spring(response: 0.35, dampingFraction: 0.9) : nil,
       value: summary.openNursing?.id
     )
-    .disabled(store.phase != .ready)
+    .modifier(OffWhileSaving(store: store))
   }
 
   @ViewBuilder private var actions: some View {
     if store.summary != nil {
       QuickLogActions(store: store, preferences: drawerSettings.value, showEntry: showEntry)
-        .disabled(store.phase != .ready)
+        .modifier(OffWhileSaving(store: store))
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("logTray")
         .padding(.horizontal, Pebble.Spacing.screenMargin)
@@ -183,14 +177,6 @@ struct QuickLogView: View {
 
   private func showEntry(_ kind: LogPicker.Kind) {
     sheet = kind == .bottle ? .bottle : .entry(kind)
-  }
-
-  /// A sheet of Trends or Settings outlives the switch to Today. The request waits until it is gone.
-  private func noSheetInTheWay() async -> Bool {
-    while sheet == nil, UIApplication.shared.presentsSheet {
-      guard (try? await Task.sleep(for: .milliseconds(200))) != nil else { return false }
-    }
-    return true
   }
 }
 
@@ -246,5 +232,43 @@ extension QuickLogView {
         #endif
       }
     }
+  }
+}
+
+/// The root is drawn again for each new entry. Without this the page would be drawn again with it: its settings never
+/// compare as equal.
+extension QuickLogView: Equatable {
+  nonisolated static func == (lhs: Self, rhs: Self) -> Bool {
+    lhs.store === rhs.store && lhs.flow === rhs.flow && lhs.hour == rhs.hour
+      && lhs.radial === rhs.radial && lhs.routing === rhs.routing
+      && lhs.clearance === rhs.clearance
+  }
+}
+
+/// Opens the drawer a widget or Siri asked for. Reads the store by itself: a save doesn't draw the page again.
+private struct OpensRequestedDrawer: ViewModifier {
+  let store: QuickLogStore
+  let routing: MainScreenRouting
+  @Binding var sheet: QuickLogSheet?
+  @Environment(\.scenePhase) private var scenePhase
+
+  func body(content: Content) -> some View {
+    let request = LogSheetRequest.shared
+    let candidate = request.candidate(
+      whenReady: scenePhase == .active && store.canOpen(request.sheet, routing, over: sheet))
+    content.task(id: candidate) {
+      guard candidate != nil, await noSheetInTheWay() else { return }
+      if await request.take(candidate) {
+        sheet = request.sheet == .pump ? .entry(.pump) : .bottle
+      }
+    }
+  }
+
+  /// A sheet of Trends or Settings outlives the switch to Today. The request waits until it is gone.
+  private func noSheetInTheWay() async -> Bool {
+    while sheet == nil, UIApplication.shared.presentsSheet {
+      guard (try? await Task.sleep(for: .milliseconds(200))) != nil else { return false }
+    }
+    return true
   }
 }

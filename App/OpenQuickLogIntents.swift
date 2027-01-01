@@ -91,7 +91,8 @@ struct LogLastBottleIntent: AppIntent {
             }
             let event = CareEvent(kind: .bottle(amount: amount, milk: milk), by: author)
             return try CareLog.commitVerified(
-              event, journal: journal, publisher: publisher.confirming(.bottle))
+              event, journal: journal, publisher: publisher.confirming(.bottle)
+            ).result
           }
           return nil
         }

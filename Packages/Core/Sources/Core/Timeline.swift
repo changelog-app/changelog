@@ -26,6 +26,14 @@ public enum Entry: Codable, Equatable, Sendable {
     }
   }
 
+  fileprivate var sessionLength: TimeInterval {
+    switch self {
+    case .nursing(let start, let end?, _): end.timeIntervalSince(start)
+    case .pump(_, _, let duration): duration ?? 0
+    default: 0
+    }
+  }
+
   /// A session nobody has stopped yet.
   var isRunning: Bool { sortGroup < 2 }
 
@@ -93,6 +101,8 @@ public struct Timeline: Sendable {
   public private(set) var entries: [TimelineEntry] = []
   /// Stops, switches, corrections, amounts and undos whose target hasn't arrived: invisible.
   public private(set) var heldCount = 0
+  /// No finished session is longer. Can be too high once that one was shortened or removed.
+  private var longestSession: TimeInterval = 0
 
   /// `now` enables §3.2 quarantine: a correction stamped over 24 h ahead can't win yet.
   public init(events: [CareEvent], now: Date? = nil) {
@@ -102,6 +112,7 @@ public struct Timeline: Sendable {
     for (id, history) in histories {
       let record = Self.project(history, nowMs: nowMs)
       records[id] = record
+      longestSession = max(longestSession, record.value.sessionLength)
       for stop in history.stops { stopOwners[stop.id] = id }
     }
     entries = records.filter { !$0.value.hidden }.sorted { Self.isAbove($0.value, $1.value) }
@@ -139,6 +150,13 @@ public struct Timeline: Sendable {
         endedBy: record.endedBy, clamped: record.clamped)
     default: return nil
     }
+  }
+
+  /// The entries whose session can last beyond `start`, newest first. Older ones are over by then, so that a check
+  /// of one time doesn't read the whole log.
+  func entries(reaching start: Date) -> ArraySlice<TimelineEntry> {
+    let first = start.addingTimeInterval(-longestSession - 1)
+    return entries.prefix { $0.value.isRunning || $0.value.date >= first }
   }
 
   /// All open sessions, every kind, newest start first. Two of one kind can follow a race.
@@ -283,6 +301,7 @@ extension Timeline {
     for (id, history) in histories {
       let record = Self.project(history, nowMs: nil)
       timeline.records[id] = record
+      timeline.longestSession = max(timeline.longestSession, record.value.sessionLength)
       for stop in history.stops { timeline.stopOwners[stop.id] = id }
       if !record.hidden { timeline.insert(record) }
     }

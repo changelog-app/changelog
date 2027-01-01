@@ -120,7 +120,8 @@ struct ShortcutEnvironment {
             (amount, milk), at: date, journal: journal, publisher: publisher, author: author)
         }
         return try CareLog.commitVerified(
-          CareEvent(date: date, kind: kind, by: author), journal: journal, publisher: publisher)
+          CareEvent(date: date, kind: kind, by: author), journal: journal, publisher: publisher
+        ).result
       }
     } catch let error as CareIntentError {
       throw error
@@ -252,6 +253,10 @@ extension QuickLogStore {
 }
 
 extension QuickLogStore {
+  func dismissSaved(_ eventID: UUID) {
+    if case .saved(let event) = banner, event.id == eventID { show(nil) }
+  }
+
   func discard(_ id: UUID) async {
     guard phase != .working, let event = failures.first(where: { $0.id == id }) else { return }
     phase = .working
