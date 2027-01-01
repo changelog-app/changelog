@@ -65,8 +65,8 @@ proof of enforcement.
   retention: not the swipe or VoiceOver Delete
   ([owner choice A on #770](https://github.com/changelog-app/changelog/issues/770)), not Delete in the
   edit drawer ([owner on #882](https://github.com/changelog-app/changelog/issues/882)).
-  Settings > Data > Deleted entries does. Purging deleted values is a follow-up
-  ([recorded choice B](https://github.com/changelog-app/changelog/issues/231#issuecomment-7732024307)).
+  The [privacy policy](PRIVACY.md#how-to-delete-things) does. Removing deleted values for good: [#657](https://github.com/changelog-app/changelog/issues/657),
+  before the App Store ([recorded choice B](https://github.com/changelog-app/changelog/issues/231#issuecomment-7732024307)).
 - The [sync opt-in upgrade](https://github.com/changelog-app/changelog/issues/278#issuecomment-7751071769)
   and [growth unit migration](https://github.com/changelog-app/changelog/issues/377#issuecomment-7805919887)
   keep the pre-upgrade journal beside it for 7 days with the same file protection.
@@ -104,8 +104,8 @@ proof of enforcement.
   no rule, file or message (owner 2026-12-29; until then a planned App idea per rule + file).
 - 2026-12-15: two-caregiver sync on Supabase Free
   ([ADR 0017](decisions/0017-two-caregiver-sync-supabase.md); real entries since
-  2026-12-24, [#525](https://github.com/changelog-app/changelog/issues/525)). Owner accepts: no app end-to-end encryption; automatic server
-  deploys after merge without review; quiet-week pause. Deltas below
+  2026-12-24, [#525](https://github.com/changelog-app/changelog/issues/525)). Owner accepts: automatic server
+  deploys after merge without review; quiet-week pause. Until 2026-12-31 also: no app end-to-end encryption. Deltas below
   ([design §17](sync-design.md#17-threat-model-deltas)).
 - 2026-12-29: Agent QA removed ([ADR 0018](decisions/0018-agent-qa.md)). `COPILOT_GITHUB_TOKEN` on a macOS runner: only
   the Mac builder below. No model-written issue is planned by itself anymore.
@@ -233,8 +233,8 @@ proof of enforcement.
   percentiles and the shade for today's weight ([ADR 0027](decisions/0027-weight-band.md)), both computed on the phone. The
   shade never becomes a number and never reaches list, Today, widgets, Siri, export, backup, server or logs. No tracking. They leave a phone after “include” on Create or Add, or after a
   change in a log already shared; the drawer says so above the picker. Every active member reads and changes them;
-  strangers, former members and ended logs can't. The server stores one row per log, not who set it, and deletes
-  it with the log. Random change IDs stay in that row, never their old values. Never in entries, widgets, Siri,
+  strangers, former members and ended logs can't. The server holds them only inside encrypted uploads, old
+  values included, until sharing ends. Never in entries, widgets, Siri,
   pushes, diagnostics or logs. In a backup file: yes, the export screen says so. Sign-out, Leave and End keep them
   on the phone; Erase removes them there.
 - Add and Create can upload entries, notes included, that other people logged in an earlier shared log.
@@ -260,11 +260,12 @@ proof of enforcement.
   in one transaction; the separate timer update cannot recreate a revoked row.
   The legacy app flow still uses signed-in revocation. Offline demo exit and
   retry storage are not wired yet.
-- New data holder: Supabase and its cloud host read entries. Wrong RLS policy
-  or takeover of owner's Supabase or GitHub account exposes log. RLS tests in
+- Data holder: Supabase and its cloud host. Wrong RLS policy or takeover of owner's Supabase account exposes boxes and
+  the readable fields listed under encrypted shared logs, no entries. Rows from before the switch stay readable until
+  [#966](https://github.com/changelog-app/changelog/issues/966) deletes them. Takeover of owner's GitHub account: same, and a changed app could give keys away. RLS tests in
   CI; publishable key public by design.
 - Unreviewed deploys: merged PR can deploy function or migration that reads or
-  exports all data with secret key. Compensating: migrations only add: `ci-core` fails on words that can lose
+  exports all server data with secret key; boxes stay closed. Compensating: migrations only add: `ci-core` fails on words that can lose
   data, and runs each new migration over made-up rows in every table and fails on any change to existing data,
   unless [`intended_changes.txt`](../supabase/tests/intended_changes.txt) lists it; RLS tests, one list of what
   clients can reach in the app's schemas (policies, grants, functions, live updates) that the database must
@@ -322,8 +323,9 @@ proof of enforcement.
   ID before saving. A timer this phone's journal didn't start requires opening the
   app. The locked surface shows the side, never receipt details. Turning off Live
   Activity dismisses this phone's timers. It sends nothing to the server.
-- `widget-summary` accepts a device secret instead of a user JWT. A copied
-  key can read the last feed, last diaper, nursing start and last change
+- `widget-summary` accepts a device secret instead of a user JWT. Since the switch a copied key gets ID and time of the
+  newest upload and one box with what a widget shows. Only the widget value in the phone's Keychain opens it. Before, a copied
+  key could read the last feed, last diaper, nursing start and last change
   times for one active membership, and since 2026-12-25 what a widget shows
   ([owner decision, #731](https://github.com/changelog-app/changelog/issues/731)): feed and diaper
   marks of the last 12 hours, since 2026-12-26 with each bottle's amount and each diaper's kind
@@ -340,7 +342,7 @@ proof of enforcement.
   Keep the random 32-byte key in shared Keychain storage; register only its
   SHA-256 digest. Check membership on each read. Deleting the device revokes
   its key and push tokens. Never cache the response or log the credential.
-- Invites: the camera reads a code in person. The QR contains no link, journal
+- Invites: the camera reads a code in person. The QR holds log ID, key and invite; no link, journal
   data or account identifier. Keep the code in memory and out of diagnostics.
   Anyone who sees an unused, unexpired QR can sign in with Apple, join
   immediately and read the log without owner approval. Explain this before
@@ -356,8 +358,8 @@ proof of enforcement.
   identity and active membership, keep practice and real logs apart. Removed, left, ended, foreign and
   invented logs get one refusal, so nobody learns who was in a log. Return locks log and
   membership: a removal at the same moment leaves no access. pgTAP and race tests cover this.
-  Accepted risk: whoever gets into a member's Apple Account can read all entries and notes and add new ones
-  from a new phone, with no other phone involved. Owner Remove ends every device of that member.
+  Accepted risk: whoever gets into a member's Apple Account and has the log's key (iCloud Keychain or a code)
+  can read all entries and notes and add new ones from a new phone. Owner Remove ends every device of that member.
   The other caregivers see “on more than one device”: a best guess from push tokens, not an alarm.
   Offers and names stay in memory. The pending return on disk holds IDs, the choice, the
   count and dates of missing entries and their IDs, no names or entries. Sign-out and account change

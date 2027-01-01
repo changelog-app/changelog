@@ -12,6 +12,9 @@
 - `.github/factory/changes.json`: dashboard chart markers for events without a PR (limit change, runner outage).
   Factory and CI PRs mark themselves by title: `feat|fix|perf|refactor(factory|ci): …` or `ci: …`.
 - `docs/THREAT-MODEL.md`: security requirements, release gate.
+- `docs/PRIVACY.md`: published privacy policy, wording is the owner's. Fixed path: app and App Store Connect link to it.
+  Change in what leaves the phone → check it, `App/PrivacyInfo.xcprivacy` and the
+  [App Privacy list](docs/OWNER-SETUP.md#what-to-declare-under-app-privacy).
 
 ## Commands
 

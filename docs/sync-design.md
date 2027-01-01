@@ -1287,11 +1287,12 @@ channel. Delivery is checked on the owner's devices (§15).
 
 ## 17. Threat model deltas
 
-- New data holder: Supabase and its cloud host can read entries (no app
-  encryption). A wrong RLS policy or a takeover of the owner's Supabase or GitHub
-  account exposes the log. RLS tests in CI; publishable key is public by design.
+- New data holder: Supabase and its cloud host. They hold boxes and the readable fields of
+  [ADR 0028](decisions/0028-encrypted-shared-logs.md#what-the-server-holds), no entries. Rows from before the switch stay
+  readable until [#966](https://github.com/changelog-app/changelog/issues/966). A wrong RLS policy or a takeover of the owner's Supabase account exposes the same. RLS tests in
+  CI; publishable key is public by design.
 - Automatic deploys without review (owner decision): a merged PR can deploy a
-  function or migration that reads or exports all data with the secret key.
+  function or migration that reads or exports all server data with the secret key; boxes stay closed.
   Compensating: kept-data check, access list, RLS tests (section 14), post-merge privacy
   scan, deploy only from `main` via environment `supabase`, access token scoped
   to project `changelog-sync`: Project settings, API keys, API key secrets read
@@ -1300,11 +1301,11 @@ channel. Delivery is checked on the owner's devices (§15).
 - APNs key theft: attacker can push to our app's users (no data access); revoke
   in Apple Developer and replace. Sign in with Apple key theft: can revoke
   users' Apple tokens; revoke and replace.
-- Push content passes through Apple: times and random IDs only.
+- Push content passes through Apple: a refresh flag only.
 - Invites: anyone who sees the unused QR can sign in with Apple and read the
   log immediately. Single use, 10 minutes, no links. Owner Remove stops future access.
-- Return by Apple sign-in: whoever gets into a member's Apple Account gets the log
-  on a new phone in one tap. Accepted ([THREAT-MODEL](THREAT-MODEL.md)).
+- Return by Apple sign-in: whoever gets into a member's Apple Account and has the log's key
+  gets the log on a new phone. Accepted ([THREAT-MODEL](THREAT-MODEL.md)).
 - Paused project = availability loss only; phones keep data.
 
 ## 18. Why not the alternatives

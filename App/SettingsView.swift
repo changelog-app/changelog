@@ -213,6 +213,10 @@ struct SettingsView: View {
 }
 
 extension SettingsView {
+  /// App Store Connect has this address too, and installed versions keep it: the file stays where it is.
+  private static let privacyPolicy = URL(
+    string: "https://github.com/changelog-app/changelog/blob/main/docs/PRIVACY.md")!
+
   private var about: some View {
     VStack(alignment: .leading, spacing: Size.footnoteGap) {
       SettingsTray(title: "About") {
@@ -247,6 +251,15 @@ extension SettingsView {
         .accessibilityLabel("Show introduction again")
         .accessibilityIdentifier("showIntroduction")
         .fullScreenCover(item: $introduction) { FirstRunView(progress: $0, store: store) }
+        Link(destination: Self.privacyPolicy) {
+          SettingsRow(title: "Privacy policy", symbol: "hand.raised") {
+            SettingsChevron(leavesApp: true)
+          }
+        }
+        .buttonStyle(PebbleButtonStyle(drawsSurface: false))
+        .accessibilityLabel("Privacy policy")
+        .accessibilityHint("Opens in your browser")
+        .accessibilityIdentifier("privacyPolicy")
       }
       if copied { SettingsFootnote { Text("Diagnostics copied.") } }
       GrowthStandardsCredit()
