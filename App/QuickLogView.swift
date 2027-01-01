@@ -177,7 +177,8 @@ struct QuickLogView: View {
         } action: {
           clearance.showLogButtons($0)
         }
-        .onDisappear { clearance.showLogButtons(nil) }
+        .onAppear { clearance.restoreLogButtons() }
+        .onDisappear { clearance.hideLogButtons() }
         .padding(.horizontal, Pebble.Spacing.screenMargin)
         .padding(.bottom, typeSize.isAccessibilitySize ? Pebble.Spacing.sectionGapTimeline : 0)
     }

@@ -88,9 +88,7 @@ extension QuickLogScreenshotTests {
     try board.add(app, in: self, "before")
 
     savePump(in: app)
-    XCTAssertEqual(
-      element("logTray", in: app).frame.minY - app.buttons["bannerUndo"].frame.maxY, 24,
-      accuracy: 1.5)
+    assertRightAboveLogButtons(in: app)
     try assertSamePlaces(rest, in: app)
     let first = line ? words.label : ""
     if line { XCTAssertNotEqual(first, before, "The line waits with the new entry") }
@@ -206,7 +204,7 @@ extension QuickLogScreenshotTests {
     waitForBannerToClear(app)
   }
 
-  /// The next Stop fails. The next entry's message has its place under it.
+  /// The next Stop fails. The next entry's message has its place under it, also after other pages were open.
   @MainActor
   private func captureFailure(in app: XCUIApplication, on board: PanelBoard) throws {
     XCTAssertTrue(settled(app.buttons["logPump"], enabled: true))
@@ -218,6 +216,7 @@ extension QuickLogScreenshotTests {
     try assertSamePlaces(rest, in: app)
     try board.add(app, in: self, "failed Stop")
     savePump(in: app)
+    assertRightAboveLogButtons(in: app)
     XCTAssertTrue(retry.isHittable)
     try assertSamePlaces(rest, in: app)
     tapWhenEnabled(retry)
@@ -259,6 +258,15 @@ extension QuickLogScreenshotTests {
     assertSaved("Pump saved", in: app)
     XCTAssertTrue(app.buttons["bannerUndo"].wait(for: \.isHittable, toEqual: true, timeout: 3))
     XCTAssertTrue(app.buttons["bannerEdit"].isHittable)
+  }
+
+  @MainActor
+  private func assertRightAboveLogButtons(
+    in app: XCUIApplication, file: StaticString = #filePath, line: UInt = #line
+  ) {
+    XCTAssertEqual(
+      element("logTray", in: app).frame.minY - app.buttons["bannerUndo"].frame.maxY, 24,
+      accuracy: 1.5, file: file, line: line)
   }
 
   @MainActor
