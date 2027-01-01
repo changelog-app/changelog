@@ -6,7 +6,7 @@ import re
 
 from scripts.factory.planner import (
     ACTION_BOT_ID, check_design, PLAN_FAILED_LABEL, PLAN_FAILED_MARKER, InvalidPlan, PlanReason, admitted_issue, check_files, check_plan,
-    form_requires_decision, parse_comment, retry_context, revision, verify_comment,
+    parse_comment, retry_context, revision, sensitive_areas, verify_comment,
 )
 
 
@@ -31,7 +31,7 @@ def eligible(issue, allowed):
     if not admitted_issue(issue["user"]["login"], issue, allowed):
         return False
     try:
-        form_requires_decision(issue["body"])
+        sensitive_areas(issue["body"])
     except InvalidPlan:
         return False
     return True
@@ -78,6 +78,18 @@ def verify_design(repo, issue, plan):
     check_design(plan, labelled, required)
 
 
+def verified(repo, issue, comment):
+    """The plan in a comment of the bot, if it may be published. The same for the route and for a publish it left unfinished."""
+    from scripts.factory import decided
+
+    plan = parse_comment(comment.get("body"))
+    check_plan(plan, issue["body"])
+    decided.check(repo, issue["number"], comment, plan)
+    check_files(issue, comment["body"])
+    verify_design(repo, issue, plan)
+    return plan
+
+
 def deferred(issue, plan):
     """Owner 2026-12-21 (ADR 0020): UI change no merged design covers → designer rounds before any build plan."""
     return plan.needs_design and "design:approved" not in {label["name"] for label in issue.get("labels", [])}
@@ -99,10 +111,7 @@ def resume(repo, issue, comments, plan_comment, write_json):
     path = f"repos/{repo}/issues/{number}"
     try:
         verify_comment(plan_comment, number)
-        plan = parse_comment(plan_comment["body"])
-        check_plan(plan, form_requires_decision(issue["body"]))
-        check_files(issue, plan_comment["body"])
-        verify_design(repo, issue, plan)
+        plan = verified(repo, issue, plan_comment)
     except InvalidPlan as error:
         # It would fail every wake without a trace: drop it and spend the bounded retry. #690 (2026-12-24): the security
         # scan's warning above the plan made it unreadable, and the idea sat wedged for 2 h 46 min.
