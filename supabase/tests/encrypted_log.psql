@@ -1,8 +1,6 @@
--- Setup for tests of encrypted logs, right after `begin;`. The switch runs first, so clients have the rights they get
--- with it. Once it is a migration, its line here goes.
+-- Setup for tests of encrypted logs, right after `begin;`.
 create extension if not exists pgtap with schema extensions;
 set local search_path = public, extensions;
-\ir encrypted_switch.psql
 select no_plan();
 
 \set anna '00000000-0000-4000-8000-000000000001'
