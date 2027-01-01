@@ -314,8 +314,10 @@ Caregivers uses the signed-in Apple account for log membership. Redeeming an
 invite grants immediate access. A member's other phone needs none:
 `CaregiverFlow+Return` finds the account's logs, registers this phone's recovery nonce under
 the same membership and merges. It asks Add or Archive only about entries the log lacks. A device joining
-by code always chooses before upload. A phone in the log without its key sends and reads nothing until it scans a code
-from the owner's phone, which uses up no invite. Leave and Remove use
+by code always chooses before upload. A phone in the log without its key sends and reads no entries until the key
+comes through iCloud Keychain or a code from any iPhone in the log: the key code (`CaregiverKeyCode`, no invite) or the owner's invite,
+which stays unused. `CaregiverFlow+Key` looks and scans, `WaitingForKey` is its section on Account, Caregivers and first run,
+`CaregiverFlow+GiveUp` ends or leaves a log no iPhone can open. Leave and Remove use
 the `leave_or_remove` policy. Foreign keys delete all the member's recovery
 nonces, device registrations and activity tokens for that log in one transaction.
 The sync switch follows `liveMembership`. Partner Off confirms Leave. Owner Off

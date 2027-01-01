@@ -4,6 +4,9 @@ import SwiftUI
 import VisionKit
 
 struct CaregiverScanner: View {
+  enum Purpose { case invite, key }
+
+  var purpose = Purpose.invite
   let scanned: (String) -> Void
   @Environment(\.dismiss) private var dismiss
   @Environment(\.openURL) private var openURL
@@ -20,9 +23,11 @@ struct CaregiverScanner: View {
           ProgressView("Opening camera")
         case .explain:
           cameraPrompt(
-            "Scan your partner’s invite", systemImage: "qrcode.viewfinder",
-            description:
-              "Changelog uses the camera to read the invite code on your partner’s iPhone."
+            forKey ? "Scan a code for this log" : "Scan your partner’s invite",
+            systemImage: "qrcode.viewfinder",
+            description: forKey
+              ? "Changelog uses the camera to read a code on an iPhone that’s already in this log."
+              : "Changelog uses the camera to read the invite code on your partner’s iPhone."
           ) {
             SheetPrimaryButton(
               title: "Continue", id: "caregiverCameraContinue", enabled: true, insetsLabel: true,
@@ -31,7 +36,9 @@ struct CaregiverScanner: View {
         case .settings:
           cameraPrompt(
             "Camera access is off", systemImage: "camera",
-            description: "Allow camera access in Settings to scan an invite."
+            description: forKey
+              ? "Allow camera access in Settings to scan a code."
+              : "Allow camera access in Settings to scan an invite."
           ) {
             if let url = URL(string: UIApplication.openSettingsURLString) {
               SheetPrimaryButton(
@@ -42,14 +49,16 @@ struct CaregiverScanner: View {
           }
         case .unavailable:
           ContentUnavailableView(
-            "This iPhone can’t scan an invite right now.", systemImage: "qrcode.viewfinder")
+            forKey
+              ? "This iPhone can’t scan a code right now."
+              : "This iPhone can’t scan an invite right now.", systemImage: "qrcode.viewfinder")
         case .ready:
           reader
         }
       }
       .frame(maxWidth: .infinity, maxHeight: .infinity)
       .background(palette.background.ignoresSafeArea())
-      .navigationTitle("Scan invite")
+      .navigationTitle(forKey ? "Scan a code" : "Scan invite")
       .navigationBarTitleDisplayMode(.inline)
       .toolbar {
         ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
@@ -57,6 +66,14 @@ struct CaregiverScanner: View {
       .onChange(of: scenePhase, initial: true) { refreshCamera() }
     }
     .presentationBackground(palette.background)
+  }
+
+  private var forKey: Bool { purpose == .key }
+
+  private var instruction: LocalizedStringKey {
+    forKey
+      ? "In Changelog on the other iPhone, open Settings › Caregivers › Show a code for a new iPhone."
+      : "Point your camera at the invite code on your partner’s iPhone."
   }
 
   private func cameraPrompt<Action: View>(
@@ -82,6 +99,7 @@ struct CaregiverScanner: View {
   @ViewBuilder private var reader: some View {
     if fakeScanner {
       #if DEBUG && targetEnvironment(simulator)
+        if forKey { Text(instruction).padding(.horizontal) }
         Button("Scan invite") {
           Task {
             do { receive(try await CaregiverQA.scan()) } catch { unavailable() }
@@ -90,7 +108,7 @@ struct CaregiverScanner: View {
         .accessibilityIdentifier("caregiverFakeScan")
       #endif
     } else if scenePhase == .active {
-      Text("Point your camera at the invite code on your partner’s iPhone.")
+      Text(instruction)
         .padding(.horizontal)
       QRReader(receive: receive, unavailable: unavailable)
     }

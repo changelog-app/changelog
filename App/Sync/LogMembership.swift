@@ -22,8 +22,10 @@ struct LogMembership {
     case keyNotReadable
     /// What is new in the log couldn't be loaded, so nothing was deleted.
     case catchUpFailed
-    /// The log should be gone and isn't.
+    /// The log or the membership should be gone and isn't.
     case stillThere
+    /// The account owns the log now, or no longer does.
+    case roleChanged
     case request(LogRequestFailure)
   }
 
@@ -104,10 +106,36 @@ struct LogMembership {
     } catch {
       throw Failure.catchUpFailed
     }
-    var failure: LogRequestFailure?
-    do { try await requests.deleteLog(logID) } catch let error as LogRequestFailure {
-      failure = error
+    return try await sure(logID) { try await requests.deleteLog(logID) }
+  }
+
+  /// For a log whose key no phone has anymore: its owner deletes it for everyone, anyone else
+  /// leaves it. Loads nothing, because nothing in it can be read.
+  /// - Parameter ready: The last look before the request. If it throws, nothing has changed.
+  nonisolated(nonsending) func giveUp(
+    _ logID: UUID, owns: Bool, ready: nonisolated(nonsending) () async throws -> Void
+  ) async throws -> Ending {
+    let status = try await asked { try await requests.status(of: logID) }
+    if status == .removed { return .alreadyGone }
+    guard (status == .owner) == owns else { throw Failure.roleChanged }
+    if owns {
+      try await ready()
+      return try await sure(logID) { try await requests.deleteLog(logID) }
     }
+    let logs = try await asked { try await requests.myLogs() }
+    guard let own = logs.first(where: { $0.logID == logID }) else { throw Failure.notInLog }
+    try await ready()
+    return try await sure(logID) {
+      try await requests.removeMember(requests.accountID, caregiver: own.caregiverID, from: logID)
+    }
+  }
+
+  /// - Returns: Once the account has nothing to do with the log anymore.
+  nonisolated(nonsending) private func sure(
+    _ logID: UUID, after request: nonisolated(nonsending) () async throws -> Void
+  ) async throws -> Ending {
+    var failure: LogRequestFailure?
+    do { try await request() } catch let error as LogRequestFailure { failure = error }
     // Only the server knows whether it's gone, also after a lost answer.
     guard try await asked({ try await requests.status(of: logID) }) == .removed else {
       throw failure.map(Failure.request) ?? .stillThere

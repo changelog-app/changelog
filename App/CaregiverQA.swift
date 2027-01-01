@@ -98,10 +98,12 @@
     let log: QAEncryptedLog
     private let journal: Journal
     /// `-qaInvalidScan YES`: the first code is none. `old`: one of an older version comes before it.
+    /// `stranger`: the first is for a new iPhone of someone in a log this account isn't in.
     private var badCodes: [String] =
       switch UserDefaults.standard.string(forKey: "qaInvalidScan") {
       case "old": [String(repeating: "A", count: 32), "not-an-invite"]
       case "YES": ["not-an-invite"]
+      case "stranger": [LogKeyCode(key: LogKey()).text]
       default: []
       }
     private var holdPeer = flag("qaHoldPeer")

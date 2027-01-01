@@ -59,7 +59,7 @@ struct AccountScreen: View {
         }
       }
       if let flow, account.state == .signedIn {
-        SharedLogReturnSection(flow: flow).disabled(busy)
+        SharedLogReturnSection(flow: flow, startedNew: openCaregivers).disabled(busy)
       }
       stateContent.disabled(busy)
     }

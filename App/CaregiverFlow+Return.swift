@@ -18,7 +18,13 @@ extension CaregiverFlow {
     var accepted = false
     /// Why loading paused. Only some reasons go away by themselves.
     var problem: SyncFailure?
+    /// The log on its way here while loading is paused.
+    var waiting: KeyWait?
+    /// Said where a log waits for its key, like why a scan brought none.
+    var notice: KeyNotice?
     var continues = false
+    /// Sharing starts again with the key that was lost.
+    var goesOn = false
     var asking = false
     var severalDevices: Set<UUID> = []
     var event: LogReturnEvent?
@@ -57,7 +63,7 @@ extension CaregiverFlow {
     guard let found = try? await scope.client.accountLogs(), (try? check(scope)) != nil,
       revision == start, record == nil
     else { return }
-    logReturn.found = found
+    show(found)
   }
 
   func openHome(_ scope: Scope) async throws {
@@ -84,9 +90,9 @@ extension CaregiverFlow {
     settle()
   }
 
-  func continueReturn() async {
+  func continueReturn(saying message: String = loadingMessage) async {
     guard logReturn.phase == .paused else { return }
-    startLoading()
+    startLoading(message)
     logReturn.continues = true
     await refresh()
     settle()

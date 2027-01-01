@@ -21,6 +21,7 @@ extension CaregiverFlow {
       }
       let invite = try await scope.client.createInvite(for: record.logID, check: record.keyCheck)
       try self.check(scope)
+      self.keyCode = nil
       self.invite = invite
     }
   }
@@ -119,6 +120,7 @@ extension CaregiverFlow {
   func endSharing(_ scope: Scope, _ old: CaregiverMembershipRecord) async throws {
     roster = nil
     invite = nil
+    keyCode = nil
     eligibleMembership = nil
     endedMembership = binding(scope, old)
     // A cold push must not restore this enrollment while teardown is suspended.
@@ -184,6 +186,7 @@ extension CaregiverFlow {
     guard let join = ownJoin else {
       roster = nil
       invite = nil
+      keyCode = nil
       eligibleMembership = nil
       page = .opening
       return

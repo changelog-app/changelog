@@ -44,6 +44,10 @@
         CaregiverFlow.codeRefusal(LogMembership.Failure.codeDoesNotFit)
           == "This code doesn’t fit. Show a new one on the other iPhone.")
       #expect(
+        CaregiverFlow.codeRefusal(LogMembership.Failure.codeWithoutInvite)
+          == "This code only works for someone who’s already in the log. "
+          + "Ask the log’s owner for an invite.")
+      #expect(
         CaregiverFlow.explanation(LogMembership.Failure.keyNotSaved)
           == "Couldn’t save the key on this iPhone. Sharing hasn’t started.")
       #expect(

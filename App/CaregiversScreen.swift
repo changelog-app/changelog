@@ -10,7 +10,11 @@ struct CaregiversScreen: View {
   let store: QuickLogStore
   /// The introduction only joins: no status, sharing or exit.
   let joins: Bool
+  /// Opened in the introduction for a new log of one's own.
+  private let startsNew: Bool
   @State private var scanner = false
+  @State private var scanningKey: KeyWait?
+  @State private var question: CaregiverFlow.GiveUp?
   @State private var name: String
   @State var confirmation: ExitConfirmation?
   @FocusState private var editingName: Bool
@@ -22,7 +26,8 @@ struct CaregiversScreen: View {
     self.flow = flow
     self.store = store
     self.joins = joins
-    _name = State(initialValue: joins ? "Partner" : "Caregiver")
+    startsNew = flow.startsNewLog
+    _name = State(initialValue: joins && !flow.startsNewLog ? "Partner" : "Caregiver")
   }
 
   static func makeFlow(
@@ -48,8 +53,20 @@ struct CaregiversScreen: View {
   }
 
   var body: some View {
+    page
+      .modifier(
+        KeyWaiting(
+          flow: flow, waits: flow.lostKey(live), scanning: $scanningKey, question: $question,
+          started: {})
+      )
+      .onChange(of: flow.startsNewLog) { if $1 { name = "Caregiver" } }
+  }
+
+  @ViewBuilder private var page: some View {
     let status = flow.displayStatus(live: live)
-    SettingsPage(title: joins ? "Join a log" : "Caregivers", spacing: Size.sectionGap) {
+    let title =
+      joins ? (startsNew ? "New shared log" : "Join a log") : "Caregivers"
+    SettingsPage(title: title, spacing: Size.sectionGap) {
       if !joins { SharingStatusRow(flow: flow, status: status, store: store) }
       SharedLogReturnSection(flow: flow)
       if !joins, flow.sharingSwitch != nil, flow.record == nil {
@@ -57,7 +74,11 @@ struct CaregiversScreen: View {
           Text(CaregiverFlow.switchMessage).accessibilityIdentifier("caregiverSwitch")
         }
       }
-      SharingPauseSection(flow: flow) { scanner = true }
+      SharingPauseSection(flow: flow) {
+        scanningKey = $0
+      } startNew: { log in
+        Task { question = await flow.askGiveUp(log) }
+      }
       VStack(alignment: .leading, spacing: Size.footnoteGap) {
         switch flow.account.state {
         case .notConfigured:
@@ -82,7 +103,7 @@ struct CaregiversScreen: View {
     }
     .overlay {
       // The code holds the key, and iOS keeps a picture for the app switcher.
-      if scenePhase != .active, flow.invite != nil {
+      if flow.coversCode(active: scenePhase == .active) {
         palette.background.ignoresSafeArea()
       }
     }
@@ -156,6 +177,7 @@ extension CaregiversScreen {
     case .owner:
       CaregiverOwnerInvite(flow: flow)
         .id(flow.enrollment)
+      keyCodeTray
       membersTray
     case .choice(let summary):
       historyTray(summary: summary)
@@ -170,6 +192,7 @@ extension CaregiversScreen {
           }
         }
       }
+      keyCodeTray
       membersTray
     }
   }
@@ -289,6 +312,10 @@ extension CaregiversScreen {
     SettingsFootnote {
       Text("Checking the code didn’t use it. You can read the log as soon as you join.")
     }
+  }
+
+  @ViewBuilder private var keyCodeTray: some View {
+    if !flow.lostKey(live) { CaregiverKeyCode(flow: flow) }
   }
 
   @ViewBuilder private var membersTray: some View {

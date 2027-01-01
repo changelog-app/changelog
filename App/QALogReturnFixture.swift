@@ -2,12 +2,13 @@
   import Core
   import Foundation
 
-  /// `-qaLogReturn offer|several|locked`: a signed-in caregiver on a phone the server doesn't
+  /// `-qaLogReturn offer|several|locked|twoLocked`: a signed-in caregiver on a phone the server doesn't
   /// know. With `several`, the reply waits for the UI test's signal, then the connection drops. With
-  /// `locked`, the log’s key isn’t here.
+  /// `locked`, the log’s key isn’t here, and the first code scanned is of another log. `twoLocked`
+  /// has two such logs. For both, `qa-key-arrives` brings the key as if from iCloud.
   @MainActor
   enum QALogReturnFixture {
-    enum State: String { case offer, several, locked }
+    enum State: String { case offer, several, locked, twoLocked }
 
     static let state =
       QAHooks.enabled
@@ -29,13 +30,24 @@
     private let state: QALogReturnFixture.State
     private let journal: Journal
     private var key: LogKey?
+    private var scansOther: Bool
     private var seeding: Task<Void, any Error>?
 
     init(_ state: QALogReturnFixture.State, directory: URL, journal: Journal) throws {
       self.state = state
       self.journal = journal
+      scansOther = state == .locked || state == .twoLocked
       log = try QAEncryptedLog(directory: directory)
       log.server.change { $0.onSeveralDevices = [QAEncryptedLog.local] }
+      if scansOther {
+        let arrival = QAEncryptedLog.signal("qa-key-arrives")
+        Task { [weak self] in
+          for await _ in arrival {
+            guard let self, let key else { return }
+            try? log.phoneKeys.keychain.save(key)
+          }
+        }
+      }
       let drop = state == .several ? QAEncryptedLog.signal("qa-drop-return") : nil
       log.hook = { [weak self] function, answered in
         guard let self, !answered else { return }
@@ -47,7 +59,14 @@
       }
     }
 
-    func scan() -> String? { key.map { LogKeyCode(key: $0).text } }
+    func scan() -> String? {
+      guard let key else { return nil }
+      guard !scansOther else {
+        scansOther = false
+        return LogKeyCode(key: LogKey()).text
+      }
+      return LogKeyCode(key: key).text
+    }
 
     private func seed() async throws {
       let task = seeding ?? Task { try await addLogs() }
@@ -58,7 +77,7 @@
     private func addLogs() async throws {
       // A later launch finds the log on the server.
       guard log.server.state.logs.isEmpty else { return }
-      let keys = state == .locked ? log.peerKeys : log.phoneKeys
+      let keys = state == .locked || state == .twoLocked ? log.peerKeys : log.phoneKeys
       let (local, peer) = (QAEncryptedLog.local, QAEncryptedLog.peer)
       func line(_ day: Int, by author: UUID? = nil) throws -> String {
         try QAEncryptedLog.line(
@@ -73,7 +92,7 @@
         guard try await journal.merge([line(3), line(5)]).rejected == 0 else {
           throw JournalError.corrupted
         }
-      } else if state == .several {
+      } else if state != .locked {
         let second = try await log.start(
           by: UUID(), log.peerKeys, name: "Sage", on: QAEncryptedLog.date(day: 1))
         try await log.join(local, keys, name: "Sage", log.code(for: second))
