@@ -155,6 +155,7 @@ targets:
       - App/JournalSyncFeedback.swift
       - App/LastDiaperBand.swift
       - App/LogBottleIntent.swift
+      - App/LogDrawerDraft.swift
       - App/MainScreenRouting.swift
       - App/OffWhileSaving.swift
       - App/OpenQuickLogIntents.swift

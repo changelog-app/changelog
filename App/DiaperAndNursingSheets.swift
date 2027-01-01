@@ -38,9 +38,8 @@ struct SheetPrimaryButton: View {
 
 struct DiaperEntrySheet: View {
   let store: QuickLogStore
+  @Bindable var draft: LogDrawerDraft
   @Environment(\.dismiss) private var dismiss
-  @State private var kind: DiaperKind = .preselected
-  @State private var selection = LogTimeSelection.now
 
   var body: some View {
     LogSheet(title: "Diaper", store: store, canCancel: true) {
@@ -48,17 +47,18 @@ struct DiaperEntrySheet: View {
         ForEach(DiaperKind.allCases, id: \.self) { option in
           LogKindTile(
             title: option.rawValue.capitalized, glyph: QuickLogGlyph.diaper(option).image,
-            selected: kind == option
-          ) { kind = option }
+            selected: draft.diaper == option
+          ) { draft.diaper = option }
           .accessibilityIdentifier("diaperKind.\(option.rawValue)")
         }
       }
-      LogTimeStepper(store: store, field: .when, selection: $selection)
+      LogTimeStepper(store: store, field: .when, selection: $draft.time)
     } actions: {
       SheetPrimaryButton(
         title: "Log diaper", id: "saveDiaper", enabled: store.phase == .ready
       ) {
-        let event = CareEvent(date: selection.date(at: LogSheetClock.now), kind: .diaper(kind))
+        let event = CareEvent(
+          date: draft.time.date(at: LogSheetClock.now), kind: .diaper(draft.diaper))
         Task {
           if await store.save(event) || store.failures.contains(where: { $0.id == event.id }) {
             dismiss()
@@ -71,58 +71,53 @@ struct DiaperEntrySheet: View {
 
 struct NursingEntrySheet: View {
   let store: QuickLogStore
+  @Bindable var draft: LogDrawerDraft
   @Environment(\.dismiss) private var dismiss
-  @State private var past = false
-  @State private var side: Side?
-  @State private var minutes: Int? = 10
-  @State private var startTime = LogTimeSelection.now
-  @State private var endTime = LogTimeSelection.now
-
-  init(store: QuickLogStore) {
-    self.store = store
-    _side = State(initialValue: store.summary?.nextNursingSide)
-  }
 
   var body: some View {
     LogSheet(title: "Nursing", store: store, canCancel: true) {
-      NursingLogMode(past: $past)
+      NursingLogMode(past: $draft.past)
       LogKindTiles(title: "SIDE") {
         ForEach(Side.allCases, id: \.self) { option in
           LogKindTile(
             title: option.rawValue.capitalized,
             glyph: QuickLogGlyph.nursing(option).image,
-            selected: side == option
-          ) { side = side == option ? nil : option }
+            selected: draft.side == option
+          ) { draft.side = draft.side == option ? nil : option }
           .accessibilityIdentifier("nursingSide.\(option.rawValue)")
         }
       }
-      if past {
-        LogTimeStepper.LogDurationControl(minutes: $minutes)
+      if draft.past {
+        LogTimeStepper.LogDurationControl(minutes: $draft.minutes)
         LogTimeStepper(
-          store: store, field: .ended, selection: $endTime, duration: minutes, issue: timeIssue)
+          store: store, field: .ended, selection: $draft.endTime, duration: draft.minutes,
+          issue: timeIssue)
       } else {
-        LogTimeStepper(store: store, field: .started, selection: $startTime, issue: timeIssue)
+        LogTimeStepper(store: store, field: .started, selection: $draft.time, issue: timeIssue)
       }
     } actions: {
       TimelineView(.everyMinute) { _ in
         let now = LogSheetClock.shown(store)
         SheetPrimaryButton(
-          title: past ? "Log feed" : "Start nursing", id: past ? "saveFeed" : "startNursing",
+          title: draft.past ? "Log feed" : "Start nursing",
+          id: draft.past ? "saveFeed" : "startNursing",
           enabled: store.phase == .ready && timeIssue(date(at: now), now, nil) == nil
         ) { submit() }
       }
     }
   }
 
-  private var duration: TimeInterval { TimeInterval((minutes ?? 10) * 60) }
+  private var duration: TimeInterval { TimeInterval((draft.minutes ?? 10) * 60) }
 
-  private func date(at now: Date) -> Date { (past ? endTime : startTime).date(at: now) }
+  private func date(at now: Date) -> Date {
+    (draft.past ? draft.endTime : draft.time).date(at: now)
+  }
 
   private func timeIssue(_ date: Date, _ now: Date, _ through: Date?) -> String? {
     let entry: Entry =
-      past
-      ? .nursing(start: date.addingTimeInterval(-duration), end: date, side: side)
-      : .nursing(start: date, end: nil, side: side)
+      draft.past
+      ? .nursing(start: date.addingTimeInterval(-duration), end: date, side: draft.side)
+      : .nursing(start: date, end: nil, side: draft.side)
     return store.logSessionIssue(for: entry, through: through, now: now)?.logSheetMessage
   }
 
@@ -130,15 +125,15 @@ struct NursingEntrySheet: View {
     let now = LogSheetClock.now
     let date = date(at: now)
     guard timeIssue(date, now, nil) == nil else { return }
-    if past {
+    if draft.past {
       let duration = duration
-      let side = side
+      let side = draft.side
       Task {
         let saved = await store.savePastFeed(side: side, duration: duration, endingAt: date)
         if saved || store.hasPendingPastFeed { dismiss() }
       }
     } else {
-      let event = CareEvent(date: date, kind: .nursingStart(side: side))
+      let event = CareEvent(date: date, kind: .nursingStart(side: draft.side))
       Task {
         if await store.save(event) || store.failures.contains(where: { $0.id == event.id }) {
           dismiss()

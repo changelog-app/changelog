@@ -243,6 +243,9 @@ Edit drawer (#882): `EntryEditSheet` draws, `EntryEditSession` holds draft + ope
 `EntryEditHost`, which closes the session: Done, swipe, tap outside, VoiceOver escape run one path, one write. Not `onDisappear`: a text size
 or appearance change rebuilds content while the drawer stays. Unchanged → no write. Wrong value → no write, "Change not saved." + reason.
 App in background: drawer stays, nothing saved. Erase drops session and unadded note (`NoteDraft`, memory only).
+Log drawers: `LogDrawerDraft` holds typed + chosen values, one per opening, memory only, filled once. Holder = opener: `QuickLogSheet.log` on Today,
+`TrendsScreen`, `FirstRunPracticeModel`. Never `@State` in the drawer: return from background can rebuild sheet content while the drawer stays.
+Widget or Siri asks for the open drawer → same draft. Erase → new one.
 Log sheets save stepper offsets relative to the save tap and wheel picks at their chosen clock time.
 Growth logs and edits with the same fields; its Earlier date saves a fixed instant
 ([addendum](design/growth-entry-addendum.md)). Note keeps its date picker.

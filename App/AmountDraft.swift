@@ -56,6 +56,18 @@ struct AmountDraft: Equatable {
     typed ?? volume.map { AmountStep.number($0.value, locale: locale) } ?? ""
   }
 
+  /// What VoiceOver says for the amount. Nothing while typing: the field inside speaks for itself.
+  func spoken(typing: Bool, locale: Locale) -> String {
+    guard !typing else { return "" }
+    let text = text(locale: locale)
+    guard let volume else { return text.isEmpty ? "Not set" : text }
+    let name =
+      volume.unit == .milliliters
+      ? (volume.value == 1 ? "milliliter" : "milliliters")
+      : (volume.value == 1 ? "fluid ounce" : "fluid ounces")
+    return "\(text) \(name)"
+  }
+
   mutating func setText(_ text: String, locale: Locale) {
     // A text field also writes its text back when it only gets focus.
     guard text != self.text(locale: locale) else { return }

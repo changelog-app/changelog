@@ -176,7 +176,7 @@ struct QuickLogView: View {
   }
 
   private func showEntry(_ kind: LogPicker.Kind) {
-    sheet = kind == .bottle ? .bottle : .entry(kind)
+    sheet = .log(kind, over: sheet, in: store)
   }
 }
 
@@ -214,8 +214,7 @@ extension QuickLogView {
   fileprivate func sheetContent(_ route: QuickLogSheet) -> some View {
     switch route {
     case .picker: LogPicker(store: store, select: showEntry)
-    case .bottle: BottleEntrySheet(store: store)
-    case .entry(let kind): LogDestination(store: store, kind: kind, note: note)
+    case .log(let draft): LogDestination(store: store, draft: draft, note: note)
     case .edit(let session): EntryEditSheet(session: session)
     case .estimateDetails:
       if let summary = store.summary, canShowEstimateDetails {
@@ -259,7 +258,7 @@ private struct OpensRequestedDrawer: ViewModifier {
     content.task(id: candidate) {
       guard candidate != nil, await noSheetInTheWay() else { return }
       if await request.take(candidate) {
-        sheet = request.sheet == .pump ? .entry(.pump) : .bottle
+        sheet = .log(request.sheet == .pump ? .pump : .bottle, over: sheet, in: store)
       }
     }
   }

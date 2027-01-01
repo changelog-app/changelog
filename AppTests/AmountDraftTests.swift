@@ -54,6 +54,28 @@ struct AmountDraftTests {
     #expect(draft.text(locale: german) == "3,5")
   }
 
+  /// The field inside speaks while someone types: an empty value is no lost amount.
+  @Test(arguments: [
+    (VolumeUnit.milliliters, "75", 75.0, "75 milliliters"), (.milliliters, "1", 1, "1 milliliter"),
+    (.fluidOunces, "2.5", 2.5, "2.5 fluid ounces"), (.fluidOunces, "3.", 3, "3 fluid ounces"),
+    (.fluidOunces, "1", 1, "1 fluid ounce"),
+  ])
+  func typedAmountCountsWhileItsSpokenValueIsEmpty(
+    unit: VolumeUnit, text: String, value: Double, spoken: String
+  ) {
+    var draft = AmountDraft(last: Self.last, unit: unit)
+    draft.setText(text, locale: locale)
+    #expect(draft.validation.volume == Volume(value: value, unit: unit))
+    #expect(draft.spoken(typing: true, locale: locale).isEmpty)
+    draft.finishTyping()
+    #expect(draft.spoken(typing: false, locale: locale) == spoken)
+  }
+
+  @Test func anAmountWithoutANumberIsSpokenAsItStands() {
+    #expect(AmountDraft(unit: .milliliters).spoken(typing: false, locale: locale) == "Not set")
+    #expect(typed("1.2.3").spoken(typing: false, locale: locale) == "1.2.3")
+  }
+
   // MARK: Units
 
   @Test func unitSwitchConvertsWhatIsTypedAndBack() throws {
