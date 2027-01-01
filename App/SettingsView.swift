@@ -27,9 +27,6 @@ struct SettingsView: View {
 
   @Environment(PracticeLiveSync.self) var live
   @Environment(\.pebblePalette) private var palette
-  @Environment(\.footerHeight) private var footer
-  @State private var feedback: CGFloat = 0
-  @State private var height: CGFloat = 0
   @AccessibilityFocusState private var estimateFocused: Bool
   private var preferences = SettingsPreferences()
   @State private var lastBackupSharedAt: Date?
@@ -76,14 +73,6 @@ struct SettingsView: View {
       .toolbarVisibility(.hidden, for: .navigationBar)
       .onAppear { readLastBackup() }
       .onDisappear { copied = false }
-    }
-    .environment(\.footerHeight, footer + feedback)
-    .onGeometryChange(for: CGFloat.self, of: \.size.height) { height = $0 }
-    // Over the pages behind Settings too: Stop works there, and can fail.
-    .overlay(alignment: .bottom) {
-      JournalFeedback(store: store, showsFailures: true, room: max(0, height - footer))
-        .onGeometryChange(for: CGFloat.self, of: \.size.height) { feedback = $0 }
-        .padding(.bottom, footer)
     }
     .onChange(of: accountBusy || backupBusy) { routing.settingsBusy = $1 }
   }

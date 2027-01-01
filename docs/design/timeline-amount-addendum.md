@@ -57,9 +57,9 @@ Never save a conversion alone.
 
 Commit one editor correction on lift ([Pebble §§13–16](pebble-spec.md)). Unchanged or cancelled: no write, feedback or Undo.
 Keep time, milk, duration, side and attribution. If the entry changed remotely, use the editor's conflict handling.
-Only after local success give `.success`, refresh the row and show “Changes saved” with Undo above the tabs or nursing accessory.
+Only after local success give `.success`, refresh the row and show “Changes saved” with Undo and Edit in the [saved message](saved-message-addendum.md).
 Undo restores the exact old amount and unit. Refresh totals, widgets, estimate and shared log as for a sheet edit in both directions.
-Banner and Undo stay 8 s; Undo ends early on any later save. The button says “Undo”; a removal keeps “Undo removal”.
+The message stays 8 s and ends early on any later save.
 Pump never counts as a feed. On failure keep the original, give `.warning` and show the normal error with recovery actions.
 
 ## E. Access and fit

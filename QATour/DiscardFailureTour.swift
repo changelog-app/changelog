@@ -7,7 +7,7 @@ extension QATourTests {
     let warning = text(startingWith: "Couldn't save the diaper")
     let retry = app.buttons["Retry saving the diaper"]
     let discard = app.buttons["Discard the diaper"]
-    let alreadySaved = app.staticTexts["Already saved. You can remove this entry in Today."]
+    let alreadySaved = app.staticTexts["You can remove this entry in Today."]
 
     step("diaper-save-failed", flow: "diaper") {
       logWetDiaper()
@@ -17,7 +17,9 @@ extension QATourTests {
       XCTAssertTrue(retry.exists && retry.isEnabled)
       XCTAssertTrue(discard.exists && discard.isEnabled)
       if mode == .ax5 {
-        XCTAssertTrue(warning.isHittable && retry.isHittable && discard.isHittable)
+        XCTAssertTrue(warning.isHittable && retry.isHittable)
+        app.scrollViews["failedSaves"].swipeUp()
+        XCTAssertTrue(discard.isHittable)
         XCTAssertLessThan(discard.frame.maxY, app.bottomBar.frame.minY)
       } else {
         frameBanner(warning, through: discard)

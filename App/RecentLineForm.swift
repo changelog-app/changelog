@@ -10,7 +10,7 @@ enum RecentLineForm: Equatable {
   /// The line needs this much more room to come back, so it doesn't flicker at the limit.
   static let spare: CGFloat = 8
 
-  /// `height`: the list above the footer, without a message and as if no feed ran. `buttonRows`: without a
+  /// `height`: the list above the footer, as if no feed ran. `buttonRows`: without a
   /// feed too. So Start and Stop keep the size, and Start never brings a line that Stop would take away.
   init?(height: CGFloat, buttonRows: Int, typeSize: DynamicTypeSize) {
     guard height > 0, !typeSize.isAccessibilitySize else { return nil }
@@ -46,7 +46,18 @@ enum RecentLineForm: Equatable {
     metrics.labelTop + Self.lineHeight(label(scale: scale))
   }
 
-  func room(scale: CGFloat) -> CGFloat { height(scale: scale) + 2 * Self.air }
+  /// The saved message covers this much above the log buttons, and never the line.
+  static let messageRoom = Pebble.Message.height + Pebble.Message.aboveLogButtons
+
+  /// Without a feed the message covers the estimate, which stands between the line and the buttons.
+  func room(scale: CGFloat, nursing: Bool) -> CGFloat {
+    height(scale: scale) + Self.air + (nursing ? Self.messageRoom : Self.air)
+  }
+
+  /// From the middle of the slot to the middle of the line. `gap`: under the slot, up to the next row.
+  static func offset(gap: CGFloat, nursing: Bool) -> CGFloat {
+    nursing ? (gap + air - messageRoom) / 2 : gap / 2
+  }
 
   static func lineHeight(_ size: CGFloat) -> CGFloat { (size * 1.2).rounded(.up) }
 }

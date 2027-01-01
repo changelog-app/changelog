@@ -20,6 +20,8 @@ final class MainScreenRouting {
   private(set) var animatesTop = false
   /// Goes up with each tap on +.
   private(set) var addRequests = 0
+  /// The removal whose Undo VoiceOver moves to: no row is left.
+  var undoFocus: UUID?
   /// What Settings opened at, and a new number for each time a link opened it: the stack starts again there.
   private(set) var settings: (link: MainLink?, number: Int) = (nil, 0)
   private(set) var linksOpened = 0

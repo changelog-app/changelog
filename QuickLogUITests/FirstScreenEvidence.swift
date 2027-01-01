@@ -40,7 +40,8 @@ extension QuickLogScreenshotTests {
 
     logDiaper("Wet", in: app)
     XCTAssertTrue(settled(app.buttons["logPump"], enabled: true))
-    XCTAssertLessThan(app.buttons["logPump"].frame.maxY, pump.maxY - 40, "Below the message")
+    XCTAssertEqual(
+      app.buttons["logPump"].frame.maxY, pump.maxY, accuracy: 1, "The message moved the page")
     try shoot(app, named: "first-screen-message-light")
     waitForBannerToClear(app)
 

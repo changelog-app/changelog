@@ -20,8 +20,6 @@ struct TimelineScreen<Header: View>: View {
   var preferences = SettingsPreferences()
   @AccessibilityFocusState private var focusedEntry: UUID?
   @State private var focusRequest: UUID?
-  @State private var undoFocusRequest: UUID?
-  @State private var height: CGFloat?
   @State private var space = FirstScreenSpace()
   @State private var highlight: (entryID: UUID, stamp: UUID)?
   @State private var amountSlide = TimelineAmountSlide()
@@ -123,7 +121,6 @@ struct TimelineScreen<Header: View>: View {
       }
       .fadesUnderStatusBar()
       .modifier(AmountSlideFeedback(slide: amountSlide))
-      .revealNewestFailure(store, using: scroll, row: Self.top)
       .onChange(of: dayFocusRequest) { _, day in
         if let day { scroll.scrollTo(day, anchor: .top) }
       }
@@ -132,17 +129,6 @@ struct TimelineScreen<Header: View>: View {
           scroll.scrollTo(Self.top, anchor: .top)
         }
       }
-    }
-    .safeAreaInset(edge: .bottom, spacing: 0) {
-      JournalFeedback(
-        store: store, focusedOffer: undoFocusRequest,
-        showsFailures: !typeSize.isAccessibilitySize, room: height
-      ) { sheet = .edit($0, in: store) }
-    }
-    .onGeometryChange(for: CGFloat.self) {
-      $0.size.height
-    } action: {
-      height = $0
     }
     .foregroundStyle(palette.textPrimary)
     .onChange(of: shown?.window) { _, window in
@@ -275,7 +261,7 @@ extension TimelineScreen {
       case .entry(let id):
         scroll.scrollTo(id)
         focusRequest = id
-      case .undo: undoFocusRequest = store.activeUndo?.id
+      case .undo: routing.undoFocus = store.activeUndo?.id
       }
     }
   }

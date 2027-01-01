@@ -1,65 +1,20 @@
 import Core
 import SwiftUI
 
+/// Why a log drawer can't save. Everywhere else `SavedMessageLayer` says it.
 struct QuickLogBanner: View {
   let banner: QuickLogStore.Banner
   let phase: QuickLogStore.Phase
-  var undoStop: (() -> Void)?
-  var discard: (() -> Void)?
-  var failedEntry: TimelineEntry?
   let retry: () -> Void
   @Environment(\.pebblePalette) private var palette
   @Environment(\.dynamicTypeSize) private var typeSize
 
   var body: some View {
-    if case .saved(let event) = banner, case .stopUndone = event.kind {
-      EmptyView()
-    } else {
-      bannerContent
-    }
-  }
-
-  private var bannerContent: some View {
     Group {
-      switch banner {
-      case .saved(let event):
-        actionLayout {
-          HStack {
-            Image(systemName: "checkmark.circle").accessibilityHidden(true)
-            Text(event.savedTitle)
-              .font(Pebble.TypeStyle.bannerTitle)
-              .accessibilityIdentifier("savedBanner")
-          }
-          if case .nursingStop = event.kind, let undoStop {
-            Spacer(minLength: 0)
-            Button(action: undoStop) {
-              Label("Undo", systemImage: "arrow.uturn.backward")
-                .font(Pebble.TypeStyle.pillLabel)
-                .padding(.horizontal, Pebble.Size.pillPaddingHorizontal)
-                .frame(minHeight: Pebble.Size.pillHeight)
-            }
-            .buttonStyle(PebbleButtonStyle())
-            .disabled(phase != .ready)
-            .accessibilityIdentifier("undoStop")
-          }
-        }
-      case .failed(let event):
-        FailedSaveMessage(
-          event: event, entry: failedEntry, canAct: phase != .working, discard: discard,
-          retry: retry)
-      case .alreadySaved:
-        Text("Already saved. You can remove this entry in Today.").font(
-          Pebble.TypeStyle.bannerTitle)
-      case .rejected(let reason):
+      if case .rejected(let reason) = banner {
         Label("Change not saved. \(reason)", systemImage: "exclamationmark.circle")
           .font(Pebble.TypeStyle.bannerTitle)
-      case .staleStop(let message):
-        Text(message).font(Pebble.TypeStyle.bannerTitle)
-      case .alreadyStopped(let author, let date):
-        Text(alreadyStoppedMessage(by: author, at: date))
-          .font(Pebble.TypeStyle.bannerTitle)
-          .accessibilityIdentifier("alreadyStoppedBanner")
-      case .unreadable:
+      } else {
         actionLayout {
           warning(title: "Can't read your journal", detail: "Reload it to keep logging.")
           retryButton("Reload journal")
@@ -69,12 +24,7 @@ struct QuickLogBanner: View {
     }
     .padding(.leading, Pebble.Spacing.bannerPaddingLeading)
     .padding(.trailing, Pebble.Spacing.bannerPaddingTrailing)
-    .padding(
-      .vertical,
-      undoStop != nil && !typeSize.isAccessibilitySize
-        ? (Pebble.Size.bannerMinHeight - Pebble.Size.pillHeight) / 2
-        : Pebble.Spacing.bannerPaddingVertical
-    )
+    .padding(.vertical, Pebble.Spacing.bannerPaddingVertical)
     .frame(maxWidth: .infinity, minHeight: Pebble.Size.bannerMinHeight, alignment: .leading)
     .pebbleRaised(radius: Pebble.Radius.banner)
   }
@@ -107,11 +57,49 @@ struct QuickLogBanner: View {
   }
 }
 
+/// Entries that are not saved yet, newest first. They stay at the top of every page, above the saved message.
+struct FailedSaves: View {
+  let store: QuickLogStore
+  let messages: SavedMessages
+  let limit: CGFloat
+  @Environment(\.pebblePalette) private var palette
+
+  var body: some View {
+    VStack(spacing: 0) {
+      ForEach(store.failures.reversed()) { event in
+        if event.id != store.failures.last?.id { Divider() }
+        FailedSaveMessage(
+          event: event, entry: store.failedNursingCorrection(event), undoReason: undoReason(event),
+          canAct: store.phase != .working,
+          discard: { Task { await store.discard(event.id) } },
+          retry: { Task { _ = await store.retry(event.id) } })
+      }
+    }
+    .frame(maxWidth: .infinity)
+    .modifier(CappedHeight(limit: limit))
+    // A new failure shows from the top again.
+    .id(store.failures.last?.id)
+    .foregroundStyle(palette.textPrimary)
+    .background(palette.surfaceRaised, ignoresSafeAreaEdges: [])
+    .accessibilityElement(children: .contain)
+    .accessibilityIdentifier("failedSaves")
+  }
+
+  private func undoReason(_ event: CareEvent) -> String? {
+    if case .failed(let failed, let reason) = store.undoStatus, failed.id == event.id {
+      return reason
+    }
+    return nil
+  }
+}
+
 private struct FailedSaveMessage: View {
   let event: CareEvent
   let entry: TimelineEntry?
+  /// Why Undo failed.
+  let undoReason: String?
   let canAct: Bool
-  let discard: (() -> Void)?
+  let discard: () -> Void
   let retry: () -> Void
   @AppStorage("bottleVolumeUnit") private var unit = VolumeUnit.milliliters
   @AppStorage("growthUnits") private var growthUnits: GrowthUnits = .metric
@@ -121,7 +109,9 @@ private struct FailedSaveMessage: View {
   private var detail: String {
     event.failureDetail(in: unit, growthUnits: growthUnits, entry: entry)
   }
-  private var explanation: String { "\(detail). Your entry is kept on this screen." }
+  private var explanation: String {
+    "\(detail). \(undoReason ?? "Your entry is kept on this screen.")"
+  }
   private var title: some View { Text(event.failedTitle).font(Pebble.TypeStyle.bannerTitle) }
   private var message: some View {
     Text(explanation).font(Pebble.TypeStyle.bannerSubtitle).foregroundStyle(palette.textSecondary)
@@ -139,6 +129,9 @@ private struct FailedSaveMessage: View {
         HStack { actions }.disabled(!canAct)
       }
     }
+    .padding(.leading, Pebble.Message.leading)
+    .padding(.trailing, Pebble.Message.trailing)
+    .padding(.vertical, Pebble.Message.gap)
   }
 
   private func heading(includeMessage: Bool) -> some View {
@@ -151,182 +144,51 @@ private struct FailedSaveMessage: View {
     }
     .frame(maxWidth: .infinity, alignment: .leading)
     .accessibilityElement(children: .combine)
+    .accessibilityIdentifier(undoReason == nil ? "failureTitle" : "entryUndoFailure")
   }
 
   @ViewBuilder private var actions: some View {
     Button(action: retry) {
       Label("Retry", systemImage: "arrow.counterclockwise")
-        .font(Pebble.TypeStyle.pillLabel)
-        .padding(.horizontal, Pebble.Size.pillPaddingHorizontal)
-        .frame(minHeight: Pebble.Size.minTapTarget)
+        .foregroundStyle(palette.stopColors.label)
+        .modifier(FailureButtonLabel())
     }
-    .buttonStyle(PebbleButtonStyle())
+    .buttonStyle(PebbleButtonStyle(stop: true))
     .accessibilityLabel("Retry saving \(event.failureSubject)")
     .accessibilityValue(detail)
     .accessibilityIdentifier("failureRetry")
-    if let discard {
-      Button(action: discard) {
-        Text("Discard").font(Pebble.TypeStyle.pillLabel)
-          .padding(.horizontal, Pebble.Size.pillPaddingHorizontal)
-          .frame(minHeight: Pebble.Size.minTapTarget)
-          .contentShape(Rectangle())
-      }
-      .buttonStyle(.plain)
-      .foregroundStyle(palette.textSecondary)
-      .accessibilityLabel("Discard \(event.failureSubject)")
-      .accessibilityValue(detail)
-      .accessibilityIdentifier("failureDiscard")
+    Button(action: discard) {
+      Text("Discard")
+        .foregroundStyle(palette.chipGlyph)
+        .modifier(FailureButtonLabel())
     }
+    .buttonStyle(PebbleButtonStyle(fill: palette.chipFill))
+    .accessibilityLabel("Discard \(event.failureSubject)")
+    .accessibilityValue(detail)
+    .accessibilityIdentifier("failureDiscard")
   }
 }
 
-extension View {
-  /// `row`: the List row that starts with the newest failure. A List can't find an ID inside a row that is off screen.
-  func revealNewestFailure(
-    _ store: QuickLogStore, using scroll: ScrollViewProxy, row: String
-  ) -> some View {
-    modifier(RevealNewestFailure(store: store, scroll: scroll, row: row))
-  }
-}
-
-private struct RevealNewestFailure: ViewModifier {
-  let store: QuickLogStore
-  let scroll: ScrollViewProxy
-  let row: String
-  @Environment(\.dynamicTypeSize) private var typeSize
-
+private struct FailureButtonLabel: ViewModifier {
   func body(content: Content) -> some View {
-    content.onChange(of: store.failedCount) {
-      if typeSize.isAccessibilitySize, !store.failures.isEmpty {
-        scroll.scrollTo(row, anchor: .top)
-      }
-    }
-  }
-}
-
-struct JournalFeedback: View {
-  let store: QuickLogStore
-  /// The Undo offer to move VoiceOver to.
-  var focusedOffer: UUID?
-  /// Failed saves, newest first. Trends, and Today in large text, keep them in the scrolled content.
-  var showsFailures = false
-  /// The height that the page shares with this.
-  var room: CGFloat?
-  /// Set on Today: a new entry is followed by its details with Undo and Edit.
-  var edit: ((TimelineEntry) -> Void)?
-  private static let failuresInFull = 2
-  private static let failuresHeight: CGFloat = 260
-  /// Of `room`, in large text: Retry shows under the title, and the page keeps a part.
-  private static let failuresShare: CGFloat = 0.75
-  @AccessibilityFocusState private var undoFocused: Bool
-  @Environment(\.pebblePalette) private var palette
-  @Environment(\.dynamicTypeSize) private var typeSize
-
-  var body: some View {
-    let offer = store.activeUndo
-    let failures = showsFailures ? store.failures.count : 0
-    if store.banner != nil || offer != nil || failures > 0 {
-      VStack(spacing: 4) {
-        if failures > 0, typeSize.isAccessibilitySize {
-          VStack(spacing: 4) { FailedEntryBanners(store: store) }
-            .modifier(CappedHeight(limit: room.map { $0 * Self.failuresShare }))
-        } else if failures > Self.failuresInFull {
-          ScrollView { FailedEntryBanners(store: store) }
-            .frame(height: Self.failuresHeight)
-        } else if failures > 0 {
-          FailedEntryBanners(store: store)
-        }
-        let status = store.undoStatus
-        VStack(spacing: 4) {
-          banner(hiding: status?.failure == nil ? nil : offer?.id)
-          if let failed = status?.failure {
-            QuickLogBanner(banner: .rejected(failed.failedTitle), phase: store.phase, retry: {})
-              .accessibilityElement(children: .combine)
-              .accessibilityIdentifier("entryUndoFailure")
-          }
-        }
-        .modifier(ShortDetails(room: offer == nil ? nil : roomAboveTray))
-        if let offer {
-          Button(offer.edited == nil ? "Undo removal" : "Undo") {
-            Task { _ = await store.undo(offerID: offer.id) }
-          }
-          .padding(.horizontal, Pebble.Size.pillPaddingHorizontal)
-          .frame(minHeight: Pebble.Size.minTapTarget)
-          .buttonStyle(.bordered)
-          .accessibilityIdentifier("entryUndo")
-          .accessibilityFocused($undoFocused)
-          .task(id: focusedOffer == offer.id) {
-            guard focusedOffer == offer.id else { return }
-            await Task.yield()
-            undoFocused = true
-          }
-          .disabled(!store.canUndo)
-          switch status {
-          case .running: ProgressView("Saving")
-          case .failed(_, let reason): Text(reason).font(.footnote)
-          case .offered(let blocked): if let blocked { Text(blocked).font(.footnote) }
-          case nil: EmptyView()
-          }
-        }
-      }
-      .padding(.horizontal, Pebble.Spacing.screenMargin)
-      .padding(.vertical, 4)
-      .foregroundStyle(palette.textPrimary)
-      .background(palette.background)
-    }
-  }
-
-  /// Set while Stop and Switch are pinned under the footer in large text.
-  private var roomAboveTray: CGFloat? {
-    typeSize.isAccessibilitySize && store.summary?.openNursing != nil ? room : nil
-  }
-
-  @ViewBuilder private func banner(hiding removalID: UUID?) -> some View {
-    if case .saved(let event) = store.banner, event.id == removalID {
-      EmptyView()
-    } else if let edit, let receipt = store.receipt {
-      RadialSavedBanner(receipt: receipt, store: store, room: roomAboveTray, edit: edit)
-    } else if let banner = store.banner {
-      QuickLogBanner(banner: banner, phase: store.phase, undoStop: undoNursingStop) {
-        Task { await store.refresh() }
-      }
-    }
-  }
-
-  private var undoNursingStop: (() -> Void)? {
-    guard case .saved(let event) = store.banner, case .nursingStop = event.kind else { return nil }
-    return { Task { _ = await store.save(.stopUndone(stopID: event.id)) } }
-  }
-}
-
-/// Long details scroll where they don't fit in `room`, so that Undo under them stays on the screen.
-struct ShortDetails: ViewModifier {
-  /// The height that the footer and the list share. Nil: enough for everything.
-  let room: CGFloat?
-  @ScaledMetric(relativeTo: .headline) private var oneLine: CGFloat = 34
-  @ScaledMetric(relativeTo: .headline) private var undoAndList: CGFloat = 70
-
-  func body(content: Content) -> some View {
-    content.modifier(CappedHeight(limit: room.map { max(oneLine, $0 - undoAndList) }))
+    content
+      .font(Pebble.TypeStyle.pillLabel)
+      .padding(.horizontal, Pebble.Size.pillPaddingHorizontal)
+      .frame(minHeight: Pebble.Size.minTapTarget)
   }
 }
 
 /// As high as the content, and scrolls it from `limit` on.
-private struct CappedHeight: ViewModifier {
-  let limit: CGFloat?
+struct CappedHeight: ViewModifier {
+  let limit: CGFloat
   @State private var natural: CGFloat?
 
   func body(content: Content) -> some View {
-    if let limit {
-      ScrollView {
-        content.onGeometryChange(for: CGFloat.self, of: \.size.height) { natural = $0 }
-      }
-      .scrollBounceBehavior(.basedOnSize)
-      .frame(height: min(natural ?? limit, limit))
-      .clipShape(RoundedRectangle(cornerRadius: Pebble.Radius.banner))
-    } else {
-      content
+    ScrollView {
+      content.onGeometryChange(for: CGFloat.self, of: \.size.height) { natural = $0 }
     }
+    .scrollBounceBehavior(.basedOnSize)
+    .frame(height: min(natural ?? limit, limit))
   }
 }
 

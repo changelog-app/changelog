@@ -9,6 +9,8 @@ struct RecentLineSlot: View {
   let form: RecentLineForm?
   /// The gap that follows the slot belongs to the free space too.
   let gap: CGFloat
+  /// The message covers what is right above the buttons then.
+  let nursing: Bool
   @Binding var space: RecentLineSpace
 
   @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -26,7 +28,8 @@ struct RecentLineSlot: View {
   }
 
   var body: some View {
-    let fit = Fit(free: height + gap, room: line == nil ? nil : form?.room(scale: scale))
+    let fit = Fit(
+      free: height + gap, room: line == nil ? nil : form?.room(scale: scale, nursing: nursing))
     Color.clear
       .frame(minHeight: 0, idealHeight: 0, maxHeight: .infinity)
       .layoutPriority(-1)
@@ -46,7 +49,7 @@ struct RecentLineSlot: View {
         .animation(
           space.isDrawn && !reduceMotion ? .easeOut(duration: 0.2) : nil, value: space.isDrawn
         )
-        .offset(y: gap / 2)
+        .offset(y: RecentLineForm.offset(gap: gap, nursing: nursing))
       }
       .allowsHitTesting(false)
       .onChange(of: fit, initial: true) { space.measure(free: fit.free, room: fit.room) }

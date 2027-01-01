@@ -43,10 +43,24 @@ struct RecentLineFormTests {
 
   @Test func bothFormsKeepTwelvePointsOfAir() {
     #expect(RecentLineForm.full.height(scale: 1) == 98)
-    #expect(RecentLineForm.full.room(scale: 1) == 122)
+    #expect(RecentLineForm.full.room(scale: 1, nursing: false) == 122)
     #expect(RecentLineForm.small.height(scale: 1) == 64)
-    #expect(RecentLineForm.small.room(scale: 1) == 88)
+    #expect(RecentLineForm.small.room(scale: 1, nursing: false) == 88)
     #expect(RecentLineForm.full.label(scale: 3) == 20)
+  }
+
+  /// The slot ends `gap` above the log buttons, and the line is drawn around the middle of the slot.
+  @Test(arguments: [RecentLineForm.full, .small], [CGFloat(8), 16])
+  func whileNursingTheMessageFitsUnderTheLine(_ form: RecentLineForm, gap: CGFloat) {
+    for spare: CGFloat in [0, 40] {
+      let free = form.room(scale: 1, nursing: true) + spare
+      let slot = free - gap
+      let middle = slot / 2 + RecentLineForm.offset(gap: gap, nursing: true)
+      let half = form.height(scale: 1) / 2
+      #expect(middle - half == 12 + spare / 2)
+      #expect(free - (middle + half) == 76 + spare / 2)
+      #expect(RecentLineForm.offset(gap: gap, nursing: false) == gap / 2)
+    }
   }
 
   @Test func shownFollowsTheSpaceWithEightPointsToReturn() {

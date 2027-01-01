@@ -41,7 +41,7 @@ Bottom: 375 × 667 pt QA frame at rest and nursing, then the unchanged history h
 ## B. What fits?
 
 Screen height without messages, rows of log buttons and text size pick the size (`RecentLineForm`).
-Offline counts against the height. Nursing is no input: Start and Stop change nothing. The measured free space only decides shown or not, never swaps the size. [Pebble §§6, 8, 10–11](pebble-spec.md).
+Offline counts against the height. Nursing is no input: Start and Stop change nothing. The measured free space only decides shown or not, never swaps the size. Messages float and take none of it. [Pebble §§6, 8, 10–11](pebble-spec.md).
 Lay out summary, diaper, estimate when present, controls, first-day edge and tab clearance first.
 Center the plot in the remainder. It scrolls away with the spacer. Never expand the first screen,
 wrap existing controls or introduce scrolling. Keep the estimate hidden during nursing.
@@ -51,7 +51,8 @@ wrap existing controls or introduce scrolling. Keep the estimate hidden during n
   Use scaled captions, at most 20 pt. Keep 16 pt side margins plus 20 pt for the endpoints in both.
 - Keep at least 12 pt between the icons and the diaper band, and between the labels and the row below:
   122 pt for full, 88 pt for small at default text. Less room: no line.
-- Skip for accessibility sizes, and where a message or notice takes the room.
+- Nursing: center the plot higher where needed, so 76 pt above the log buttons stay free for the [saved message](saved-message-addendum.md), with or without one.
+- Skip for accessibility sizes, and where a notice takes the room.
   Text size changed to one of them while the plot shows: newest day gets its line back at once.
   Five buttons on a 402 × 874 pt screen: small, at rest and while nursing ([bottom bar §B](bottom-bar-addendum.md#b-what-replaces-the-toolbar-pebble-811)).
   375 × 667 pt: no line.

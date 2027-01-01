@@ -184,6 +184,7 @@ targets:
       - App/RadialSlotControl.swift
       - App/RecentLineForm.swift
       - App/RunningFeedTimer.swift
+      - App/SavedMessage.swift
       - App/SavedReceipt.swift
       - App/SettingsPreferences.swift
       - App/SettingsSyncSetup.swift

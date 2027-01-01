@@ -147,7 +147,7 @@ Pebble's capsule and tray rules:
 | Switch pill | Min height 44, horizontal padding 16, glyph 17 → 28 with Dynamic Type, gap 7. |
 | Stop and Switch tray | min height 60, radius 30; inner padding 7; two buttons, gap 8 |
 | Bottom bar | `bottomBar` in `pebble-tokens.json`; same places on every page |
-| Banner | min height 56; padding 8 top and bottom, 16 leading, 10 trailing; above the tab bar |
+| Saved message | min height 60; buttons 44; 24 leading, 16 trailing, gaps 8; 16 above the log buttons or 11 above the bar ([saved message](saved-message-addendum.md)) |
 | Nav buttons (sheets, pages behind Settings) | 44 × 44 circle |
 | Minimum tap target | 44 × 44 everywhere |
 
@@ -254,14 +254,13 @@ replaces the offer and starts a new window. Clear Undo when the phone changes
 logs or accounts, or erases its data.
 
 While VoiceOver or Switch Control runs, keep Undo until the person logs
-an entry, leaves the tab, or removes another entry. Keep running and failed
-Undo visible with its status or reason; disable the button while it runs.
+an entry, leaves the page, or removes another entry. A failed Undo stands at the top
+with its reason until Retry or Discard.
 Retry the same correction after a failed write. A failed removal that saves on
 retry counts as a new removal. Another save never hides a failed Undo's reason.
 An [amount slide](timeline-amount-addendum.md) and an edit in the drawer get the same Undo and window.
 Any later save ends that offer, also while held. So does a change to the entry from another phone.
-Leave enough scroll space
-for the last row above Undo, including at the largest text size.
+The message lies over the rows and adds no scroll space; a swipe takes it away.
 
 Inside a plain `List`, one row per entry, 16 pt margins, 10 pt gaps:
 
@@ -384,22 +383,24 @@ confirmation. Use the active Pebble palette throughout.
 - Never two active copies. A hold on Stop opens its ring on Today only.
 - With Offline or Stop showing, the footer has the page's background. The bar alone floats over the rows.
 
-### Saved banner
-- A raised rounded rectangle (radius 22, min height 56), above the tab bar.
-- It sits in a footer under Today's list and takes room only while it shows. At the top of Today the free space above the estimate shrinks by that height, so the estimate and log buttons move up ([main screen §E](main-screen-addendum.md#e-fit-and-access)).
-- Leading icon `checkmark.circle`. Title, for example "Feed saved" (`bannerTitle`).
-- Report the local save only. No sync subtitle or follow-up confirmation.
-- Shown only after the local write commits. It dismisses after 4 seconds.
-- A new bottle, diaper, nursing start or stop, past feed or pump saved on Today shows a second line, Undo and Edit instead of the icon, for 8 seconds ([quick log §3.8](quick-log-addendum.md#38-after-a-save-on-today-banner-with-undo-and-edit)).
-- Announce the save title, for example "Feed saved".
+### Saved message
+One message for everything logged, changed or removed, on every page. Look, place, touch: [saved message](saved-message-addendum.md).
+- Overlay at the app's root, over pages and under the ring. Nothing on the page moves or changes size.
+- Full-width band, `surfaceRaised`, no shadow, no icon. 60 pt high, more only where its two lines need it.
+- Title, second line where there is one, Undo, Edit. After a removal: Undo only, Edit's place stays empty.
+- Today: 16 pt above the log buttons. Buttons scrolled away, Trends, Settings, pages behind it: above the bar, or above Stop and Switch.
+- Report the local save only, after the write commits. No sync subtitle or follow-up confirmation.
+- 8 s with Undo, 4 s without. Refused changes: 8 s, no buttons, not counted under an open drawer. Swipe away sideways or down.
+- Next save replaces it at once. Undo and Edit need a touch that began on this message after 0.2 s.
+- Announce once, for example "Feed saved".
 
-### Failed banner
-- Same shape, with leading `exclamationmark.circle`.
-- Title "Couldn't save the feed"; subtitle "Your entry is kept on this screen."
-- Show the entry's time and details so two failed entries can be told apart.
-- Each failed entry has its own banner. Retry is primary; Discard drops the pending entry without confirmation or a write.
+### Failed save
+- Same overlay, at the top of the page, over it. Pages behind Settings: under the navigation bar.
+- Leading `exclamationmark.circle`. Title "Couldn't save the feed"; the entry's time and details, so two failures can be told apart; "Your entry is kept on this screen."
+- Newest first. Height capped, scrolls inside, always leaves the saved message its room. Nothing scrolls the page to a failure.
+- Retry is primary; Discard drops the pending entry without confirmation or a write. Waits for one of them.
 - Both buttons have 44 pt targets and entry-specific VoiceOver labels. Stack them at accessibility text sizes.
-- At accessibility sizes, Today puts failures first, newest first. Reveal new failures at the top. Retry and Discard follow the title; entry details come next.
+- A failed Undo stands here once, with its reason and Retry.
 - Keep other log controls enabled while the journal is readable, including Stop and Switch. No success haptic for a failed save.
 
 ### Nav buttons
@@ -449,7 +450,7 @@ Next feed drops visible row labels. VoiceOver keeps “Last feed” and “Estim
 | Press (light, dark) | `.scaleEffect(isPressed ? 0.97 : 1)`, `.animation(.spring(response: 0.4, dampingFraction: 0.85), value: isPressed)` |
 | Press (Reduce Motion on) | No scale. `.opacity(isPressed ? 0.7 : 1)`, `.easeOut(duration: 0.12)` |
 | Timer digits | None. Digits change without rolling: rolling even one digit each second is too much work for a feed of 20 to 40 minutes (#906) |
-| Today banner in and out | Opacity transition, `.spring(response: 0.4, dampingFraction: 0.9)`; no animation with Reduce Motion. |
+| Saved message and failed save in and out | Opacity, 0.2 s; no animation with Reduce Motion. |
 | New Timeline row | `.transition(.opacity.combined(with: .move(edge: .top)))`, 0.25 s |
 | Partner's entry arriving | Same as a new row, with no other highlight |
 
@@ -493,8 +494,9 @@ Voice: plain, short and calm. No exclamation marks. Never cute about the baby, a
 - "Next feed estimate: after the first feed"
 
 **Entries**
-- Saved edit: "Changes saved". It stays 8 seconds with "Undo", after the edit drawer and an amount slide. Saved deletion: "Entry removed from Timeline", with "Undo removal" for 8 seconds.
-- While Undo runs, show "Saving" and disable the button. On failure, keep the button and show why it failed. Retry the same correction.
+- Saved edit: "Changes saved". It stays 8 seconds with "Undo", after the edit drawer and an amount slide. Saved deletion: "Entry removed from Timeline", with "Undo" for 8 seconds.
+- Undo of a new entry: "Entry removed from Timeline" with "Undo". Undo of an edit, removal, stop or switch: no new message; VoiceOver says "Change undone" or "Nursing resumed".
+- Failed Undo: reason and "Retry" at the top of the page. Retry the same correction.
 - Clear the previous Undo when a new deletion saves, the phone changes logs or accounts, or the phone erases its data.
 - Show the reason for a wrong value under its control: future time, end before start, overlapping feeds. Closing then saves nothing: "Change not saved." plus the reason.
 - "Sunday, 14 December. 3 feeds, 3 diapers, 1 in progress."
@@ -502,7 +504,7 @@ Voice: plain, short and calm. No exclamation marks. Never cute about the baby, a
 - Rows: "Diaper, wet" + "by Partner"; "Nursing, right, 14min" + "by you"; "Bottle, 90 mL" + "by Partner".
 
 **Banners**
-- Saved: "Feed saved", "Wet diaper saved", "Bottle saved". On Today with details: [quick log §11](quick-log-addendum.md#11-copy).
+- Saved: "Feed saved", "Wet diaper saved", "Bottle saved". Second line: [quick log §11](quick-log-addendum.md#11-copy).
 - Failed: "Couldn't save the feed" / "Your entry is kept on this screen." / "Retry" / "Discard".
 
 **Empty states**
@@ -557,7 +559,7 @@ All text uses text styles. At accessibility sizes (`dynamicTypeSize.isAccessibil
 - **Stop and Switch:** above the tabs on every page. Stack them at accessibility sizes. Wrap the full Switch label onto two lines when needed; never truncate it. Keep controls tappable without scrolling.
 - **AX tray:** all pages use `surfaceRecessed`, radius 34, inset by `screenMargin`. Leave gaps and corners clear. No bar backing.
 - **Bottom bar:** labels keep their size; tabs and + have the Large Content Viewer.
-- **Undo removal:** Keep the banner, Undo button and reason in the footer. The last row must scroll fully above them at AX5.
+- **Saved message:** text scrolls inside, Undo and Edit pinned under it, equal width. Swipe away sideways only.
 - Check the glyph caps and pinned controls at AX5 on the smallest supported iPhone, with nursing running.
 
 ### VoiceOver
@@ -571,8 +573,8 @@ All text uses text styles. At accessibility sizes (`dynamicTypeSize.isAccessibil
 - Offline button label: "Offline, newer entries may be missing". Hint: "Opens Caregivers".
 - Add "Not synced yet" to the unsent Timeline row's spoken text. Do not make the row icon a separate focus stop.
 - Announce save results once with `AccessibilityNotification.Announcement`. Say nothing about healthy sync.
-- VoiceOver and Switch Control hold Undo of a removal or amount change on Today and Trends. A stop's Undo on Today still expires after 8 seconds.
-- Release the hold when the person logs an entry, leaves the tab, or removes another entry. Running and failed Undo keep their status and reason.
+- VoiceOver and Switch Control hold Undo of a removal or edit on every page. Undo of a new entry, stop or switch still expires after 8 seconds.
+- Release the hold when the person logs an entry, leaves the page, dismisses the message, or removes another entry. A failed Undo keeps its reason.
 
 ### Other settings
 - **Reduce Transparency** (`accessibilityReduceTransparency`): the system handles glass bars.

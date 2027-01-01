@@ -79,8 +79,9 @@ state from one replay. `QuickLogStore` refreshes both even when catch-up
 adds only unsupported lines. The notice stays separate from delivery status.
 Today radial logs use `QuickLogStore.save` and the same verified commit as taps.
 Core computes ring geometry and checks timer start and stop times on the journal actor.
-Today's saved banner is a `SavedReceipt`, picked by entry kind and fixed when the save confirms.
-Its Undo appends a removal correction for that entry ID, also for an open start; a stop gets `stopUndone`.
+Words and Undo of a new entry come from a `SavedReceipt`, picked by entry kind and fixed when the save confirms.
+Its Undo appends a removal correction for that entry ID, also for an open start; a stop gets `stopUndone`, a side switch a
+switch back at the same time. `SavedMessage` (no UI) picks text, buttons, time and place of the one message from store state.
 Core verifies both bytes and decoded events before confirming a save. Stopping both
 timers atomically replaces the file with its complete prefix and two v2 stop lines.
 Logging a past feed uses the same atomic write for its start and stop.
@@ -210,7 +211,9 @@ Today, Trends and Settings are the tabs ([bottom bar](design/bottom-bar-addendum
 Add measurement on Trends, empty slot on Settings.
 `TabView` keeps each page's state; its own bar is hidden. `PinnedFooter` lies over all pages: Offline (Today), Stop and Switch, `BottomBar`
 (system glass). Reason: the system bar centers itself and gets wider or narrower with a bottom accessory, so no fixed place for +.
-`FooterSpace` measures the footer. Each page and each page behind Settings keeps clear with `clearOfFooter()`.
+`FooterSpace` measures the footer. Each page and each page behind Settings keeps clear with `clearOfFooter()`, which also reports where the page starts.
+`SavedMessageLayer` is a second root overlay beside `PinnedFooter`, under the ring: saved message low, failed saves at the top.
+No page has an inset or row for feedback, so none moves ([saved message](design/saved-message-addendum.md)).
 Today is one lazy `List` (`TimelineScreen`): banner, diaper band, estimate and log strip are its
 first row, then day lines and entries. `FirstScreenSpace` gives that row the list's visible height as minimum,
 so the buttons end above the footer; it follows the height only at the top of the list.

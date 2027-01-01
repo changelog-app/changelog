@@ -26,7 +26,6 @@ struct TrendsScreen: View {
       .toolbarVisibility(.hidden, for: .navigationBar)
       .fadesUnderStatusBar()
       .onChange(of: routing.addRequests) { if routing.page == .trends { adding = true } }
-      .safeAreaInset(edge: .bottom, spacing: 0) { JournalFeedback(store: store) }
       .onGeometryChange(for: CGSize.self) {
         $0.size
       } action: {
@@ -56,8 +55,6 @@ struct TrendsScreen: View {
 
   private var content: some View {
     ScrollView {
-      FailedEntryBanners(store: store)
-        .padding(.horizontal, Pebble.Spacing.screenMargin)
       if store.summary != nil {
         LazyVStack(alignment: .leading, spacing: 0) {
           TrendsControls(
