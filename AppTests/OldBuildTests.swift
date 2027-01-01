@@ -3,7 +3,8 @@
   import Foundation
   import Testing
 
-  /// The last build with readable logs, after the switch and beside this one.
+  /// The last build with readable logs, after the switch and beside this one: TestFlight build 3570,
+  /// commit ca4a0bb242d162a7c699a818d9906baa1737e370.
   @MainActor
   struct OldBuildTests {
     /// Only questions about the account's own logs, and never what somebody saved.

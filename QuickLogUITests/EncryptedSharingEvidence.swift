@@ -42,8 +42,9 @@ extension QuickLogScreenshotTests {
     openSettings("settingsCaregivers", in: app)
     XCTAssertTrue(
       element("caregiverSwitch", in: app).waitForExistence(timeout: Self.busyTimeout))
-    tapWhenEnabled(app.buttons["caregiverCreate"])
     let page = app.scrollViews.firstMatch
+    try shoot(app, scroll: page, named: "encrypted-switch-stays-light")
+    tapWhenEnabled(app.buttons["caregiverCreate"])
     try shoot(app, scroll: page, named: "encrypted-create-light")
     reach(app.buttons["caregiverSubmit"], in: page)
     tapWhenEnabled(app.buttons["caregiverSubmit"])

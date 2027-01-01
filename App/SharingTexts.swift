@@ -11,10 +11,10 @@ enum SharingTexts {
   static let create =
     "Only iPhones in this log can read it. A new iPhone gets the key from another iPhone in "
     + "the log. If every iPhone with this log and every backup is gone, nobody can get it back."
-  static let end =
-    "Every iPhone stops syncing and keeps its entries. "
-    + "The copy on the server is deleted and can’t be brought back. "
-    + "Entries another iPhone hasn’t sent yet stay on that iPhone."
+  static let endStops = "Every iPhone stops syncing and keeps its entries."
+  static let endDeletes = "The copy on the server is deleted and can’t be brought back."
+  static let endUnsent = "Entries another iPhone hasn’t sent yet stay on that iPhone."
+  static let end = [endStops, endDeletes, endUnsent].joined(separator: " ")
 }
 
 extension SharingStatus {

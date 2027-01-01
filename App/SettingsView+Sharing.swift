@@ -180,9 +180,9 @@ private struct EndSharingSheet: View {
           .multilineTextAlignment(.center)
           .accessibilityAddTraits(.isHeader)
         SettingsTray(title: "Shared log") {
-          fact("Every iPhone stops syncing and keeps its entries.", "person.2")
-          fact("The copy on the server is deleted and can’t be brought back.", "trash")
-          fact("Entries another iPhone hasn’t sent yet stay on that iPhone.", "iphone")
+          fact(SharingTexts.endStops, "person.2")
+          fact(SharingTexts.endDeletes, "trash")
+          fact(SharingTexts.endUnsent, "iphone")
         }
         Button(item.button, role: .destructive, action: confirm)
           .buttonStyle(PebbleDestructiveButtonStyle())
@@ -201,7 +201,8 @@ private struct EndSharingSheet: View {
     .presentationBackground(palette.sheetBackground)
   }
 
-  private func fact(_ text: LocalizedStringKey, _ symbol: String) -> some View {
-    SettingsRow(title: text, symbol: symbol) {}.accessibilityElement(children: .combine)
+  private func fact(_ text: String, _ symbol: String) -> some View {
+    SettingsRow(title: LocalizedStringKey(text), symbol: symbol) {}
+      .accessibilityElement(children: .combine)
   }
 }
