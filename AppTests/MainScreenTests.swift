@@ -23,6 +23,23 @@ struct MainScreenTests {
     #expect(clearance.distance(to: CGRect(x: 0, y: 300, width: 100, height: 60)) == 0)
   }
 
+  @Test func logButtonsKeepTheirFrameAcrossPages() {
+    let clearance = ListClearance()
+    clearance.restoreLogButtons()
+    #expect(clearance.logButtons == nil, "Not measured yet")
+    let frame = CGRect(x: 16, y: 615, width: 370, height: 76)
+    clearance.showLogButtons(frame)
+    clearance.hideLogButtons()
+    #expect(clearance.logButtons == nil)
+    clearance.restoreLogButtons()
+    #expect(clearance.logButtons == frame)
+    let moved = frame.offsetBy(dx: 0, dy: -40)
+    clearance.hideLogButtons()
+    clearance.showLogButtons(moved)
+    clearance.restoreLogButtons()
+    #expect(clearance.logButtons == moved, "An old frame replaced the new one")
+  }
+
   @Test func buttonsEndAboveTheFooter() {
     var space = FirstScreenSpace()
     #expect(space.rowHeight(accessibilitySize: false) == nil, "Not measured yet")

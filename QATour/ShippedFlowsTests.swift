@@ -86,7 +86,7 @@ extension ShippedFlowsTests {
       ])
     tour.step("practice-already-stopped") {
       try tour.press(tour.app.buttons["stopNursing"])
-      let banner = tour.element("alreadyStoppedBanner")
+      let banner = tour.element("refusedBanner")
       try tour.require(banner)
       let words = banner.label.split(whereSeparator: \.isWhitespace).joined(separator: " ")
       try tour.check(
@@ -262,15 +262,17 @@ extension ShippedFlowsTests {
         let discard = tour.app.buttons["Discard the feed"]
         try tour.require(discard)
         try tour.check(
-          failure.isHittable && retry.isHittable && discard.isHittable,
-          "Failure and recovery actions must be visible without scrolling")
+          failure.isHittable && retry.isHittable, "Failure and Retry must be visible at once")
+        app.scrollViews["failedSaves"].swipeUp()
+        try tour.check(discard.isHittable, "Discard cannot be reached")
+        app.scrollViews["failedSaves"].swipeDown()
       } else {
         try tour.reveal([failure, retry])
       }
     }
     tour.step("feed-retry-saved") {
       try tour.press(retry)
-      // The banner sits in a pinned slot outside the scroll view, like every other saved banner the tour
+      // The banner floats over the page, outside the scroll view, like every other saved banner the tour
       // requires. Scrolling to "reveal" it never succeeded and outlived its 4-8 s life (main run 49810863355).
       try tour.require(tour.banner("Feed saved"))
     }

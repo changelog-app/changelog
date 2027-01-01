@@ -1,17 +1,17 @@
 import Core
 import Foundation
 
-/// What Today says about an entry just logged there, fixed when its save confirms.
+/// What every page says about something just logged, fixed when its save confirms.
 struct SavedReceipt: Equatable {
   let event: CareEvent
   let minutes: Int
   /// Set for a past feed, whose `event` is its start.
   let end: Date?
 
-  /// Nil for changes to earlier entries and for kinds without Undo and Edit.
+  /// Nil for changes to earlier entries: those offer Undo through `activeUndo`.
   init?(_ event: CareEvent, end: Date? = nil, radialMinutes: Int? = nil, now: Date) {
     switch event.kind {
-    case .bottle, .diaper, .nursingStart, .nursingStop, .pump: break
+    case .bottle, .diaper, .nursingStart, .nursingSwitch, .nursingStop, .pump, .growth, .note: break
     default: return nil
     }
     self.event = event
@@ -25,6 +25,7 @@ struct SavedReceipt: Equatable {
     switch event.kind {
     case .bottle(_, let milk?): "Bottle saved, \(milk.displayName.lowercased())"
     case .nursingStart where end == nil: "Feed started"
+    case .nursingSwitch(_, let side): "Switched to \(side.rawValue)"
     case .pump(let amount?, _): "Pump saved, \(volume(amount))"
     default: event.savedTitle
     }
@@ -54,8 +55,14 @@ struct SavedReceipt: Equatable {
   }
 
   var entryID: UUID {
-    if case .nursingStop(let startID) = event.kind { startID } else { event.id }
+    switch event.kind {
+    case .nursingStop(let startID), .nursingSwitch(let startID, _): startID
+    default: event.id
+    }
   }
+
+  /// Else Undo only takes one step of a feed back.
+  var undoRemovesEntry: Bool { entryID == event.id }
 
   private func volume(_ amount: Volume) -> String {
     "\(amount.value.formatted()) \(amount.unit.displayName)"
@@ -67,11 +74,37 @@ extension QuickLogStore {
     entries.first { $0.id == receipt.entryID }
   }
 
+  /// A switch only while it is the newest change of its running feed, so that Undo takes back nothing else.
+  func canTakeBack(_ receipt: SavedReceipt) -> Bool {
+    guard case .nursingSwitch(let feed, _) = receipt.event.kind else { return true }
+    guard summary?.openNursing?.id == feed,
+      timeline.nursingSwitches(for: feed).last?.id == receipt.event.id
+    else { return false }
+    return observedIDs[feed]?.last == receipt.event.id
+  }
+
   func undo(_ receipt: SavedReceipt) async -> Bool {
-    if case .nursingStop = receipt.event.kind {
-      return await save(.stopUndone(stopID: receipt.event.id))
+    switch receipt.event.kind {
+    case .nursingStop: return await save(.stopUndone(stopID: receipt.event.id))
+    case .nursingSwitch(let feed, _): return await undoSwitch(receipt, of: feed)
+    default: break
     }
     guard let entry = entry(for: receipt) else { return false }
     return await correct(entry.id, replacement: nil, expecting: entry.value)
+  }
+
+  /// Back at the same moment: Core leaves out the empty stretch between, so sides and times are as before.
+  /// Only within 10 s of the switch before, the border to that side moves by those seconds.
+  private func undoSwitch(_ receipt: SavedReceipt, of feed: UUID) async -> Bool {
+    guard canTakeBack(receipt), let current = entry(for: receipt),
+      let before = Timeline(events: events.filter { $0.id != receipt.event.id }).entries
+        .first(where: { $0.id == feed })?.value,
+      case .nursing(_, _, let side) = before
+    else { return false }
+    guard let side else {
+      return await correct(feed, replacement: before, expecting: current.value)
+    }
+    return await save(
+      CareEvent(date: receipt.event.date, kind: .nursingSwitch(startID: feed, side: side)))
   }
 }

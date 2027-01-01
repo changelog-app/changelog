@@ -81,6 +81,8 @@ struct PebbleRoot: View {
   @Environment(\.dynamicTypeSize) private var systemTypeSize
   @State var routing = MainScreenRouting()
   @State private var clearance = ListClearance()
+  @State var messages = SavedMessages()
+  @State private var pageTop = PageTop()
   @State var footerSpace = FooterSpace()
   @State private var radial = RadialInteraction()
   @State private var stopAccessibilityFocus = StopAccessibilityFocus()
@@ -242,6 +244,12 @@ struct PebbleRoot: View {
     .modifier(SaveFeedback(root: self))
   }
 
+  private var savedMessage: some View {
+    SavedMessageLayer(
+      store: store, routing: routing, messages: messages, clearance: clearance, pageTop: pageTop,
+      footer: footerSpace.footer)
+  }
+
   private func tabs(_ hour: TimelineHour) -> some View {
     TabView(selection: Binding(get: { routing.page }, set: { routing.select($0) })) {
       Tab(value: MainPage.today) {
@@ -284,6 +292,8 @@ struct PebbleRoot: View {
       )
       .ignoresSafeArea(.keyboard, edges: .bottom)
     }
+    .environment(pageTop)
+    .overlay { savedMessage }
     .disabled(account.service?.isErasing == true)
     .overlay { RadialOverlay(radial: radial) }
     .modifier(LogBusyWatch(root: self))

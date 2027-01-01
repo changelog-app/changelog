@@ -152,12 +152,45 @@ extension View {
 
 private struct FooterClearance: ViewModifier {
   @Environment(\.footerHeight) private var height
+  @Environment(PageTop.self) private var pageTop: PageTop?
+  @State private var id = UUID()
+  @State private var top: CGFloat = 0
 
   func body(content: Content) -> some View {
-    content.safeAreaInset(edge: .bottom, spacing: 0) {
-      Color.clear.frame(height: height).accessibilityHidden(true)
-    }
+    content
+      .onGeometryChange(for: CGFloat.self) {
+        $0.frame(in: .global).minY
+      } action: {
+        top = $0
+        pageTop?.move(id, to: $0)
+      }
+      .onAppear { pageTop?.show(id, at: top) }
+      .onDisappear { pageTop?.hide(id) }
+      .safeAreaInset(edge: .bottom, spacing: 0) {
+        Color.clear.frame(height: height).accessibilityHidden(true)
+      }
   }
+}
+
+/// Where the shown page begins: below the clock, or below its navigation bar.
+@MainActor @Observable
+final class PageTop {
+  private var pages: [(id: UUID, top: CGFloat)] = []
+  var top: CGFloat? { pages.last?.top }
+
+  func show(_ id: UUID, at top: CGFloat) {
+    hide(id)
+    pages.append((id, top))
+  }
+
+  func move(_ id: UUID, to top: CGFloat) {
+    guard let index = pages.firstIndex(where: { $0.id == id }), pages[index].top != top else {
+      return
+    }
+    pages[index].top = top
+  }
+
+  func hide(_ id: UUID) { pages.removeAll { $0.id == id } }
 }
 
 private struct StatusBarFade: ViewModifier {

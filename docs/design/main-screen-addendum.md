@@ -67,7 +67,7 @@ Stop at tap time. Keep radial actions on Today and Undo. A failed stop leaves St
 
 ## D. Empty, offline and feedback
 
-Use one feedback area above Offline, Stop and tabs ([Pebble §§11, 14–16](pebble-spec.md#14-copy)).
+Feedback floats over the page and moves nothing: [saved message](saved-message-addendum.md) above the log buttons or the bar, failed saves at the top ([Pebble §§11, 14–16](pebble-spec.md#14-copy)).
 
 - Empty: “Nothing here yet. Your first entry starts the day.” Omit missing diaper, empty charts and duplicate empty text.
   Center the text in the upper free space, without a Last feed band or six-hour line ([board](bottom-bar-addendum.md)).
@@ -76,10 +76,10 @@ Use one feedback area above Offline, Stop and tabs ([Pebble §§11, 14–16](peb
   Keep local logging, unsent row indicators and newer-entry notices. Healthy sync stays silent.
 - Confirm local saves once: a new entry for eight seconds with [Undo and Edit](quick-log-addendum.md#38-after-a-save-on-today-banner-with-undo-and-edit),
   an [amount slide](timeline-amount-addendum.md) for eight with Undo, other saves for four. On failure keep the entry, time, reason, Retry and Discard.
-  Reveal failures newest first without hiding Stop. Keep the reading anchor for return after resolution.
-- While scrolled, show “Entry removed from Timeline” and “Undo removal” for eight seconds in the footer.
-  Scrolling never dismisses it. Restore the original row and focus on success. Keep Saving, failed reason and retry in place.
-  Apply Timeline's VoiceOver and Switch Control hold across the whole tab. Release on logging, leaving or another removal.
+  Failures newest first over the top of the page, never over Stop. Nothing scrolls.
+- After a removal show “Entry removed from Timeline” and “Undo” for eight seconds.
+  Scrolling never dismisses it. Restore the original row on success. A failed Undo stands at the top with reason and Retry.
+  Apply Timeline's VoiceOver and Switch Control hold on every page. Release on logging, leaving, Dismiss or another removal.
 
 ## E. Fit and access
 
@@ -90,16 +90,16 @@ Use native scrolling at all accessibility sizes ([Pebble §15](pebble-spec.md#15
   Taller content has no free space and scrolls: nothing is squeezed.
   On short screens keep the mini banner and joined strip. Use compact localized units if needed to fit elapsed time on one line.
   Never shrink type or targets. Let history start below the fold. Running bands may scroll.
-- Free space follows a message, notice, timer or another number of buttons with the banner's spring; none with Reduce Motion.
+- Free space follows a notice, timer or another number of buttons, never a message. With a 0.4 s spring; none with Reduce Motion.
   While scrolled it keeps its height, so the rows being read stay put. Accessibility sizes have no free space and no strip.
   The newer-entries notice sits under the buttons, in the same row, so the first screen makes room for it.
 - At the top the first day title stays hidden, else it shows cut off beside the floating tab bar. VoiceOver keeps it.
 - Before the first scroll VoiceOver and Switch Control find one button after the actions, “Show entries”. It builds the days and
   moves focus to the newest day heading. Same at accessibility sizes.
-- At accessibility sizes, put failures first, then full-width log actions in slot order **above** the bands.
+- At accessibility sizes, put full-width log actions in slot order **above** the bands.
   Stack the pinned Stop nursing and Switch.
-  Wrap all details, move times under titles and keep the AM/PM day lines. At AX5 while nursing,
-  let long feedback details scroll with the list; keep Undo reachable above the tray. Inset by measured footer height.
+  Wrap all details, move times under titles and keep the AM/PM day lines. At AX5 long
+  messages scroll inside; Undo and Edit stay pinned above the tray. Inset by measured footer height.
 - VoiceOver follows visual order: summary, diaper, estimate, actions,
   day heading, line, part headings and entries. At accessibility sizes read actions before summary.
   Then Offline if present, Stop and Switch, tabs, +. Focus the visible Stop after a non-radial start.

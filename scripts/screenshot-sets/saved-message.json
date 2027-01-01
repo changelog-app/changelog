@@ -1,0 +1,18 @@
+{
+  "area": "SavedMessage",
+  "minutes": 4,
+  "tests": [
+    "QuickLogScreenshotTests/testSavedMessage"
+  ],
+  "paths": [
+    "App/Pebble/PebbleMessageTokens.swift",
+    "App/SavedMessage.swift",
+    "App/SavedMessageView.swift"
+  ],
+  "light": [
+    "saved-message-light"
+  ],
+  "dark": [
+    "saved-message-dark"
+  ]
+}

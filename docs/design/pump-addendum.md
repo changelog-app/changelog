@@ -59,8 +59,8 @@ Behavior:
 
 - **Stop nursing:** unchanged (§16), plus Undo (below).
 - **Undo stop:** a mistaken Stop must be reversible.
-  - After Stop nursing, the saved banner gets a trailing raised capsule "Undo" (`arrow.uturn.backward`, 44 tall). With Undo present, the banner stays 8 s instead of 4.
-  - Undo reopens the same session (same start ID, timer continues from the original start), closes the banner, and fires `.success` after the commit. VoiceOver announces "Nursing resumed".
+  - After Stop nursing, the [saved message](saved-message-addendum.md) has "Undo" and "Edit" for 8 s.
+  - Undo reopens the same session (same start ID, timer continues from the original start), closes the message, and fires `.success` after the commit. VoiceOver announces "Nursing resumed".
   - After the banner is gone, fix mistakes in the entry's [edit drawer](quick-log-addendum.md#61-edit-an-entry-882).
 - **Stale or duplicate stops are harmless:** each Stop carries its start ID and acts only while that session is open.
   For a known prior stop, keep the existing feedback and skip the success haptic.

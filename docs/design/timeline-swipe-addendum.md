@@ -32,8 +32,8 @@ Delete in the edit drawer works the same: at once, with Undo, no question.
 ## C. Recovery (§§10, 14–15)
 
 Reuse the existing Undo.
-After save, close the gap. Show “Entry removed from Timeline” above “Undo removal” for 8 seconds.
-Keep the last row scrollable above feedback and any timer controls. A new removal restarts the window.
+After save, close the gap. Show “Entry removed from Timeline” with “Undo” in the [saved message](saved-message-addendum.md) for 8 seconds.
+It floats over the rows; any timer controls keep the last row clear. A new removal restarts the window.
 Same correction and retry rules as the edit drawer. Undo restores the exact entry.
 Both changes update day totals, widgets, the next feed estimate and the other phone’s shared log.
 
@@ -41,7 +41,7 @@ Both changes update day totals, widgets, the next feed estimate and the other ph
 
 Offer one VoiceOver Delete action per eligible row; iOS adds it for its swipe button. Keep edit as default.
 After removal, announce the result. Focus the next row, then the previous if last, or Undo if empty.
-With VoiceOver or Switch Control, keep Undo until another removal, a new log entry or leaving the tab.
+With VoiceOver or Switch Control, keep Undo until another removal, a new log entry or leaving the page.
 At AX5, wrap details and stack time below the title. Keep Undo readable without shrinking; iOS sizes Delete.
 
 ## Rejected

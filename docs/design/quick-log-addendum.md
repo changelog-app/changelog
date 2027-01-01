@@ -176,14 +176,13 @@ func point(_ o: CGPoint, _ r: CGFloat, _ deg: Double) -> CGPoint {
 
 ### 3.8 After a save on Today: banner with Undo and Edit
 
-- Same banner after ring, sheet and Stop: bottle, diaper, nursing start and stop, past feed, pump. Chosen by entry kind, not by ring use.
-- Everything else keeps the plain line: edits, removals, side switches, pump amounts, growth, notes, and all saves shown on Trends. There a stop keeps its plain Undo. An [amount slide](timeline-amount-addendum.md) and an [edit](#61-edit-an-entry-882) add "Undo" below the plain line.
-- Saved banner (§11), 8 s (as Undo stop, pump §4). Title + detail, then raised 44 pt capsules "Undo" and "Edit".
-- No storage wording (#446): "Wet diaper saved", "At 2:26 PM, 15min ago". "Ago" is fixed when the save confirms.
-- **Undo:** removes the new entry by its ID (section 7). Stops keep `stopUndone`: the feed runs again. A past feed goes as a whole.
-- **Edit:** opens the [edit drawer](#61-edit-an-entry-882) for the new entry; after a stop, its feed.
+- One [saved message](saved-message-addendum.md) for bottle, diaper, nursing start, stop and side switch, past feed, pump, growth, note: from ring, drawer, sheet or Stop, on every page.
+- Title + detail (§11), 44 pt capsules "Undo" and "Edit", 8 s. Edits and amount slides the same; removals "Undo" only.
+- No storage wording (#446): "Wet diaper saved", "At 2:26 PM, 15min ago". "Ago" is fixed when the save confirms. Note text never shows.
+- **Undo:** removes the new entry by its ID (section 7). Stops keep `stopUndone`: the feed runs again. A past feed goes as a whole. A switch goes back to the side before it, only while it is the feed's newest change.
+- **Edit:** opens the [edit drawer](#61-edit-an-entry-882) for the entry on every page; after a stop or switch, its feed.
 - Announce once: "Wet diaper saved, 15 minutes ago." Don't move VoiceOver focus.
-- AX sizes stack the capsules under the text (existing banner rule).
+- AX sizes: text scrolls inside, both capsules pinned under it.
 
 ### 3.9 While that kind's timer runs
 
@@ -319,7 +318,7 @@ Same drawer and controls as logging. Titles: Edit bottle, Edit diaper, Edit feed
 
 - **Closing saves:** Done, swipe down, tap outside, VoiceOver escape. One write, "Changes saved" with Undo for 8 s. Unchanged, or only mL ↔ fl oz switched: no write, no message.
 - **Wrong value:** reason under its control. Closing saves nothing and says "Change not saved." plus the reason. Done stays on.
-- **Bottom:** Done like the Log button. 8 below it Delete, same size, neutral fill, `destructiveText`. Delete drops unsaved changes, removes at once, offers "Undo removal".
+- **Bottom:** Done like the Log button. 8 below it Delete, same size, neutral fill, `destructiveText`. Delete drops unsaved changes, removes at once, offers "Undo".
 - **Times:** date control of [Earlier date](growth-entry-addendum.md#d-earlier-date-1112-16), any day. Untouched times keep their seconds.
 - **Feed:** STARTED, SIDE, "Still running" / "Ended", ENDED. "Ended" first picks now, or the recorded end.
 - **Pump:** amount, DURATION, ENDED. Moving the end keeps the duration. − at 1 min → "Not set". A stored duration over 90 min stays; + stops there.
@@ -340,9 +339,10 @@ All saves go through `QuickLogStore.save(_:at:)` / `save(_ event:)`. No new `Car
 | Pump ring | `.pump(amount: chosenAmount, duration: nil)` | end = release − Δ |
 | Pump sheet | `.pump(amount:, duration:)` (existing) | end = Log − Δ, or the chosen time |
 | Stop ring | `.nursingStop(startID:)` | release − Δ |
-| Banner Undo (new entry) | `.correction(entryID: id, replacement: nil)`; open starts per D18 | now |
-| Banner Undo (stop) | `.stopUndone(stopID:)` (existing) | now |
-| Banner Edit | `.correction(entryID:, replacement:)` from `EntryEditSession` | now |
+| Message Undo (new entry, growth, note) | `.correction(entryID: id, replacement: nil)`; open starts per D18 | now |
+| Message Undo (stop) | `.stopUndone(stopID:)` (existing) | now |
+| Message Undo (side switch) | `.nursingSwitch` back to the side before; side was unknown: `.correction` to the old value | switch time; correction: now |
+| Message Edit | `.correction(entryID:, replacement:)` from `EntryEditSession` | now |
 
 - Pump ring amounts are `Volume(value, unit)` in the selected `bottleVolumeUnit`.
 - Δ is whole minutes. `CareEvent` keeps its own date rounding.
@@ -447,7 +447,7 @@ Add with the implementation: `tests/test_pebble_tokens.py` requires the `color` 
 |---|---|
 | Readout | "Wet diaper · now", "Wet diaper · 15min ago", "120 mL formula · 15min ago", "Left side · started 5min ago", "Pump, 120 mL · ended 15min ago", "Stop nursing · ended 5min ago", "Cancel · nothing logged", "Overlaps the 3:04 AM feed", "Before the 2:33 PM start" |
 | Ring | "Wet", "Dirty", "Mixed", "Left", "Both", "Right", "60", "90", "120", "150", "5min", "15min", "30min", "1h 30min". Volume units stay in the readout. |
-| Banner | "Wet diaper saved" / "At 2:26 PM, 15min ago"; "Bottle saved, formula" / "120 mL at 2:26 PM"; "Feed started" / "Left side, at 2:36 PM"; "Pump saved, 120 mL" / "Ended 2:26 PM"; "Feed saved" / "Ended 2:36 PM, 3min"; "Undo", "Edit" |
+| Message | "Wet diaper saved" / "At 2:26 PM, 15min ago"; "Bottle saved, formula" / "120 mL at 2:26 PM"; "Feed started" / "Left side, at 2:36 PM"; "Pump saved, 120 mL" / "Ended 2:26 PM"; "Feed saved" / "Ended 2:36 PM, 3min"; "Undo", "Edit" |
 | Stepper | "WHEN", "STARTED", "ENDED", "Now", "15min ago", "1h 5min ago", "2:26 PM", "Timer from 2:36 PM", "2:11 to 2:26 PM", "Earlier overlaps the feed that ended 3:04 AM.", "Earlier is before the 2:33 PM start." |
 | Sheets | "Diaper", "KIND", "Log diaper"; "Nursing", "Start timer", "Past feed", "SIDE", "Start nursing", "Log feed"; "Pump", "Log pump" |
 | Picker | "Log", "Bottle", "Diaper", "Nursing", "Pump", "Growth", "Note" |

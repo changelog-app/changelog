@@ -248,6 +248,7 @@
     "rowMinHeightToday": 64,
     "rowMinHeightTimeline": 58,
     "bannerMinHeight": 56,
+    "message": { "height": 60, "button": 44, "buttonPadding": 12, "leading": 24, "trailing": 16, "gap": 8, "aboveLogButtons": 16, "aboveFooter": 11, "largeText": 104, "largeButton": 60, "largePadding": 6 },
     "bottomAccessoryHeight": 60,
     "bottomBar": { "height": 62, "margin": 24, "gap": 12, "inset": 4, "add": 58, "plus": 24, "symbol": 18, "symbolHeight": 24, "label": 10, "sink": 13, "lift": 7, "fade": 18 },
     "accessoryButtonHeight": 46,
@@ -401,11 +402,8 @@
       }
     },
     "banner": {
-      "insert": "move(edge: .bottom) + opacity",
-      "spring": {
-        "response": 0.4,
-        "dampingFraction": 0.9
-      },
+      "insert": "opacity",
+      "duration": 0.2,
       "savedAutoDismissSeconds": 4,
       "undoAutoDismissSeconds": 8,
       "failedAutoDismiss": false

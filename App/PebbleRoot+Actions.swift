@@ -30,19 +30,28 @@ extension PebbleRoot {
 
   func showSavedBanner() async {
     guard case .saved(let event) = store.banner else { return }
-    let receipt = routing.page == .today ? store.receipt : nil
     if scenePhase == .active {
-      AccessibilityNotification.Announcement(
-        receipt.map { AttributedString($0.announcement) } ?? store.savedAnnouncement(for: event)
-      ).post()
+      AccessibilityNotification.Announcement(savedAnnouncement(event)).post()
     }
     #if DEBUG && targetEnvironment(simulator)
       if SyntheticSaveScenario.current?.keepSavedBanner == true { return }
     #endif
     do {
-      try await Task.sleep(for: store.savedBannerDuration(for: event, receipt: receipt))
-      store.dismissSaved(event.id)
-    } catch {}
+      try await Task.sleep(for: store.message?.duration ?? .zero)
+    } catch {
+      return
+    }
+    // VoiceOver and Switch Control keep the offer longer. The message ends with it.
+    if store.activeUndo?.id != event.id { store.dismissSaved(event.id) }
+  }
+
+  private func savedAnnouncement(_ event: CareEvent) -> AttributedString {
+    if messages.isStepBack(event.id) {
+      if case .stopUndone = event.kind { return AttributedString("Nursing resumed") }
+      return AttributedString("Change undone")
+    }
+    return store.receipt.map { AttributedString($0.announcement) }
+      ?? store.savedAnnouncement(for: event)
   }
 
   func announceBannerFailure() {

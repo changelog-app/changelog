@@ -18,6 +18,19 @@ struct PinnedStop: Equatable {
 @MainActor
 final class ListClearance {
   private var visible = CGRect.zero
+  /// On the screen, also behind the footer. Nil while the list has scrolled them away.
+  private(set) var logButtons: CGRect?
+  private var lastLogButtons: CGRect?
+
+  func showLogButtons(_ frame: CGRect) {
+    logButtons = frame
+    lastLogButtons = frame
+  }
+
+  func hideLogButtons() { logButtons = nil }
+
+  /// Back from another page they stand where they were, and no new frame is reported.
+  func restoreLogButtons() { logButtons = lastLogButtons }
 
   func show(_ visible: CGRect) { self.visible = visible }
 

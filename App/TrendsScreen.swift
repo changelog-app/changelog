@@ -28,7 +28,6 @@ struct TrendsScreen: View {
       .onChange(of: routing.addRequests) {
         if routing.page == .trends { adding = .opening(.growth, over: adding, in: store) }
       }
-      .safeAreaInset(edge: .bottom, spacing: 0) { JournalFeedback(store: store) }
       .onGeometryChange(for: CGSize.self) {
         $0.size
       } action: {
@@ -58,8 +57,6 @@ struct TrendsScreen: View {
 
   private var content: some View {
     ScrollView {
-      FailedEntryBanners(store: store)
-        .padding(.horizontal, Pebble.Spacing.screenMargin)
       if store.summary != nil {
         LazyVStack(alignment: .leading, spacing: 0) {
           TrendsControls(

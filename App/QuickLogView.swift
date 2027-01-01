@@ -74,11 +74,6 @@ struct QuickLogView: View {
   /// The list's first row. At the largest sizes the log buttons come before the bands.
   @ViewBuilder private var header: some View {
     if typeSize.isAccessibilitySize {
-      if !store.failures.isEmpty {
-        VStack(spacing: 8) { FailedEntryBanners(store: store) }
-          .padding(.horizontal, Pebble.Spacing.screenMargin)
-          .padding(.bottom, Pebble.Spacing.sectionGapTimeline)
-      }
       SyncRetryNotice(store: store, flow: flow)
       actions
     } else {
@@ -129,7 +124,8 @@ struct QuickLogView: View {
         },
       form: RecentLineForm(
         height: height, buttonRows: drawerSettings.value.rows().count, typeSize: typeSize),
-      gap: summary.openNursing == nil ? estimateGap : buttonGap, space: $recentLine)
+      gap: summary.openNursing == nil ? estimateGap : buttonGap,
+      nursing: summary.openNursing != nil, space: $recentLine)
   }
 
   private func diaperCopy(_ summary: Summary, now: Date) -> LastDiaperBand.Copy? {
@@ -170,6 +166,13 @@ struct QuickLogView: View {
         .modifier(OffWhileSaving(store: store))
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("logTray")
+        .onGeometryChange(for: CGRect.self) {
+          $0.frame(in: .global)
+        } action: {
+          clearance.showLogButtons($0)
+        }
+        .onAppear { clearance.restoreLogButtons() }
+        .onDisappear { clearance.hideLogButtons() }
         .padding(.horizontal, Pebble.Spacing.screenMargin)
         .padding(.bottom, typeSize.isAccessibilitySize ? Pebble.Spacing.sectionGapTimeline : 0)
     }

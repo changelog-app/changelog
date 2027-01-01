@@ -11,14 +11,14 @@ struct FirstScreenSpace: Equatable {
   private var latest: CGFloat?
   private(set) var atTop = true
 
-  /// The list's height between the bars, without the message under it.
+  /// The list's height between the bars. A message floats over it.
   mutating func show(height: CGFloat) {
     guard height > 0 else { return }
     latest = height
     follow()
   }
 
-  /// Away from the top the last height stays: a message must not move the rows someone reads.
+  /// Away from the top the last height stays: a footer that grows must not move the rows someone reads.
   mutating func scroll(atTop: Bool) {
     self.atTop = atTop
     follow()
