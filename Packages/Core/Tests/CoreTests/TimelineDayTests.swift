@@ -80,6 +80,13 @@ struct TimelineDayTests {
     #expect(window.start == date(-73, 0))
     #expect(window.loaded(from: entries).entries == entries)
     #expect(window.loaded(from: entries).older == nil)
+
+    window.letGo(now: date(15, 23), calendar: calendar)
+    #expect(window.start == date(2, 0))
+    window.letGo(now: date(14, 23), calendar: calendar)
+    #expect(window.start == date(2, 0))
+    window.letGo(now: date(16, 1), calendar: calendar)
+    #expect(window.start == date(3, 0))
   }
 
   @Test func quietFortnightLoadsTheLastEntriesAtOnce() {

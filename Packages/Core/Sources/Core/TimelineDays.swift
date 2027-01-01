@@ -29,7 +29,7 @@ public struct TimelineDay: Identifiable, Sendable {
   }
 }
 
-/// The days a list has loaded: from the start of one day on. Only ever grows into the past.
+/// The days a list has loaded: from the start of one day on. Grows into the past while someone scrolls.
 public struct TimelineWindow: Equatable, Sendable {
   private static let days = 14
   public private(set) var start: Date
@@ -65,6 +65,11 @@ public struct TimelineWindow: Equatable, Sendable {
   /// Adds days up to the one of `entry`.
   public mutating func reach(_ entry: TimelineEntry, calendar: Calendar) {
     start = min(start, calendar.startOfDay(for: entry.value.date))
+  }
+
+  /// Only the newest days again. Each new entry compares all loaded days.
+  public mutating func letGo(now: Date, calendar: Calendar) {
+    start = max(start, Self.start(endingAt: now, calendar: calendar))
   }
 
   /// After a quiet fortnight the last finished entries are loaded at once.

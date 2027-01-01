@@ -139,17 +139,6 @@ struct SnapshotPublisher: Sendable {
     }
   }
 
-  /// Left out, `newerEntries` is unknown and totals hide.
-  func publish(_ events: [CareEvent], newerEntries: NewerEntries? = nil) {
-    enqueue {
-      writeSnapshot(
-        .init(
-          summary: Core.Summary(events: events), revision: events.revision,
-          newerEntries: newerEntries),
-        generatedAt: .now)
-    }
-  }
-
   func publish(_ snapshot: RestoredSnapshot) {
     enqueue {
       let history = snapshot.history

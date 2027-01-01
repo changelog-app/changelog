@@ -70,6 +70,10 @@ enum CommitResult: Equatable, Sendable {
 }
 
 enum CareLog {
+  /// `log`: everything in the journal right after the save, read in the save's own turn. Nil: nothing was written,
+  /// or only that read failed.
+  typealias Commit = (result: CommitResult, log: RestoredSnapshot?)
+
   /// Simulator UI tests may backdate a synthetic save; every other build keeps `date`.
   static func eventDate(_ date: Date, for kind: CareEvent.Kind, in journal: Journal) -> Date {
     #if DEBUG && targetEnvironment(simulator)
@@ -118,68 +122,71 @@ enum CareLog {
 
   // Enqueue in journal order so a later shortcut save cannot be overwritten.
   static func load(
-    journal: isolated Journal, recovering event: CareEvent? = nil, publisher: SnapshotPublisher?,
-    localWrite: CareEvent? = nil
-  ) throws -> [CareEvent] {
-    let history = try journal.loadWithNewerEntries(recovering: event)
-    let events = history.events
-    if event.map(events.contains) ?? true {
-      publisher?.publish(events, newerEntries: history.newerEntries)
-      if journal === CareJournal.shared { publisher?.publishTimers(events, localWrite: localWrite) }
+    journal: isolated Journal, publisher: SnapshotPublisher, localWrite: CareEvent? = nil
+  ) throws -> RestoredSnapshot {
+    let log = try RestoredSnapshot(reading: journal)
+    publisher.publish(log)
+    if journal === CareJournal.shared {
+      publisher.publishTimers(log.history.events, localWrite: localWrite)
     }
-    return events
+    return log
   }
 
   static func commit(
     _ event: CareEvent, expecting value: Entry? = nil, journal: isolated Journal,
     publisher: SnapshotPublisher = .live,
     protectedDataAvailable: @MainActor @Sendable () -> Bool = CareLog.protectedDataAvailable
-  ) async -> CommitResult {
+  ) async -> Commit {
     do {
       return try commitVerified(event, expecting: value, journal: journal, publisher: publisher)
     } catch {
       let available = await protectedDataAvailable()
-      return needsFirstUnlock(error, protectedDataAvailable: available)
-        ? .needsFirstUnlock : .notConfirmed
+      let locked = needsFirstUnlock(error, protectedDataAvailable: available)
+      return (locked ? .needsFirstUnlock : .notConfirmed, nil)
     }
   }
 
   static func commitVerified(
     _ event: CareEvent, expecting value: Entry? = nil, journal: isolated Journal,
     publisher: SnapshotPublisher
-  ) throws -> CommitResult {
+  ) throws -> Commit {
     do {
       try CareJournal.prepareForEdits(journal)
       #if DEBUG && targetEnvironment(simulator)
         let fault = SyntheticSaveScenario.current?.takeFault(for: event, in: journal)
-        if fault == .beforeAppend { return .notConfirmed }
+        if fault == .beforeAppend { return (.notConfirmed, nil) }
       #endif
       let outcome = try journal.append(event, expecting: value)
       #if DEBUG && targetEnvironment(simulator)
-        if fault == .afterAppend { return .notConfirmed }
+        if fault == .afterAppend { return (.notConfirmed, nil) }
       #endif
       if case .alreadyStopped(let author, let end) = outcome {
-        return .alreadyStopped(by: author, at: end)
+        return (.alreadyStopped(by: author, at: end), nil)
       }
-      _ = try? load(journal: journal, publisher: publisher, localWrite: event)
-      return .saved
-    } catch JournalError.invalidCorrection(let reason) {
-      return .invalidEntry(reason)
-    } catch JournalError.invalidGrowth {
-      return .invalidEntry(.invalidGrowth)
-    } catch JournalError.invalidNote {
-      return .invalidEntry(.invalidNote)
-    } catch JournalError.invalidNursingTransition {
+      return (.saved, try? load(journal: journal, publisher: publisher, localWrite: event))
+    } catch {
+      return (try refusal(of: event, error, in: journal), nil)
+    }
+  }
+
+  /// Why the journal wrote nothing. Throws every other error again.
+  private static func refusal(
+    of event: CareEvent, _ error: any Error, in journal: isolated Journal
+  ) throws -> CommitResult {
+    switch error {
+    case JournalError.invalidCorrection(let reason): return .invalidEntry(reason)
+    case JournalError.invalidGrowth: return .invalidEntry(.invalidGrowth)
+    case JournalError.invalidNote: return .invalidEntry(.invalidNote)
+    case JournalError.invalidNursingTransition:
       // Stay on the journal actor so another entry cannot change the reason for rejection.
       guard let open = try Core.Summary(events: journal.load()).openNursing else {
         return .notRunning
       }
       if case .nursingStart = event.kind { return .alreadyRunning(open) }
       return .feedChanged
-    } catch JournalError.invalidPumpTransition {
-      return .notRunning
-    } catch JournalError.invalidStopUndo {
-      return .feedChanged
+    case JournalError.invalidPumpTransition: return .notRunning
+    case JournalError.invalidStopUndo: return .feedChanged
+    default: throw error
     }
   }
 

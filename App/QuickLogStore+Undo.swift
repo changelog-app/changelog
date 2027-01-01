@@ -61,7 +61,7 @@ extension QuickLogStore {
   static func commitScoped(
     _ event: CareEvent, expecting value: Entry?, journal: isolated Journal,
     publisher: SnapshotPublisher, removalWrite: RemovalGeneration.Write?
-  ) async -> CommitResult {
+  ) async -> CareLog.Commit {
     guard let removalWrite else {
       return await CareLog.commit(event, expecting: value, journal: journal, publisher: publisher)
     }
@@ -71,15 +71,15 @@ extension QuickLogStore {
           try canApplyUndo(
             event, expecting: value, observations: removalWrite.undoObservations, journal: journal)
         else {
-          return .invalidEntry(.entryChanged)
+          return (.invalidEntry(.entryChanged), nil)
         }
         return try CareLog.commitVerified(
           event, expecting: value, journal: journal, publisher: publisher)
-      } ?? .invalidEntry(.entryChanged)
+      } ?? (.invalidEntry(.entryChanged), nil)
     } catch {
-      return CareLog.needsFirstUnlock(
+      let locked = CareLog.needsFirstUnlock(
         error, protectedDataAvailable: await CareLog.protectedDataAvailable())
-        ? .needsFirstUnlock : .notConfirmed
+      return (locked ? .needsFirstUnlock : .notConfirmed, nil)
     }
   }
 
@@ -223,13 +223,13 @@ extension QuickLogStore {
     #if DEBUG
       if scope != nil { await testRemovalCommitBoundary?(false) }
     #endif
-    let result = await commit(
+    let (result, log) = await commit(
       event, expecting: expected, journal: journal, publisher: publisher,
       removalWrite: write)
     #if DEBUG
       if scope != nil { await testRemovalCommitBoundary?(true) }
     #endif
-    return await finish(result, for: event, scope: scope)
+    return await finish(result, for: event, scope: scope, log: log)
   }
 
   func reconcileLandedRemoval(_ event: CareEvent) async -> Bool {

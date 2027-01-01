@@ -46,7 +46,7 @@ Use the existing picker, including Note and past entries. Trends keeps its own n
 - Keep the [day line](widgets-addendum.md); the newest day has none while the [last six hours](first-screen-addendum.md) show on top. Keep Tonight grouping, part-of-day bands, totals and newest-first entries.
   A mark reveals and highlights its row. A row opens its editor. Keep [swipe Delete and Undo](timeline-swipe-addendum.md).
   Show an open session once, in the summary. Keep its day mark and editing route. Never offer Delete while running.
-- First scroll brings the newest day right under the buttons: no gap, jump or spinner. Days then stay until relaunch or erase.
+- First scroll brings the newest day right under the buttons: no gap, jump or spinner. The newest 14 days then stay until relaunch or erase. Older ones go after a second at the top and load again on the way down; nothing moves.
   Scroll bar: hidden until one visible screen down, flashes once there, gone again at the top. Never on a log too short for that.
 - Use the current lazy Timeline list. Give the summary a stable identity. Keep grouping independent of second and minute ticks.
   Preserve the visible row across sync, midnight and footer changes. On removal anchor its next neighbor.
