@@ -134,7 +134,7 @@ struct AmountControl: View {
     value
       .accessibilityElement(children: typing ? .contain : .ignore)
       .accessibilityLabel("Amount")
-      .accessibilityValue(typing ? "" : spokenValue)
+      .accessibilityValue(amount.spoken(typing: typing, locale: locale))
       .accessibilityIdentifier("amountValue")
       .accessibilityAdjustableAction { direction in
         switch direction {
@@ -192,16 +192,6 @@ extension AmountControl {
   private func scroll() {
     let anchor: UnitPoint = typeSize.isAccessibilitySize && hint != nil ? .bottom : .center
     withAnimation { sheetScroll?.scrollTo(fieldID, anchor: anchor) }
-  }
-
-  private var spokenValue: String {
-    let text = amount.text(locale: locale)
-    guard let volume = amount.volume else { return text.isEmpty ? "Not set" : text }
-    let name =
-      volume.unit == .milliliters
-      ? (volume.value == 1 ? "milliliter" : "milliliters")
-      : (volume.value == 1 ? "fluid ounce" : "fluid ounces")
-    return "\(text) \(name)"
   }
 }
 

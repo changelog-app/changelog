@@ -5,14 +5,14 @@ import SwiftUI
 struct NoteEntrySheet: View {
   let store: QuickLogStore
   @Bindable var draft: NoteDraft
+  @Bindable var drawer: LogDrawerDraft
   @Environment(\.dismiss) private var dismiss
-  @State private var time = GrowthTime.now
 
   var body: some View {
     LogSheet(title: "Note", store: store, canCancel: true) {
       NoteTextControl(
         text: $draft.text, reason: draft.isEmpty ? nil : EntryDraft.noteIssue(draft.text))
-      GrowthTimeControl(store: store, time: $time)
+      GrowthTimeControl(store: store, time: $drawer.day)
     } actions: {
       SheetPrimaryButton(
         title: "Add note", id: "entrySave",
@@ -20,7 +20,7 @@ struct NoteEntrySheet: View {
       ) {
         endTyping()
         Task {
-          if await draft.add(to: store, at: time.date(at: LogSheetClock.now)) { dismiss() }
+          if await draft.add(to: store, at: drawer.day.date(at: LogSheetClock.now)) { dismiss() }
         }
       }
     }

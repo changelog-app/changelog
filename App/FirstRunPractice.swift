@@ -13,6 +13,7 @@ final class FirstRunPracticeModel {
   /// Where the demonstration's finger is, in the window.
   private(set) var finger: CGPoint?
   private(set) var opensDrawer = false
+  private(set) var drawerDraft: LogDrawerDraft?
   let radial = RadialInteraction()
   private(set) var store: QuickLogStore?
   @ObservationIgnored var bottleFrame = CGRect.zero
@@ -65,6 +66,7 @@ final class FirstRunPracticeModel {
 
   func openDrawer() {
     stopDemo()
+    if let store, !opensDrawer { drawerDraft = LogDrawerDraft(.bottle, in: store) }
     opensDrawer = true
   }
 
@@ -210,8 +212,8 @@ struct FirstRunPractice: View {
     .onDisappear { model.stopDemo() }
     .onChange(of: scenePhase) { if scenePhase != .active { model.stopDemo() } }
     .sheet(isPresented: Bindable(model).drawer) {
-      if let store = model.store {
-        BottleEntrySheet(store: store, practice: model.drawerPractice)
+      if let store = model.store, let draft = model.drawerDraft {
+        BottleEntrySheet(store: store, draft: draft, practice: model.drawerPractice)
       }
     }
   }

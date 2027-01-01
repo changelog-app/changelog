@@ -3,22 +3,30 @@ import SwiftUI
 import UIKit
 
 enum QuickLogSheet: Identifiable {
-  case picker, bottle, estimateDetails
-  case entry(LogPicker.Kind)
+  case picker, estimateDetails
+  case log(LogDrawerDraft)
   case edit(EntryEditSession)
 
   var id: String {
     switch self {
     case .picker: "picker"
-    case .bottle: "bottle"
     case .estimateDetails: "estimateDetails"
-    case .entry(let kind): kind.rawValue
+    case .log(let draft): draft.kind.rawValue
     case .edit(let session): "edit-\(session.id)"
     }
   }
 
   @MainActor static func edit(_ entry: TimelineEntry, in store: QuickLogStore) -> Self {
     .edit(EntryEditSession(store: store, entry: entry))
+  }
+
+  /// Asked for again while it is open, a log drawer keeps its draft.
+  @MainActor static func log(
+    _ kind: LogPicker.Kind, over sheet: Self?, in store: QuickLogStore
+  ) -> Self {
+    var open: LogDrawerDraft?
+    if case .log(let draft) = sheet { open = draft }
+    return .log(.opening(kind, over: open, in: store))
   }
 
   var editing: EntryEditSession? {
@@ -34,8 +42,7 @@ extension QuickLogStore {
     else { return false }
     switch sheet {
     case nil, .estimateDetails: return true
-    case .bottle: return requested == .bottle
-    case .entry(.pump): return requested == .pump
+    case .log(let draft): return draft.kind == (requested == .pump ? .pump : .bottle)
     default: return false
     }
   }

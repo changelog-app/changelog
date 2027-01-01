@@ -40,9 +40,20 @@ final class QuickLogScreenshotTests: EvidenceTestCase {
     // The day's last bottle fills in 120: typing replaces it.
     enterAmount("75", in: app)
     leaveAndReturn(to: app)
-    app.staticTexts["AMOUNT"].firstMatch.tap()
-    XCTAssertTrue(
-      element("amountValue", in: app).waitForValue("75 milliliters"), "The draft was lost")
+    // While the keyboard is open the amount speaks no value, and a tap can miss while the drawer still moves.
+    let heading = app.staticTexts["AMOUNT"].firstMatch
+    let keyboard = app.keyboards.firstMatch
+    var taps = 0
+    repeat {
+      XCTAssertTrue(settled(heading), "The drawer never rests")
+      heading.tap()
+      taps += 1
+    } while !keyboard.waitForNonExistence(timeout: 5) && taps < 3
+    let amount = element("amountValue", in: app)
+    _ = amount.waitForValue("75 milliliters", timeout: 10)
+    XCTAssertEqual(
+      amount.exists ? amount.value as? String : nil, "75 milliliters",
+      "The draft was lost. Keyboard open: \(keyboard.exists)")
     let size = "accessibility1"
     notify_post("com.kivarsha.changelog.qa-text-size.\(size)")
     XCTAssertTrue(element("qaProbe", in: app).waitForValue("size=\(size);"))
