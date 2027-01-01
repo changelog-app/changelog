@@ -196,6 +196,19 @@ class TestFlightUploadTests(unittest.TestCase):
         self.assertEqual(len([c for c in calls if "-exportArchive" in c]), 1)
         self.assertEqual([Path(c[-1]).name for c in calls if "--force" in c], [WIDGET, APP])
 
+    def test_address_for_crash_reports_is_optional_and_never_stops_a_release(self):
+        # ADR 0029: empty or wrong → a build without crash reports, as before.
+        dsn = "https://0123456789abcdef0123456789abcdef@o1.ingest.us.sentry.io/2"
+        line = "CHANGELOG_SENTRY_DSN = https:/$()/0123456789abcdef0123456789abcdef@o1.ingest.us.sentry.io/2"
+        for value, on, warns in ((dsn, True, False), ("", False, False), ("https://example.com/2", False, True),
+                                 (dsn + "\nOTHER = more", False, True), (dsn + "/$(OTHER)", False, True)):
+            with self.subTest(value=value):
+                status, output, _, config = self.run_upload(SENTRY_DSN=value)
+                self.assertEqual(status, 0, output)
+                self.assertEqual(config.splitlines()[2:], [line] if on else [])
+                self.assertIn(f"Crash reports in this build: {'on, after a yes' if on else 'off'}", output)
+                self.assertEqual("::warning::SENTRY_DSN" in output, warns)
+
     def test_uploader_error_omits_authentication_arguments(self):
         status, output, _, _ = self.run_upload(FAIL_ALTOOL="1")
         self.assertNotEqual(status, 0)

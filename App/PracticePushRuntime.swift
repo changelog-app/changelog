@@ -75,6 +75,7 @@ final class PracticePushRuntime {
         throw error
       }
     }
+    if erase { try AppReports.shared.erase() }
     try await store.cleanUpAccount(eraseThisIPhone: erase)
   }
 

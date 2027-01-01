@@ -60,10 +60,15 @@ struct FirstRunView: View {
     case .bring: FirstRunBring(progress: progress, store: store)
     case .joined, .imported, .restored: FirstRunResult(progress: progress)
     case .units:
-      feature(progress.hasBirthDetails ? "Open Today" : "Continue") {
+      feature(progress.isLast ? "Open Today" : "Continue") {
         FirstRunUnits(progress: progress)
       }
     case .details: FirstRunDetails(progress: progress, store: store)
+    case .reports:
+      ReportQuestion(back: progress.back) {
+        AppReports.shared.answer($0)
+        progress.next()
+      }
     }
   }
 

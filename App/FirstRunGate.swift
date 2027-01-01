@@ -5,6 +5,7 @@ import Foundation
 struct FirstRunState: Codable, Equatable {
   enum Page: String, Codable, CaseIterable {
     case welcome, practice, today, widgets, begin, bring, joined, imported, restored, units, details
+    case reports
   }
 
   /// The server never confirmed a removal. Said once more before page 1.

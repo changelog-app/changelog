@@ -1,0 +1,28 @@
+{
+  "area": "Reports",
+  "minutes": 3,
+  "tests": [
+    "QuickLogScreenshotTests/testReports"
+  ],
+  "paths": [
+    "App/Reports/AppReports+Live.swift",
+    "App/Reports/AppReports.swift",
+    "App/Reports/NextPicture.swift",
+    "App/Reports/ReportFilter.swift",
+    "App/Reports/ReportQuestion.swift",
+    "App/Reports/ReportSender.swift",
+    "App/Reports/SentrySender.swift"
+  ],
+  "light": [
+    "reports-ax5-light",
+    "reports-first-run-light",
+    "reports-question-light",
+    "reports-switch-light"
+  ],
+  "dark": [
+    "reports-ax5-dark",
+    "reports-first-run-dark",
+    "reports-question-dark",
+    "reports-switch-dark"
+  ]
+}

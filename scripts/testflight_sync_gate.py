@@ -30,12 +30,23 @@ def sync_settings():
     return url, key
 
 
+def reports_address():
+    """Sentry's DSN, optional and no secret (ADR 0029). Anything else turns crash reports off, never the release."""
+    dsn = os.environ.get("SENTRY_DSN", "")
+    valid = re.fullmatch(r"https://[0-9a-f]{32}@o[0-9]{1,20}\.ingest\.(?:(?:us|de)\.)?sentry\.io/[0-9]{1,20}", dsn)
+    if dsn and not valid:
+        print("::warning::SENTRY_DSN is not an address of Sentry. This build sends no crash reports.")
+    return dsn if valid else ""
+
+
 def write_config():
     url, key = sync_settings()
+    dsn = reports_address().replace("://", ":/$()/")
     # xcconfig treats // as a comment. The empty build setting expands away in the plist.
     url = url.replace("://", ":/$()/")
     with Path("Config/Sync.xcconfig").open("x", encoding="ascii") as config:
-        config.write(f"CHANGELOG_SYNC_URL = {url}\nCHANGELOG_SYNC_KEY = {key}\n")
+        config.write(f"CHANGELOG_SYNC_URL = {url}\nCHANGELOG_SYNC_KEY = {key}\n"
+                     + (f"CHANGELOG_SENTRY_DSN = {dsn}\n" if dsn else ""))
 
 
 def b64url(data):
@@ -124,6 +135,7 @@ def upload(ipa, payload):
         info = plistlib.load(file)
     if (info.get("ChangelogSyncURL"), info.get("ChangelogSyncKey")) != sync_settings():
         stop("Exported sync configuration does not match the testflight environment")
+    print("Crash reports in this build: " + ("on, after a yes" if info.get("ChangelogReportsAddress") else "off"))
     bundle = info.get("CFBundleIdentifier")
     build = info.get("CFBundleVersion")
     version = info.get("CFBundleShortVersionString")

@@ -49,7 +49,7 @@ Settings is the third tab ([bottom bar](bottom-bar-addendum.md)): no title row, 
 | CUSTOMIZE | Log buttons, Time shortcuts, Bottle amount shortcuts, [Live Activity](live-activity-addendum.md#a-settings) | none |
 | UNITS | Bottle volume, Growth units | none |
 | DATA | Export backup; Restore backup and Import from Huckleberry (only while sync is off); Erase this iPhone | Erase busy and result text, when present |
-| ABOUT | Version, Account, Sync (problems only), Last backup (when known), Copy diagnostics, [Show introduction again](first-run-addendum.md#f-replay-and-access), Privacy policy | "Diagnostics copied." after copying; source and terms of the growth standards |
+| ABOUT | Version, Account, Sync (problems only), Last backup (when known), Copy diagnostics, [Show introduction again](first-run-addendum.md#f-replay-and-access), Share reports (only in a build that can send them), Privacy policy | "Diagnostics copied." after copying; source and terms of the growth standards |
 
 Spacing, on a 4 pt grid:
 
@@ -90,7 +90,7 @@ One component, `SettingsRow`, for every row on the page and its subpages:
 |---|---|---|
 | Disclosure | Account, Caregivers, Log buttons, Time shortcuts, Export, Restore, Import, Show introduction again | `chevron.right`, 15 pt Semibold, `textSecondary`. Row is a `NavigationLink` with `PebbleButtonStyle` press feedback; Show introduction again opens a full-screen cover |
 | Link | Privacy policy | `arrow.up.right`, 15 pt Semibold, `textSecondary`. Row is a `Link` with the same press feedback; opens the browser |
-| Switch | Sync, Show next feed estimate, Time ring, each log button, Live Activity | `PebbleSwitchStyle` (section 5) |
+| Switch | Sync, Show next feed estimate, Time ring, each log button, Live Activity, Share reports (subtitle: what is shared) | `PebbleSwitchStyle` (section 5) |
 | Value menu | Feed interval | `Picker(.menu)` whose label is the whole row. Trailing value in `.body`, `textSecondary`, then `chevron.up.chevron.down` 15 pt Semibold, gap 5 |
 | Two-option toggle | Bottle volume, Growth units | Section 5 |
 | Pill menu | Time shortcut values | Section 5 |

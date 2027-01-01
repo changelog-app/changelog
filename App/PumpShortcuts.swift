@@ -54,7 +54,7 @@ struct LogPumpIntent: AppIntent {
 
   @MainActor
   func perform() async throws -> some IntentResult & ProvidesDialog {
-    let text = await reply(env: .live)
+    let text = await reply(env: .fromSiri())
     return .result(dialog: "\(text)")
   }
 }

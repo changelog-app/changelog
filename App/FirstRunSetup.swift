@@ -80,7 +80,8 @@ struct FirstRunDetails: View {
         }
       }
       FirstRunActions(
-        back: progress.back, skip: progress.skip, next: ("Open Today", { open(values) }))
+        back: progress.back, skip: progress.skip,
+        next: (progress.isLast ? "Open Today" : "Continue", { open(values) }))
     }
     .sheet(item: $field) { BirthDetailSheet(store: store, field: $0, edit: $draft) }
     .alert("Add \(values.names ?? "") to the shared log?", isPresented: $asks) {
@@ -142,7 +143,8 @@ struct FirstRunDetails: View {
       if let sex = values.sex, store.birth.values.sex == nil {
         await store.changeBirthDetails(.sex(sex))
       }
-      progress.finish()
+      // Back or Skip in the meantime already went on.
+      if progress.page == .details { progress.next() }
     }
   }
 }

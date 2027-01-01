@@ -173,6 +173,7 @@ extension RadialSlot.Choice {
     let event = event(at: now, minutes: minutes)
     guard store.radialRejection(for: event, now: now) == nil else { return }
     if let practice { return practice.chose(event) }
+    AppReports.shared.begin(.ringSave)
     Task { _ = await store.save(event, radialMinutes: minutes) }
   }
 }

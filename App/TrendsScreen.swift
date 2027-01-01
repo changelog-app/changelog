@@ -44,6 +44,9 @@ struct TrendsScreen: View {
         EntryEditSheet(session: session)
       }
       .onChange(of: selection?.id) { edits.shows(selection) }
+      .onChange(of: routing.page == .trends && navigation.category == .growth) { _, shown in
+        if shown { AppReports.shared.use(.growth) }
+      }
       .sheet(isPresented: $choosingDate) {
         TrendsDatePicker(
           date: navigation.selectedDay(now: now, calendar: calendar, since: growth.since)

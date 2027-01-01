@@ -7,6 +7,7 @@ struct ChangelogApp: App {
   @UIApplicationDelegateAdaptor(PracticePushDelegate.self) private var pushDelegate
 
   init() {
+    AppReports.launched()
     // Before anything reads a session: a new start must not find an old one.
     #if DEBUG
       if !PracticeLaunch.requested { FirstRunProgress.shared.decide() }

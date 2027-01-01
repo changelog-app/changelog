@@ -19,7 +19,7 @@ extension XCUIApplication {
   /// From the first page of the introduction to Today, without an account and with the units as they are. An erased
   /// iPhone starts there.
   @MainActor
-  func leaveFirstRun() {
+  func leaveFirstRun(endsWith last: String? = nil) {
     let next = buttons["firstRunNext"]
     XCTAssertTrue(next.waitForExistence(timeout: 30), "The introduction did not open")
     tapAtRest(next)
@@ -31,7 +31,14 @@ extension XCUIApplication {
       XCTAssertTrue(heading.waitForExistence(timeout: 30), "No page \(page)")
       tapAtRest(skip)
     }
-    XCTAssertTrue(buttons["todayTab"].waitForExistence(timeout: 30), "Today did not open")
+    guard let last else {
+      XCTAssertTrue(buttons["todayTab"].waitForExistence(timeout: 30), "Today did not open")
+      return
+    }
+    let heading = descendants(matching: .any).matching(identifier: "firstRunHeading").matching(
+      NSPredicate(format: "label BEGINSWITH %@", last)
+    ).firstMatch
+    XCTAssertTrue(heading.waitForExistence(timeout: 30), "No page \(last)")
   }
 
   /// A page of the introduction slides in with buttons of its own. An early tap hits nothing, or "Continue" for "Skip".

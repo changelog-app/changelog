@@ -34,3 +34,4 @@ For a new ADR, take the next number, name the file `NNNN-short-slug.md`, and add
 - [0026](0026-mac-builder-pilot.md): Mac builder pilot
 - [0027](0027-weight-band.md): Weight band for today
 - [0028](0028-encrypted-shared-logs.md): Encrypted shared logs
+- [0029](0029-crash-and-usage-reports.md): Crash and usage reports with Sentry

@@ -121,6 +121,7 @@ struct TimelineScreen<Header: View>: View {
       }
       .fadesUnderStatusBar()
       .modifier(AmountSlideFeedback(slide: amountSlide))
+      .modifier(ScrollSpeed())
       .onChange(of: dayFocusRequest) { _, day in
         if let day { scroll.scrollTo(day, anchor: .top) }
       }
@@ -307,6 +308,7 @@ extension TimelineScreen {
     let requestsFocus = focusRequest == entry.id
     return Button {
       guard !amountSlide.ownsTouch else { return }
+      AppReports.shared.begin(.drawerOpen)
       sheet = .edit(entry, in: store)
     } label: {
       TimelineRow(

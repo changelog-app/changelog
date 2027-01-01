@@ -1,3 +1,4 @@
 CHANGELOG_SYNC_URL =
 CHANGELOG_SYNC_KEY =
+CHANGELOG_SENTRY_DSN =
 #include? "Sync.xcconfig"

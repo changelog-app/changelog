@@ -139,6 +139,16 @@ No percentile or judgment here. Omit fields already supplied by a joined or rest
 Never overwrite them on Skip. For shared logs, disclose server storage and visibility to everyone in the log.
 Use #884’s explicit confirmation naming the values before sending. Declining leaves shared values unchanged.
 
+### The last page: crash and usage reports
+
+Owner 2027-01-01, from chat: a step of its own, near the end ([ADR 0029](../decisions/0029-crash-and-usage-reports.md)). Page 8, after the optional details, 7 without them.
+Only in a build that can send reports and while nobody has answered. “Open Today” on the page before becomes “Continue”.
+Two equal cards, neither filled: “Share” and “Don’t share”. Either opens Today. Back below, no Skip: “Don’t share” is as easy.
+What is never sent, where it goes and the privacy policy stand under the cards.
+
+People who update get the same page without segments and Back, over Settings, on their first tap on its tab. Never while a feed runs,
+never on Today or Trends. Whoever accepted a shared log on page 1 skips setup and gets it there, too.
+
 ## F. Replay and access
 
 In Settings under About, add “Show introduction again”. Show Welcome with Continue instead of account actions,

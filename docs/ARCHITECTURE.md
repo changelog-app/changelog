@@ -65,6 +65,7 @@ flowchart LR
 | App view | Responsibility |
 |---|---|
 | `App/SettingsView.swift` | Pebble Settings tab. Customize stores time and per-unit Bottle amount shortcuts in local defaults. Log button order and visibility use App Group defaults for the Quick log widget. None enter journal backups or `WidgetSnapshot`. About shows version, sync status when available, last backup shared and local-only diagnostics. |
+| `App/Reports` | Crash and usage reports to Sentry, off until a yes ([ADR 0029](decisions/0029-crash-and-usage-reports.md)). `AppReports`: answer, one record per day, times. `SentrySender`: only file that starts the SDK. `ReportFilter`: only way out. `ReportsWatch`: tells it what shows, asks over Settings. Core holds `ReportDay` and `ReportFiles`, no SDK. |
 
 App records bottles with optional milk type, a nursing timer,
 side switches, past feeds, pumps with amount and duration, diapers, measurements, notes and corrections.
@@ -348,6 +349,8 @@ resumes; anything new asks again. Recovery requires the same membership from the
 - Core imports no UI, storage or backend frameworks; zero dependencies.
 - Only the app links the pinned `supabase-swift` client. TestFlight supplies its
   project URL and publishable key. Without them, the client stays unconfigured.
+- Only the app links Sentry, only after a yes does it start, only `ReportFilter` lets something out. TestFlight supplies the
+  address (`SENTRY_DSN`). Without it: no question, no switch, no start.
 - UI reports a save only after a locally verified write. Unconfirmed entries stay in memory by event ID.
   Other entries can still save. Retry checks the journal before appending.
   [Discard](https://github.com/changelog-app/changelog/issues/262#issuecomment-7750072097) drops the retry immediately; it never appends or undoes a journal entry.
@@ -1206,7 +1209,8 @@ since 2026-12-31, else no external group takes it. altool app ID: optional
 `vars.ASC_APP_ID`, else App Store Connect API `GET /v1/apps?filter[bundleId]=` with the same key
 (JWT via `openssl`, token on curl stdin); ≠1 exact match → red. Runner literal `xcode-27`
 + Xcode 27.2 (iOS 27 SDK; vars expression 4× unacquired 2026-12-14). Missing setting → `::error::` naming it, red; no
-readiness gate (2026-12-17: unset `ASC_APP_ID` skipped builds 1298–1341 green). Install: [owner setup](OWNER-SETUP.md#install-changelog-with-testflight).
+readiness gate (2026-12-17: unset `ASC_APP_ID` skipped builds 1298–1341 green). `vars.SENTRY_DSN` is optional: empty or no
+Sentry address → build without reports. After the upload `scripts/upload-symbols.sh` sends debug symbols to Sentry; can't fail the job. Install: [owner setup](OWNER-SETUP.md#install-changelog-with-testflight).
 
 External group (owner 2026-12-31, from chat: friends get every build without a click): `testflight-external.yml`, Linux, env
 `testflight`, after each finished `main` push CI, hourly cron (arrives every 5–8 h) and by hand. Off while

@@ -24,7 +24,9 @@ struct BirthDetailSheet: View {
       }
     } actions: {
       VStack(spacing: 8) {
-        SheetPrimaryButton(title: "Done", id: "birthDetailDone", enabled: true) { dismiss() }
+        SheetPrimaryButton(title: "Done", id: "birthDetailDone", enabled: true, logs: false) {
+          dismiss()
+        }
         if saved {
           Button {
             asksToRemove = true

@@ -85,3 +85,5 @@ ipa=("$dir"/export/*.ipa)
 unzip -q "${ipa[0]}" -d "$dir/inspected"
 API_PRIVATE_KEYS_DIR="$dir" python3 -I scripts/testflight_sync_gate.py upload "${ipa[0]}" "$dir/inspected/Payload"
 echo "Uploaded build $BUILD_NUMBER to TestFlight."
+# For scripts/upload-symbols.sh. The build is out: nothing here may fail the job.
+mv "$archive/dSYMs" "$RUNNER_TEMP/symbols" 2>/dev/null || true
