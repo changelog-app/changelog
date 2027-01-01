@@ -763,7 +763,7 @@ class ReviewTests(unittest.TestCase):
 
     def test_plan_critic_line_present_once_and_not_unavailable(self):
         self.assertTrue(critic_ran("Factory plan (v1)\nCritic (plan-critic): no must-fix\n"))
-        for text in ("Factory plan (v1)\n", "Critic (plan-critic): unavailable\n",
+        for text in ("Factory plan (v1)\n", "Critic (plan-critic): unavailable\n", "Critic (plan-critic):  \n", "Critic (plan-critic):\nMore.\n", "Critic (plan-critic): unavailable after two tries\n",
                      "Critic (plan-critic): a\nCritic (plan-critic): b\n"):
             self.assertFalse(critic_ran(text))
 

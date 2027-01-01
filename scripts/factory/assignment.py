@@ -15,11 +15,11 @@ import re
 import subprocess
 
 from scripts.ci_paths import APP, COMPARE_CAP, built, hit, names, touches
-from scripts.factory import autonomy, decisions as d, diagnose, parts
+from scripts.factory import autonomy, decided, decisions as d, diagnose, parts
 from scripts.factory.canary import RED, main_red, red_idea
 from scripts.factory.owner_identity import APP_ID, author, is_owner
 from scripts.factory.watchdog import FIXES, LINKS
-from scripts.factory.planner import admitted_issue, form_requires_decision, revision
+from scripts.factory.planner import admitted_issue, owes_question, revision
 
 
 COPILOT = 198982749
@@ -118,6 +118,10 @@ def approved(issue, entries, published):
         return {"choice": choice, "receipt": receipt, "card": card}
 
 
+class Withdrawn(ValueError):
+    """The owner changed or removed a comment that this plan relies on instead of asking him."""
+
+
 def eligible(read, issue, allowed):
     number = issue["number"]
     if ("pull_request" in issue or issue["state"] != "open" or "plan:posted" not in labels(issue)
@@ -136,12 +140,13 @@ def eligible(read, issue, allowed):
     history = read(f"issues/{number}/timeline?per_page=100")
     if any(row["event"] in ("assigned", "unassigned") and row["assignee"]["id"] == COPILOT for row in history):
         return
-    sensitive = form_requires_decision(issue["body"])
     if plan.decision_needed:
         grant = approved(issue, entries, posted)
         if grant:
             return grant | {"plan": posted["id"]}
-    elif not sensitive and not labels(issue) & {"needs:decision", "decision:made"}:
+    elif not owes_question(plan, issue["body"]) and not labels(issue) & {"needs:decision", "decision:made"}:
+        if decided.withdrawn(read.repo, number, posted, plan, entries):
+            raise Withdrawn(posted["id"])
         return {"plan": posted["id"]}
 
 
@@ -566,6 +571,11 @@ def select(repo, allowed):
         read.checks = shared.copy()
         try:
             grant = {"head": sha} if update else eligible(read, issue, allowed)
+        except Withdrawn as plan:  # Never silent: nothing else would start or plan it again.
+            told.append([n, f"withdrawn_{plan}", "its plan relies on a comment of the owner that was changed or removed since. For a new plan, "
+                                                 "close this idea with the label `shelved` and open it again"])
+            tell(waits=told)
+            continue
         except ValueError:
             continue  # Malformed plan or ambiguous owner decision cannot authorize this issue.
         if grant:

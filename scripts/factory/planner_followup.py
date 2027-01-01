@@ -7,10 +7,10 @@ import re
 import sys
 
 from scripts.factory.planner import (
-    ACTION_BOT_ID, ADVICE, InvalidPlan, PlanReason, admitted_issue, check_files, check_plan, form_requires_decision, parse_comment,
-    repository, retry_context, revision, sensitive_areas, verify_comment,
+    ACTION_BOT_ID, ADVICE, InvalidPlan, PlanReason, admitted_issue, critic_ran, parse_comment, repository, retry_context, revision,
+    sensitive_areas, verify_comment,
 )
-from scripts.factory.planner_recovery import DESIGN_FIRST, defer_to_design, deferred, retry, verify_design
+from scripts.factory.planner_recovery import DESIGN_FIRST, defer_to_design, deferred, retry, verified
 from scripts.factory.watchdog import api, run, write_json
 
 
@@ -80,13 +80,10 @@ def main():
     try:
         issue = live_issue(issue_number)
         verify_revision(issue, expected)
-        sensitive = form_requires_decision(issue["body"])
+        areas = sensitive_areas(issue["body"])
         if not comment_path:
             raise InvalidPlan(PlanReason.BAD_COMMENT)
-        plan = parse_comment(comment.get("body"))
-        check_plan(plan, sensitive)
-        check_files(issue, comment["body"])
-        verify_design(repository(), issue, plan)
+        plan = verified(repository(), issue, comment)
     except InvalidPlan as error:
         record_failure(error.reason)
         if comment_path:
@@ -97,7 +94,7 @@ def main():
             comments = api(f"repos/{repository()}/issues/{issue_number}/comments?per_page=100", paginate=True)
             retry(repository(), issue, comments, error.reason.value, write_json)
         return 1
-    small = plan.risk == "low" and not plan.decision_needed and not sensitive_areas(issue["body"])
+    small = plan.risk == "low" and not plan.decision_needed and not areas
     critic = "ok" if critic_ran(comment["body"], small) else "skipped"
     if deferred(issue, plan):
         # No input marker, no plan:posted: the route publishes nothing and the planner runs again after the design.
@@ -108,15 +105,6 @@ def main():
     output(decision_needed=str(plan.decision_needed).lower(), title_hash=expected[0], input_hash=expected[1],
            critic=critic)
     return 0
-
-
-
-
-def critic_ran(body, small=False):
-    """Fail open: a missing or unavailable plan-critic line only flags the issue. A `small` idea leaves the critic out
-    on purpose (ADR 0015); the same line on any other idea is flagged."""
-    lines = re.findall(r"(?m)^Critic \(plan-critic\): (.+)$", body)
-    return len(lines) == 1 and lines[0].strip() != "unavailable" and (small or not lines[0].startswith("not run"))
 
 
 def record_failure(reason: PlanReason):
