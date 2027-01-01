@@ -1170,6 +1170,7 @@ unseen; red only on a compile step, a finding opens no idea; idea titled "CodeQL
 26.6 compat only); superseded never-started jobs and CI infra (`guardrail_report.infra`) don't count. Controller `autonomy` (main CI wake or sweep) opens one App `factory:unblocker` fix idea naming the commits
 since the newest run where those jobs passed (owner 2026-12-20; exact shape verified; one open at a
 time, never twice per SHA) + one bot-log line; assignment takes it first, for the Mac builder ([ADR 0026](decisions/0026-mac-builder-pilot.md)).
+All its jobs green again, no open PR or build for it → `close_green` closes it and names the run, before `autonomy` looks for the next red one.
 Owner 2026-12-18 Mac budget:
 `build` (Swift CodeQL + unsigned artifacts) and `qa-tour` run nightly on main tip: the controller's
 autonomy wake dispatches ci.yml once per UTC day (Actions cron is unreliable) and posts one bot-log line
@@ -1233,7 +1234,7 @@ builds a planned idea on a free Mac: first build while it writes, quick looks at
 unit test classes it names and the idea's own screen test once at the end, Mac free. Old screen tests: adapted, compiled, run first on `main` ([ADR 0025](decisions/0025-ui-test-budget.md)). Can't be built as planned: stops with a report. Work saved every
 10 min, load and memory every minute. Linux jobs: `push` scans change and PR text, pushes `mac-builder/<issue>-<run>`, also
 in conflict with `main` (then with `main`'s workflow files, or GitHub refuses it); `open` opens the PR as the factory App. Started again with an open PR of its own: `start` (Linux) collects must-fix, failed checks, owner's
-comments; the Mac fixes only those, a conflict with `main` in app files too; same branch, `open` closes and reopens for the checks. Gives up → job `say` puts its reason on the PR. With variable `MAC_BUILDER_FIXES` = `on`, controller job `repair` starts such a run itself, twice
+comments; the Mac fixes only those, a conflict with `main` in app files too; same branch, `open` closes and reopens for the checks. Ends without a result → job `say` puts its reason on the PR, a first build's on the idea, with what `resume` needs. With variable `MAC_BUILDER_FIXES` = `on`, controller job `repair` starts such a run itself, twice
 per PR at most. Job `builder-restart` starts a build again that GitHub never gave a Mac; giving up, it comments on the idea. With
 `MAC_BUILDER_STARTS` = `on` it also starts his planned ideas, once each. At most one start per controller pass. The PR round proves unit tests,
 the builder's own run its screens.

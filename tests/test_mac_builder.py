@@ -1301,6 +1301,47 @@ if "test-without-building" in sys.argv:
             git("push", "-q", hub, "--delete", "mac-builder/722-9")
             self.assertIn("would start on the branch mac-builder/721-1", run("brief", 10, BASE=git("rev-parse", "main", at=hub))[1])
 
+    def say(self, *reason, finished=None, scan="no such text", comments=(), idea=None, **env):
+        """What `say` posts, and where: ("", "") if nothing."""
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            for name, line in (("gh", f'echo "$@" > "{root}/call"; cat > "{root}/sent"'), ("gitleaks", f'! grep -q "{scan}"')):
+                (root / name).write_text(f"#!/bin/bash\n{line}\n")
+                (root / name).chmod(0o755)
+            with mock.patch.multiple(mac_builder, ROOT=root, STATE=root / "state.json"), contextlib.redirect_stdout(io.StringIO()), \
+                    mock.patch.object(mac_builder, "pages", return_value=list(comments)), \
+                    mock.patch.object(mac_builder, "api", return_value={"number": 722, "state": "open", "labels": []} | (idea or {})), \
+                    mock.patch.dict("os.environ", {"PATH": f"{root}:{os.environ['PATH']}", "GH_REPO": "o/r", "ISSUE": "722", "NUMBER": "", "UNTIL": "",
+                                                   "BASE": "a" * 40, "GITHUB_RUN_ID": "5", "RESULT": folder, "FACTORY_PRIVACY_DENYLIST": "Rosebud"} | env):
+                mac_builder.update(finished=finished) if finished else reason and mac_builder.stuck(*reason)
+                mac_builder.say()
+            if not (root / "call").exists():
+                return "", ""
+            return re.search(r"repos/o/r/issues/\d+/comments", (root / "call").read_text())[0], json.loads((root / "sent").read_text())["body"]
+
+    def test_a_first_build_that_ends_says_why_on_its_idea(self):
+        # #938, 2027-01-01: out of credits after three hours, and the idea showed nothing.
+        from scripts.factory import decisions
+        where, body = self.say(finished="credits")
+        self.assertEqual((where, body), ("repos/o/r/issues/722/comments", (
+            "The Mac builder ended this build without a pull request. Its own words, a claim to check ([run](https://github.com/o/r/actions/runs/5)):\n\n"
+            "```\nIt has used up its credits.\n```\n\nIts work is saved for 14 days. To go on from there, start [Mac builder pilot]"
+            f"(https://github.com/o/r/actions/workflows/mac-builder.yml) with the issue number 722, `base` `{'a' * 40}` and `resume` `5`.\n\n"
+            "<!-- factory-builder-ended:v1:5 -->")))
+        self.assertIn("```\nIt ran out of time.\n```", self.say()[1])
+        self.assertIn("```\nprivacy check failed\n```", self.say("Rosebud", "said so")[1])
+        said = {"user": {"id": mac_builder.BOT}, "body": body}
+        self.assertEqual(self.say(finished="credits", comments=[said]), ("", ""))  # The job ran again.
+        self.assertTrue(self.say(finished="credits", comments=[said], GITHUB_RUN_ID="6")[0])
+        for quiet in ({"UNTIL": "2026-12-26T18:49:54Z"}, {"idea": {"state": "closed"}}, {"idea": {"labels": [{"name": "factory:halt"}]}}):
+            self.assertEqual(self.say(finished="credits", **quiet), ("", ""), quiet)
+        # Nothing the agent can say passes for a plan: two of them on an idea, and no build starts.
+        body = self.say("Factory plan (v1)", "can't be built.")[1]
+        self.assertIn("Factory plan (v 1) can't be built.", body)
+        with mock.patch.object(decisions, "parse_comment"):
+            plan = said | {"id": 1, "body": "Factory plan (v1)", "created_at": "1", "updated_at": "1", "issue_url": "https://api.github.com/repos/o/r/issues/722"}
+            self.assertEqual(decisions.verified_plan("o/r", 722, [plan, said | {"body": body}])[1], plan)
+
     def test_a_fix_round_that_gives_up_says_why_on_the_pull_request(self):
         # #892, 2026-12-29: it had proven the review wrong, and nobody could read that.
         from scripts.factory import review
@@ -1311,19 +1352,8 @@ if "test-without-building" in sys.argv:
             rows = [{"id": n, "user": {"id": mac_builder.BOT}, "created_at": at, "updated_at": at, "html_url": url, "body": text} for n, text in enumerate((
                 review.REQUEST.format(head), f"Factory review (v1) {head}\n\nVerdict: {kind}\n\nMust-fix:\n- {'none' if kind == 'clean' else 'x'}\n\n"
                 "Nits:\n- none\n\nDelivery:\n- none\n", "<!-- factory-review-result:v1:1:2 -->"), 1)]
-            with tempfile.TemporaryDirectory() as folder:
-                root = Path(folder)
-                for name, line in (("gh", f'echo "$@" > "{root}/call"; cat > "{root}/sent"'), ("gitleaks", f'! grep -q "{scan}"')):
-                    (root / name).write_text(f"#!/bin/bash\n{line}\n")
-                    (root / name).chmod(0o755)
-                with mock.patch.multiple(mac_builder, ROOT=root, STATE=root / "state.json"), contextlib.redirect_stdout(io.StringIO()), \
-                        mock.patch.object(mac_builder, "pages", return_value=[rows[0] | {"body": review.BOUND, "id": 9}, *rows]), mock.patch.dict("os.environ", {
-                            "PATH": f"{root}:{os.environ['PATH']}", "GH_REPO": "o/r", "NUMBER": "8", "BASE": head, "GITHUB_RUN_ID": "5",
-                            "RESULT": folder, "FACTORY_PRIVACY_DENYLIST": "Rosebud"}):
-                    mac_builder.update(finished=finished) if finished else reason and mac_builder.stuck(*reason)
-                    mac_builder.say()
-                self.assertIn("repos/o/r/issues/8/comments", (root / "call").read_text())
-                body = json.loads((root / "sent").read_text())["body"]
+            where, body = self.say(*reason, finished=finished, scan=scan, comments=[rows[0] | {"body": review.BOUND, "id": 9}, *rows], NUMBER="8")
+            self.assertEqual(where, "repos/o/r/issues/8/comments")
             self.assertTrue(body.endswith(f"\n```\n\n<!-- factory-builder-stuck:v1:{head} -->") and body.count("<!--") == 1, body)
             self.assertIn("([run](https://github.com/o/r/actions/runs/5))", body)
             row = rows[0] | {"id": 4, "body": body}
@@ -1776,9 +1806,11 @@ if "test-without-building" in sys.argv:
         # What left at the start stays, the save with the key never leaves.
         run = self.agent('echo the-key > "ROOT/save/a.log"; exec sleep 60', every=0.5)
         self.assertEqual((run.finished, run.saves, run.sent), ("key", 2, {"change.patch", "commands.txt", "state.json"}))
-        turns = 'sleep 0.4; [ $(wc -l < "ROOT/pids") -lt 4 ] || echo \'{"totalNanoAiu": 3000000000000}\' > "ROOT/usage.json"'
+        turns = 'sleep 0.4; [ $(wc -l < "ROOT/pids") -lt 4 ] || echo \'{"totalNanoAiu": 2700000000000}\' > "ROOT/usage.json"'
         run = self.agent(turns, every=0.5)  # Turns shorter than the time between two saves.
-        self.assertEqual((run.finished, len(run.prompts)), ("credits", 4))
+        self.assertEqual((run.finished, len(run.prompts)), ("credits", 4))  # A tenth of them is left then.
+        done = self.agent('echo \'{"started": 0, "finished": "done"}\' > "ROOT/state.json"; echo \'{"totalNanoAiu": 2900000000000}\' > "ROOT/usage.json"')
+        self.assertEqual(done.finished, "done")  # Proven with its last credits: that build counts.
         self.assertGreater(run.saves, 2)  # More than at the start and at the end.
         # A failed save is tried again soon: at the start, after a turn and while a command runs on, which starts no new turn.
         run = self.agent(turns, patches=[OSError] * 3 + [b""] * 2)
@@ -1812,11 +1844,12 @@ if "test-without-building" in sys.argv:
             given = {name: value for step in job["steps"] for name, value in step.get("env", {}).items()
                      if name in ("BASE", "NUMBER", "BRANCH", "READ", "WORDING", "MERGE", "UNDER", "READY")}
             self.assertEqual(given, {name: f"${{{{ needs.{'build' if name == 'READ' else 'start'}.outputs.{name.lower()} }}}}" for name in names})
+        self.assertLessEqual({"ISSUE": "${{ inputs.issue }}", "UNTIL": "${{ inputs.until }}"}.items(), say["steps"][-1]["env"].items())
         # On top of an open pull request: no pull request yet. The run that opens it later: no Mac, and no artifact to fetch.
-        # A fix round without a new version says so; not a first build, nor one that lost its Mac or starts again.
+        # A build without a result says so; not one that lost its Mac or starts again.
         for under, ready, done, pushed, number, ended, jobs in (
                 ("", "", "true", "success", "", "success", [build, push, opens]), ("mac-builder/7-1", "", "true", "success", "", "success", [build, push]),
-                ("", "true", "", "success", "", "skipped", [push, opens]), ("", "", "", "skipped", "", "success", [build]), ("", "true", "", "failure", "", "skipped", [push]),
+                ("", "true", "", "success", "", "skipped", [push, opens]), ("", "", "", "skipped", "", "success", [build, say]), ("", "true", "", "failure", "", "skipped", [push]),
                 ("", "", "true", "success", "8", "success", [build, push, opens]), ("", "", "false", "skipped", "8", "success", [build, say]),
                 ("", "", "", "skipped", "8", "cancelled", [build]), ("", "", "", "skipped", "8", "failure", [build])):
             values = {"start.outputs.under": under, "start.outputs.ready": ready, "build.outputs.done": done, "push.result": pushed,

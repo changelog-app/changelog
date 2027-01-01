@@ -220,13 +220,13 @@ jobs:
 
   say:
     needs: [start, build]
-    # A fix round that ended without a new version: its reason goes on the pull request (#892 lay still without a word). Main's code
-    # only, no App key: the comment is the factory bot's. The agent's words are searched like those of `push`.
-    if: "!cancelled() && needs.start.outputs.number != '' && needs.build.result == 'success' && needs.build.outputs.done != 'true' && github.ref == 'refs/heads/main' && github.actor_id == '49215128' && github.triggering_actor == 'kivarsha'"
+    # A build that ended without a result: its reason goes on the pull request it fixes (#892 lay still without a word), a first build's
+    # on the idea (#938 too). Main's code only, no App key: the comment is the factory bot's. The agent's words are searched like those of `push`.
+    if: "!cancelled() && needs.build.result == 'success' && needs.build.outputs.done != 'true' && github.ref == 'refs/heads/main' && github.actor_id == '49215128' && github.triggering_actor == 'kivarsha'"
     runs-on: ubuntu-24.04
     environment: factory
     timeout-minutes: 5
-    permissions: {contents: read, issues: read, pull-requests: write}
+    permissions: {contents: read, issues: write, pull-requests: write}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -240,11 +240,13 @@ jobs:
         run: |
           bash scripts/install-ci-tools.sh "$RUNNER_TEMP/ci-tools"
           echo "$RUNNER_TEMP/ci-tools" >> "$GITHUB_PATH"
-      - name: Say on the pull request why there is no new version
+      - name: Say on the pull request or the idea why there is no result
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
           FACTORY_PRIVACY_DENYLIST: ${{ secrets.FACTORY_PRIVACY_DENYLIST }}
+          ISSUE: ${{ inputs.issue }}
+          UNTIL: ${{ inputs.until }}
           NUMBER: ${{ needs.start.outputs.number }}
           BASE: ${{ needs.start.outputs.base }}
           RESULT: ${{ runner.temp }}/result

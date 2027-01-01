@@ -264,7 +264,7 @@ module FactoryWorkflowInvariants
         %w[start build].all? { |id| jobs[id]["permissions"] == %w[actions contents issues pull-requests].to_h { |scope| [scope, "read"] } } &&
         jobs["push"]["permissions"] == { "contents" => "write", "issues" => "read", "pull-requests" => "read" } &&
         jobs["open"]["permissions"] == %w[contents issues pull-requests].to_h { |scope| [scope, "read"] } &&
-        jobs["say"]["permissions"] == { "contents" => "read", "issues" => "read", "pull-requests" => "write" }
+        jobs["say"]["permissions"] == { "contents" => "read", "issues" => "write", "pull-requests" => "write" }
     end
     jobs.each do |id, job|
       mapping(job)
