@@ -47,7 +47,7 @@ This exception to the zero-entry question applies only to returning through Appl
 Replace the offer in place with “Loading your shared log…” and one progress indicator.
 Both pages reflect the same operation. Keep the journal intact until the full log is ready.
 Offline or interrupted: show “Loading paused” and Continue. Resume automatically when online or on next launch.
-Phone not registered on the server yet: say “Try again when you’re back online.” The next check may show the offer again.
+Phone not registered on the server yet: say “Try again when you’re back online.” The choice stays, also after relaunch. Dropped only once the server says the account isn't in that log.
 Continue retries now. Recheck account and membership first. Resume the saved choice without duplicate uploads.
 Before a match, a failed lookup stays unverified. Retry later without claiming access or removal.
 
@@ -75,6 +75,25 @@ Use native buttons. Read the question and sync consequence before the button. Re
 Keep Remove separate. With VoiceOver, check one announcement at loading start and one per result:
 “Loading paused”, “Your shared log is ready” or the access message. No repeat on redraw or page change.
 At AX5 verify both messages and the action remain reachable in either palette.
+
+## G. What if the key isn't here? (§§10, 14, 16)
+
+Same section on Account, Caregivers and first run. Order fixed: what is missing, “Scan a code”, iCloud Keychain and where to turn
+it on (no time promised), number of other caregivers ([#939](https://github.com/changelog-app/changelog/issues/939), owner choice A: number only, no names), then
+“No other iPhone with this log? Then nobody can read it, and the key can’t be replaced.” with “Start a new shared log”.
+
+- Page open and app active: look every 5 s, this iPhone's Keychain only, no request. Also on foreground and launch. Not while the scanner is open; once when it closes.
+- Key comes, nothing chosen yet → row turns into “Use this log”. Return already chosen → goes on by itself. Say it once.
+- Keychain unreadable: “can’t read the key right now”. Never “missing” or “found”.
+- Scan takes only the key of the log it was opened for, from a [key code](sharing-addendum.md#encrypted-log) or the owner's invite. Invite stays
+  unused. Any other code: refusal inside the section, page stays.
+- Several logs without key: each with its own Scan and “Start a new shared log”.
+- First run: “Skip” also while waiting for the key. Same section later in Settings.
+
+**Start a new shared log.** Ask the server for the role, then confirm. Owner: “End the old log”, ends for everyone, server copy
+deleted for good. Partner: “Leave the old log”, stays for the others, back only with a new invite. Entries here stay.
+Key found, Keychain unreadable, offline or role changed → stop, nothing changed, say why or ask again. Afterwards the usual Create page.
+Same offer on an iPhone that lost the key while sharing.
 
 ## Rejected
 

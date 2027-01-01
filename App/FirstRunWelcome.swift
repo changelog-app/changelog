@@ -4,6 +4,7 @@ struct FirstRunWelcome: View {
   let progress: FirstRunProgress
   let store: QuickLogStore
   let flow: CaregiverFlow?
+  /// The history question, or a new log of one's own.
   @State private var asksHistory = false
   @Environment(\.pebblePalette) private var palette
   @Environment(\.dynamicTypeSize) private var typeSize
@@ -53,7 +54,7 @@ struct FirstRunWelcome: View {
         SettingsRow(title: "Signed in", symbol: "person.crop.circle.badge.checkmark") {}
           .accessibilityIdentifier("firstRunSignedIn")
       }
-      SharedLogReturnSection(flow: flow)
+      SharedLogReturnSection(flow: flow) { asksHistory = true }
       if flow.busy, flow.logReturn.phase == nil { ProgressView("Checking your account") }
     }
     .padding(.horizontal, Pebble.Spacing.screenMargin)
@@ -61,7 +62,7 @@ struct FirstRunWelcome: View {
   }
 
   @ViewBuilder private func actions(_ flow: CaregiverFlow?, signedIn: Bool) -> some View {
-    let offered = flow.map { !$0.offeredLogs.isEmpty } ?? false
+    let offered = flow.map { !$0.offeredLogs.isEmpty || $0.waitsForKey } ?? false
     if progress.replays {
       FirstRunActions(skip: progress.skip, next: ("Continue", progress.next))
     } else {
@@ -110,14 +111,6 @@ struct FirstRunWelcome: View {
 }
 
 extension CaregiverFlow {
-  /// This phone is in a shared log.
-  var holdsLog: Bool {
-    switch page {
-    case .joined, .owner: true
-    default: false
-    }
-  }
-
   /// Joined, with entries from before to keep or add.
   var choosesHistory: Bool {
     switch page {

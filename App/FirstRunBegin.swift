@@ -83,7 +83,7 @@ struct FirstRunJoin: View {
     .onChange(of: atHome) { if atHome { dismiss() } }
     .onDisappear {
       switch flow.page {
-      case .checkingInvite, .join, .unusableInvite: if !flow.busy { flow.cancelProfile() }
+      case .checkingInvite, .create, .join, .unusableInvite: if !flow.busy { flow.cancelProfile() }
       default: break
       }
     }

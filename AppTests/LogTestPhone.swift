@@ -25,6 +25,7 @@ final class LogTestPhone: Sendable {
     /// By number, counted from 1 since the last launch.
     var faults: [Int: KeychainFault] = [:]
     var calls = 0
+    var locked = false
   }
 
   private final class Ended: Sendable {
@@ -86,6 +87,9 @@ final class LogTestPhone: Sendable {
     state.withLock { $0.faults[call] = fault }
   }
 
+  /// Nothing in the Keychain can be read or written, as before the first unlock.
+  func lock(_ locked: Bool = true) { state.withLock { $0.locked = locked } }
+
   func end() { ended.value.withLock { $0 = true } }
 
   func checkRunning() throws {
@@ -114,6 +118,7 @@ final class LogTestPhone: Sendable {
       return state.faults[state.calls]
     }
     if case .refuse = fault { return failed }
+    if state.withLock(\.locked) { return failed }
     if case .endBefore = fault {
       ended.value.withLock { $0 = true }
       return failed

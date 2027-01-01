@@ -59,14 +59,23 @@ struct RosterEntry: Identifiable, Equatable {
 
 /// A log this account can use on this phone without a code.
 struct AccountLog: Equatable, Identifiable {
-  let id: UUID
-  let joinID: UUID
-  let keyCheck: Data
-  let startedAt: Date
+  let log: EncryptedLog
   /// The other caregivers' names, the owner's first. Empty without the key.
   let others: [String]
-  /// The key is on this phone. Without it nothing in the log can be read.
-  var hasKey = true
+  /// Without the key nothing in the log can be read.
+  let key: KeyState
+
+  var id: UUID { log.logID }
+  var keyCheck: Data { log.keyCheck }
+  var startedAt: Date { log.startedAt }
+  var hasKey: Bool { key == .here }
+}
+
+/// A log's key, as this phone's Keychain shows it now.
+enum KeyState {
+  case here, missing
+  /// Not now, like before the first unlock. Says nothing about whether there is a key.
+  case unreadable
 }
 
 enum MembershipError: Error { case unavailable, invalidName, invalidInvite, forbidden }
@@ -138,12 +147,12 @@ struct MembershipClient {
       keychain.read(for: logID, check: check), logID: logID, check: check)
   }
 
-  /// Before the first unlock nobody can tell, so that doesn't count as missing.
-  func lacksKey(of logID: UUID, check: Data) -> Bool {
+  /// Asks only the Keychain. Nothing is sent.
+  func keyState(of logID: UUID, check: Data) -> KeyState {
     do {
       _ = try keychain.read(for: logID, check: check)
-      return false
-    } catch { return error != .notReadable }
+      return .here
+    } catch { return error == .notReadable ? .unreadable : .missing }
   }
 
   // MARK: Logs
@@ -157,18 +166,15 @@ struct MembershipClient {
   }
 
   func accountLogs() async throws -> [AccountLog] {
-    let logs = try await ask { try await $0.myLogs() }
-    var found: [AccountLog] = []
-    for log in logs {
-      let key = try? key(of: log.logID, check: log.keyCheck)
-      let names = key.map { key in log.others.map { $0.name(with: key).shown } }
-      let hasKey = key != nil || !lacksKey(of: log.logID, check: log.keyCheck)
-      found.append(
-        AccountLog(
-          id: log.logID, joinID: log.caregiverID, keyCheck: log.keyCheck,
-          startedAt: log.startedAt, others: names ?? [], hasKey: hasKey))
+    try await ask { try await $0.myLogs() }.map(seen)
+  }
+
+  /// The log with what this phone's Keychain holds for it now. Nothing is sent.
+  func seen(_ log: EncryptedLog) -> AccountLog {
+    guard let key = try? key(of: log.logID, check: log.keyCheck) else {
+      return AccountLog(log: log, others: [], key: keyState(of: log.logID, check: log.keyCheck))
     }
-    return found
+    return AccountLog(log: log, others: log.others.map { $0.name(with: key).shown }, key: .here)
   }
 
   func status(of logID: UUID) async throws -> MembershipStatus {

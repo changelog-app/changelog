@@ -21,27 +21,25 @@ extension CaregiverFlow {
 
   func scan(_ text: String) async {
     guard canScan else {
-      message = "This scan wasn’t used because your sharing status changed."
+      message = Self.unusedScanMessage
       return
     }
     let code: LogKeyCode
-    do { code = try LogKeyCode(text: text) } catch {
-      let refusal =
-        switch error {
-        case .old:
-          "That iPhone has an older version of Changelog. Update it, then show a new code."
-        case .newerVersion: Self.updateMessage
-        case .wrongLength, .damaged: Self.codeMessage
-        }
-      reject(refusal)
-      return
-    }
+    do { code = try LogKeyCode(text: text) } catch { return reject(Self.refusal(of: error)) }
     if let record { return await take(code, for: record) }
     if let pending = pendingReturn { return await take(code, for: pending) }
     scannedCode = code
     message = nil
     page = .checkingInvite
     await refresh()
+  }
+
+  static func refusal(of failure: LogKeyCode.Failure) -> String {
+    switch failure {
+    case .old: "That iPhone has an older version of Changelog. Update it, then show a new code."
+    case .newerVersion: updateMessage
+    case .wrongLength, .damaged: codeMessage
+    }
   }
 
   /// While this phone is in a log, a wrong code changes nothing but the text.
@@ -54,6 +52,8 @@ extension CaregiverFlow {
     message = text
   }
 
+  static let unusedScanMessage =
+    "This scan wasn’t used because your sharing status changed."
   static let unusableInviteMessage = "This invite can’t be used. Ask your partner for a new code."
 
   func cancelProfile() {
@@ -89,15 +89,13 @@ extension CaregiverFlow {
   }
 
   /// This phone shares, or did until its key went.
-  private func take(_ code: LogKeyCode, for record: CaregiverMembershipRecord) async {
+  func take(_ code: LogKeyCode, for record: CaregiverMembershipRecord) async {
     await run("Couldn’t save the key on this iPhone. Try again.") {
       let scope = try self.scope()
       try self.save(code, of: record.logID, check: record.keyCheck, scope)
     }
     guard message == nil else { return }
-    await retrySync()
-    await checkMembership()
-    message = "The key is on this iPhone."
+    await goOnWithKey()
   }
 
   private func take(_ code: LogKeyCode, for pending: PendingLogReturn) async {
@@ -110,7 +108,7 @@ extension CaregiverFlow {
     settle()
   }
 
-  private func save(
+  func save(
     _ code: LogKeyCode, of logID: UUID, check: Data, _ scope: Scope
   ) throws {
     guard code.key.logID == logID, code.key.check == check else {

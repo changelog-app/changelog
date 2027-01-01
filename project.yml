@@ -120,7 +120,9 @@ targets:
       - App/CaregiverCamera.swift
       - App/CaregiverFlow.swift
       - App/CaregiverFlow+Details.swift
+      - App/CaregiverFlow+GiveUp.swift
       - App/CaregiverFlow+Invite.swift
+      - App/CaregiverFlow+Key.swift
       - App/CaregiverFlow+Membership.swift
       - App/CaregiverFlow+Live.swift
       - App/CaregiverFlow+Push.swift

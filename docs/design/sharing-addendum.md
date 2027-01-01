@@ -67,7 +67,7 @@ Show Owner or Partner once per account. Clear names on account, log or enrollmen
    Birth date or sex saved here: ask separately, on Create below the name, on Add in a drawer. No default,
    cancel sends nothing ([growth percentiles D](growth-percentiles-addendum.md#d-what-leaves-this-iphone--10-14)).
 3. **Invite.** Owner only. Before revealing the QR, explain: “Anyone who scans and signs in with Apple can read this log immediately.”
-   One use, ten minutes. QR holds only the code. Keep a white quiet zone in both modes.
+   One use, ten minutes. QR holds the invite code, log ID and key, no link or entries. Keep a white quiet zone in both modes.
    Show expiry above the QR. Replace expired QR with Show a new code. Dismissing the QR doesn’t revoke it.
 4. **Scan.** Continue opens the camera prompt: “Scan your partner’s invite code to join their log.”
    If denied, show Open Settings.
@@ -99,8 +99,13 @@ Create and Add exclude entries already removed on this phone.
 ## Encrypted log
 
 [ADR 0028](../decisions/0028-encrypted-shared-logs.md) decides. Create says once who can read the log and how it can be lost.
-Code warning: the code holds the key. Key missing on a phone: say so in Caregivers, offer Scan of the
-owner's invite code. Codes from other iPhones and starting over without a key: #939. End sharing needs the key.
+Code warning: the code holds the key.
+“Show a code for a new iPhone”: owner and partner. QR holds log ID and key, no invite, so no expiry and nothing sent.
+Say it only works for someone already in the log, same warning, “Hide code”. Gone on leaving the page. Only one code open:
+it closes an open invite, and the invite closes it. App switcher cover hides both.
+Someone not in the log scans it: “Ask the log’s owner for an invite.”
+Key missing on a phone: say so, offer Scan of either code, then “Start a new shared log”:
+[return addendum G](log-return-addendum.md#g-what-if-the-key-isnt-here--10-14-16). End sharing needs the key.
 First launch after a readable log: one alert, “Share your log again”. It stays until read.
 
 ## Turning off

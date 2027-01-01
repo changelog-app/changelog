@@ -1,0 +1,51 @@
+{
+  "area": "NewPhoneKey",
+  "minutes": 4.9,
+  "tests": [
+    "QuickLogScreenshotTests/testNewPhoneKey"
+  ],
+  "paths": [
+    "App/CaregiverFlow+GiveUp.swift",
+    "App/CaregiverFlow+Key.swift",
+    "App/CaregiverKeyCode.swift",
+    "App/WaitingForKey.swift"
+  ],
+  "light": [
+    "new-key-account-light",
+    "new-key-camera-light",
+    "new-key-camera-off-light",
+    "new-key-code-light",
+    "new-key-create-light",
+    "new-key-first-run-create-light",
+    "new-key-first-run-light",
+    "new-key-give-up-owner-light",
+    "new-key-give-up-partner-light",
+    "new-key-lost-light",
+    "new-key-page-light",
+    "new-key-refusal-light",
+    "new-key-row-owner-light",
+    "new-key-row-partner-light",
+    "new-key-scanner-light",
+    "new-key-stranger-light",
+    "new-key-two-logs-light"
+  ],
+  "dark": [
+    "new-key-account-dark",
+    "new-key-camera-dark",
+    "new-key-camera-off-dark",
+    "new-key-code-dark",
+    "new-key-create-dark",
+    "new-key-first-run-create-dark",
+    "new-key-first-run-dark",
+    "new-key-give-up-owner-dark",
+    "new-key-give-up-partner-dark",
+    "new-key-lost-dark",
+    "new-key-page-dark",
+    "new-key-refusal-dark",
+    "new-key-row-owner-dark",
+    "new-key-row-partner-dark",
+    "new-key-scanner-dark",
+    "new-key-stranger-dark",
+    "new-key-two-logs-dark"
+  ]
+}

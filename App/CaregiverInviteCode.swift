@@ -47,7 +47,7 @@ struct CaregiverInviteCode: View {
   }
 }
 
-private struct QRPicture: View {
+struct QRPicture: View {
   let image: CGImage
   let label: String
 
@@ -62,7 +62,7 @@ private struct QRPicture: View {
   }
 }
 
-private struct KeyCodeWarning: View {
+struct KeyCodeWarning: View {
   @Environment(\.pebblePalette) private var palette
 
   var body: some View {
