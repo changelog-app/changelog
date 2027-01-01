@@ -305,8 +305,7 @@ extension QATourTests {
   private func interruptArchive(_ mode: Mode, journal: UUID) {
     step("caregiver-archive-interrupted", flow: "caregivers") {
       press(app.buttons["caregiverArchive"])
-      XCTAssertTrue(element("caregiverError").waitForExistence(timeout: 5))
-      XCTAssertTrue(app.buttons["logReturnContinue"].exists)
+      XCTAssertTrue(app.buttons["logReturnContinue"].waitForExistence(timeout: 5))
       XCTAssertFalse(element("caregiverJoined").exists)
     }
     launchCaregivers(mode, role: "join", journal: journal)

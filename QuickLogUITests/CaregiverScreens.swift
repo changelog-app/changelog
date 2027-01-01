@@ -71,7 +71,10 @@ extension QuickLogScreenshotTests {
     reach(app.buttons["caregiverArchive"], in: page)
     try shoot(app, scroll: page, named: "caregiver-light-choice")
     tapWhenEnabled(add)
-    XCTAssertTrue(element("caregiverError", in: app).waitForExistence(timeout: Self.busyTimeout))
+    XCTAssertTrue(
+      app.buttons["logReturnContinue"].waitForExistence(timeout: Self.busyTimeout),
+      "The break doesn't show")
+    XCTAssertFalse(element("caregiverMemberPeer", in: app).exists, "Joined despite the break")
 
     // The connection broke. After a restart the same choice goes on.
     app.terminate()
