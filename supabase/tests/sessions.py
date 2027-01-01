@@ -4,15 +4,17 @@ from contextlib import contextmanager
 import json
 import os
 from pathlib import Path
+import shutil
 import subprocess
 import sys
+import tempfile
 import time
 import unittest
 from urllib.parse import unquote, urlsplit
 from uuid import uuid4
 
 PSQL = ["psql", "-XqAt", "-v", "ON_ERROR_STOP=1", "-v", "VERBOSITY=verbose"]
-SWITCH = Path(__file__).parent / "encrypted_switch.psql"
+SWITCH = Path(__file__).parents[1] / "migrations" / "20270103000000_encrypted_switch.sql"
 
 
 def sql(query):
@@ -31,6 +33,18 @@ def connect():
 def signed_in(user):
     return f"""set role authenticated;
         set request.jwt.claims = '{{"sub":"{user}","role":"authenticated"}}';"""
+
+
+@contextmanager
+def without_the_switch():
+    """`migration up` has no target. So its file isn't there yet, as it wasn't on the server."""
+    with tempfile.TemporaryDirectory() as aside:
+        kept = Path(aside, SWITCH.name)
+        shutil.move(SWITCH, kept)
+        try:
+            yield
+        finally:
+            shutil.move(kept, SWITCH)
 
 
 class Sessions(unittest.TestCase):

@@ -20,7 +20,7 @@ Owner decisions, 2026-12-15 (Project chat):
 
 - Backend: Supabase Free (Postgres with row-level security, Realtime, Auth, Edge
   Functions). No card, no paid plan.
-- No app-level end-to-end encryption. Superseded 2026-12-31 by [ADR 0028](0028-encrypted-shared-logs.md), in force with its switch.
+- No app-level end-to-end encryption. Superseded 2026-12-31 by [ADR 0028](0028-encrypted-shared-logs.md), in force.
 - Accept the free plan's pause after a quiet week; no keep-awake job.
 - Original decision, superseded by [finished entries only](#amendment-finished-entries-only-2026-12-23):
   a partner's nursing session started a Live Activity on the other phone.

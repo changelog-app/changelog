@@ -1,4 +1,5 @@
-"""Two sessions at once on a readable log, and the upgrade from 20261219030000. Goes with the switch (#938)."""
+"""Two sessions at once on a readable log, before the switch, and the upgrade up to it from
+20261219030000. The switch itself runs here only in transactions that are taken back."""
 
 import json
 import subprocess
@@ -6,7 +7,7 @@ import time
 from types import SimpleNamespace
 from uuid import uuid4
 
-from sessions import PSQL, SWITCH, Sessions, signed_in, sql
+from sessions import PSQL, SWITCH, Sessions, signed_in, sql, without_the_switch
 
 UPGRADE = []
 
@@ -44,7 +45,8 @@ class ReadableRaces(Sessions):
                 values ('{cls.log}', '{cls.timer}', 'synthetic-channel', 'open', 1);
             {cls.entry(cls, cls, cls.owner) * 2}
         """)
-        subprocess.run(UPGRADE, check=True)
+        with without_the_switch():
+            subprocess.run(UPGRADE, check=True)
         cls.upgraded = sql(f"""
             select bool_and(bg_dirty and widget_dirty and previous_bg_push_at = last_bg_push_at) from devices
                 where id in ('{cls.phone}', '{cls.tablet}');

@@ -1,7 +1,9 @@
 begin;
-create extension if not exists pgtap with schema extensions;
-set local search_path = public, extensions;
-select no_plan();
+\ir ../encrypted_log.psql
+-- Nothing starts on another phone since 20261224033000. Until the cleanup the functions stay, `push` still calls the last
+-- three, and the sweep deletes channels from before. They plan from readable entries, so here the table takes some.
+alter table events disable trigger closed;
+
 select ok(not has_function_privilege('authenticated',rpc,'execute') and
   not has_function_privilege('anon',rpc,'execute') and has_function_privilege('service_role',rpc,'execute'),
   'service role only: ' || rpc)
@@ -14,9 +16,9 @@ select gen_random_uuid() as owner,gen_random_uuid() as peer,gen_random_uuid() as
   gen_random_uuid() as root,gen_random_uuid() as edit,gen_random_uuid() as stop,gen_random_uuid() as undo,
   gen_random_uuid() as removal \gset
 insert into auth.users(id) values (:'owner'),(:'peer');
-insert into logs(id,owner_id,practice) values (:'lg',:'owner',true);
-insert into members(log_id,user_id,caregiver_id,display_name,role,status)
-  values (:'lg',:'owner',:'cg','A','owner','active'),(:'lg',:'peer',:'pcg','B','member','active');
+insert into logs(id,owner_id,key_check) values (:'lg',:'owner',sha256('key'));
+insert into members(log_id,user_id,caregiver_id,display_name,name_box,role,status)
+  values (:'lg',:'owner',:'cg','-',pg_temp.box(285),'owner','active'),(:'lg',:'peer',:'pcg','-',pg_temp.box(285),'member','active');
 insert into devices(id,log_id,user_id,pts_token) values (:'a',:'lg',:'owner','a0'),(:'b',:'lg',:'peer','b0');
 insert into activity_tokens values (:'a',:'root','a1');
 create function pg_temp.append(p_log uuid,p_user uuid,p_id uuid,p_type text,fields jsonb default '{}')
@@ -26,7 +28,6 @@ begin
   insert into events(log_id,line,created_by) select p_log,(jsonb_build_object('v',2,'id',p_id,
     'by',m.caregiver_id,'at',1000,'hlc','[1000,0]'::jsonb,'type',p_type) || fields)::text,p_user
     from members m where m.log_id=p_log and m.user_id=p_user;
-  -- Entries create no jobs since 20261224033000. These functions stay until the cleanup.
   insert into push_jobs(event_id,log_id,source_event_id) values (p_id,p_log,p_id);
 end;
 $$;
