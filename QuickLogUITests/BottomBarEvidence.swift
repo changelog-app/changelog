@@ -72,8 +72,11 @@ extension QuickLogScreenshotTests {
       waitForBannerToClear(small)
       try board.add(small, in: self, "small")
     }
-    let small = try launchBottomBar(["-qaSmallPhone", "YES"], now: "2030-01-15T15:00")
+    let small = try launchBottomBar(
+      ["-qaSmallPhone", "YES", "-qaFailSaves", "YES", "-qaTestDynamicType", "YES"],
+      now: "2030-01-15T15:00")
     try board.add(small, in: self, "small nursing")
+    try captureFailedStop(in: small, on: board)
 
     let empty = try launchOnFreshSimulator(
       arguments: ["-qaJournal", UUID().uuidString] + Self.english)
@@ -90,6 +93,29 @@ extension QuickLogScreenshotTests {
 
     try captureOfflineFeed(on: board)
     try board.attach(to: self, named: "bottom-bar-cases-light")
+  }
+
+  /// The next Stop in `app` fails. The page behind Settings says so at the largest text, with Retry and Discard.
+  @MainActor
+  private func captureFailedStop(in app: XCUIApplication, on board: PanelBoard) throws {
+    openSettings("settingsAccount", in: app)
+    let page = app.navigationBars["Account"]
+    XCTAssertTrue(page.waitForExistence(timeout: Self.busyTimeout))
+    notify_post("com.kivarsha.changelog.qa-text-size.accessibility5")
+    let stop = app.buttons["stopNursing"]
+    XCTAssertTrue(settled(stop, enabled: true))
+    tapWhenEnabled(stop)
+    let retry = app.buttons["failureRetry"]
+    XCTAssertTrue(retry.waitForExistence(timeout: Self.busyTimeout), "Nothing says Stop failed")
+    try board.add(app, in: self, "failed Stop")
+    let failures = app.scrollViews.containing(.button, identifier: "failureRetry").firstMatch
+    for id in ["failureRetry", "failureDiscard"] { reach(app.buttons[id], in: failures) }
+    try board.add(app, in: self, "Retry and Discard")
+    XCTAssertTrue(page.exists, "Stop left the page")
+    // The journal takes no Stop from 2030, so Retry can't succeed here.
+    tapWhenEnabled(app.buttons["failureDiscard"])
+    XCTAssertTrue(retry.waitForNonExistence(timeout: Self.busyTimeout), "Discard did nothing")
+    XCTAssertTrue(stop.exists, "The feed is gone")
   }
 
   @MainActor

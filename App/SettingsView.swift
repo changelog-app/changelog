@@ -27,9 +27,9 @@ struct SettingsView: View {
 
   @Environment(PracticeLiveSync.self) var live
   @Environment(\.pebblePalette) private var palette
-  @Environment(\.dynamicTypeSize) private var typeSize
   @Environment(\.footerHeight) private var footer
   @State private var feedback: CGFloat = 0
+  @State private var height: CGFloat = 0
   @AccessibilityFocusState private var estimateFocused: Bool
   private var preferences = SettingsPreferences()
   @State private var lastBackupSharedAt: Date?
@@ -78,9 +78,10 @@ struct SettingsView: View {
       .onDisappear { copied = false }
     }
     .environment(\.footerHeight, footer + feedback)
-    // Over the pages behind Settings too: Stop works there.
+    .onGeometryChange(for: CGFloat.self, of: \.size.height) { height = $0 }
+    // Over the pages behind Settings too: Stop works there, and can fail.
     .overlay(alignment: .bottom) {
-      JournalFeedback(store: store, showsFailures: !typeSize.isAccessibilitySize)
+      JournalFeedback(store: store, showsFailures: true, room: max(0, height - footer))
         .onGeometryChange(for: CGFloat.self, of: \.size.height) { feedback = $0 }
         .padding(.bottom, footer)
     }
@@ -100,9 +101,6 @@ struct SettingsView: View {
   private var settingsScroll: some View {
     ScrollView {
       VStack(alignment: .leading, spacing: Size.sectionGap) {
-        if typeSize.isAccessibilitySize, !store.failures.isEmpty {
-          FailedEntryBanners(store: store)
-        }
         accountAndSharing
         BirthDetailsSettings(store: store)
         estimate

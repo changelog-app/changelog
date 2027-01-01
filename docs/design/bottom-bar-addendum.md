@@ -57,6 +57,8 @@ Disable bar minimization. Reserve height above the bar; never overlay a row, + o
 Keep the [shared-log offline rule](pebble-spec.md#offline-button). Pin `icloud.slash` and Offline in Today's footer,
 above nursing when present. Tap to open Settings › Caregivers. Clear after successful sync.
 Keep feedback above pinned controls. Scroll content clear of the entire footer. Healthy sync takes no space.
+Settings and pages behind it: failed saves with Retry and Discard stand there too, at every text size.
+In large text they take at most three quarters of the free height and scroll inside.
 
 ## D. Where does a return land? ([Pebble §§10, 16](pebble-spec.md#16-behavior-rules-that-affect-the-design))
 
