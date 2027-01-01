@@ -17,7 +17,8 @@
     private func complete(_ journal: Journal, lines: [String] = []) async throws {
       let summary = try await journal.joinSummary()
       try await journal.finishJoin(
-        logID: scope.logID, joinID: join, choice: .add, summary: summary, lines: lines,
+        logID: scope.logID, joinID: join, choice: .add, summary: summary,
+        arrived: .init(lines: lines),
         scope: scope)
     }
 
@@ -31,7 +32,7 @@
         let local = CareEvent(kind: .diaper(.wet))
         try await real.append(local)
         let file = url.deletingLastPathComponent().appendingPathComponent(
-          "live-real-\(scope.accountID.uuidString)-\(scope.logID.uuidString).json")
+          "live-log-\(scope.accountID.uuidString)-\(scope.logID.uuidString).json")
         try FileManager.default.createDirectory(at: file, withIntermediateDirectories: false)
         await #expect(throws: JournalError.invalidLocation) { try await complete(real) }
         await #expect(throws: SyncSessionError.realDataBlocked) { try await live.synchronize() }
@@ -44,7 +45,8 @@
         ] {
           let other = try SyncSession.live(
             journal: real, transport: store, scope: wrong, caregiverID: join)
-          await #expect(throws: JournalError.restoreConflict) { try await other.synchronize() }
+          await #expect(throws: (any Error).self) { try await other.synchronize() }
+          #expect(await store.uploads.isEmpty)
         }
         await #expect(throws: SyncSessionError.realDataBlocked) {
           try await session(real, as: UUID()).synchronize()
@@ -103,7 +105,7 @@
         await store.disconnect(false)
         #expect(try await live.synchronize().aggregate == .synced)
         try await live.synchronize()
-        await store.leave(logID: scope.logID, joinID: join)
+        await store.leave()
         try await real.append(CareEvent(kind: .diaper(.mixed)))
         #expect(try await live.synchronize().sharingEnded)
         #expect(await store.uploads == [own.id, local.id, old.id, edit.id])
@@ -211,44 +213,31 @@
       }
     }
 
-    @Test func knownTimesWaitForOurOwnSummary() async throws {
+    @Test func owedBoxGoesUpInTheNextPass() async throws {
       try await withJournalFile { url in
         let real = Journal(url: url)
         try await complete(real)
         let live = try session(real)
-        try await real.append(CareEvent(kind: .bottle(amount: nil), by: join))
-        await store.failSummary(true)
-        try await live.synchronize()
-        #expect(await store.requests.count == 1)
-        #expect(try await live.knownWidget() == nil)
-        await store.failSummary(false)
-        try await live.synchronize()
-        #expect(try await live.knownWidget()?.times.lastFeedStart != nil)
-      }
-    }
-
-    @Test func knownTimesCoverOnlyWhatTheServerHas() async throws {
-      try await withJournalFile { url in
-        let real = Journal(url: url)
-        try await complete(real)
-        let live = try session(real)
-        #expect(try await live.knownWidget() == nil)
-        try await live.synchronize()
-        #expect(try await live.knownWidget()?.times.generatedAt == .distantPast)
-        let bottle = CareEvent(
-          date: Date(timeIntervalSince1970: 1_767_614_400), kind: .bottle(amount: nil), by: join)
+        #expect(try await live.knownWidget()?.upload == nil)
+        let bottle = CareEvent(kind: .bottle(amount: nil), by: join)
         try await real.append(bottle)
-        try await real.append(CareEvent(kind: .nursingStart(side: nil), by: join))
+        await store.beforeUpload { [store] in
+          try await store.add([CareEvent(kind: .diaper(.wet), by: UUID())])
+        }
+        await store.failBoxes(true)
         try await live.synchronize()
-        let known = try #require(try await live.knownWidget()?.times)
-        #expect(known.lastFeedStart == bottle.date && known.runningFeedStart == nil)
-        // The server reports this time in milliseconds, cut off.
-        let row = try #require(await store.rows.last?.cursor.createdAt)
-        let behind = row.timeIntervalSince(known.generatedAt)
-        #expect(behind >= 0 && behind < 0.001)
+        #expect(await store.uploads == [bottle.id])
+        #expect(await store.boxes.isEmpty)
+        // Widgets elsewhere hear of the upload, but not what it says.
+        let newest = try #require(await store.newest?.id)
+        #expect(try await live.knownWidget()?.upload == newest)
         #expect(
-          (known.generatedAt.timeIntervalSince1970 * 1000).truncatingRemainder(dividingBy: 1) == 0
-        )
+          await store.widget()
+            == LogWidgetAnswer(
+              upload: newest, uploadedAt: store.newest?.createdAt, content: nil))
+        await store.failBoxes(false)
+        try await live.synchronize()
+        #expect(await store.widget().content != nil)
       }
     }
 
@@ -261,10 +250,10 @@
         let stop = CareEvent(date: began + 60, kind: .nursingStop(startID: feed.id))
         for event in [feed] + diapers + [stop] { try await real.append(event) }
         try await complete(real)
-        let requests = try await real.scopedPending(scope, author: join, only: nil, limit: 3)
+        let entries = try await real.scopedPending(scope, author: join, only: nil).entries
         #expect(
-          requests.map { $0.map(\.id) } == [
-            [feed.id, stop.id, diapers[0].id], [diapers[1].id, diapers[2].id],
+          entries.map { $0.map(Journal.remoteID) } == [
+            [feed.id, stop.id], [diapers[0].id], [diapers[1].id], [diapers[2].id],
           ])
         #expect(try await session(real).snapshot().pendingCount == 4)
       }

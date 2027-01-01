@@ -9,10 +9,9 @@ import Testing
     @Test func switchRequiresSignInThenRecoversExistingLog() async throws {
       let directory = try directory()
       defer { try? FileManager.default.removeItem(at: directory) }
-      let hub = InMemoryMembershipHub()
-      let user = UUID()
+      let wire = SharingWire()
       let setup = SettingsSyncSetup()
-      let flow = makeFlow(directory, hub, user)
+      let flow = makeFlow(directory, wire)
       await setup.start(flow)
       #expect(setup.destination == .account)
       try await flow.account.signIn()
@@ -28,7 +27,7 @@ import Testing
       await flow.submit(name: "Sage")
       let member = try #require(flow.liveMembership)
       setup.destination = nil
-      let resumed = makeFlow(directory, hub, user)
+      let resumed = makeFlow(directory, wire)
       await setup.start(resumed)
       try await resumed.account.signIn()
       await setup.finishSignIn(true, flow: resumed)
@@ -45,7 +44,7 @@ import Testing
       let directory = try directory()
       defer { try? FileManager.default.removeItem(at: directory) }
       let setup = SettingsSyncSetup()
-      let flow = makeFlow(directory, InMemoryMembershipHub(), UUID())
+      let flow = makeFlow(directory, SharingWire())
       await setup.start(flow)
       if back {
         setup.destination = nil
@@ -58,19 +57,38 @@ import Testing
       #expect(flow.recordedUser == nil)
     }
 
+    @Test(arguments: [true, false])
+    func switchOffRequiresRoleAndConfirmedExit(owner: Bool) async throws {
+      let server = PretendLogServer()
+      let (creator, partner) = (EncryptedAppPhone(server), EncryptedAppPhone(server))
+      await creator.create()
+      try await partner.join(creator)
+      let (phone, setup) = (owner ? creator : partner, SettingsSyncSetup())
+      let (flow, member) = (phone.flow, try #require(phone.flow.liveMembership))
+      flow.page = .opening
+      phone.wire.before["log_status"] = { throw URLError(.notConnectedToInternet) }
+      await setup.requestOff(flow)
+      #expect(setup.pending == nil && setup.failure != nil && flow.liveMembership == member)
+      phone.wire.before = [:]
+      await setup.requestOff(flow)
+      let request = try #require(setup.pending)
+      #expect(request.member == member && request.owner == owner)
+      await setup.confirmOff(request, flow: flow)
+      #expect(setup.pending == nil && setup.failure == nil && phone.member == nil)
+      #expect(flow.sharingEnded)
+    }
+
     private func directory() throws -> URL {
       try FileManager.default.url(
         for: .cachesDirectory, in: .userDomainMask, appropriateFor: nil, create: true
       ).appending(path: UUID().uuidString)
     }
 
-    private func makeFlow(
-      _ root: URL, _ hub: InMemoryMembershipHub, _ user: UUID
-    ) -> CaregiverFlow {
+    private func makeFlow(_ root: URL, _ wire: SharingWire) -> CaregiverFlow {
       let account = SessionAccountService(
         state: .signedOut, authenticate: {}, logout: {}, deleteRemote: {}, cleanup: { _ in })
       return CaregiverFlow(
-        account: account, client: hub.endpoint(userID: user), directory: root, project: "test",
+        account: account, client: wire.client, directory: root, project: "test",
         realJournal: Journal(url: root.appending(path: "private/events.jsonl")),
         recoveryKey: { marker, _, _ in marker })
     }

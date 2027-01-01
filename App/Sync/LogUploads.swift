@@ -79,30 +79,11 @@ struct PackedUploads: Equatable, Sendable {
   }
 }
 
-/// One row of the log, as this phone could read it.
-struct LogUpload: Equatable, Sendable {
-  enum Content: Equatable, Sendable {
-    /// - Parameter refused: How many more lines there were that didn't pass the check.
-    case lines([String], refused: Int)
-    case unreadable
-  }
-
-  let position: SyncCursor
-  let content: Content
-}
-
-struct LogReading: Equatable, Sendable {
-  /// Everything new, oldest first.
-  var uploads: [LogUpload] = []
-  /// The next row comes from a newer version of the app. What follows wasn't read.
-  var needsUpdate = false
-}
-
 extension EncryptedLogRequests {
   private static let pageSize = 50
 
   /// All rows after a position, up to the newest one now, or an error.
-  func uploads(after start: SyncCursor?, with key: CheckedLogKey) async throws -> LogReading {
+  func uploads(after start: SyncCursor?, with key: CheckedLogKey) async throws -> ArrivedUploads {
     let newest: [UploadRow] = try await send {
       $0.from("uploads").select("log_id,id,created_at").eq("log_id", value: key.logID)
         .order("created_at", ascending: false).limit(1)
@@ -110,12 +91,12 @@ extension EncryptedLogRequests {
     guard let end = try newest.first?.position(in: key.logID) else {
       // Rows never go away, only the whole log or this membership does.
       guard start == nil else { throw LogRequestFailure.notInLog }
-      return LogReading()
+      return ArrivedUploads()
     }
     guard newest.count == 1, start.map({ $0 == end || $0.createdAt < end.createdAt }) ?? true
     else { throw LogRequestFailure.invalidAnswer }
 
-    var reading = LogReading()
+    var reading = ArrivedUploads()
     var last = start
     var ids = Set([start?.id].compactMap(\.self))
     while last != end {
@@ -128,11 +109,11 @@ extension EncryptedLogRequests {
         guard last.map({ $0.createdAt < position.createdAt }) ?? true,
           position == end || position.createdAt < end.createdAt, ids.insert(position.id).inserted
         else { throw LogRequestFailure.invalidAnswer }
-        guard let content = try row.content(with: key) else {
+        guard let upload = try row.open(at: position, with: key) else {
           reading.needsUpdate = true
           return reading
         }
-        reading.uploads.append(LogUpload(position: position, content: content))
+        reading.uploads.append(upload)
         last = position
       }
     }
@@ -142,8 +123,8 @@ extension EncryptedLogRequests {
   private func page(after: Date?, through end: Date, in logID: UUID) async throws -> [UploadRow] {
     try await send {
       var query = $0.from("uploads").select("log_id,id,box,created_at").eq("log_id", value: logID)
-        .lte("created_at", value: SyncEventRecord.timestamp(end))
-      if let after { query = query.gt("created_at", value: SyncEventRecord.timestamp(after)) }
+        .lte("created_at", value: LogTime.text(end))
+      if let after { query = query.gt("created_at", value: LogTime.text(after)) }
       return query.order("created_at").limit(Self.pageSize)
     }
   }
@@ -170,7 +151,7 @@ private struct UploadRow: Decodable {
   }
 
   /// Nil: sealed by a newer version.
-  func content(with key: CheckedLogKey) throws -> LogUpload.Content? {
+  func open(at position: SyncCursor, with key: CheckedLogKey) throws -> ArrivedUpload? {
     guard let box else { throw LogRequestFailure.invalidAnswer }
     let bytes: Data
     do {
@@ -178,11 +159,21 @@ private struct UploadRow: Decodable {
     } catch .unknownVersion {
       return nil
     } catch {
-      return .unreadable
+      return ArrivedUpload(unreadableAt: position)
     }
     let pieces = bytes.split(separator: 0x0A, omittingEmptySubsequences: false)
-    let lines = pieces.compactMap { String(bytes: $0, encoding: .utf8) }
-      .filter { ArrivingLine(checking: $0) != .refused }
-    return .lines(lines, refused: pieces.count - lines.count)
+    return ArrivedUpload(
+      position: position, lines: pieces.map { String(bytes: $0, encoding: .utf8) })
+  }
+}
+
+enum LogTime {
+  // Postgres timestamps have microsecond precision. Millisecond rounding can skip or replay rows.
+  static func text(_ date: Date) -> String {
+    let micros = Int64((date.timeIntervalSinceReferenceDate * 1_000_000).rounded())
+    let seconds = Int64(floor(Double(micros) / 1_000_000))
+    let fraction = micros - seconds * 1_000_000
+    let whole = Date(timeIntervalSinceReferenceDate: Double(seconds)).ISO8601Format()
+    return whole.dropLast() + String(format: ".%06lldZ", fraction)
   }
 }

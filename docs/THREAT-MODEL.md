@@ -14,8 +14,9 @@ proof of enforcement.
 - The app never covers its content when inactive. The app switcher may show the log and
   notes ([owner, from chat](https://github.com/changelog-app/changelog/issues/802#issuecomment-8147037965))
   and the partner invite code ([recorded choice A](https://github.com/changelog-app/changelog/issues/802#issuecomment-8148527874)).
+  A code also holds the log's key. So the app covers the code, and only the code, whenever it is inactive.
   Anyone who scans an unused code within ten minutes can sign in with Apple and read the
-  shared log. iOS keeps the switcher behind device unlock. Widget and Lock Screen rules below stay.
+  shared log. Whoever keeps a picture of it keeps the key, but reads nothing without membership. iOS keeps the switcher behind device unlock. Widget and Lock Screen rules below stay.
 - Manual backups contain plaintext care history, including edited and hidden
   entries. The caregiver chooses a destination in the system share sheet. A
   recipient can read or copy the file; Changelog cannot retract it. The app
@@ -285,7 +286,7 @@ proof of enforcement.
     a live connection already open. Realtime asks the read rule for each row. Tests: two sessions at once, in both orders.
   - Clients can't read who uploaded, nor any widget box but their own phone's through its key. Accepted: whoever
     knows a log's ID can tell from `start_log` that it still exists.
-  - App's requests: written, unused. One account each, checked before and after. Join and Take the key compare log ID and
+  - App's requests: one account each, checked before and after. Join and Take the key compare log ID and
     `key_check` before the key is kept. A log answered under a foreign ID or key check is never success.
     `LogRequestPrivacyTests`: whole requests hold only the readable fields above, no key or value made from it but check
     value and upload IDs. One save = one size.
@@ -361,9 +362,7 @@ proof of enforcement.
 - Leaving or removal revokes access to the log and deletes that caregiver's
   recovery nonces, device registrations and activity tokens for the log. It cannot revoke
   entries already on a phone. Deleting the shared log also leaves those copies.
-  Owner Off stops all devices and expires unused invites. The server retains the
-  log and events until the owner deletes that log or their account. Only the
-  owner can list and delete ended logs and leftover practice logs; an active shared log is never listed. A failed request alone never
+  Owner Off loads what is new, then deletes the log on the server, for everyone. A failed request alone never
   proves access ended. Recheck membership under the same account before clearing it.
 - Real entries, notes included, may leave a closed or locked phone that shares a log
   ([#694 choice A](https://github.com/changelog-app/changelog/issues/694#issuecomment-8049744699)):
@@ -390,7 +389,7 @@ proof of enforcement.
   iCloud Keychain is on: whoever can read it can open that log's boxes, but gets none from the server without
   membership. No key write during an unfinished erase. Key, values made from it and QR text never go into logs,
   diagnostics, errors, files, clipboard or backups; types that hold them print only their name.
-  The widget's own item can also hold the widget value (empty until the switch). It opens widget boxes, no upload or name.
+  The widget's own item can also hold the widget value. It opens widget boxes, no upload or name.
 - Keychain outlives a deleted app. [#885 choice A](https://github.com/changelog-app/changelog/issues/885):
   a reinstalled app starts signed out. A provably fresh start clears session and widget key before anything
   reads them; shared log back only after a new Apple sign-in. Keychain refuses → no first run yet, retry at the

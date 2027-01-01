@@ -78,7 +78,8 @@ struct SharingJournalTests {
   private func pending(
     _ journal: Journal, _ scope: SyncScope, _ joinID: UUID
   ) async throws -> [UUID] {
-    try await journal.scopedPending(scope, author: joinID, only: nil).joined().map(\.id)
+    try await journal.scopedPending(scope, author: joinID, only: nil).entries.joined()
+      .compactMap(Journal.remoteID)
   }
 
   @Test func addKeepsConflictsAndUnconfirmedLocalIDsAcrossRetry() async throws {
@@ -99,7 +100,7 @@ struct SharingJournalTests {
       let joinID = UUID()
       let summary = try await journal.joinSummary()
       let conflicts = try await journal.finishJoin(
-        logID: logID, joinID: joinID, choice: .add, summary: summary, lines: lines,
+        logID: logID, joinID: joinID, choice: .add, summary: summary, arrived: .init(lines: lines),
         scope: scope)
       #expect(conflicts == 1)
       let reopened = Journal(url: url)
@@ -107,20 +108,22 @@ struct SharingJournalTests {
         try await reopened.joinReceipt(logID: logID, joinID: joinID, scope: scope)?.conflictCount
           == 1)
       try await reopened.finishJoin(
-        logID: logID, joinID: joinID, choice: .add, summary: summary, lines: lines,
+        logID: logID, joinID: joinID, choice: .add, summary: summary, arrived: .init(lines: lines),
         scope: scope)
       #expect(try await reopened.load() == [local, waiting, incoming])
-      #expect(try await pending(reopened, scope, joinID) == [waiting.id])
+      // The log gets both versions of a conflict.
+      #expect(try await pending(reopened, scope, joinID) == [local.id, waiting.id])
       #expect(try await reopened.scopedState(scope).conflicts == [local.id])
       await #expect(throws: JournalError.restoreConflict) {
         try await reopened.finishJoin(
-          logID: logID, joinID: joinID, choice: .archive, summary: summary, lines: lines,
+          logID: logID, joinID: joinID, choice: .archive, summary: summary,
+          arrived: .init(lines: lines),
           scope: scope)
       }
       let other = SyncScope(accountID: scope.accountID, logID: UUID())
       let next = try await reopened.finishJoin(
         logID: other.logID, joinID: UUID(), choice: .add, summary: reopened.joinSummary(),
-        lines: [], scope: other)
+        arrived: .init(lines: []), scope: other)
       #expect(next == 0)
     }
   }
@@ -135,7 +138,8 @@ struct SharingJournalTests {
       let scope = SyncScope(accountID: UUID(), logID: UUID())
       let join = UUID()
       try await journal.finishJoin(
-        logID: scope.logID, joinID: join, choice: .add, summary: summary, lines: [], scope: scope)
+        logID: scope.logID, joinID: join, choice: .add, summary: summary, arrived: .init(lines: []),
+        scope: scope)
       let store = LiveStore()
       let live = try SyncSession.live(
         journal: journal, transport: store, scope: scope, caregiverID: join)
@@ -143,13 +147,14 @@ struct SharingJournalTests {
       #expect(await store.uploads.isEmpty)
       let first = UUID()
       try await journal.finishJoin(
-        logID: scope.logID, joinID: first, choice: .archive, summary: summary, lines: [],
+        logID: scope.logID, joinID: first, choice: .archive, summary: summary,
+        arrived: .init(lines: []),
         scope: scope)
       #expect(try await journal.load().isEmpty)
       let empty = UUID()
       try await journal.finishJoin(
         logID: scope.logID, joinID: empty, choice: .archive, summary: JoinSummary(entries: []),
-        lines: [], scope: scope)
+        arrived: .init(lines: []), scope: scope)
       #expect(try await journal.archivedLogIDs() == [first])
       #expect(try await journal.archivedEvents(logID: empty).isEmpty)
     }
@@ -175,7 +180,8 @@ struct SharingJournalTests {
       for choice in [JoinChoice.archive, .add] {
         await #expect(throws: JoinHistoryChanged.self) {
           try await reopened.finishJoin(
-            logID: log, joinID: join, choice: choice, summary: summary, lines: [], scope: scope)
+            logID: log, joinID: join, choice: choice, summary: summary, arrived: .init(lines: []),
+            scope: scope)
         }
         #expect(try await reopened.joinReceipt(logID: log, joinID: join, scope: scope) == nil)
         #expect(try await reopened.archivedLogIDs().isEmpty)
@@ -220,7 +226,8 @@ struct SharingJournalTests {
       let joinID = UUID()
       await #expect(throws: JournalError.verificationFailed) {
         try await interrupted.finishJoin(
-          logID: logID, joinID: joinID, choice: .archive, summary: summary, lines: [line],
+          logID: logID, joinID: joinID, choice: .archive, summary: summary,
+          arrived: .init(lines: [line]),
           scope: scope)
       }
       let reopened = Journal(url: url)
@@ -230,7 +237,8 @@ struct SharingJournalTests {
       #expect(receipt.choice == .archive && !receipt.completed)
       try await reopened.append(new)
       try await reopened.finishJoin(
-        logID: logID, joinID: joinID, choice: .archive, summary: summary, lines: [line],
+        logID: logID, joinID: joinID, choice: .archive, summary: summary,
+        arrived: .init(lines: [line]),
         scope: scope)
       #expect(try await reopened.archivedLogIDs() == [joinID])
       #expect(try await reopened.archivedEvents(logID: joinID) == [old])
@@ -242,14 +250,16 @@ struct SharingJournalTests {
       let nextJoin = UUID()
       try await reopened.finishJoin(
         logID: logID, joinID: nextJoin, choice: .archive, summary: reopened.joinSummary(),
-        lines: [],
+        arrived: .init(lines: []),
         scope: scope)
       #expect(try await pending(reopened, scope, nextJoin).isEmpty)
       #expect(try await reopened.archivedEvents(logID: nextJoin) == [incoming, new])
       #expect(try await reopened.archivedEvents(logID: joinID) == [old])
     }
   }
+}
 
+extension SharingJournalTests {
   @Test func archiveExportCannotReadLinkedFiles() async throws {
     try await withJournalFile { url in
       let journal = Journal(url: url)

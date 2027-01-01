@@ -6,11 +6,21 @@ public struct BirthDetailsLine: Equatable, Sendable {
     /// A value or a removal.
     case change(WaitingDetail<Value>)
     /// The change with this ID holds a value there can't be. Never the same as a removal.
-    case unusable(UUID)
+    /// `seen`: what its phone had replaced with it, so that phone stops sending those too.
+    case unusable(UUID, seen: [UUID])
+
+    var id: UUID {
+      switch self {
+      case .change(let waiting): waiting.change.id
+      case .unusable(let id, _): id
+      }
+    }
   }
 
   public let birthDate: Field<BirthDate>?
   public let sex: Field<BabySex>?
+
+  var ids: [UUID] { [birthDate?.id, sex?.id].compactMap(\.self) }
 
   /// Nil for anything else than birth details, also if `ArrivingLine` refuses it.
   public init?(_ text: String) {
@@ -40,7 +50,7 @@ public struct BirthDetailsLine: Equatable, Sendable {
     _ field: BirthDetailsFormat.Field, _ read: (String) -> Value?
   ) -> Field<Value> {
     let value = field.value.flatMap(read)
-    guard field.value == nil || value != nil else { return .unusable(field.id) }
+    guard field.value == nil || value != nil else { return .unusable(field.id, seen: field.seen) }
     let stamp = CareEvent.HLC(wall: field.wall, counter: field.counter)
     return .change(
       WaitingDetail(
@@ -58,13 +68,13 @@ extension BirthDetailsServer {
     switch line.birthDate {
     case .change(let change) where change.change.value.map({ $0 <= latest }) ?? true:
       waiting.birthDate = change
-    case .change(let change): ignore(change.change.id)
-    case .unusable(let id): ignore(id)
+    case .change(let change): ignore(change.change.id, seen: change.seen)
+    case .unusable(let id, let seen): ignore(id, seen: seen)
     case nil: break
     }
     switch line.sex {
     case .change(let change): waiting.sex = change
-    case .unusable(let id): ignore(id)
+    case .unusable(let id, let seen): ignore(id, seen: seen)
     case nil: break
     }
     _ = put(waiting, now: uploadedAt)

@@ -17,7 +17,7 @@
         func archive() async throws {
           try await phone.finishJoin(
             logID: nextScope.logID, joinID: next, choice: .archive, summary: phone.joinSummary(),
-            lines: [], scope: nextScope)
+            arrived: .init(lines: []), scope: nextScope)
         }
         let file = await phone.url
         let before = try Data(contentsOf: file)
@@ -30,7 +30,7 @@
         var receipt = try #require(
           try await phone.joinReceipt(logID: nextScope.logID, joinID: next, scope: nextScope))
         receipt.completed = false
-        try await phone.record(receipt, joinID: next)
+        try await phone.record(receipt, joinID: next, scope: nextScope)
         let later = event(14, .bottle(amount: nil), by: mine)
         try await phone.append(later)
         try await archive()
@@ -54,7 +54,7 @@
         var receipt = try #require(
           try await journal.joinReceipt(logID: log, joinID: mine, scope: scope(mine)))
         receipt.completed = false
-        try await journal.record(receipt, joinID: mine)
+        try await journal.record(receipt, joinID: mine, scope: scope(mine))
 
         try await change(
           journal, note.id, to: .note(date: note.date, text: "Sample edit"), by: mine)
@@ -88,15 +88,17 @@
         let diaper = event(5, .diaper(.dirty), by: mine)
         try await journal.append(diaper)
 
-        let lines = await store.rows.map(\.line)
-        let back = try await journal.returnToLog(joinID: mine, scope: scope(mine), lines: lines)
+        let arrived = await store.arrived
+        let back = try await journal.returnToLog(
+          joinID: mine, scope: scope(mine), arrived: arrived)
         guard case .choose(let summary) = back else {
           Issue.record("Expected a new choice, got \(back)")
           return
         }
         #expect(summary.count == 2)
         try await journal.finishJoin(
-          logID: log, joinID: mine, choice: .archive, summary: summary, lines: lines,
+          logID: log, joinID: mine, choice: .archive, summary: summary,
+          arrived: arrived,
           scope: scope(mine))
         let id = try #require(try await journal.archivedLogIDs().first)
         #expect(try await journal.archivedEvents(logID: id) == [mineOfX, diaper])
@@ -111,14 +113,16 @@
         try await change(
           phone, feed, to: .nursing(start: began, end: began + 60, side: .left), by: mine)
         try await phone.append(event(12, .diaper(.wet), by: mine))
-        let lines = await store.rows.map(\.line)
-        let back = try await phone.returnToLog(joinID: mine, scope: scope(mine), lines: lines)
+        let arrived = await store.arrived
+        let back = try await phone.returnToLog(
+          joinID: mine, scope: scope(mine), arrived: arrived)
         guard case .choose(let summary) = back else {
           Issue.record("Expected a new choice, got \(back)")
           return
         }
         try await phone.finishJoin(
-          logID: log, joinID: mine, choice: .archive, summary: summary, lines: lines,
+          logID: log, joinID: mine, choice: .archive, summary: summary,
+          arrived: arrived,
           scope: scope(mine))
         let id = try #require(try await phone.archivedLogIDs().first)
         let archived = try await phone.archivedEvents(logID: id)

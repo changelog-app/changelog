@@ -47,16 +47,6 @@ struct SyncRetryNotice: View {
 }
 
 extension SharingStatus {
-  private var lines: [String] {
-    guard showsProblem else { return [] }
-    if phase == .redeemedUnresolved { return ["You joined. Sync hasn’t started."] }
-    return (lastSuccess.map { ["Last synced: \($0)"] } ?? []) + details
-  }
-
-  var settingsSubtitle: String { ([value] + lines).joined(separator: "\n") }
-
-  var spokenValue: String { ([value] + lines).joined(separator: ". ") }
-
   fileprivate var announcement: String? {
     guard showsProblem else { return nil }
     if retry == .membership { return "Couldn’t check sharing. Retry available." }

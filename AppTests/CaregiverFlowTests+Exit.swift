@@ -4,213 +4,101 @@
   import Testing
 
   extension CaregiverFlowTests {
-    enum ExitReply: CaseIterable {
-      case lostBeforeCommit, lostAfterCommit, failedCheck, rejoined
+    enum ExitPath: CaseIterable { case leave, end, remove }
+
+    private func exit(
+      _ path: ExitPath, _ owner: EncryptedAppPhone
+    ) throws -> CaregiverFlow.Exit {
+      switch path {
+      case .leave: .leave
+      case .end: .end
+      case .remove: .remove(try #require(owner.flow.roster?.compactMap(\.removalTarget).first))
+      }
     }
 
-    @Test(arguments: [ExitPath.leave, .end, .remove], ExitReply.allCases)
-    func recheckExit(_ path: ExitPath, _ reply: ExitReply) async throws {
-      let pair = try ExitPair()
-      defer { pair.cleanUp() }
-      let owner = pair.owner
-      let guest = pair.guest
-      for phone in [owner, guest] {
-        try await phone.selectedJournal().append(CareEvent(kind: .diaper(.wet)))
-      }
-      try await join(owner, guest, history: 1)
-      let ownerBinding = try #require(owner.liveMembership)
-      let guestBinding = try #require(guest.liveMembership)
-      let target = try #require(owner.roster?.last?.removalTarget)
-      let before = try pair.entries()
-      let phone = path == .leave ? guest : owner
-      let client = path == .leave ? pair.guestClient : pair.ownerClient
-      let binding = try #require(phone.liveMembership)
-      let exit: CaregiverFlow.Exit =
-        path == .remove ? .remove(target) : (path == .leave ? .leave : .end)
-      pair.interrupt(client, path: path, reply: reply, log: binding.log)
-      await phone.confirm(exit, enrollment: binding.enrollment)
+    private func call(_ path: ExitPath) -> String { path == .end ? "logs" : "members" }
 
-      if reply == .lostBeforeCommit {
-        #expect(phone.liveMembership == binding && !phone.sharingEnded)
-        #expect(phone.message != nil && phone.membershipFailure == nil)
-        #expect(phone.roster?.count == 2)
-      } else if reply == .rejoined {
-        try await pair.expectRejoined(path, ownerBinding: ownerBinding, guestBinding: guestBinding)
-      } else {
-        if reply == .failedCheck {
-          #expect(phone.liveMembership == binding && !phone.sharingEnded)
-          #expect(phone.message != nil && phone.membershipFailure != nil)
-          #expect(try phone.scope().file.read()?.joinID == binding.join)
-          client.failRoster = false
-          pair.hub.checkRecovery = {}
-          await phone.retrySharing(live: PracticeLiveSync { _, _ in nil })
+    private var lost: SharingWire.Hook { { throw URLError(.networkConnectionLost) } }
+
+    /// It reached the server, but neither the answer nor the check after it comes back.
+    @Test(arguments: ExitPath.allCases)
+    func exitWithoutAnyAnswerIsSettledByTheRetry(_ path: ExitPath) async throws {
+      let (owner, guest) = try await pair()
+      let phone = path == .leave ? guest : owner
+      let binding = try #require(phone.member)
+      let entry = try await guest.log()
+      let exit = try exit(path, owner)
+      phone.wire.after[call(path)] = { [lost] in
+        for check in ["my_log_by_nonce", "log_status", "log_people"] {
+          phone.wire.before[check] = lost
         }
-        try await pair.expectExit(path, ownerBinding: ownerBinding)
+        try await lost()
       }
-      #expect(try pair.entries() == before)
+      await phone.flow.confirm(exit, enrollment: binding.enrollment)
+      #expect(phone.member == binding && !phone.flow.sharingEnded)
+      #expect(phone.flow.message != nil && phone.flow.membershipFailure != nil)
+
+      (phone.wire.before, phone.wire.after) = ([:], [:])
+      await phone.flow.retrySharing(live: phone.live)
+      await (path == .leave ? owner : guest).flow.refresh()
+      #expect(guest.flow.sharingEnded && guest.member == nil)
+      #expect(owner.flow.sharingEnded == (path == .end))
+      if path != .end { #expect(owner.flow.roster?.map(\.isSelf) == [true]) }
+      #expect(try await guest.entries() == [entry.id])
+    }
+
+    /// Removed, and back with a new code before the owner's answer arrives.
+    @Test func removedAndRejoinedKeepsTheNewEnrollment() async throws {
+      let (owner, guest) = try await pair()
+      let old = try #require(guest.member)
+      let removal = try exit(.remove, owner)
+      let (server, account) = (server, guest.phone.account)
+      let bytes = try #require(owner.phone.key(of: old.log))
+      let key = try #require(LogKey(logID: old.log, bytes: bytes))
+      owner.wire.after["members"] = { [lost] in
+        let code = LogKeyCode(key: key, invite: server.invite(to: old.log))
+        let other = LogTestPhone(server, account: account)
+        _ = try await other.membership.join(code, name: "Sage", nonce: other.nonce)
+        try await lost()
+      }
+      await owner.flow.confirm(removal, enrollment: try #require(owner.flow.enrollment))
+      let target = try #require(owner.flow.roster?.compactMap(\.removalTarget).first)
+      #expect(target.joinID != old.join)
+      #expect(server.state.logs[old.log]?.members.count == 2)
     }
 
     /// The question stays open while sharing moves on to another log with the same caregiver ID.
-    @Test(arguments: [ExitPath.leave, .end, .remove])
+    @Test(arguments: ExitPath.allCases)
     func questionAboutOneLogNeverEndsTheNext(_ path: ExitPath) async throws {
-      let pair = try ExitPair(makeJoinID: Self.fixedJoinIDs())
-      defer { pair.cleanUp() }
-      try await join(pair.owner, pair.guest)
-      let phone = path == .leave ? pair.guest : pair.owner
-      let asked = try #require(phone.enrollment)
-      let target = try #require(pair.owner.roster?.last?.removalTarget)
-      await pair.owner.confirm(.end, enrollment: try #require(pair.owner.enrollment))
-      await pair.guest.refresh()
-      try await join(pair.owner, pair.guest)
-      let binding = try #require(phone.liveMembership)
+      let (owner, guest) = try await pair()
+      let phone = path == .leave ? guest : owner
+      let asked = try #require(phone.flow.enrollment)
+      let question = try exit(path, owner)
+      await owner.flow.confirm(.end, enrollment: try #require(owner.flow.enrollment))
+      await guest.flow.refresh()
+      await owner.create()
+      try await guest.join(owner)
+      let binding = try #require(phone.member)
       #expect(binding.join == asked.join && binding.log != asked.log)
-      #expect(pair.owner.roster?.last?.removalTarget == target)
 
-      pair.ownerClient.beforeExit = { Issue.record("Unexpected owner exit") }
-      pair.guestClient.beforeExit = { Issue.record("Unexpected guest exit") }
-      let exit: CaregiverFlow.Exit =
-        path == .remove ? .remove(target) : (path == .leave ? .leave : .end)
-      await phone.confirm(exit, enrollment: asked)
-      #expect(phone.liveMembership == binding && !phone.sharingEnded)
-      #expect(phone.roster?.count == 2)
-    }
-
-    /// Two people, who keep their caregiver IDs in every log.
-    private static func fixedJoinIDs() -> () -> UUID {
-      let ids = [UUID(), UUID()]
-      var next = 0
-      return {
-        defer { next += 1 }
-        return ids[next % 2]
-      }
+      let calls = server.calls.count
+      await phone.flow.confirm(question, enrollment: asked)
+      #expect(phone.member == binding && !phone.flow.sharingEnded)
+      #expect(!server.calls.dropFirst(calls).contains(call(path)))
+      #expect(server.state.logs[binding.log]?.members.count == 2)
     }
 
     @Test func onlyShownOwnerCanEndAndSignOutKeepsEnrollment() async throws {
-      let pair = try ExitPair()
-      defer { pair.cleanUp() }
-      try await join(pair.owner, pair.guest)
-      let binding = try #require(pair.owner.liveMembership)
-      pair.ownerClient.beforeExit = { Issue.record("Unexpected owner exit") }
-      pair.guestClient.beforeExit = { Issue.record("Unexpected guest exit") }
-      await pair.owner.confirm(.end, enrollment: .init(log: binding.log, join: UUID()))
-      await pair.guest.confirm(.end, enrollment: try #require(pair.guest.enrollment))
-      try await pair.owner.account.signOut()
-      await pair.owner.refresh()
-      #expect(pair.owner.liveMembership == nil)
-      await pair.owner.signIn()
-      #expect(pair.owner.liveMembership == binding)
-      #expect(pair.owner.roster?.count == 2)
-    }
-  }
-
-  @MainActor
-  private struct ExitPair {
-    typealias ExitPath = CaregiverFlowTests.ExitPath
-    let hub: InMemoryMembershipHub
-    let owner: CaregiverFlow
-    let guest: CaregiverFlow
-    let ownerClient: HistoryClient
-    let guestClient: HistoryClient
-    let root: URL
-    let ownerKey = UUID()
-    let guestKey = UUID()
-
-    init(makeJoinID: @escaping () -> UUID = { UUID() }) throws {
-      let directory = try FileManager.default.url(
-        for: .cachesDirectory, in: .userDomainMask, appropriateFor: nil, create: true
-      ).appending(path: UUID().uuidString)
-      root = directory
-      hub = InMemoryMembershipHub(makeJoinID: makeJoinID)
-      ownerClient = HistoryClient(hub.endpoint(userID: UUID()))
-      guestClient = HistoryClient(hub.endpoint(userID: UUID()))
-      func phone(_ client: HistoryClient, _ key: UUID) -> CaregiverFlow {
-        let folder = directory.appending(path: key.uuidString)
-        return CaregiverFlow(
-          account: SessionAccountService(
-            state: .signedIn, authenticate: {}, logout: {}, deleteRemote: {}, cleanup: { _ in }),
-          client: client, directory: folder, project: "test",
-          realJournal: Journal(url: folder.appending(path: "private/events.jsonl")),
-          recoveryKey: { _, _, _ in key })
-      }
-      owner = phone(ownerClient, ownerKey)
-      guest = phone(guestClient, guestKey)
-    }
-
-    func cleanUp() { try? FileManager.default.removeItem(at: root) }
-
-    func entries() throws -> [Data] {
-      try [ownerKey, guestKey].map {
-        let file = root.appending(path: "\($0.uuidString)/private/events.jsonl")
-        return try Data(contentsOf: file)
-      }
-    }
-
-    func interrupt(
-      _ client: HistoryClient, path: ExitPath, reply: CaregiverFlowTests.ExitReply, log: UUID
-    ) {
-      let owner = ownerClient.base
-      let guest = guestClient.base
-      switch reply {
-      case .lostBeforeCommit: client.beforeExit = { throw URLError(.networkConnectionLost) }
-      case .failedCheck:
-        if path == .remove {
-          client.failRoster = true
-        } else {
-          hub.checkRecovery = { throw MembershipError.unavailable }
-        }
-      default: break
-      }
-      client.afterExit = { [ownerKey, guestKey] in
-        if reply == .rejoined {
-          if path == .end {
-            _ = try await owner.createLog(displayName: "Owner", caregiverID: ownerKey)
-          } else {
-            let invite = try await owner.createInvite(logID: log)
-            _ = try await guest.acceptInvite(
-              code: invite.code, displayName: "Guest", caregiverID: guestKey)
-          }
-        }
-        throw URLError(.networkConnectionLost)
-      }
-    }
-
-    func expectRejoined(
-      _ path: ExitPath, ownerBinding: CaregiverFlow.LiveMembership,
-      guestBinding: CaregiverFlow.LiveMembership
-    ) async throws {
-      if path == .remove {
-        #expect(owner.liveMembership == ownerBinding && owner.message == nil)
-        let newTarget = try #require(owner.roster?.last?.removalTarget)
-        #expect(newTarget.joinID != guestBinding.join)
-        await guest.refresh()
-      }
-      let phone = path == .end ? owner : guest
-      let old = path == .end ? ownerBinding : guestBinding
-      let next = try #require(phone.enrollment)
-      #expect(next.join != old.join && !phone.sharingEnded)
-      #expect(try phone.scope().file.read()?.joinID == next.join)
-      if path == .end {
-        guard case .choice = phone.page, phone.liveMembership == nil else {
-          Issue.record("A new log needs a fresh choice")
-          return
-        }
-      } else {
-        // Same log, nothing new on this phone: no question.
-        #expect(phone.liveMembership?.enrollment == next)
-      }
-    }
-
-    func expectExit(_ path: ExitPath, ownerBinding: CaregiverFlow.LiveMembership) async throws {
-      if path == .leave { await owner.checkMembership() } else { await guest.checkMembership() }
-      #expect(owner.message == nil && guest.message == nil)
-      #expect(guest.sharingEnded && guest.liveMembership == nil)
-      if path == .end {
-        #expect(owner.sharingEnded && owner.liveMembership == nil)
-        #expect(try await ownerClient.leftoverLogs().map(\.id) == [ownerBinding.log])
-      } else {
-        #expect(owner.liveMembership == ownerBinding)
-        #expect(owner.roster?.count == 1 && owner.roster?.first?.isSelf == true)
-      }
+      let (owner, guest) = try await pair()
+      let binding = try #require(owner.member)
+      await owner.flow.confirm(.end, enrollment: .init(log: binding.log, join: UUID()))
+      await guest.flow.confirm(.end, enrollment: try #require(guest.flow.enrollment))
+      #expect(server.state.logs[binding.log]?.members.count == 2)
+      try await owner.flow.account.signOut()
+      await owner.flow.refresh()
+      #expect(owner.member == nil)
+      await owner.flow.signIn()
+      #expect(owner.member == binding && owner.flow.roster?.count == 2)
     }
   }
 #endif

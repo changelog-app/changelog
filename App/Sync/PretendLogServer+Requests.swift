@@ -20,6 +20,7 @@
       switch (request.httpMethod, url.lastPathComponent) {
       case ("GET", "uploads"): return (200, uploads(query, caller))
       case ("DELETE", "logs"): return (200, delete(query, caller))
+      case ("DELETE", "members"): return (200, deleteMember(query, caller))
       case ("POST", let function):
         let values = try request.httpBody.map {
           try JSONDecoder().decode([String: AnyJSON].self, from: $0)
@@ -30,7 +31,7 @@
       }
     }
 
-    private struct Values {
+    struct Values {
       let json: [String: AnyJSON]
 
       func text(_ name: String) -> String? { json[name]?.stringValue }
@@ -91,7 +92,7 @@
         return ["log_id": log.id.answer, "people": .array(people)]
       case "add_upload": return try add(values, caller)
       case "put_widget_box": return try putWidgetBox(values, caller)
-      default: return nil
+      default: return try callMembers(function, values, caller)
       }
     }
 
@@ -143,7 +144,7 @@
       return new
     }
 
-    private mutating func bind(_ phone: PretendLogServer.Phone) throws(Refusal) {
+    mutating func bind(_ phone: PretendLogServer.Phone) throws(Refusal) {
       if let known = phones.first(where: { $0.user == phone.user && $0.nonce == phone.nonce }) {
         guard known.log == phone.log else { throw .used }
         return
@@ -154,7 +155,7 @@
       phones.insert(phone)
     }
 
-    private func log(ofInvite code: String?) throws(Refusal) -> Log {
+    private func log(ofInvite code: String?) throws(Refusal) -> PretendLogServer.Log {
       guard let invite = code.flatMap({ invites[$0] }), invite.consumedBy == nil,
         invite.expires > now, let log = logs[invite.log]
       else { throw .invite }
@@ -175,7 +176,7 @@
 
     // MARK: Uploads
 
-    private func log(ofMember caller: UUID, _ values: Values) throws(Refusal) -> Log {
+    func log(ofMember caller: UUID, _ values: Values) throws(Refusal) -> PretendLogServer.Log {
       guard let log = values.id("log_id").flatMap({ logs[$0] }),
         log.members.contains(where: { $0.user == caller })
       else { throw .notActive }
@@ -293,13 +294,13 @@
   }
 
   extension String {
-    fileprivate func dropping(_ prefix: String) -> String? {
+    func dropping(_ prefix: String) -> String? {
       hasPrefix(prefix) ? String(dropFirst(prefix.count)) : nil
     }
   }
 
   extension UUID {
-    fileprivate var answer: AnyJSON { .string(uuidString.lowercased()) }
+    var answer: AnyJSON { .string(uuidString.lowercased()) }
   }
 
   extension Data {

@@ -1,4 +1,3 @@
-import CoreImage.CIFilterBuiltins
 import SwiftUI
 import UIKit
 
@@ -9,7 +8,7 @@ struct CaregiverInviteCode: View {
   @State private var returned = Date.distantPast
 
   var body: some View {
-    let image = Self.image(code: invite.code)
+    let image = KeyCodePicture.image(of: invite.code)
     let returning = NotificationCenter.default.publisher(
       for: UIApplication.willEnterForegroundNotification)
     TimelineView(.periodic(from: .now, by: 1)) { context in
@@ -28,14 +27,9 @@ struct CaregiverInviteCode: View {
               .monospacedDigit()
               .fixedSize(horizontal: false, vertical: true)
               .accessibilityHidden(true)
-            Image(image, scale: 1, label: Text(MembershipInvite.label(seconds: seconds)))
-              .interpolation(.none)
-              .resizable()
-              .scaledToFit()
-              .padding(32)
-              .background(.white)
-              .frame(maxWidth: 250)
+            QRPicture(image: image, label: MembershipInvite.label(seconds: seconds))
               .accessibilityIdentifier("caregiverQR")
+            KeyCodeWarning()
           }
           .padding(Pebble.Size.SettingsGroup.rowPadding)
           .frame(maxWidth: .infinity)
@@ -51,12 +45,32 @@ struct CaregiverInviteCode: View {
     }
     .onReceive(returning) { _ in returned = .now }
   }
+}
 
-  private static func image(code: String) -> CGImage? {
-    guard MembershipInvite.validCode(code) else { return nil }
-    let filter = CIFilter.qrCodeGenerator()
-    filter.message = Data(code.utf8)
-    guard let output = filter.outputImage else { return nil }
-    return CIContext().createCGImage(output, from: output.extent)
+private struct QRPicture: View {
+  let image: CGImage
+  let label: String
+
+  var body: some View {
+    Image(image, scale: 1, label: Text(label))
+      .interpolation(.none)
+      .resizable()
+      .scaledToFit()
+      .padding(32)
+      .background(.white)
+      .frame(maxWidth: 250)
+  }
+}
+
+private struct KeyCodeWarning: View {
+  @Environment(\.pebblePalette) private var palette
+
+  var body: some View {
+    Text("Don’t photograph this code or take a screenshot. It contains the key to your log.")
+      .font(Pebble.TypeStyle.rowSubtitle)
+      .foregroundStyle(palette.textSecondary)
+      .multilineTextAlignment(.center)
+      .fixedSize(horizontal: false, vertical: true)
+      .accessibilityIdentifier("caregiverCodeWarning")
   }
 }

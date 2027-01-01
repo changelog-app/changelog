@@ -27,7 +27,7 @@
       let summary = try await journal.joinSummary()
       try await journal.finishJoin(
         logID: logID, joinID: join, choice: .add, summary: summary,
-        lines: store.rows.map(\.line), scope: scope)
+        arrived: store.arrived, scope: scope)
     }
 
     /// The app after a restart: only what is on disk.
@@ -59,11 +59,7 @@
 
     /// The sync record as an older build left it.
     func rewriteState(_ change: (inout [String: Any]) -> Void) throws {
-      try rewrite("live-real-", change)
-    }
-
-    func rewriteReceipt(_ change: (inout [String: Any]) -> Void) throws {
-      try rewrite("join-", change)
+      try rewrite("live-log-", change)
     }
 
     private func rewrite(_ prefix: String, _ change: (inout [String: Any]) -> Void) throws {
@@ -87,12 +83,25 @@
     /// What the app leaves for its widget: written with each snapshot, and after a sync.
     func saved(
       _ preference: EstimatePreference
-    ) async throws -> (phone: PhoneWidgetState, known: (times: WidgetSnapshot, shared: UUID?)?) {
+    ) async throws -> (phone: PhoneWidgetState, known: KnownWidget?) {
       let events = try await journal.load()
       let phone = PhoneWidgetState(
         summary: Summary(events: events), revision: events.revision, estimate: preference,
         volumeUnit: .fluidOunces)
       return (phone, try await live.knownWidget())
+    }
+  }
+
+  extension WidgetSnapshot {
+    /// What the widget of a phone with its app closed shows now.
+    static func closed(
+      _ left: (phone: PhoneWidgetState, known: KnownWidget?),
+      _ store: RealStore, local: Self?
+    ) async throws -> Self {
+      try #require(
+        showing(
+          await store.widget(), known: left.known?.upload, shared: left.known?.shared,
+          local: local, phone: left.phone))
     }
   }
 

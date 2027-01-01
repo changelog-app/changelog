@@ -12,6 +12,12 @@ struct CareWidgetEntry: WidgetKit.TimelineEntry {
       && snapshot.lastDiaper == nil
   }
 
+  /// Times stay. What this phone has is no total while it lacks a part of the log.
+  var withoutTotals: Self {
+    guard case .ready(let snapshot) = content else { return self }
+    return Self(date: date, content: .ready(snapshot.withoutTotals))
+  }
+
   var retryDate: Date? {
     switch content {
     case .unavailable, .demoMode: return date.addingTimeInterval(15 * 60)
@@ -63,8 +69,9 @@ struct CareWidgetProvider: TimelineProvider {
       try CareWidgetFile.known(for: $0)
     }
     var phone: @Sendable () throws -> PhoneWidgetState? = { try CareWidgetFile.phone() }
-    var fetch: @Sendable (URL, Data) async throws -> PracticeWidgetTimes = PracticeWidgetRequest
-      .fetch
+    var fetch: @Sendable (WidgetCredentials.Access) async throws -> LogWidgetAnswer = {
+      try await WidgetLogRequest.fetch($0)
+    }
   }
 
   let read: @Sendable () throws -> WidgetSnapshot?
@@ -146,7 +153,7 @@ struct CareWidgetProvider: TimelineProvider {
     let phone = try? sources.phone()
     guard local?.practice != true else { return CareWidgetEntry(date: .now, content: .unavailable) }
     guard let access = try? sources.access(), access.real == true, access.member == member,
-      let server = try? await sources.fetch(access.endpoint, access.key),
+      let answer = try? await sources.fetch(access),
       (try? sources.access()) == access, try read() == local, (try? sources.phone()) == phone,
       try sources.selection() == selected
     else {
@@ -154,11 +161,14 @@ struct CareWidgetProvider: TimelineProvider {
       guard try sources.selection() == selected else {
         return CareWidgetEntry(date: .now, content: .unavailable)
       }
-      return latest
+      return known?.hasGap == true ? latest.withoutTotals : latest
     }
-    let snapshot = WidgetSnapshot.showing(
-      server: server, known: known?.times, shared: known?.shared, local: local, phone: phone)
-    return CareWidgetEntry(date: .now, content: .ready(snapshot))
+    guard
+      let snapshot = WidgetSnapshot.showing(
+        answer, known: known?.upload, shared: known?.shared, local: local, phone: phone)
+    else { return CareWidgetEntry(date: .now, content: .empty) }
+    let shown = CareWidgetEntry(date: .now, content: .ready(snapshot))
+    return known?.hasGap == true ? shown.withoutTotals : shown
   }
 
   func entry(isPreview: Bool, now: Date = .now) -> CareWidgetEntry {
@@ -196,43 +206,6 @@ struct CareWidgetProvider: TimelineProvider {
     } catch {
       return CareWidgetEntry(date: now, content: .unavailable)
     }
-  }
-}
-
-private final class PracticeWidgetRequest: NSObject, URLSessionTaskDelegate {
-  private static let session: URLSession = {
-    let configuration = URLSessionConfiguration.ephemeral
-    configuration.timeoutIntervalForRequest = 5
-    configuration.timeoutIntervalForResource = 5
-    configuration.urlCache = nil
-    configuration.httpCookieStorage = nil
-    configuration.urlCredentialStorage = nil
-    return URLSession(
-      configuration: configuration, delegate: PracticeWidgetRequest(), delegateQueue: nil)
-  }()
-
-  static func fetch(endpoint: URL, key: Data) async throws -> PracticeWidgetTimes {
-    guard endpoint.scheme == "https", key.count == 32 else { throw URLError(.badURL) }
-    var request = URLRequest(
-      url: endpoint, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 5)
-    let header = key.base64EncodedString().replacingOccurrences(of: "+", with: "-")
-      .replacingOccurrences(of: "/", with: "_").replacingOccurrences(of: "=", with: "")
-    request.setValue(header, forHTTPHeaderField: "x-widget-key")
-    let (data, response) = try await session.data(for: request)
-    guard (response as? HTTPURLResponse)?.statusCode == 200 else {
-      throw URLError(.badServerResponse)
-    }
-
-    return try JSONDecoder().decode(PracticeWidgetTimes.self, from: data)
-  }
-
-  func urlSession(
-    _ session: URLSession, task: URLSessionTask,
-    willPerformHTTPRedirection response: HTTPURLResponse,
-    newRequest request: URLRequest, completionHandler: @escaping @Sendable (URLRequest?) -> Void
-  ) {
-    // Never forward the widget key to a redirected endpoint.
-    completionHandler(nil)
   }
 }
 

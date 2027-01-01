@@ -4,8 +4,9 @@
 
   @testable import Core
 
-  /// Files as the last build with practice sharing wrote them. Fixed text on purpose: an update
-  /// must read them, and that build must still read what this one writes.
+  /// Files as the last build without encrypted logs wrote them. Fixed text on purpose: an update
+  /// leaves their shared log and keeps what people saved, and that build finds no shared log in
+  /// what this one writes.
   struct LastBuildFilesTests {
     private static let accountID = "aaaaaaaa-0000-4000-8000-000000000001".uppercased()
     private static let logID = "aaaaaaaa-0000-4000-8000-000000000002".uppercased()
@@ -96,137 +97,101 @@
         contentsOf: url.deletingLastPathComponent().appendingPathComponent(name), encoding: .utf8)
     }
 
-    /// What a retry does. It passes no summary, so a question can't be answered by accident.
-    private func finish(_ journal: Journal, _ choice: JoinChoice) async throws {
-      try await journal.finishJoin(
-        logID: scope.logID, joinID: join, choice: choice, summary: nil,
-        lines: store.rows.map(\.line), scope: scope)
+    private func names(beside url: URL) throws -> Set<String> {
+      try Set(
+        FileManager.default.contentsOfDirectory(atPath: url.deletingLastPathComponent().path))
     }
 
-    private func synchronize(_ journal: Journal) async throws {
+    private func share(_ journal: Journal) async throws -> SyncSession {
+      try await journal.finishJoin(
+        logID: scope.logID, joinID: join, choice: .add, summary: journal.joinSummary(),
+        arrived: .init(lines: []), scope: scope)
       let live = try SyncSession.live(
         journal: journal, transport: store, scope: scope, caregiverID: join)
-      for _ in 0..<2 { try await live.synchronize() }
+      try await live.synchronize()
+      return live
     }
 
-    @Test func finishedAddGoesOnWithoutAQuestion() async throws {
-      try await withJournalFile { url in
-        let journal = try phone(
-          url, [Self.receiptName: Self.finishedAdd, Self.checkpointName: Self.checkpoint])
-        let first = try #require(Self.entries.split(separator: "\n").first)
-        await store.add(id: entry, String(first))
-        try await journal.stopSharing(except: scope.accountID)
-        #expect(
-          try await journal.checkJoinHistory(
-            logID: scope.logID, joinID: join, summary: nil, scope: scope)?.completed == true)
-        try await synchronize(journal)
-        #expect(await store.uploads.isEmpty)
-        let new = CareEvent(kind: .bottle(amount: nil), by: join)
-        try await journal.append(new)
-        try await synchronize(journal)
-        #expect(await store.uploads == [new.id])
-        #expect(try text(Self.receiptName, beside: url) == Self.finishedAdd)
+    // MARK: After the update
 
-        try await journal.stopSharing()
-        #expect(try await journal.returnToLog(joinID: join, scope: scope) == .resumed)
-        try await synchronize(journal)
-        #expect(await store.uploads == [new.id])
-      }
-    }
-
-    @Test func interruptedAddFinishesWithItsDetails() async throws {
+    @Test(arguments: [nil, JoinChoice.add, .archive])
+    func updateLeavesTheReadableLogAndKeepsEveryEntry(interrupted: JoinChoice?) async throws {
       try await withJournalFile { url in
-        let journal = try phone(
-          url, [Self.receiptName: Self.interrupted(.add), Self.detailsName: Self.details])
-        #expect(try await journal.hasOpenBirthDetailsAnswer(joinID: join, scope: scope))
-        try await finish(journal, .add)
-        try await synchronize(journal)
-        #expect(await store.uploads == [entry])
-        #expect(await store.detailRequests.count == 1)
-        #expect(await store.details.details.values.birthDate == BirthDate(text: "2025-11-06"))
-      }
-    }
-
-    @Test func changedDetailsStillAsk() async throws {
-      try await withJournalFile { url in
-        let journal = try phone(
-          url, [Self.receiptName: Self.interrupted(.add), Self.detailsName: Self.details])
-        try await journal.changeBirthDetails(.sex(.female))
-        await #expect(throws: BirthDetailsChanged.self) { try await finish(journal, .add) }
-        #expect(await store.uploads.isEmpty)
-      }
-    }
-
-    @Test(arguments: [false, true])
-    func archiveInterruptedBeforeTheMove(changed: Bool) async throws {
-      try await withJournalFile { url in
-        let journal = try phone(url, [Self.receiptName: Self.interrupted(.archive)])
-        if changed {
-          try await journal.append(CareEvent(kind: .bottle(amount: nil)))
-          await #expect(throws: JoinHistoryChanged.self) { try await finish(journal, .archive) }
-          #expect(try await journal.archivedLogIDs().isEmpty)
-          #expect(try await journal.joinSummary().count == 2)
-          return
-        }
-        try await finish(journal, .archive)
-        try await synchronize(journal)
-        #expect(try text(Self.archiveName, beside: url) == Self.entries)
-        #expect(try await journal.load().isEmpty)
-        #expect(await store.uploads.isEmpty)
-      }
-    }
-
-    @Test func archiveInterruptedAfterTheMove() async throws {
-      try await withJournalFile { url in
+        let archive = "An older archive\n"
         let journal = try phone(
           url,
           [
-            url.lastPathComponent: "", Self.archiveName: Self.entries,
-            Self.receiptName: Self.interrupted(.archive),
+            Self.receiptName: interrupted.map(Self.interrupted) ?? Self.finishedAdd,
+            Self.checkpointName: Self.checkpoint, Self.detailsName: Self.details,
+            Self.archiveName: archive,
           ])
-        let new = CareEvent(kind: .bottle(amount: nil))
-        try await journal.append(new)
-        try await finish(journal, .archive)
-        try await synchronize(journal)
-        #expect(try await journal.archivedLogIDs() == [join])
-        #expect(try text(Self.archiveName, beside: url) == Self.entries)
-        #expect(try await journal.load().map(\.id) == [new.id])
-        #expect(await store.uploads == [new.id])
+        // A kill after any write runs it again.
+        for _ in 0..<2 { try await journal.leaveReadableLogs() }
+        #expect(try names(beside: url).isDisjoint(with: [Self.receiptName, Self.checkpointName]))
+        #expect(try text(url.lastPathComponent, beside: url) == Self.entries)
+        #expect(try text(Self.archiveName, beside: url) == archive)
+        let birth = try await journal.birthDetails()
+        #expect(birth.details.values.birthDate == BirthDate(text: "2025-11-06") && !birth.shared)
+        #expect(try await journal.joinAnswer(joinID: join, scope: scope) == nil)
+        #expect(await store.requests.isEmpty)
+
+        // Sharing again takes what is here. What was removed before stays private.
+        _ = try await share(journal)
+        #expect(await store.uploads == [entry])
       }
     }
 
     // MARK: Going back to the last build
 
-    private func fields(_ text: String) throws -> Set<String> {
-      func paths(_ value: Any, _ path: String) -> [String] {
-        guard let object = value as? [String: Any] else { return [path] }
-        return object.isEmpty ? [path] : object.flatMap { paths($1, "\(path).\($0)") }
-      }
-      return Set(paths(try JSONSerialization.jsonObject(with: Data(text.utf8)), ""))
-    }
-
-    @Test func filesKeepTheirNamesAndFields() async throws {
+    @Test func lastBuildFindsNoSharedLog() async throws {
       try await withJournalFile { url in
         let journal = try phone(url, [:])
-        let birth = try #require(BirthDate(text: "2025-11-06"))
-        try await journal.changeBirthDetails(.birthDate(birth))
-        #expect(
-          try await journal.includeBirthDetails(
-            BirthDetailValues(birthDate: birth), seeing: BirthDetailsRow(), joinID: join,
-            scope: scope))
-        #expect(try fields(text(Self.detailsName, beside: url)) == fields(Self.details))
-        try await journal.finishJoin(
-          logID: scope.logID, joinID: join, choice: .add, summary: journal.joinSummary(),
-          lines: [], scope: scope)
-        #expect(try fields(text(Self.receiptName, beside: url)) == fields(Self.finishedAdd))
-        try await synchronize(journal)
-        #expect(try fields(text(Self.checkpointName, beside: url)) == fields(Self.checkpoint))
-        let names = try FileManager.default.contentsOfDirectory(
-          atPath: url.deletingLastPathComponent().path)
-        #expect(
-          Set(names).isSuperset(of: [
-            Self.receiptName, Self.checkpointName, Self.detailsName, "events.jsonl.sharing-v2",
-          ]))
+        _ = try await share(journal)
+        let old = try names(beside: url).filter {
+          $0.hasPrefix("join-") || $0.hasPrefix("live-real-")
+        }
+        #expect(old.isEmpty)
+        #expect(try text(url.lastPathComponent, beside: url) == Self.entries)
+      }
+    }
+
+    /// That build rewrites a file without what it doesn't know, and signs nothing.
+    private func lastBuildRewrites(_ name: String, beside url: URL) throws {
+      let file = url.deletingLastPathComponent().appendingPathComponent(name)
+      let old = try JSONSerialization.jsonObject(with: Data(contentsOf: file))
+      var fields = try #require(old as? [String: Any])
+      #expect(fields.removeValue(forKey: "mark") != nil)
+      try JSONSerialization.data(withJSONObject: fields).write(to: file)
+    }
+
+    @Test(arguments: ["sync-state.json", LastBuildFilesTests.detailsName, nil])
+    func whatTheLastBuildSavedIsAskedAbout(rewritten: String?) async throws {
+      try await withJournalFile { url in
+        let journal = try phone(url, [:])
+        let live = try await share(journal)
+        #expect(try await !journal.stopAfterOlderBuild())
+        let signed = CareEvent(kind: .bottle(amount: nil), by: join)
+        try await journal.append(signed)
+        try await live.synchronize()
+        #expect(try await !journal.stopAfterOlderBuild())
+
+        let unsigned = CareEvent(date: .now + 1, kind: .diaper(.dirty))
+        try await journal.append(unsigned)
+        if let rewritten { try lastBuildRewrites(rewritten, beside: url) }
+        let reopened = Journal(url: url)
+        #expect(try await reopened.stopAfterOlderBuild())
+        #expect(try await !reopened.stopAfterOlderBuild())
+        await #expect(throws: SyncSessionError.realDataBlocked) { try await live.synchronize() }
+        #expect(await store.uploads == [entry, signed.id])
+
+        let back = try await reopened.returnToLog(
+          joinID: join, scope: scope, arrived: store.arrived)
+        guard case .choose(let summary) = back else {
+          Issue.record("Uploaded without asking")
+          return
+        }
+        #expect(summary.count == 1)
+        #expect(try await reopened.load().contains(unsigned))
       }
     }
   }

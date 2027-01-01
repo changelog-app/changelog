@@ -4,7 +4,7 @@ import Foundation
 extension CaregiverFlow {
   struct Scope {
     let user: UUID
-    let client: any MembershipClient
+    let client: MembershipClient
     let file: CaregiverMembershipFile
   }
 
@@ -16,17 +16,17 @@ extension CaregiverFlow {
   func makeInvite() async {
     await run("Couldn’t create an invite. Try again.") {
       let scope = try self.scope()
-      guard case .owner = self.page, let id = self.record?.logID else {
+      guard case .owner = self.page, let record = self.record else {
         throw MembershipError.forbidden
       }
-      let invite = try await scope.client.createInvite(logID: id)
+      let invite = try await scope.client.createInvite(for: record.logID, check: record.keyCheck)
       try self.check(scope)
       self.invite = invite
     }
   }
 
   enum Exit {
-    case leave, end, delete
+    case leave, end
     case remove(PendingCaregiver)
   }
 
@@ -37,95 +37,19 @@ extension CaregiverFlow {
     }
   }
 
-  @discardableResult
-  func requestChoice(
-    _ scope: Scope, _ saved: CaregiverMembershipRecord, _ latest: JoinSummary
-  ) throws -> CaregiverMembershipRecord {
-    try check(scope)
-    var value = saved
-    value.choice = nil
-    value.summary = nil
-    value.completed = false
-    try scope.file.write(value)
-    message = Self.changedEntriesMessage
-    eligibleMembership = nil
-    record = value
-    page = .choice(latest)
-    return value
-  }
-
   func choose(_ choice: JoinChoice, details answer: BirthDetailsAnswer? = nil) async {
-    if let pendingReturn { return await chooseAfterReturn(choice, pendingReturn, answer) }
-    await run("Couldn’t finish joining. Your entries are safe on this iPhone.") {
-      let scope = try self.scope()
-      let journal = self.selectedJournal()
-      guard var record = try scope.file.read(), record.logID == self.record?.logID,
-        record.joinID == self.record?.joinID,
-        !record.completed, record.choice == nil || record.choice == choice
-      else { throw MembershipError.forbidden }
-      switch self.page {
-      case .choice(let shown):
-        record.summary = shown
-      case .resuming(let saved) where saved == choice: break
-      default: throw MembershipError.forbidden
-      }
-      let conflicts: Int?
-      do {
-        try await journal.checkJoinHistory(
-          logID: record.logID, joinID: record.joinID, summary: record.summary,
-          scope: self.binding(scope, record).scope)
-        try self.check(scope)
-        let status = try await scope.client.membership(logID: record.logID)
-        guard status == .active || status == .owner else { throw MembershipError.forbidden }
-        try self.check(scope)
-        self.isOwner = status == .owner
-        guard try await self.settleDetails(choice, answer, record, scope) else { return }
-        try self.saveChoice(choice, record: &record, scope: scope)
-        let lines = try await self.joinLines(scope, record, journal)
-        // Settings and the other caregivers can change details while the log loads.
-        guard try await self.settleDetails(choice, nil, record, scope) else { return }
-        self.invalidateUndo()
-        conflicts = try await journal.finishJoin(
-          logID: record.logID, joinID: record.joinID, choice: choice, summary: record.summary,
-          lines: lines, scope: self.binding(scope, record).scope)
-      } catch let change as JoinHistoryChanged {
-        try self.requestChoice(scope, record, change.latest)
-        return
-      }
-      try self.check(scope)
-      record.completed = true
-      try scope.file.write(record)
-      self.record = record
-      self.enableSync(scope, record)
-      await self.refreshJournal()
-      try self.check(scope)
-      if self.isOwner {
-        self.page = .owner
-      } else {
-        self.page = .joined(conflicts: conflicts)
-      }
-      try await self.refreshRoster(scope, record)
-    }
-  }
-
-  private func saveChoice(
-    _ choice: JoinChoice, record: inout CaregiverMembershipRecord, scope: Scope
-  ) throws {
-    membershipFailure = nil
-    record.choice = choice
-    try scope.file.write(record)
-    self.record = record
-    page = .resuming(choice)
+    guard let pendingReturn else { return }
+    await chooseAfterReturn(choice, pendingReturn, answer)
   }
 }
 
 extension CaregiverFlow {
   func verifyEnded(_ scope: Scope, _ old: CaregiverMembershipRecord) async throws {
-    let status = try await scope.client.membership(logID: old.logID)
+    let status = try await scope.client.status(of: old.logID)
     try check(scope)
     if status == .none { return }
     guard status == .active || status == .owner else { throw MembershipError.unavailable }
-    let active = try await scope.client.roster(logID: old.logID)
+    let active = try await scope.client.roster(of: old.logID, check: old.keyCheck)
     guard let join = active.first(where: { $0.id == scope.user })?.joinID, join != old.joinID
     else { throw MembershipError.unavailable }
   }
@@ -140,17 +64,20 @@ extension CaregiverFlow {
       }
       // An RPC can commit before its reply is lost. Only recovery determines the outcome.
       switch (action, self.page) {
-      case (.leave, .choice), (.leave, .resuming), (.leave, .joined):
+      case (.leave, .choice), (.leave, .joined):
         guard !self.isOwner else { throw MembershipError.forbidden }
-        try? await scope.client.leave(logID: record.logID, joinID: record.joinID)
+        try? await scope.client.remove(scope.user, joinID: record.joinID, from: record.logID)
       case (.end, .owner) where self.isOwner:
-        try? await scope.client.endSharing(logID: record.logID)
-      case (.delete, .owner):
-        try? await scope.client.deleteLog(logID: record.logID)
+        do {
+          _ = try await scope.client.membership().end(record.logID) {
+            try await self.loadBeforeEnd(scope, record)
+          }
+        } catch LogMembership.Failure.catchUpFailed {
+          throw LogMembership.Failure.catchUpFailed
+        } catch {}
       case (.remove(let target), .owner)
       where self.roster?.contains(where: { $0.removalTarget == target }) == true:
-        try? await scope.client.removeMember(
-          logID: record.logID, userID: target.id, joinID: target.joinID)
+        try? await scope.client.remove(target.id, joinID: target.joinID, from: record.logID)
       default: throw MembershipError.forbidden
       }
       try self.check(scope)
@@ -158,7 +85,7 @@ extension CaregiverFlow {
         try await self.restoreAfterExit(scope)
       } catch {
         try self.check(scope)
-        self.membershipFailure = .check(SyncFailure.classify(error))
+        self.membershipFailure = .check(SyncFailure.reason(error))
         throw error
       }
       guard self.enrollment == enrollment else { return }
@@ -166,11 +93,27 @@ extension CaregiverFlow {
         guard self.isOwner, let roster = self.roster else { throw MembershipError.unavailable }
         if roster.contains(where: { $0.joinID == target.joinID }) {
           self.message = "This caregiver still has access. Try again."
+        } else {
+          self.message = Self.removedMessage(target.displayName)
         }
       } else {
         self.message = "Sharing is still on. Try again."
       }
     }
+  }
+
+  static func removedMessage(_ name: String) -> String {
+    "\(name) keeps what’s already on their iPhones and gets nothing new. "
+      + "For a new key, end sharing and share again."
+  }
+
+  /// Before this phone's own answer there is nothing it could load. Without the key it must not
+  /// delete what it can't read.
+  private func loadBeforeEnd(_ scope: Scope, _ record: CaregiverMembershipRecord) async throws {
+    guard record.completed else { return }
+    _ = try scope.client.key(of: record.logID, check: record.keyCheck)
+    guard let catchUp else { throw MembershipError.unavailable }
+    try await catchUp()
   }
 
   func endSharing(_ scope: Scope, _ old: CaregiverMembershipRecord) async throws {
@@ -196,24 +139,18 @@ extension CaregiverFlow {
   func showStatus(
     _ scope: Scope, _ record: CaregiverMembershipRecord, checkingExit: Bool
   ) async throws {
-    let status = try await scope.client.membership(logID: record.logID)
+    let status = try await scope.client.status(of: record.logID)
     try check(scope)
-    if checkingExit && status == .pending { throw MembershipError.unavailable }
     membershipFailure = nil
     isOwner = status == .owner
     switch status {
-    case .pending:
-      roster = nil
-      eligibleMembership = nil
-      page = .opening
-      return
+    case .pending: throw MembershipError.unavailable
     case .active, .owner: try await showActive(scope, record)
     case .none:
       try await endSharing(scope, record)
       return
     }
-    guard let current = self.record else { throw MembershipError.unavailable }
-    try await refreshRoster(scope, current, checkingExit: checkingExit)
+    try await refreshRoster(scope, record, checkingExit: checkingExit)
   }
 
   func refreshRoster(
@@ -222,12 +159,12 @@ extension CaregiverFlow {
     let start = revision
     let active: [RosterEntry]
     do {
-      active = try await scope.client.roster(logID: old.logID)
+      active = try await scope.client.roster(of: old.logID, check: old.keyCheck)
     } catch {
       try check(scope)
       if checkingExit { throw error }
       guard revision == start, record == old, endedMembership != binding(scope, old) else { return }
-      if eligibleMembership != nil, SyncFailure.classify(error) == .offline {
+      if eligibleMembership != nil, SyncFailure.reason(error) == .offline {
         membershipFailure = .offlineRoster
         return
       }
@@ -240,7 +177,7 @@ extension CaregiverFlow {
     membershipFailure = nil
     let ownJoin = active.first(where: { $0.id == scope.user })?.joinID
     if checkingExit {
-      guard ownJoin == old.joinID, !isOwner || active.allSatisfy({ $0.joinID != nil }) else {
+      guard ownJoin == old.joinID else {
         throw MembershipError.unavailable
       }
     }
@@ -270,6 +207,13 @@ extension CaregiverFlow {
     }
   }
 
+  /// The regular look. What time alone doesn't end waits for someone.
+  func checkMembershipByTimer() async {
+    let paused = logReturn.phase == .paused ? logReturn.problem : nil
+    guard membershipFailure?.code.needsSomeone != true, paused?.needsSomeone != true else { return }
+    await checkMembership()
+  }
+
   func checkMembership() async {
     if accountChanged { reset() }
     guard !busy, !checkingMembership, let user = currentUser else { return }
@@ -292,24 +236,20 @@ extension CaregiverFlow {
     let failure = "Couldn't sync. Tap to retry."
     do {
       let scope = try scope()
-      let status = try await scope.client.membership(logID: old.logID)
+      let status = try await scope.client.status(of: old.logID)
       guard unchanged() else { return }
       membershipFailure = nil
       if status == .none {
         await run("Couldn’t finish ending sharing. Refresh to try again.") {
           try await self.endSharing(scope, old)
         }
-      } else if status == .pending {
-        roster = nil
-        eligibleMembership = nil
-        page = .opening
       } else {
         try await refreshRoster(scope, old)
       }
       if unchanged(), message == failure { message = nil }
     } catch {
       if unchanged() {
-        membershipFailure = .check(SyncFailure.classify(error))
+        membershipFailure = .check(SyncFailure.reason(error))
         message = failure
       }
     }

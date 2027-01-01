@@ -33,17 +33,15 @@ final class PracticeLiveSync {
   @ObservationIgnored var prepareJournal: @MainActor (Journal) async throws -> Void = {
     try await CareJournal.prepareForEdits($0)
   }
-  private let makeTransport: (SyncScope, UUID) -> (any PracticeListeningTransport)?
+  private let makeTransport: (CaregiverFlow, SyncScope) -> (any PracticeListeningTransport)?
   @ObservationIgnored private var transport: (any PracticeListeningTransport)?
   private var subscribed = false
-  typealias KnownPublisher = (
-    (times: WidgetSnapshot, shared: UUID?), CaregiverFlow.LiveMembership
-  ) throws -> Bool
+  typealias KnownPublisher = (KnownWidget, CaregiverFlow.LiveMembership) throws -> Bool
   private let publishKnown: KnownPublisher
 
   init(
     publishKnown: @escaping KnownPublisher = { _, _ in false },
-    makeTransport: @escaping (SyncScope, UUID) -> (any PracticeListeningTransport)?
+    makeTransport: @escaping (CaregiverFlow, SyncScope) -> (any PracticeListeningTransport)?
   ) {
     self.publishKnown = publishKnown
     self.makeTransport = makeTransport
@@ -92,7 +90,7 @@ final class PracticeLiveSync {
       if let session { return self.flow === flow && membership == member ? session : nil }
     }
     let scope = member.scope
-    guard let transport = makeTransport(scope, member.join) else { return nil }
+    guard let transport = makeTransport(flow, scope) else { return nil }
     let session = try SyncSession.live(
       journal: flow.practiceJournal(for: member), transport: transport, scope: scope,
       caregiverID: member.join)
@@ -107,6 +105,8 @@ final class PracticeLiveSync {
     membership = member
     self.session = session
     self.transport = transport
+    flow.catchUp = { [weak self] in try await self?.catchUp(session) }
+    flow.retrySync = { [weak self] in await self?.retry() }
     return session
   }
 
@@ -205,18 +205,38 @@ extension PracticeLiveSync {
         await confirmMembership(session)
         guard current(session), !Task.isCancelled else { return }
       }
-      let failed = diagnostics?.lastErrorCode != nil || summaryPending
-      if failed || !subscribed {
+      let error = diagnostics?.lastErrorCode
+      let failed = error != nil || summaryPending
+      let failure = error.flatMap(SyncFailure.init(rawValue:))
+      if failure == .limitReached {
+        sleep(60, session: session)
+      } else if failure?.needsSomeone == true {
+        // Asking again changes nothing. A scan, an update, Retry or opening the app does.
+      } else if failed || !subscribed {
         // Nobody rings without a live connection. Look for the others' entries anyway.
         let look = max(0, 10 - (ContinuousClock.now - began) / .seconds(1))
         let seconds = subscribed ? delay : failed ? min(delay, look) : look
-        delayed = Task {
-          do { try await pause(seconds) } catch { return }
-          if current(session), !Task.isCancelled { wake?.yield(()) }
-        }
+        sleep(seconds, session: session)
       }
       delay = failed ? min(delay * 2, 60) : 1
     }
+  }
+
+  private func sleep(_ seconds: Double, session: SyncSession) {
+    delayed = Task {
+      do { try await pause(seconds) } catch { return }
+      if current(session), !Task.isCancelled { wake?.yield(()) }
+    }
+  }
+
+  /// Loads what is new and sends nothing.
+  private func catchUp(_ session: SyncSession) async throws {
+    guard current(session) else { throw SyncFailure.unavailable }
+    let result = try await session.synchronize(readsOnly: true)
+    guard current(session), !result.catchUpFailed || result.sharingEnded else {
+      throw SyncFailure.unavailable
+    }
+    await reload(session)
   }
 
   private func listen(_ transport: any PracticeListeningTransport, session: SyncSession) async {

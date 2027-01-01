@@ -99,8 +99,6 @@
         let removal = CareEvent.Kind.correction(entryID: bottle, replacement: nil)
         let removed = change == .undo ? try await writer.log(-190, removal) : nil
         try await writer.live.synchronize()
-        // Updated from an older build in between, without any conflict.
-        try writer.rewriteState { $0["clashes"] = nil }
         // Timers here stay here, in the entries and on the widget.
         if estimate == .off { try await reader.log(-20, .nursingStart(side: .right)) }
         try await reader.live.synchronize()
@@ -111,14 +109,14 @@
         try await make(change, by: writer, bottle: bottle, diaper: diaper, removed: removed)
         try await writer.live.synchronize()
 
-        let reply = try await store.widget()
-        #expect(reply.content != nil)
+        #expect(await store.widget().content != nil)
+        var closed: [WidgetSnapshot] = []
+        for local in [local, nil] {
+          closed.append(try await .closed(left, store, local: local))
+        }
         try await reader.live.synchronize()
         let opened = try await reader.snapshot(estimate)
-        for local in [local, nil] {
-          let shown = WidgetSnapshot.showing(
-            server: reply, known: left.known?.times, shared: left.known?.shared, local: local,
-            phone: left.phone)
+        for shown in closed {
           let drawn = DrawnWidget(shown)
           #expect(drawn == DrawnWidget(opened) && !drawn.totals.contains(nil))
           #expect(shown.practice == false && shown.countsAreCurrent)
@@ -136,15 +134,13 @@
         // iOS ends the app right after the server stored the request. The reply never arrives.
         try await writer.log(-30, .bottle(amount: Volume(value: 80, unit: .milliliters)))
         await store.afterUpload { [store] in
-          await store.failSummary(true)
+          await store.failBoxes(true)
           throw CancellationError()
         }
         _ = try? await writer.live.synchronize()
         #expect(await store.requests.count == 1)
-        #expect(await store.summaries.count == 1)
-        let shown = WidgetSnapshot.showing(
-          server: try await store.widget(), known: left.known?.times, shared: left.known?.shared,
-          local: nil, phone: left.phone)
+        #expect(await store.boxes.count == 1)
+        let shown = try await WidgetSnapshot.closed(left, store, local: nil)
         #expect(shown.lastFeed?.amount == 80 && shown.marks?.count == 2)
       }
     }
@@ -157,17 +153,17 @@
         // Both save before either has the other's entry.
         try await reader.log(-60, .bottle(amount: nil))
         await store.afterUpload { [store] in
-          await store.failSummary(true)
+          await store.failBoxes(true)
           throw CancellationError()
         }
         _ = try? await reader.live.synchronize()
-        #expect(try await store.widget().content?.feeds == 1)
+        #expect(await store.widget().content?.feeds == 1)
         try await store.add([CareEvent(date: noon - 3000, kind: .bottle(amount: nil))])
-        #expect(try await store.widget().content == nil)
-        await store.failSummary(false)
+        #expect(await store.widget().content == nil)
+        await store.failBoxes(false)
         try await writer.log(-30, .diaper(.dirty))
         try await writer.live.synchronize()
-        let content = try #require(try await store.widget().content)
+        let content = try #require(await store.widget().content)
         #expect(content.feeds == 2 && content.wet == 1 && content.dirty == 1)
       }
     }
@@ -178,7 +174,7 @@
           let left = try await phone.saved(.off)
           return left.known?.shared != nil && left.known?.shared == left.phone.revision
         }
-        let bottle = try await phone.log(-90, .bottle(amount: nil))
+        try await phone.log(-90, .bottle(amount: nil))
         try await phone.live.synchronize()
         #expect(try await isShared())
         // A widget shows no note, and a timer running here is on this phone's own widget.
@@ -217,16 +213,6 @@
         _ = try await phone.logOld(-43, .pumpStop(startID: pump))
         try await phone.live.synchronize()
         #expect(try await isShared())
-        // The log refuses this edit. It stays here, so this widget must not show the others' total.
-        await store.admit(phone.join)
-        let amount = Volume(value: 60, unit: .milliliters)
-        try await phone.log(
-          -40,
-          .correction(
-            entryID: bottle, replacement: .bottle(date: noon - 90 * 60, amount: amount)))
-        try await phone.live.synchronize()
-        #expect(try await phone.live.diagnostics().integrityConflictCount == 1)
-        #expect(try await !isShared())
       }
     }
 

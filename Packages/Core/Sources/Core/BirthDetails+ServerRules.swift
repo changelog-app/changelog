@@ -1,8 +1,7 @@
 import Foundation
 
-/// The rules for changes of birth date and sex. A readable log's server runs them as
-/// `put_birth_details`. In an encrypted log every phone runs them here, over the uploads in their
-/// order, and all get the same (ADR 0028).
+/// The rules for changes of birth date and sex. Every phone runs them over the log's uploads in
+/// their order, so all get the same (ADR 0028).
 public struct BirthDetailsServer: Equatable, Sendable {
   public private(set) var row: BirthDetailsRow
   /// Every change decided about, taken or not, and all that its phone had replaced with it.
@@ -26,8 +25,8 @@ public struct BirthDetailsServer: Equatable, Sendable {
     return row
   }
 
-  /// An impossible value has no effect, but its phone must stop sending it.
-  mutating func ignore(_ change: UUID) { decided.insert(change) }
+  /// An impossible value has no effect, but its phone must stop sending it and what it replaced.
+  mutating func ignore(_ change: UUID, seen: [UUID]) { decided.formUnion(seen + [change]) }
 
   private mutating func decide<Value>(
     _ waiting: WaitingDetail<Value>?,

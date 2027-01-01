@@ -112,7 +112,7 @@ class CiPathsTests(unittest.TestCase):
                 (["App/Assets.xcassets/glyph-mixed.imageset/glyph-mixed.svg"],
                  {"LogSheets", "Today", "Widgets"}),
                 # Sync, services, Core and tests: no picture shows them.
-                (["App/SyncClient.swift", "App/Sync/SyncEventRecord.swift", "Packages/Core/Sources/Core/Journal.swift",
+                (["App/SyncClient.swift", "App/Sync/LogUploads.swift", "Packages/Core/Sources/Core/Journal.swift",
                   "AppTests/SettingsTests.swift", "QATour/PumpTour.swift", "project.yml", "docs/a.md",
                   "docs/design/pebble-tokens.json"], set()),
                 (["Widgets/CareTotalsStrip.swift"], {"Widgets"}), (["App/QANewBoard.swift"], {"Widgets"}),

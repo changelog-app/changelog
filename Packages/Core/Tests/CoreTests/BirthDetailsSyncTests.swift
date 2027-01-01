@@ -27,14 +27,6 @@
       get async { await store.details.details.values }
     }
 
-    private func row(_ values: BirthDetailValues, revision: Int64 = 1) -> BirthDetailsRow {
-      let stamp = CareEvent.HLC(wall: 1, counter: 0)
-      return BirthDetailsRow(
-        details: BirthDetails(
-          birthDate: values.birthDate.map { BirthDetail(value: $0, stamp: stamp) },
-          sex: values.sex.map { BirthDetail(value: $0, stamp: stamp) }), revision: revision)
-    }
-
     // MARK: Two phones
 
     @Test func differentFieldsAreBothKept() async throws {
@@ -124,7 +116,8 @@
       await #expect(throws: SyncSessionError.realDataBlocked) { try await live.synchronize() }
       #expect(await store.detailRequests.isEmpty, "Sent before joining finished")
       try await journal.finishJoin(
-        logID: logID, joinID: join, choice: .add, summary: journal.joinSummary(), lines: [],
+        logID: logID, joinID: join, choice: .add, summary: journal.joinSummary(),
+        arrived: .init(lines: []),
         scope: scope)
       return (journal, live)
     }
@@ -142,10 +135,10 @@
       try await withJournalFile { url in
         let (journal, live) = try await include(in: url)
         let theirs = BirthDetailValues(birthDate: later, sex: .male)
-        await store.setDetails(row(theirs))
+        try await store.setDetails(birthDate: later, sex: .male)
         for _ in 0..<2 { try await live.synchronize() }
         #expect(await detailsOnServer == theirs)
-        #expect(await store.detailRequests.isEmpty, "Sent after the yes had expired")
+        #expect(await store.sent.isEmpty, "Sent after the yes had expired")
         #expect(try await journal.birthDetails().details.values == theirs)
       }
     }
@@ -161,7 +154,8 @@
             scope: scope))
         try await journal.skipBirthDetails(joinID: join, scope: scope)
         try await journal.finishJoin(
-          logID: logID, joinID: join, choice: .add, summary: journal.joinSummary(), lines: [],
+          logID: logID, joinID: join, choice: .add, summary: journal.joinSummary(),
+          arrived: .init(lines: []),
           scope: scope)
         try await SyncSession.live(
           journal: journal, transport: store, scope: scope, caregiverID: join
@@ -173,42 +167,19 @@
 
     // MARK: Failures and the end
 
-    @Test func entriesDoNotWaitForDetails() async throws {
+    @Test func detailsGoOutWithTheEntries() async throws {
       try await withJournalFile { url in
         let phone = try await phone(url)
         let diaper = try await phone.log(1, .diaper(.wet))
         try await phone.journal.changeBirthDetails(.sex(.male))
-        await store.failDetails(true)
-        let status = try await phone.live.synchronize()
-        #expect(await store.uploads == [diaper])
-        #expect(await store.details.details.isUntouched)
-        #expect(status.summaryPending)
+        await store.disconnect(true)
+        try await phone.live.synchronize()
         #expect(try await values(phone).sex == .male)
 
-        await store.failDetails(false)
-        let restarted = try phone.restarted(store)
-        let after = try await restarted.live.synchronize()
-        #expect(await detailsOnServer.sex == .male)
-        #expect(!after.summaryPending)
-      }
-    }
-
-    @Test func hangingDetailsLetTheNextEntriesThrough() async throws {
-      try await withJournalFile { url in
-        let phone = try await phone(url)
-        let live = LiveSyncEngine(
-          journal: phone.journal, scope: phone.scope, transport: store, author: phone.join,
-          detailsLimit: .milliseconds(50))
-        try await phone.journal.changeBirthDetails(.sex(.male))
-        await store.hangDetails(true)
-        let first = try await phone.log(1, .diaper(.wet))
-        #expect(try await live.runPass(only: nil).summaryPending)
-        let second = try await phone.log(2, .diaper(.wet))
-        _ = try await live.runPass(only: nil)
-        #expect(await store.uploads == [first, second])
-
-        await store.hangDetails(false)
-        #expect(try await !live.runPass(only: nil).summaryPending)
+        await store.disconnect(false)
+        try await phone.restarted(store).live.synchronize()
+        #expect(await store.uploads == [diaper])
+        #expect(await store.sent.count == 1)
         #expect(await detailsOnServer.sex == .male)
       }
     }
@@ -217,7 +188,7 @@
       try await withJournalFile { url in
         let phone = try await phone(url)
         try await phone.journal.changeBirthDetails(.birthDate(birth))
-        await store.afterDetailsRead { [journal = phone.journal, later] in
+        await store.afterUpload { [journal = phone.journal, later] in
           try await journal.changeBirthDetails(.birthDate(later))
         }
         for _ in 0..<2 { try await phone.live.synchronize() }
@@ -229,7 +200,7 @@
     @Test func sharedDetailsStayAfterSharingAndNeverReachTheNextLog() async throws {
       try await withJournalFile { url in
         let theirs = BirthDetailValues(birthDate: later, sex: .male)
-        await store.setDetails(row(theirs))
+        try await store.setDetails(birthDate: later, sex: .male)
         let phone = try await phone(url) {
           try await $0.changeBirthDetails(.birthDate(birth))
           try await $0.changeBirthDetails(.sex(.female))
@@ -243,7 +214,7 @@
         let (join, scope) = (UUID(), SyncScope(accountID: UUID(), logID: UUID()))
         try await journal.finishJoin(
           logID: scope.logID, joinID: join, choice: .add,
-          summary: journal.joinSummary(), lines: [], scope: scope)
+          summary: journal.joinSummary(), arrived: .init(lines: []), scope: scope)
         try await SyncSession.live(
           journal: journal, transport: other, scope: scope, caregiverID: join
         ).synchronize()
@@ -291,12 +262,12 @@
 
     @Test func unsentRemovalDoesNotHideTheSeenOne() async throws {
       try await afterRemoval { phone in
-        await store.failDetails(true)
+        await store.disconnect(true)
         for change in set + removed + again {
           try await phone.journal.changeBirthDetails(change)
           try await phone.live.synchronize()
         }
-        await store.failDetails(false)
+        await store.disconnect(false)
         try await phone.restarted(store).live.synchronize()
         try await expectSetAgain(phone)
       }
@@ -307,7 +278,7 @@
         for change in set { try await phone.journal.changeBirthDetails(change) }
         try await phone.live.synchronize()
         for change in removed { try await phone.journal.changeBirthDetails(change) }
-        await store.loseDetailsReply()
+        await store.afterUpload { throw SyncFailure.offline }
         try await phone.live.synchronize()
         #expect(await store.details.details.values.isEmpty)
         for change in again { try await phone.journal.changeBirthDetails(change) }
@@ -316,15 +287,40 @@
       }
     }
 
+    /// A change nobody can take still replaced the one before it, which arrives only afterwards.
+    @Test func lateChangeReplacedByAnIgnoredOneHasNoEffect() async throws {
+      try await withJournalFile { other in
+        try await afterRemoval { phone in
+          for change in again { try await phone.journal.changeBirthDetails(change) }
+          let partner = try await SharedPhone(
+            at: other, store: store, logID: phone.scope.logID,
+            clock: Date(timeIntervalSince1970: 1_767_614_400))
+          for one in [phone, partner] { try await one.live.synchronize() }
+          let row = await store.details.details
+          let stamp = CareEvent.HLC(wall: 1_767_700_000_000, counter: 0)
+          let late = BirthDetail(value: BirthDate(text: "2025-11-07"), stamp: stamp)
+          let seen = try #require(row.birthDate?.id)
+          try await store.add(
+            WaitingBirthDetails(
+              birthDate: WaitingDetail(
+                change: BirthDetail(value: BirthDate(text: "2099-01-01"), stamp: stamp),
+                seen: [seen, late.id])))
+          // One phone reads in between, the other reads both at once.
+          try await phone.live.synchronize()
+          try await store.add(
+            WaitingBirthDetails(birthDate: WaitingDetail(change: late, seen: [seen])))
+          for one in [phone, partner] {
+            try await one.live.synchronize()
+            try await expectSetAgain(one)
+          }
+        }
+      }
+    }
+
     @Test func someoneElsesUnseenRemovalStillWins() async throws {
       try await afterRemoval { phone in
         for change in set + removed + again { try await phone.journal.changeBirthDetails(change) }
-        let stamp = CareEvent.HLC(wall: 1, counter: 0)
-        await store.setDetails(
-          BirthDetailsRow(
-            details: BirthDetails(
-              birthDate: BirthDetail(value: nil, stamp: stamp),
-              sex: BirthDetail(value: nil, stamp: stamp)), revision: 9))
+        try await store.setDetails(birthDate: nil, sex: nil)
         try await phone.live.synchronize()
         #expect(await store.details.details.values.isEmpty)
         #expect(try await phone.journal.birthDetails().details.values.isEmpty)

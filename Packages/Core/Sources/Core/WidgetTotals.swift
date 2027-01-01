@@ -29,6 +29,12 @@ extension WidgetSnapshot {
   /// False after a push, until the app has the entries behind the new times.
   public var countsAreCurrent: Bool { countsFrom != nil }
 
+  public var withoutTotals: Self {
+    var copy = self
+    copy.countsFrom = nil
+    return copy
+  }
+
   var isComplete: Bool { countsFrom.map { $0 != .distantFuture } ?? false }
 
   /// Nil if an entry, or what it adds, may be missing. A total is right or hidden.

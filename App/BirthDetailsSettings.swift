@@ -6,7 +6,8 @@ struct BirthDetailsSettings: View {
   @State private var field: BirthDetailField?
 
   static let sharedNotice =
-    "Everyone in this log can see and change birth date and sex. The server stores both with the log."
+    "Everyone in this log can see and change birth date and sex. "
+    + "Both are encrypted before they leave your iPhone."
 
   var body: some View {
     VStack(alignment: .leading, spacing: Pebble.Size.SettingsGroup.footnoteGap) {

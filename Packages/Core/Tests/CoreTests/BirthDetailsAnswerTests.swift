@@ -20,14 +20,16 @@
         try await journal.changeBirthDetails(.birthDate(nil))
         await #expect(throws: BirthDetailsChanged.self) {
           try await journal.finishJoin(
-            logID: logID, joinID: join, choice: .add, summary: journal.joinSummary(), lines: [],
+            logID: logID, joinID: join, choice: .add, summary: journal.joinSummary(),
+            arrived: .init(lines: []),
             scope: scope)
         }
         #expect(try await journal.joinReceipt(logID: logID, joinID: join, scope: scope) == nil)
 
         try await journal.dropBirthDetailsAnswer(joinID: join, scope: scope)
         try await journal.finishJoin(
-          logID: logID, joinID: join, choice: .add, summary: journal.joinSummary(), lines: [],
+          logID: logID, joinID: join, choice: .add, summary: journal.joinSummary(),
+          arrived: .init(lines: []),
           scope: scope)
         try await SyncSession.live(
           journal: journal, transport: store, scope: scope, caregiverID: join
@@ -50,7 +52,8 @@
             scope: scope))
         try await journal.stopSharing(except: signsOut ? nil : scope.accountID)
         try await journal.finishJoin(
-          logID: logID, joinID: join, choice: .add, summary: journal.joinSummary(), lines: [],
+          logID: logID, joinID: join, choice: .add, summary: journal.joinSummary(),
+          arrived: .init(lines: []),
           scope: scope)
         try await SyncSession.live(
           journal: journal, transport: store, scope: scope, caregiverID: join
@@ -76,9 +79,10 @@
           try await journal.includeBirthDetails(
             both, seeing: BirthDetailsRow(), joinID: join, scope: scope))
         try await journal.finishJoin(
-          logID: logID, joinID: join, choice: .add, summary: journal.joinSummary(), lines: [],
+          logID: logID, joinID: join, choice: .add, summary: journal.joinSummary(),
+          arrived: .init(lines: []),
           scope: scope)
-        await store.loseDetailsReply()
+        await store.afterUpload { throw SyncFailure.offline }
         var live = try SyncSession.live(
           journal: journal, transport: store, scope: scope, caregiverID: join)
         try await live.synchronize()

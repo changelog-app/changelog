@@ -1,29 +1,10 @@
 import Foundation
 
-/// One verified sidecar per account/log. Never import confirmations from a different scope.
-struct ScopedSyncState: Codable {
-  var cursor: SyncCursor?
-  var confirmed: Set<UUID> = []
-  var conflicts: Set<UUID> = []
-  /// The conflicts among them where the log has another line under that ID.
-  var clashes: Set<UUID>?
-  // A concurrent merge can dirty a newer projection while the previous RPC is in flight.
-  var summaryRevision: UUID?
-  var summaryStamp: CareEvent.HLC?
-  var lastSync: Date?
-  /// Lines of entries that would look like someone's running timer. Tried again with later lines.
-  var held: [String]?
-
-  /// Builds before #745 took the same file imported on two phones for a conflict. The log's line
-  /// is behind the cursor and never comes again, so read the whole log once more.
-  var mustReread: Bool { clashes == nil && !conflicts.isEmpty }
-}
-
 extension Journal {
   private func scopedURL(_ scope: SyncScope) -> URL {
     url.deletingLastPathComponent()
       .appendingPathComponent(
-        "live-real-\(scope.accountID.uuidString)-\(scope.logID.uuidString).json")
+        "live-log-\(scope.accountID.uuidString)-\(scope.logID.uuidString).json")
   }
 
   func realEnrollment(_ scope: SyncScope, author: UUID) throws -> JoinReceipt {
@@ -64,14 +45,6 @@ extension Journal {
     }
   }
 
-  /// - Parameter isNew: No older build read this log here, so `correctReceipt` has nothing to
-  ///   repair. A removal under this caregiver ID can be from an earlier log and stays private.
-  func startCheckpoint(_ scope: SyncScope, isNew: Bool) throws {
-    try clearCheckpoint(scope)
-    guard isNew else { return }
-    try saveScoped(ScopedSyncState(clashes: []), scope: scope)
-  }
-
   func scopedState(_ scope: SyncScope) throws -> ScopedSyncState {
     try requireSharing()
     try prepareFile()
@@ -80,9 +53,7 @@ extension Journal {
 
   private func readScopedState(_ scope: SyncScope) throws -> ScopedSyncState {
     guard let bytes = try verifiedSidecar(scopedURL(scope)) else { return ScopedSyncState() }
-    var state = try JSONDecoder().decode(ScopedSyncState.self, from: bytes)
-    if state.mustReread { (state.cursor, state.held) = (nil, nil) }
-    return state
+    return try JSONDecoder().decode(ScopedSyncState.self, from: bytes)
   }
 
   /// Local history only. Does not prepare the journal, enable sharing, or contact the server.
@@ -97,109 +68,115 @@ extension Journal {
     return SyncDiagnostics(
       lastSync: state.lastSync, pendingCount: pending.count,
       heldCount: timeline.heldCount + (state.held?.count ?? 0),
-      integrityConflictCount: state.conflicts.count)
+      integrityConflictCount: state.conflictCount, unreadableCount: state.unreadable.count)
   }
 
   private func saveScoped(_ state: ScopedSyncState, scope: SyncScope) throws {
     try staged.replace(scopedURL(scope), with: JSONEncoder().encode(state))
   }
 
-  /// The server stores a request whole or not at all. Keep each entry's lines in one request, so
-  /// another device never sees a start without its stop.
+  /// What goes up next, each entry with all its lines: another device never sees a start without
+  /// its stop. A change of birth date or sex goes like an entry.
   func scopedPending(
-    _ scope: SyncScope, author: UUID, only: Set<UUID>?, limit: Int = 100
-  ) throws -> [[PendingLine]] {
-    var state = try scopedState(scope)
+    _ scope: SyncScope, author: UUID, only: Set<UUID>?
+  ) throws -> (entries: [[String]], unreadable: Set<UUID>) {
+    let state = try scopedState(scope)
     let pending = try candidates(scope, state: state, author: author, only: only)
-    if !pending.lines.isEmpty && state.summaryRevision == nil {
-      state.summaryRevision = UUID()
-      try saveScoped(state, scope: scope)
-    }
     var order: [UUID] = []
-    var entries: [UUID: [PendingLine]] = [:]
+    var entries: [UUID: [String]] = [:]
     for line in pending.lines {
       let entry = pending.owners[line.id] ?? line.id
       if entries[entry] == nil { order.append(entry) }
-      entries[entry, default: []].append(line)
+      entries[entry, default: []].append(line.line)
     }
-    var requests: [[PendingLine]] = []
-    for lines in order.compactMap({ entries[$0] }) {
-      if let last = requests.last, last.count + lines.count <= limit {
-        requests[requests.count - 1] += lines
-      } else {
-        requests.append(lines)
-      }
+    var waiting = order.compactMap { entries[$0] }
+    let details = try waitingBirthDetails(scope, author: author)
+    if let details, state.kept.isDisjoint(with: details.ids) {
+      waiting.append([try BirthDetailsLine.text(for: details)])
     }
-    return requests
+    return (waiting, state.unreadable)
   }
 
+  /// Birth details first, then the journal, then the position: stopped between any two, the same
+  /// uploads come again and change nothing twice.
   @discardableResult
   func mergeScoped(
-    _ lines: [String], scope: SyncScope, author: UUID, cursor: SyncCursor? = nil
+    _ arrived: ArrivedUploads, scope: SyncScope, author: UUID
   ) throws -> Int {
-    var state = try scopedState(scope)
-    let heldBefore = state.held
-    let arrival = try arrival(lines, state: &state, author: author)
-    let merged = try mergeRecords(arrival.ready, scoped: true, adding: arrival.kept)
-    guard merged.result.rejected == 0 else { throw SyncFailure.invalidResponse }
-    let matches = Set(merged.matching)
-    // Includes first-time echoes: a crash can leave verified journal bytes without a checkpoint.
-    let changed =
-      !matches.isSubset(of: state.confirmed) || !merged.conflicts.isSubset(of: state.conflicts)
-    state.conflicts.formUnion(merged.conflicts)
-    // The log has since taken an entry it refused from here.
-    state.conflicts.subtract(matches.subtracting(merged.conflicts))
-    // Joining compares too, but only a read with a cursor corrects what an older build left.
-    let isFirstRead = state.clashes == nil && cursor != nil
-    if isFirstRead || state.clashes != nil {
-      state.clashes = (state.clashes ?? []).union(merged.conflicts).intersection(state.conflicts)
+    try receiveBirthDetails(arrived, scope: scope, author: author)
+    let before = try scopedState(scope)
+    var state = before
+    let lines = arrived.uploads.flatMap(\.entries)
+    var conflicts = 0
+    if !lines.isEmpty {
+      let arrival = try arrival(lines, state: &state, author: author)
+      let merged = try mergeRecords(arrival.ready, scoped: true, adding: arrival.kept)
+      guard merged.result.rejected == 0 else { throw SyncFailure.invalidResponse }
+      state.conflicts.formUnion(merged.conflicts)
+      // Includes first-time echoes: a crash can leave verified journal bytes without a checkpoint.
+      state.confirmed.formUnion(merged.matching)
+      conflicts = merged.conflicts.count
     }
-    state.confirmed.formUnion(matches)
-    state.confirmed.subtract(state.conflicts)
-    if changed {
-      state.summaryRevision = UUID()
-      // The RPC only accepts newer stamps. A previously pending ID can confirm without a new append.
-      var clock = HybridClock(last: max(merged.stamp, state.summaryStamp ?? merged.stamp))
-      state.summaryStamp = clock.tick(nowMs: CareEvent.milliseconds(now()) ?? 0)
-    }
-    if isFirstRead { try correctReceipt(scope, author: author, state: state) }
-    if let cursor, state.cursor.map({ $0 < cursor }) != false {
-      state.cursor = cursor
-      try saveScoped(state, scope: scope)
-    } else if changed || lines.isEmpty || state.held != heldBefore {
-      try saveScoped(state, scope: scope)
-    }
-    return merged.conflicts.count
+    state.note(arrived.uploads)
+    if state != before { try saveScoped(state, scope: scope) }
+    return conflicts
   }
 
-  /// Joining counted imports as conflicts too. Coming back took a removal made while sharing for
-  /// one made before, because the log seemed to lack the entry.
-  private func correctReceipt(_ scope: SyncScope, author: UUID, state: ScopedSyncState) throws {
-    var receipt = try realEnrollment(scope, author: author)
-    var removedBy: [UUID: Set<UUID?>] = [:]
-    for event in try Self.replay(verifiedJournalBytes()).events {
-      guard case .correction(let id, nil, _) = event.kind else { continue }
-      removedBy[id, default: []].insert(event.by)
-    }
-    receipt.conflictCount = receipt.conflictCount.map { min($0, state.conflicts.count) }
-    // Only this enrollment's own removals are surely newer than sharing.
-    receipt.removedRoots = receipt.removedRoots?.filter { id in
-      !state.confirmed.contains(id) || removedBy[id] != [author]
-    }
-    try record(receipt, joinID: author)
-  }
-
-  /// The log won't take this entry. One conflict keeps all of it on this phone.
-  func keepHere(_ id: UUID, _ scope: SyncScope) throws {
+  func keepHere(_ ids: Set<UUID>, _ scope: SyncScope) throws {
     var state = try scopedState(scope)
-    state.conflicts.insert(id)
+    state.kept.formUnion(ids)
     try saveScoped(state, scope: scope)
   }
 
-  func finishSummary(_ scope: SyncScope, revision: UUID) throws {
+  /// What an answer "there" means while the upload was never read. The first time the position goes,
+  /// so the log is read again from its start. The second time its entries stay on this phone.
+  /// An upload that didn't open is left for the next pass, which has another attempt.
+  /// - Returns: True if the log must be read again.
+  func startOver(
+    for uploads: [OutgoingUpload], scope: SyncScope, author: UUID
+  ) throws -> Bool {
     var state = try scopedState(scope)
-    guard state.summaryRevision == revision else { return }
-    state.summaryRevision = nil
+    let waiting = try waitingBirthDetails(scope, author: author)?.ids ?? []
+    let before = state
+    var again = false
+    for upload in uploads where !state.unreadable.contains(upload.id) {
+      let missing = Set(upload.entries.joined().flatMap(Self.sentIDs)).filter { id in
+        waiting.contains(id) || !state.confirmed.contains(id) && isEntry(id, in: upload)
+      }
+      guard !missing.isEmpty else { continue }
+      if state.reread.insert(upload.id).inserted {
+        again = true
+      } else {
+        state.kept.formUnion(missing)
+      }
+    }
+    if again { (state.cursor, state.held) = (nil, nil) }
+    if state != before { try saveScoped(state, scope: scope) }
+    return again
+  }
+
+  private func isEntry(_ id: UUID, in upload: OutgoingUpload) -> Bool {
+    upload.entries.joined().contains { Self.remoteID($0) == id }
+  }
+
+  /// The entry of a line, or the changes in one with birth details.
+  static func sentIDs(_ line: String) -> [UUID] {
+    if let id = remoteID(line) { return [id] }
+    return BirthDetailsLine(line)?.ids ?? []
+  }
+
+  /// The box widgets still need from this phone, if it may send one.
+  func owedBox(_ scope: SyncScope) throws -> (upload: UUID, content: WidgetContent)? {
+    guard let upload = try scopedState(scope).owedBox, let content = try widgetContent(scope) else {
+      return nil
+    }
+    return (upload, content)
+  }
+
+  func finishBox(_ upload: UUID, _ scope: SyncScope) throws {
+    var state = try scopedState(scope)
+    guard state.owedBox == upload else { return }
+    state.owedBox = nil
     try saveScoped(state, scope: scope)
   }
 
@@ -214,12 +191,12 @@ extension Journal {
   ) throws -> SyncStateSnapshot {
     let state = try scopedState(scope)
     let pending = try candidates(scope, state: state, author: author, only: nil)
+    let differing = state.conflicts.union(state.kept)
     var snapshot = SyncStateSnapshot(
-      confirmed: state.confirmed, failed: failed.union(state.conflicts),
+      confirmed: state.confirmed.subtracting(differing), failed: failed.union(differing),
       pendingIDs: Set(pending.lines.map(\.id)),
       catchUpFailed: catchUpFailed)
     snapshot.pendingEntryCount = pending.count
-    snapshot.summaryPending = state.summaryRevision != nil
     if catchUpFailed {
       snapshot.passStatus = .failed
     } else if snapshot.aggregate != .failed, state.lastSync == nil {
@@ -247,7 +224,8 @@ extension Journal {
     let timeline = Timeline(events: history.events, now: now())
     var owners: [UUID: UUID] = [:]
     var eligible = Set<UUID>()
-    var unusable = state.conflicts
+    // A conflict goes up once, so that the log has both versions.
+    var unusable = state.kept
     // Unknown records cannot prove which root they belong to, even on an ID collision.
     for line in history.lines where line.events == nil {
       if let text = String(data: line.bytes, encoding: .utf8), let id = Self.remoteID(text) {
@@ -263,7 +241,7 @@ extension Journal {
       let removed = target?.hidden == true
       if removed ? !state.confirmed.contains(id) : target?.value.isRunning == true { continue }
       let events = Set(entry.all.map(\.id))
-      // Part of it differs from the log's copy or can't be read: the rest makes no sense alone.
+      // Part of it can't go up or can't be read: the rest makes no sense alone.
       guard events.isDisjoint(with: unusable) else { continue }
       // Whoever logged it: this phone may bring entries from an earlier shared log.
       let waiting = events.subtracting(state.confirmed)

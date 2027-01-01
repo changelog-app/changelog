@@ -1,377 +1,295 @@
-#if DEBUG
-  import Foundation
+import Foundation
 
-  @testable import Core
+@testable import Core
 
-  /// Phone 0 may still have to join, phone 1 shares the log already. `take` throws as soon as
-  /// somebody's change is treated wrongly.
-  struct BirthDetailsWorld {
-    enum Field: CaseIterable { case birthDate, sex }
+/// An encrypted log only keeps lines in their order. Phone 0 may still have to join, phone 1 shares
+/// the log already, and each decides alone. At every point of the log a phone must hold exactly the
+/// row that one server, deciding once per arriving line, would have had there. `judge` checks those
+/// decisions by what the two people had really seen and when.
+struct BirthDetailsWorld {
+  enum Field: CaseIterable { case birthDate, sex }
 
-    enum Step: Equatable, Sendable {
-      case set(Int, Field)
-      case remove(Int, Field)
-      /// A whole exchange: read the log's row, send what waits, get the answer.
-      case sync(Int)
-      /// The log has the request. Its answer is on the way: `answered`, or lost by a `relaunch`.
-      case send(Int)
-      case answered(Int)
-      case relaunch(Int)
-      /// The request never arrives, unless the network still delivers it with `straggler`.
-      case lose(Int)
-      case straggler
-      /// An answer from before the log's last change arrives after everything else.
-      case outdated(Int)
-      /// Before joining: the question, yes or no to what it showed, then the end of joining.
-      case ask(Int)
-      case include(Int)
-      case skip(Int)
-      case join(Int)
-      /// Sharing ends on this phone. Joining again is a new stretch.
-      case leave(Int)
-    }
+  enum Step: Equatable, Sendable {
+    case set(Int, Field)
+    case remove(Int, Field)
+    /// Only the next upload. The rest is still to come.
+    case readOne(Int)
+    case readAll(Int)
+    /// Reads to the end, then uploads what waits. No answer is needed: the log has it or not.
+    case send(Int)
+    /// The upload doesn't arrive, unless the network still delivers it with `straggler`.
+    case lose(Int)
+    case straggler
+    /// The log's last line is there a second time.
+    case again
+    case relaunch(Int)
+    /// Before joining: the question, yes or no to what it showed, then the end of joining.
+    case ask(Int)
+    case include(Int)
+    case skip(Int)
+    case join(Int)
+    /// Sharing ends on this phone. Joining again is a new stretch and reads from the start.
+    case leave(Int)
+  }
 
-    struct Wrong: Error, CustomStringConvertible { let description: String }
+  struct Wrong: Error, CustomStringConvertible { let description: String }
 
-    /// One change as its author made it.
-    private struct Made {
-      let phone: Int
-      let minute: Int
-      let removes: Bool
-      /// Everything its author had seen of this field by then.
-      let saw: Set<UUID>
-      /// The log's details the question showed, if a yes sent it.
-      var agreed: BirthDetails?
-      var arrived = 0
-    }
+  /// One change as its author made it.
+  struct Made {
+    let phone: Int
+    let minute: Int
+    let removes: Bool
+    /// Everything its author had seen of this field by then.
+    let saw: Set<UUID>
+    /// The log's details the question showed, if a yes sent it.
+    var agreed: BirthDetails?
+    var arrived = 0
+  }
 
-    private struct Phone {
-      var enrollment = BirthDetailsEnrollment(accountID: UUID(), logID: UUID(), id: UUID())
-      let clockAhead: TimeInterval
-      var joined: Bool
-      var stored = StoredBirthDetails()
-      var question: (values: BirthDetailValues, row: BirthDetailsRow)?
-      var yes: BirthDetailValues?
-      var onTheWay: (row: BirthDetailsRow, sent: WaitingBirthDetails)?
-      var seen: [Field: Set<UUID>] = [:]
+  private struct Upload {
+    let line: BirthDetailsLine
+    let date: Date
+    let changes: Set<UUID>
+  }
 
-      var current: BirthDetailsEnrollment? { joined ? enrollment : nil }
-      var shown: BirthDetails { stored.shown(in: current) }
-      var waiting: WaitingBirthDetails? { stored.waiting(in: enrollment) }
-    }
+  struct Phone {
+    var enrollment = BirthDetailsEnrollment(accountID: UUID(), logID: UUID(), id: UUID())
+    let clockAhead: TimeInterval
+    var joined: Bool
+    var stored = StoredBirthDetails()
+    var position = 0
+    var question: (values: BirthDetailValues, row: BirthDetailsRow)?
+    var yes: BirthDetailValues?
+    var seen: [Field: Set<UUID>] = [:]
 
-    private static let days = (10..<30).compactMap { BirthDate(text: "2025-11-\($0)") }
-    private var phones: [Phone]
-    private var server = BirthDetailsServer()
-    private var rowBefore = BirthDetailsRow()
-    private var stragglers: [WaitingBirthDetails] = []
-    private var minute = 0
-    private var made: [UUID: Made] = [:]
-    /// Changes the log has met, and all that their authors had seen.
-    private var past: Set<UUID> = []
+    var current: BirthDetailsEnrollment? { joined ? enrollment : nil }
+    var shown: BirthDetails { stored.shown(in: current) }
+    var waiting: WaitingBirthDetails? { stored.waiting(in: enrollment) }
+    var row: BirthDetailsRow { stored.shared?.row ?? BirthDetailsRow() }
+  }
 
-    init(clockAhead: TimeInterval) {
-      phones = [
-        Phone(clockAhead: clockAhead, joined: false), Phone(clockAhead: 0, joined: true),
-      ]
-    }
+  private static let days = (10..<30).compactMap { BirthDate(text: "2025-11-\($0)") }
+  var phones: [Phone]
+  private var log: [Upload] = []
+  private var server = BirthDetailsServer()
+  /// The server's row before the first upload and after each.
+  private var rows = [BirthDetailsRow()]
+  private var stragglers: [String] = []
+  /// Changes somebody made for the log, by sharing it or with a yes.
+  private var meant: Set<UUID> = []
+  var minute = 0
+  var made: [UUID: Made] = [:]
+  /// Changes the log has met, and all that their authors had seen.
+  var past: Set<UUID> = []
 
-    var possible: [Step] {
-      var steps: [Step] = stragglers.isEmpty ? [] : [.straggler]
-      for (index, phone) in phones.enumerated() {
-        for field in Field.allCases {
-          steps.append(.set(index, field))
-          // Settings offers to remove only what it shows.
-          if mark(phone.shown, field)?.removed == false { steps.append(.remove(index, field)) }
-        }
-        if !phone.joined {
-          steps += [.ask(index), .skip(index), .join(index)]
-          if phone.question != nil { steps.append(.include(index)) }
-        } else if phone.onTheWay != nil {
-          steps += [.answered(index), .relaunch(index)]
-        } else {
-          steps.append(.sync(index))
-          if index == 0 { steps.append(.leave(index)) }
-          if rowBefore != server.row { steps.append(.outdated(index)) }
-          if phone.waiting != nil { steps += [.send(index), .lose(index)] }
-        }
-      }
-      return steps
-    }
+  init(clockAhead: TimeInterval) {
+    phones = [Phone(clockAhead: clockAhead, joined: false), Phone(clockAhead: 0, joined: true)]
+  }
 
-    mutating func take(_ step: Step) throws {
-      minute += 1
-      switch step {
-      case .set(let index, .birthDate):
-        try change(index, .birthDate, .birthDate(Self.days[minute % Self.days.count]))
-      case .set(let index, .sex):
-        try change(index, .sex, .sex(phones[index].shown.values.sex == .male ? .female : .male))
-      case .remove(let index, .birthDate): try change(index, .birthDate, .birthDate(nil))
-      case .remove(let index, .sex): try change(index, .sex, .sex(nil))
-      case .sync(let index):
-        try send(index)
-        try answer(index)
-      case .send(let index): try send(index)
-      case .answered(let index): try answer(index)
-      case .relaunch(let index): try relaunch(index)
-      case .lose(let index):
-        if let sent = try readAndSend(index) { stragglers.append(sent) }
-      case .straggler: _ = try arrive(stragglers.removeFirst())
-      case .outdated(let index): try receive(index, rowBefore, to: nil)
-      case .ask(let index):
-        phones[index].question = (phones[index].stored.own.values, server.row)
-      case .include(let index): try include(index)
-      case .skip(let index): skip(index)
-      case .join(let index): join(index)
-      case .leave(let index): try leave(index)
-      }
-    }
-
-    /// The connection is back, and every request that was still out there arrives late.
-    mutating func settle() throws {
-      for phone in phones.indices { phones[phone].onTheWay = nil }
-      try syncAll()
-      while !stragglers.isEmpty { try take(.straggler) }
-      try syncAll()
-      for phone in phones where phone.joined {
-        if phone.waiting != nil { throw Wrong(description: "Still waiting") }
-        if phone.shown != server.row.details { throw Wrong(description: "Phones differ") }
-      }
-    }
-
-    private mutating func syncAll() throws {
-      for index in [0, 1, 0] where phones[index].joined { try take(.sync(index)) }
-    }
-
-    // MARK: On a phone
-
-    private func now(_ ahead: TimeInterval = 0) -> Date {
-      Date(timeIntervalSince1970: 1_767_614_400 + Double(minute) * 60 + ahead)
-    }
-
-    private mutating func change(
-      _ index: Int, _ field: Field, _ change: BirthDetailChange
-    ) throws {
-      var phone = phones[index]
-      phone.stored.change(change, in: phone.current, now: now(phone.clockAhead))
-      phones[index] = phone
-      let values = phone.shown.values
-      let shows =
-        switch change {
-        case .birthDate(let date): values.birthDate == date
-        case .sex(let sex): values.sex == sex
-        }
-      guard shows, let mark = mark(phone.shown, field) else {
-        throw Wrong(description: "A new change doesn't show")
-      }
-      guard phone.joined else { return }
-      made[mark.id] = Made(
-        phone: index, minute: minute, removes: mark.removed, saw: phone.seen[field] ?? [],
-        agreed: nil)
-      look(index)
-    }
-
-    /// Whoever sees a change knows of everything its author had seen.
-    private mutating func look(_ index: Int) {
-      guard phones[index].joined else { return }
-      for field in Field.allCases { see(phones[index].shown, field, index) }
-    }
-
-    private mutating func see(_ details: BirthDetails, _ field: Field, _ index: Int) {
-      guard let id = mark(details, field)?.id else { return }
-      phones[index].seen[field, default: []].formUnion((made[id]?.saw ?? []).union([id]))
-    }
-
-    private mutating func relaunch(_ index: Int) throws {
-      let before = phones[index].stored
-      let bytes = try JSONEncoder().encode(before)
-      phones[index].stored = try JSONDecoder().decode(StoredBirthDetails.self, from: bytes)
-      phones[index].onTheWay = nil
-      if phones[index].stored != before { throw Wrong(description: "The file lost something") }
-    }
-
-    private mutating func include(_ index: Int) throws {
-      guard let (values, row) = phones[index].question else { return }
-      phones[index].question = nil
-      let current = values == phones[index].stored.own.values
-      let kept = phones[index].stored.include(
-        values, seeing: row, in: phones[index].enrollment, now: now(phones[index].clockAhead))
-      guard kept == (current && !values.isEmpty && row.details.values.isEmpty) else {
-        throw Wrong(description: "A yes was \(kept ? "" : "not ")kept")
-      }
-      guard kept, let waiting = phones[index].waiting else { return }
-      phones[index].yes = values
-      for field in Field.allCases {
-        see(row.details, field, index)
-        guard let mark = mark(waiting, field) else { continue }
-        made[mark.id] = Made(
-          phone: index, minute: minute, removes: false, saw: phones[index].seen[field] ?? [],
-          agreed: row.details)
-      }
-    }
-
-    private mutating func join(_ index: Int) {
-      let phone = phones[index]
-      // A yes covers the values it was given for. The app asks again instead of joining.
-      if let yes = phone.yes, yes != phone.stored.own.values {
-        for field in Field.allCases {
-          if let id = phone.waiting.flatMap({ mark($0, field)?.id }) { made[id] = nil }
-        }
-        phones[index].yes = nil
-      }
-      if phone.stored.answerHolds(in: phone.enrollment) {
-        phones[index].joined = true
-        look(index)
+  var possible: [Step] {
+    var steps: [Step] = stragglers.isEmpty ? [] : [.straggler]
+    if !log.isEmpty { steps.append(.again) }
+    for (index, phone) in phones.enumerated() {
+      let shown = phone.stored.shown(in: phone.current).values
+      steps += Field.allCases.map { .set(index, $0) }
+      if shown.birthDate != nil { steps.append(.remove(index, .birthDate)) }
+      if shown.sex != nil { steps.append(.remove(index, .sex)) }
+      steps.append(.relaunch(index))
+      if phone.position < log.count { steps += [.readOne(index), .readAll(index)] }
+      if !phone.joined {
+        steps += [.ask(index), .skip(index), .join(index)]
+        if phone.question != nil { steps.append(.include(index)) }
       } else {
-        skip(index)
+        if index == 0 { steps.append(.leave(index)) }
+        if phone.waiting != nil { steps += [.send(index), .lose(index)] }
       }
     }
-
-    /// What was shown stays as this phone's own, and nothing else of the log.
-    private mutating func leave(_ index: Int) throws {
-      var phone = phones[index]
-      let (shown, own) = (phone.shown, phone.stored.own)
-      phone.stored.stop(phone.enrollment, joined: true)
-      if phone.stored != StoredBirthDetails(own: shown.isUntouched ? own : shown) {
-        throw Wrong(description: "Leaving kept the wrong details")
-      }
-      phone.enrollment = BirthDetailsEnrollment(accountID: UUID(), logID: UUID(), id: UUID())
-      (phone.joined, phone.question, phone.yes, phone.onTheWay) = (false, nil, nil, nil)
-      phone.seen = [:]
-      phones[index] = phone
-    }
-
-    /// Without a yes the phone knows nothing about the log until it has joined.
-    private mutating func skip(_ index: Int) {
-      phones[index].stored.skip(in: phones[index].enrollment)
-      (phones[index].yes, phones[index].seen) = (nil, [:])
-    }
-
+    return steps
   }
 
-  // Between phone and log.
-  extension BirthDetailsWorld {
-    private mutating func send(_ index: Int) throws {
-      if let sent = try readAndSend(index) { phones[index].onTheWay = (try arrive(sent), sent) }
+  mutating func take(_ step: Step) throws {
+    minute += 1
+    switch step {
+    case .set(let index, .birthDate):
+      try change(index, .birthDate(Self.days[minute % Self.days.count]))
+    case .set(let index, .sex):
+      let phone = phones[index]
+      let sex = phone.stored.shown(in: phone.current).values.sex
+      try change(index, .sex(sex == .male ? .female : .male))
+    case .remove(let index, .birthDate): try change(index, .birthDate(nil))
+    case .remove(let index, .sex): try change(index, .sex(nil))
+    case .readOne(let index): try read(index, upTo: phones[index].position + 1)
+    case .readAll(let index): try readAll(index)
+    case .send(let index): if let line = try written(index) { try arrive(line) }
+    case .lose(let index): if let line = try written(index) { stragglers.append(line) }
+    case .straggler: try arrive(stragglers.removeFirst())
+    case .again:
+      if let last = log.last { store(last.line, last.changes) }
+    case .relaunch(let index): try relaunch(index)
+    case .ask(let index):
+      try readAll(index)
+      phones[index].question = (phones[index].stored.own.values, phones[index].row)
+    case .include(let index): try include(index)
+    case .skip(let index): skip(index)
+    case .join(let index): join(index)
+    case .leave(let index): leave(index)
     }
+  }
 
-    /// What leaves the phone right after it has read the log's row.
-    private mutating func readAndSend(_ index: Int) throws -> WaitingBirthDetails? {
-      try receive(index, server.row, to: nil)
-      guard let sent = phones[index].waiting else { return nil }
-      for field in Field.allCases {
-        guard let change = mark(sent, field) else { continue }
-        guard let made = made[change.id] else {
-          throw Wrong(description: "A value left without a yes")
-        }
-        // Sent again after a lost answer, the log has it already.
-        if let agreed = made.agreed, agreed != server.row.details, !past.contains(change.id) {
-          throw Wrong(description: "A value left although its yes had expired")
-        }
+  /// The connection is back, and every upload that was still out there arrives late.
+  mutating func settle() throws {
+    try syncAll()
+    while !stragglers.isEmpty { try take(.straggler) }
+    try syncAll()
+    for index in phones.indices where phones[index].joined {
+      try relaunch(index)
+      if phones[index].waiting != nil { throw Wrong(description: "Still waiting") }
+      if phones[index].stored.shown(in: phones[index].enrollment) != server.row.details {
+        throw Wrong(description: "Phones differ")
       }
-      return sent
     }
+    phones.append(Phone(clockAhead: 0, joined: true))
+    try readAll(phones.count - 1)
+    phones.removeLast()
+  }
 
-    private mutating func answer(_ index: Int) throws {
-      guard let (row, sent) = phones[index].onTheWay else { return }
-      phones[index].onTheWay = nil
-      try receive(index, row, to: sent)
+  private mutating func syncAll() throws {
+    for index in phones.indices where phones[index].joined { try take(.send(index)) }
+    for index in phones.indices where phones[index].joined { try take(.readAll(index)) }
+  }
+
+  // MARK: The log
+
+  private var now: Date { Date(timeIntervalSince1970: 1_767_614_400 + Double(minute) * 60) }
+
+  private mutating func arrive(_ text: String) throws {
+    guard let line = BirthDetailsLine(text) else { throw Wrong(description: "Unreadable line") }
+    var changes: Set<UUID> = []
+    if case .change(let change) = line.birthDate { changes.insert(change.change.id) }
+    if case .change(let change) = line.sex { changes.insert(change.change.id) }
+    guard changes.isSubset(of: meant), !changes.isEmpty else {
+      throw Wrong(description: "A value left without a yes")
     }
+    let before = server.row.details
+    store(line, changes)
+    try judge(line, before: before, after: server.row.details)
+  }
 
-    private mutating func receive(
-      _ index: Int, _ row: BirthDetailsRow, to sent: WaitingBirthDetails?
-    ) throws {
-      let (before, shown) = (phones[index].waiting, phones[index].shown)
-      phones[index].stored.receive(row, to: sent, in: phones[index].enrollment)
-      for field in Field.allCases {
-        let old = before.flatMap { mark($0, field) }
-        let new = phones[index].waiting.flatMap { mark($0, field) }
-        let expired = old.flatMap { made[$0.id]?.agreed }.map { $0 != row.details } ?? false
-        if let old, new != old, !past.contains(old.id), !expired {
-          throw Wrong(description: "A phone dropped a change the log never got")
-        }
-        let (now, last) = (mark(phones[index].shown, field), mark(shown, field))
-        let same = now == last || now?.removed == true && last?.removed == true
-        let known = now.map { phones[index].seen[field]?.contains($0.id) == true } ?? true
-        if !same, !expired, known {
-          throw Wrong(description: "A phone shows again what had been replaced")
-        }
-      }
+  private mutating func store(_ line: BirthDetailsLine, _ changes: Set<UUID>) {
+    log.append(Upload(line: line, date: now, changes: changes))
+    server.put(line, uploadedAt: now)
+    rows.append(server.row)
+  }
+
+  // MARK: On a phone
+
+  private mutating func read(_ index: Int, upTo end: Int) throws {
+    for upload in log[phones[index].position..<end] {
+      let waiting = Self.ids(phones[index].waiting)
+      phones[index].stored.apply(
+        upload.line, uploadedAt: upload.date, in: phones[index].enrollment)
+      phones[index].position += 1
       look(index)
-    }
-
-    private mutating func arrive(_ sent: WaitingBirthDetails) throws -> BirthDetailsRow {
-      let (rowBefore, before) = (server.row, server.row.details)
-      let row = server.put(sent, now: now())
-      if row != rowBefore { self.rowBefore = rowBefore }
-      for field in Field.allCases {
-        let (old, new) = (mark(before, field), mark(row.details, field))
-        guard let change = mark(sent, field) else {
-          if new != old { throw Wrong(description: "The other field changed") }
-          continue
-        }
-        guard let made = made[change.id] else { continue }
-        if let wrong = judge(change, made, before, old: old, new: new) {
-          throw Wrong(description: wrong)
-        }
+      if phones[index].row != rows[phones[index].position] {
+        throw Wrong(description: "A phone decided otherwise")
       }
-      for id in Field.allCases.compactMap({ mark(sent, $0)?.id }) {
-        past.formUnion(made[id]?.saw ?? [])
-        if past.insert(id).inserted { made[id]?.arrived = minute }
-      }
-      return row
-    }
-
-    /// The rules a parent would expect. Nil: right.
-    private func judge(
-      _ change: Mark, _ made: Made, _ before: BirthDetails, old: Mark?, new: Mark?
-    ) -> String? {
-      let unseen = old.flatMap { made.saw.contains($0.id) ? nil : $0 }
-      if new == old {
-        if past.contains(change.id) || made.agreed.map({ $0 != before }) == true { return nil }
-        // Removed twice is removed.
-        if made.removes, old?.removed == true { return nil }
-        guard let unseen, let other = self.made[unseen.id] else { return "A change was dropped" }
-        if unseen.removed { return nil }
-        if made.removes { return "A removal lost to a value" }
-        return isLater(other, than: made) ? nil : "A value lost to an earlier one"
-      }
-      guard new == change else { return "The log made something up" }
-      if past.contains(change.id) { return "An old change came back" }
-      if let agreed = made.agreed, agreed != before { return "A yes replaced the log's details" }
-      guard let unseen, let other = self.made[unseen.id] else { return nil }
-      if made.removes { return nil }
-      if unseen.removed { return "A value undid a removal nobody there had seen" }
-      let ahead = phones[made.phone].clockAhead > 0
-      return ahead || isLater(made, than: other) ? nil : "A value replaced a later one"
-    }
-
-    /// With a clock that runs ahead, a value counts from when it reached the log.
-    private func isLater(_ made: Made, than other: Made) -> Bool {
-      (phones[made.phone].clockAhead > 0 ? made.arrived : made.minute) > other.minute
-    }
-
-    /// The last change of one field, of either type.
-    fileprivate struct Mark: Equatable {
-      let id: UUID
-      let removed: Bool
-      init<Value>(_ detail: BirthDetail<Value>) {
-        (id, removed) = (detail.id, detail.value == nil)
-      }
-    }
-
-    private func mark(_ details: BirthDetails, _ field: Field) -> Mark? {
-      switch field {
-      case .birthDate: details.birthDate.map(Mark.init)
-      case .sex: details.sex.map(Mark.init)
-      }
-    }
-
-    private func mark(_ waiting: WaitingBirthDetails, _ field: Field) -> Mark? {
-      switch field {
-      case .birthDate: waiting.birthDate.map { Mark($0.change) }
-      case .sex: waiting.sex.map { Mark($0.change) }
+      if !waiting.subtracting(Self.ids(phones[index].waiting)).isSubset(of: upload.changes) {
+        throw Wrong(description: "A phone dropped a change the log never got")
       }
     }
   }
-#endif
+
+  private mutating func readAll(_ index: Int) throws {
+    try read(index, upTo: log.count)
+    let before = phones[index].waiting
+    phones[index].stored.reachEnd(in: phones[index].enrollment)
+    let after = phones[index].waiting
+    let dropped =
+      counts(before?.birthDate) && after?.birthDate == nil
+      || counts(before?.sex) && after?.sex == nil
+    if dropped { throw Wrong(description: "A change that counts was dropped") }
+  }
+
+  private func counts<Value>(_ waiting: WaitingDetail<Value>?) -> Bool {
+    waiting.map { $0.agreedRevision.map { $0 == server.row.revision } ?? true } ?? false
+  }
+
+  private mutating func written(_ index: Int) throws -> String? {
+    try readAll(index)
+    return try phones[index].waiting.map(BirthDetailsLine.text)
+  }
+
+  private mutating func change(_ index: Int, _ change: BirthDetailChange) throws {
+    var phone = phones[index]
+    phone.stored.change(change, in: phone.current, now: now + phone.clockAhead)
+    phones[index] = phone
+    let values = phone.stored.shown(in: phone.current).values
+    let shows =
+      switch change {
+      case .birthDate(let date): values.birthDate == date
+      case .sex(let sex): values.sex == sex
+      }
+    if !shows { throw Wrong(description: "A new change doesn't show") }
+    guard phone.joined else { return }
+    meant.formUnion(Self.ids(phone.waiting))
+    let field: Field = if case .sex = change { .sex } else { .birthDate }
+    if let mark = mark(phone.shown, field) {
+      made[mark.id] = Made(
+        phone: index, minute: minute, removes: mark.removed, saw: phone.seen[field] ?? [])
+    }
+    look(index)
+  }
+
+  private mutating func relaunch(_ index: Int) throws {
+    let before = phones[index].stored
+    let bytes = try JSONEncoder().encode(before)
+    phones[index].stored = try JSONDecoder().decode(StoredBirthDetails.self, from: bytes)
+    if phones[index].stored != before { throw Wrong(description: "The file lost something") }
+  }
+
+  private mutating func include(_ index: Int) throws {
+    guard let (values, row) = phones[index].question else { return }
+    phones[index].question = nil
+    // Read further meanwhile: the app asks again.
+    guard row == phones[index].row else { return }
+    var phone = phones[index]
+    let kept = phone.stored.include(
+      values, seeing: row, in: phone.enrollment, now: now + phone.clockAhead)
+    phones[index] = phone
+    guard kept else { return }
+    if phone.row != rows[phone.position] { throw Wrong(description: "A yes lost the log's row") }
+    phones[index].yes = values
+    meant.formUnion(Self.ids(phone.waiting))
+    for field in Field.allCases {
+      see(row.details, field, index)
+      guard let mark = phone.waiting.flatMap({ self.mark($0, field) }) else { continue }
+      made[mark.id] = Made(
+        phone: index, minute: minute, removes: false, saw: phones[index].seen[field] ?? [],
+        agreed: row.details)
+    }
+  }
+
+  private mutating func skip(_ index: Int) {
+    phones[index].stored.skip(in: phones[index].enrollment)
+    phones[index].yes = nil
+  }
+
+  private mutating func join(_ index: Int) {
+    let phone = phones[index]
+    let changed = phone.yes.map { $0 != phone.stored.own.values } ?? false
+    if changed || !phone.stored.answerHolds(in: phone.enrollment) { skip(index) }
+    phones[index].joined = true
+    look(index)
+  }
+
+  private mutating func leave(_ index: Int) {
+    phones[index].stored.stop(phones[index].enrollment, joined: true)
+    var phone = Phone(clockAhead: phones[index].clockAhead, joined: false)
+    phone.stored = phones[index].stored
+    phones[index] = phone
+  }
+
+  private static func ids(_ waiting: WaitingBirthDetails?) -> Set<UUID> {
+    Set([waiting?.birthDate?.change.id, waiting?.sex?.change.id].compactMap(\.self))
+  }
+}

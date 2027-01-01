@@ -188,7 +188,8 @@
         for _ in 0..<2 { try await partner.live.synchronize() }
         #expect(try await partner.live.diagnostics().integrityConflictCount == 7)
         try await owner.live.synchronize()
-        #expect(try await value(milk, on: owner) == bottle(90))
+        // A conflict goes up once, so a later edit reaches the other phone.
+        #expect(try await value(milk, on: owner) == bottle(120))
         #expect(try await value(milk, on: partner) == bottle(120))
       }
     }

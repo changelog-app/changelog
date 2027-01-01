@@ -12,9 +12,10 @@ struct SharingReturnTests {
   private var scope: SyncScope { SyncScope(accountID: account, logID: log) }
 
   private func share(_ journal: Journal, _ choice: JoinChoice = .add) async throws -> SyncSession {
-    let lines = await store.rows.map(\.line)
+    let arrived = await store.arrived
     try await journal.finishJoin(
-      logID: log, joinID: mine, choice: choice, summary: journal.joinSummary(scope), lines: lines,
+      logID: log, joinID: mine, choice: choice, summary: journal.joinSummary(scope),
+      arrived: arrived,
       scope: scope)
     return try session(journal)
   }
@@ -44,8 +45,9 @@ struct SharingReturnTests {
       try await session(journal).synchronize()
     }
     #expect(await store.uploads == before)
-    let lines = await store.rows.map(\.line)
-    let back = try await journal.returnToLog(joinID: mine, scope: scope, lines: lines)
+    let arrived = await store.arrived
+    let back = try await journal.returnToLog(
+      joinID: mine, scope: scope, arrived: arrived)
     guard case .choose(let summary) = back else {
       Issue.record("Expected a new choice, got \(back)")
       return JoinSummary(entries: [])
@@ -67,7 +69,7 @@ struct SharingReturnTests {
       let line = try #require(String(data: Journal.line(for: theirs), encoding: .utf8))
       try await journal.finishJoin(
         logID: other.logID, joinID: guest, choice: .add, summary: journal.joinSummary(),
-        lines: [line], scope: other)
+        arrived: .init(lines: [line]), scope: other)
       try await journal.stopSharing()
 
       let summary = try await comeBack(journal)
@@ -142,8 +144,9 @@ struct SharingReturnTests {
       let entry = CareEvent(kind: .diaper(.mixed))
       let removal = CareEvent(kind: .correction(entryID: entry.id, replacement: nil))
       for event in [entry, removal] { try await journal.append(event) }
-      let lines = await store.rows.map(\.line)
-      let back = try await journal.returnToLog(joinID: mine, scope: scope, lines: lines)
+      let arrived = await store.arrived
+      let back = try await journal.returnToLog(
+        joinID: mine, scope: scope, arrived: arrived)
       #expect(back == .resumed)
       try await journal.append(
         CareEvent(
@@ -163,9 +166,10 @@ struct SharingReturnTests {
       let start = CareEvent(
         date: .now.addingTimeInterval(-60), kind: .nursingStart(side: .left), by: mine)
       try await journal.append(start)
-      let lines = await store.rows.map(\.line)
+      let arrived = await store.arrived
       #expect(
-        try await journal.returnToLog(joinID: mine, scope: scope, lines: lines) == .resumed)
+        try await journal.returnToLog(joinID: mine, scope: scope, arrived: arrived)
+          == .resumed)
       try await journal.stopSharing()
       let old = CareEvent(kind: .bottle(amount: nil), by: mine)
       try await journal.append(old)
@@ -187,7 +191,7 @@ struct SharingReturnTests {
       let other = SyncScope(accountID: UUID(), logID: UUID())
       try await journal.finishJoin(
         logID: other.logID, joinID: UUID(), choice: .archive, summary: journal.joinSummary(),
-        lines: [], scope: other)
+        arrived: .init(lines: []), scope: other)
       #expect(try await journal.load().isEmpty)
       #expect(try await journal.returnToLog(joinID: mine, scope: scope) == .resumed)
       try await session(journal).synchronize()
@@ -229,7 +233,8 @@ struct SharingReturnTests {
       try await journal.append(CareEvent(kind: .bottle(amount: nil)))
       await #expect(throws: JoinHistoryChanged.self) {
         try await journal.finishJoin(
-          logID: log, joinID: mine, choice: .add, summary: asked, lines: [], scope: scope)
+          logID: log, joinID: mine, choice: .add, summary: asked, arrived: .init(lines: []),
+          scope: scope)
       }
       #expect(try await comeBack(journal).count == 2)
       // An interrupted answer doesn't survive the next sign-out.
@@ -252,7 +257,7 @@ struct SignInReturnTests {
 
   private func comeBack(_ journal: Journal) async throws -> JoinSummary {
     let back = try await journal.returnBySignIn(
-      joinID: mine, scope: scope, lines: [line(shared)])
+      joinID: mine, scope: scope, arrived: .init(lines: [line(shared)]))
     guard case .choose(let summary) = back else {
       Issue.record("Expected a comparison, got \(back)")
       return JoinSummary(entries: [])
@@ -264,7 +269,8 @@ struct SignInReturnTests {
     _ journal: Journal, _ choice: JoinChoice, _ summary: JoinSummary
   ) async throws -> [UUID] {
     try await journal.finishJoin(
-      logID: scope.logID, joinID: mine, choice: choice, summary: summary, lines: [line(shared)],
+      logID: scope.logID, joinID: mine, choice: choice, summary: summary,
+      arrived: .init(lines: [line(shared)]),
       scope: scope)
     let live = try SyncSession.live(
       journal: journal, transport: store, scope: scope, caregiverID: mine)
@@ -312,7 +318,8 @@ struct SignInReturnTests {
         try await journal.record(
           JoinReceipt(
             logID: scope.logID, choice: .add, summary: asked, completed: false, conflictCount: nil,
-            accountID: scope.accountID, enrollmentID: mine, removedRoots: []), joinID: mine)
+            accountID: scope.accountID, enrollmentID: mine, removedRoots: []), joinID: mine,
+          scope: scope)
       }
       let second = CareEvent(date: date, kind: .diaper(.dirty))
       try await journal.append(
@@ -338,7 +345,8 @@ struct SignInReturnTests {
       try await journal.record(
         JoinReceipt(
           logID: scope.logID, choice: .add, summary: asked, completed: false, conflictCount: nil,
-          accountID: scope.accountID, enrollmentID: mine, removedRoots: []), joinID: mine)
+          accountID: scope.accountID, enrollmentID: mine, removedRoots: []), joinID: mine,
+        scope: scope)
       let relaunched = Journal(url: url)
       #expect(try await finish(relaunched, .add, asked) == [own.id])
       #expect(try await finish(relaunched, .add, asked) == [own.id])

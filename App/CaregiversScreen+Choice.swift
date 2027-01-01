@@ -2,30 +2,16 @@ import Core
 import SwiftUI
 
 extension CaregiversScreen {
-  func historyTray(summary: JoinSummary?, saved: JoinChoice? = nil) -> some View {
-    let title = summary?.historyTitle() ?? "Entries on this iPhone"
-    let empty = summary?.count == 0
+  func historyTray(summary: JoinSummary) -> some View {
+    let title = summary.historyTitle()
+    let empty = summary.count == 0
     return VStack(alignment: .leading, spacing: Size.headerGap) {
       SettingsHeading(title: "\(title)")
         .accessibilityLabel(title)
         .accessibilityIdentifier("caregiverSummary")
       VStack(spacing: 0) {
-        if let saved {
-          let subtitle = saved.subtitle(empty: empty)
-          SettingsRow(title: "\(saved.title)", symbol: saved.symbol, subtitle: subtitle) {}
-            .accessibilityElement(children: .ignore)
-            .accessibilityLabel(saved.title)
-            .accessibilityValue(subtitle)
-            .accessibilityIdentifier("caregiverResumeChoice")
-        } else {
-          historyButton(.add, empty: empty)
-        }
-        if let saved {
-          settingsButton("Continue", symbol: "arrow.right") { Task { await flow.choose(saved) } }
-            .accessibilityIdentifier("caregiverResume")
-        } else {
-          historyButton(.archive, empty: empty)
-        }
+        historyButton(.add, empty: empty)
+        historyButton(.archive, empty: empty)
       }
     }
   }

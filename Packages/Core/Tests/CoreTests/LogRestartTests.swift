@@ -43,7 +43,8 @@ struct LogRestartTests {
     _ journal: Journal, log: UUID, as enrollment: UUID, _ choice: JoinChoice, lines: [String] = []
   ) async throws {
     try await journal.finishJoin(
-      logID: log, joinID: enrollment, choice: choice, summary: journal.joinSummary(), lines: lines,
+      logID: log, joinID: enrollment, choice: choice, summary: journal.joinSummary(),
+      arrived: .init(lines: lines),
       scope: SyncScope(accountID: account, logID: log))
   }
 
@@ -88,19 +89,15 @@ struct LogRestartTests {
       try FileManager.default.copyItem(at: url, to: other)
       let second = Journal(url: other)
       let log = UUID()
-      let scope = SyncScope(accountID: account, logID: log)
       let ids = [UUID(), UUID()]
       try await join(first, log: log, as: ids[0], .add)
       try await join(second, log: log, as: ids[1], .add)
 
       // Neither has seen the other's upload when it sends its own.
-      let waiting = try await second.scopedPending(scope, author: ids[1], only: nil).joined()
-      try await session(first, log: log, as: ids[0]).synchronize()
-      let receipt = try await store.upload(waiting.map(\.line), scope: scope)
-      #expect(
-        try await second.mergeScoped(receipt.storedLines, scope: scope, author: ids[1]) == 0)
-
       let live = try session(second, log: log, as: ids[1])
+      await store.beforeUpload {
+        try await session(first, log: log, as: ids[0]).synchronize()
+      }
       #expect(try await live.synchronize().aggregate == .synced)
       #expect(try await live.diagnostics().integrityConflictCount == 0)
       #expect(await Set(store.rows.map(\.cursor.id)) == history.arrives)

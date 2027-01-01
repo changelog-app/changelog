@@ -13,9 +13,7 @@
       try FileManager.default.createDirectory(at: marker, withIntermediateDirectories: true)
       let container = directory.appending(path: "widget")
       let member = PushDevices.Member(user: UUID(), log: UUID(), join: UUID())
-      let events = [CareEvent(kind: .diaper(.wet))]
-      let times = WidgetSnapshot(summary: Core.Summary(events: events), generatedAt: .now)
-      let known = (times: times, shared: UUID())
+      let known = KnownWidget(upload: UUID(), shared: UUID())
       try PhoneErase.recordDirectory.withValue(marker) {
         let publishedKnown = try PracticeWidgetPublication.publishKnown(
           known, member: member, in: container)
@@ -48,7 +46,7 @@
         CaregiverMembershipRecord(logID: UUID(), joinID: UUID(), completed: true, wasOwner: false))
       #expect(flow.ownerBeforeErase == nil)
       for role in [RosterEntry.Role.owner, .partner] {
-        flow.roster = [.init(id: user, displayName: "Alex", role: role, isSelf: true, joinID: nil)]
+        flow.roster = [.init(id: user, displayName: "Alex", role: role, isSelf: true, joinID: UUID())]
         #expect(flow.ownerBeforeErase == (role == .owner))
       }
       flow.roster = nil

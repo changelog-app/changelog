@@ -1,8 +1,9 @@
-import Core
 import Foundation
 import Synchronization
 import Testing
 import WidgetKit
+
+@testable import Core
 
 struct WidgetProviderTests {
   private let now = Date(timeIntervalSinceReferenceDate: 700_000_000)
@@ -60,42 +61,40 @@ struct WidgetProviderTests {
 #if DEBUG
   extension WidgetProviderTests {
     @Test(arguments: [true, false])
-    func realMemberUsesNewerTimesOnlyWithRealKey(realKey: Bool) async throws {
+    func realMemberUsesNewerContentOnlyWithRealKey(realKey: Bool) async throws {
       let member = CareWidgetFile.Member(user: UUID(), log: UUID(), join: UUID())
       var key = try widgetAccess(member)
       key.real = realKey
-      let local = WidgetSnapshot(
-        summary: Core.Summary(events: [CareEvent(date: now, kind: .diaper(.wet))]),
-        generatedAt: now)
+      let own = [CareEvent(date: now, kind: .diaper(.dirty))]
+      let local = WidgetSnapshot(summary: Core.Summary(events: own), generatedAt: now)
+      let (upload, answer) = (UUID(), answer(now + 60))
       let generation = UUID()
       let sources = CareWidgetProvider.Sources(
         projection: { .real(generation: generation) },
         selection: { .init(mode: .real, member: member) },
         access: { [key] in key },
-        fetch: { [now] _, _ in
+        known: { .init(member: $0, upload: upload, shared: own.revision) },
+        phone: { [phone = record(own)] in phone },
+        fetch: { _ in
           #expect(realKey)
-          return try Self.practiceReply(partnerDiaper: now + 60, failed: false)
+          return answer
         })
       let entry = await CareWidgetProvider(sources: sources, read: { local })
         .refreshedEntry(isPreview: false)
       let snapshot = try #require(entry.content.snapshot)
       #expect(snapshot.practice == false)
       #expect(snapshot.lastDiaper == (realKey ? now + 60 : now))
-      #expect(snapshot.lastDiaperKind == (realKey ? nil : .wet))
+      #expect(snapshot.lastDiaperKind == (realKey ? .wet : .dirty))
 
       // Caught up since: this phone's own snapshot stands, totals included.
       var caughtUp = sources
-      caughtUp.known = { [now] asked in
+      caughtUp.known = { asked in
         #expect(asked == member)
-        return CareWidgetFile.Known(
-          member: asked,
-          times: WidgetSnapshot(
-            practiceRunningFeedStart: nil, lastFeedStart: nil, lastDiaper: now,
-            generatedAt: .distantFuture, practice: false), shared: nil)
+        return .init(member: asked, upload: answer.upload, shared: nil)
       }
-      let own = await CareWidgetProvider(sources: caughtUp, read: { local })
+      let caught = await CareWidgetProvider(sources: caughtUp, read: { local })
         .refreshedEntry(isPreview: false)
-      #expect(own.content.snapshot == local)
+      #expect(caught.content.snapshot == local)
     }
   }
 #endif
@@ -122,9 +121,8 @@ extension WidgetProviderTests {
     let selected = Mutex<CareWidgetFile.Selection?>(.init(mode: .real, member: member))
     var key = try widgetAccess(member)
     key.real = true
-    let previous = WidgetSnapshot(
-      summary: Summary(events: [CareEvent(date: now - 60, kind: .diaper(.wet))]),
-      generatedAt: now - 60)
+    let own = [CareEvent(date: now - 60, kind: .diaper(.wet))]
+    let previous = WidgetSnapshot(summary: Summary(events: own), generatedAt: now - 60)
     let saved = WidgetSnapshot(
       summary: Summary(events: [CareEvent(date: now, kind: .diaper(.wet))]), generatedAt: now)
     let local = Mutex(previous)
@@ -133,9 +131,10 @@ extension WidgetProviderTests {
       projection: { .real(generation: member.log) },
       selection: { selected.withLock { $0 } },
       access: { [key] in race == .revoked && fetched.withLock { $0 } ? nil : key },
-      known: { _ in nil }, phone: { nil },
-      fetch: { [now, key] url, sent in
-        #expect(url == key.endpoint && sent == key.key)
+      known: { .init(member: $0, upload: UUID(), shared: own.revision) },
+      phone: { [phone = record(own)] in phone },
+      fetch: { [answer = answer(now + 60), key] sent in
+        #expect(sent == key)
         fetched.withLock { $0 = true }
         switch race {
         case .switchLog:
@@ -144,7 +143,8 @@ extension WidgetProviderTests {
         case .saved: local.withLock { $0 = saved }
         case .revoked, .failedFetch, .unchanged: break
         }
-        return try Self.practiceReply(partnerDiaper: now + 60, failed: race == .failedFetch)
+        if race == .failedFetch { throw URLError(.timedOut) }
+        return answer
       })
     let entry = await CareWidgetProvider(sources: sources, read: { local.withLock { $0 } })
       .refreshedEntry(isPreview: false)
@@ -166,15 +166,18 @@ extension WidgetProviderTests {
       key: Data(repeating: 0, count: 32))
   }
 
-  private static func practiceReply(
-    partnerDiaper: Date? = nil, failed: Bool
-  ) throws -> PracticeWidgetTimes {
-    if failed { throw URLError(.timedOut) }
-    let updated = partnerDiaper.map { Int64($0.timeIntervalSince1970 * 1000) }
-    let json =
-      #"{"last_feed_at_ms":null,"last_diaper_at_ms":\#(updated.map { String($0) } ?? "null"),"#
-      + #""nursing_since_ms":null,"updated_at_ms":\#(updated ?? 3)}"#
-    return try JSONDecoder().decode(PracticeWidgetTimes.self, from: Data(json.utf8))
+  /// Another phone's diaper, and what was in the log here.
+  private func answer(_ wet: Date, upload: UUID = UUID()) -> LogWidgetAnswer {
+    LogWidgetAnswer(
+      upload: upload, uploadedAt: wet,
+      content: WidgetContent(
+        events: [CareEvent(date: wet, kind: .diaper(.wet))], now: wet, calendar: .current))
+  }
+
+  private func record(_ events: [CareEvent]) -> PhoneWidgetState {
+    PhoneWidgetState(
+      summary: Core.Summary(events: events), revision: events.revision, estimate: .off,
+      volumeUnit: .milliliters)
   }
 
   @Test func previewUsesSyntheticTimesWithoutReadingFile() {

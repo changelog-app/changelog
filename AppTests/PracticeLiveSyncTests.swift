@@ -191,18 +191,18 @@ import Testing
       let journal = flow.selectedJournal()
       try await journal.finishJoin(
         logID: member.log, joinID: member.join, choice: .add, summary: journal.joinSummary(),
-        lines: [], scope: member.scope)
+        arrived: .init(), scope: member.scope)
     }
 
     func makeFlow(
       _ live: PracticeLiveSync, directory: URL, user: UUID?,
-      hub: InMemoryMembershipHub = InMemoryMembershipHub(), journal: Journal? = nil
+      wire: SharingWire? = nil, journal: Journal? = nil
     ) -> CaregiverFlow {
       let account = SessionAccountService(
         state: .signedIn, authenticate: {}, logout: {}, deleteRemote: {},
         cleanup: { _ in await live.stop() })
       return CaregiverFlow(
-        account: account, client: hub.endpoint(userID: user),
+        account: account, client: (wire ?? SharingWire(account: user)).client,
         directory: directory, project: "test",
         realJournal: journal ?? Journal(url: directory.appending(path: "private/events.jsonl")),
         recoveryKey: { id, _, _ in id }, stopSync: { await live.stop() })
@@ -217,12 +217,14 @@ import Testing
     }
 
     /// Long enough for a busy CI Mac, short of the 60 s that a held pause or pass sleeps.
-    func wait(until ready: () -> Bool) async throws {
+    func wait(
+      sourceLocation: SourceLocation = #_sourceLocation, until ready: () -> Bool
+    ) async throws {
       let end = ContinuousClock.now.advanced(by: .seconds(30))
       while !ready() && ContinuousClock.now < end {
         try await Task.sleep(for: .milliseconds(5))
       }
-      try #require(ready())
+      try #require(ready(), sourceLocation: sourceLocation)
     }
   }
 
@@ -248,23 +250,12 @@ import Testing
     var status = Result<MembershipStatus, SyncFailure>.success(.active)
     var beforeMembership: (() async -> Void)?
     var checkingMembership = false
-    func membership(logID: UUID) async throws -> MembershipStatus {
+    func membership(scope: SyncScope) async throws -> MembershipStatus {
       checkingMembership = true
       await beforeMembership?()
       return try status.get()
     }
-    func leave(logID: UUID, joinID: UUID) async throws { throw SyncFailure.unauthorized }
-    func removeMember(logID: UUID, userID: UUID, joinID: UUID) async throws {
-      throw SyncFailure.unauthorized
-    }
-    func deleteLog(logID: UUID) async throws { throw SyncFailure.unauthorized }
-    var details = BirthDetailsServer()
-    func birthDetails(scope: SyncScope) async throws -> BirthDetailsRow { details.row }
-    func putBirthDetails(
-      _ waiting: WaitingBirthDetails, scope: SyncScope
-    ) async throws -> BirthDetailsRow {
-      details.put(waiting)
-    }
+    func checkKey(scope: SyncScope) {}
 
     func listen(
       onSubscribed: @escaping @Sendable (SyncScope) async throws -> Void,
@@ -282,31 +273,66 @@ import Testing
       throw SyncFailure.unavailable
     }
 
+    /// The entries of every upload that arrived, also of one that was there already.
     var uploads = [UUID]()
-    /// The server keeps one row per ID.
     var stored: Set<UUID> { Set(uploads) }
     var beforeUpload: (() async throws -> Void)?
     var afterUpload: (() async throws -> Void)?
-    func upload(_ lines: [String], scope: SyncScope) async throws -> SyncUploadReceipt {
-      try await beforeUpload?()
-      uploads += lines.compactMap { try? SyncEventRecord.lineID($0) }
-      try await afterUpload?()
-      return SyncUploadReceipt(scope: scope, storedLines: lines, serverTime: nil)
+    private var own = [SyncRow]()
+    private var log: [SyncRow] { (rows + own).sorted { $0.cursor < $1.cursor } }
+
+    private static func entryID(_ line: String) -> UUID? {
+      struct Entry: Decodable { let id: UUID }
+      return try? JSONDecoder().decode(Entry.self, from: Data(line.utf8)).id
     }
 
-    func read(scope: SyncScope, after: SyncCursor?) async throws -> SyncPage {
+    /// One upload for each entry, so tests can name what arrived.
+    func pack(
+      _ entries: [[String]], unreadable: Set<UUID>, scope: SyncScope
+    ) async throws -> OutgoingUploads {
+      let uploads = try entries.map { lines in
+        OutgoingUpload(
+          id: try #require(lines.first.flatMap(Self.entryID)),
+          box: Data(lines.joined(separator: "\n").utf8), entries: [lines])
+      }
+      return OutgoingUploads(uploads: uploads, kept: [])
+    }
+
+    func send(
+      _ upload: OutgoingUpload, seen: UUID?, widget: WidgetContent?, scope: SyncScope
+    ) async throws -> UploadAnswer {
+      try await beforeUpload?()
+      uploads.append(upload.id)
+      let wasThere = log.contains { $0.cursor.id == upload.id }
+      if !wasThere {
+        let last = log.last?.cursor.createdAt ?? .now
+        own.append(
+          SyncRow(
+            cursor: .init(createdAt: last + 1, id: upload.id),
+            line: String(bytes: upload.box, encoding: .utf8) ?? ""))
+      }
+      try await afterUpload?()
+      return UploadAnswer(wasThere: wasThere, tookWidgetBox: false)
+    }
+
+    func read(scope: SyncScope, after: SyncCursor?) async throws -> ArrivedUploads {
       pages += 1
       self.after = after
       if let pageFailure { throw pageFailure }
-      return SyncPage(
-        scope: scope, rows: rows.filter { row in after.map { $0 < row.cursor } ?? true })
+      return ArrivedUploads(
+        uploads: log.filter { row in after.map { $0 < row.cursor } ?? true }.map {
+          ArrivedUpload(position: $0.cursor, lines: $0.line.components(separatedBy: "\n"))
+        })
     }
 
-    var summaryFailure: SyncFailure?
-    var summaries = 0
-    func putSummary(_ summary: SyncSummary, scope: SyncScope) async throws {
-      summaries += 1
-      if let summaryFailure { throw summaryFailure }
+    var boxFailure: SyncFailure?
+    var boxes = 0
+    func putWidgetBox(
+      _ content: WidgetContent, through upload: UUID, scope: SyncScope
+    ) async throws -> WidgetBoxAnswer {
+      boxes += 1
+      if let boxFailure { throw boxFailure }
+      return .done
     }
   }
 #endif

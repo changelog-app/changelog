@@ -8,7 +8,6 @@ extension QuickLogScreenshotTests {
     try captureReturnToOneLog()
     try captureLargeOffer()
     try captureChoiceOfLogs()
-    try captureLostLog()
   }
 
   /// From the offer over the history question to the members, all without a code.
@@ -60,18 +59,6 @@ extension QuickLogScreenshotTests {
     notify_post("com.kivarsha.changelog.qa-drop-return")
     try shootReturnRow(app.buttons["logReturnContinue"], in: app, name: "log-return-paused-light")
     app.terminate()
-  }
-
-  @MainActor
-  func captureLostLog() throws {
-    let app = try returnSettings("lost")
-    tapWhenEnabled(app.buttons["settingsAccount"])
-    try shootReturnRow(element("logReturnLost", in: app), in: app, name: "log-return-lost-light")
-    relaunchAtAX5(app)
-    openReturnSettings(in: app)
-    tapWhenEnabled(app.buttons["settingsAccount"])
-    try shootReturnRow(
-      element("logReturnLost", in: app), in: app, name: "log-return-lost-ax5-light")
   }
 
   /// Takes the page once the whole row is at rest between the navigation bar and the tabs.

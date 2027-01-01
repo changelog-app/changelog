@@ -67,7 +67,6 @@ extension QATourTests {
       XCTAssertFalse(element("diagnosticsSync").exists)
     }
     switchOff(owner: true)
-    if mode == .light { deleteEndedLog() }
   }
 
   @MainActor
@@ -235,10 +234,9 @@ extension QATourTests {
 
   @MainActor
   private func sameAccount(_ mode: Mode) {
-    launchCaregivers(
-      mode, role: "join", extra: ["-qaSameAccount", "YES", "-qaLeftoverPractice", "YES"])
-    deletePracticeLog()
+    launchCaregivers(mode, role: "join", extra: ["-qaSameAccount", "YES"])
     step("caregiver-same-account", flow: "caregivers") {
+      openCaregivers()
       press(app.buttons["caregiverJoin"])
       press(app.buttons["caregiverFakeScan"])
       let submit = app.buttons["caregiverSubmit"]
@@ -248,26 +246,6 @@ extension QATourTests {
       press(submit)
       XCTAssertTrue(app.buttons["caregiverAdd"].waitForExistence(timeout: 5))
       XCTAssertTrue(app.buttons["caregiverArchive"].exists)
-    }
-  }
-
-  // Practice sharing is gone. Its log stays on the server until the owner deletes it here.
-  @MainActor
-  private func deletePracticeLog() {
-    let delete = app.buttons["caregiverDeletePractice"]
-    let dialog = app.alerts["Delete practice log?"]
-    step("caregiver-delete-practice-dialog", flow: "caregivers") {
-      openCaregivers()
-      XCTAssertTrue(delete.waitForExistence(timeout: 10))
-      XCTAssertEqual(delete.label, "Delete practice log")
-      XCTAssertFalse(app.buttons["caregiverSyncStatus"].exists)
-      press(delete)
-      XCTAssertTrue(dialog.waitForExistence(timeout: 5))
-    }
-    step("caregiver-delete-practice-result", flow: "caregivers") {
-      press(dialog.buttons["Delete"])
-      XCTAssertTrue(delete.waitForNonExistence(timeout: 10))
-      XCTAssertTrue(app.buttons["caregiverJoin"].exists)
     }
   }
 
@@ -309,7 +287,7 @@ extension QATourTests {
       archive.value as? String, "Keep for export only. These won’t appear in the timeline.")
     XCTAssertLessThan(element("caregiverSummary").frame.minY, add.frame.minY)
     XCTAssertLessThan(add.frame.minY, archive.frame.minY)
-    XCTAssertFalse(app.buttons["caregiverResume"].exists)
+    XCTAssertFalse(app.buttons["logReturnContinue"].exists)
   }
 
   @MainActor
@@ -328,26 +306,18 @@ extension QATourTests {
     step("caregiver-archive-interrupted", flow: "caregivers") {
       press(app.buttons["caregiverArchive"])
       XCTAssertTrue(element("caregiverError").waitForExistence(timeout: 5))
-      XCTAssertTrue(app.buttons["caregiverResume"].exists)
+      XCTAssertTrue(app.buttons["logReturnContinue"].exists)
       XCTAssertFalse(element("caregiverJoined").exists)
     }
     launchCaregivers(mode, role: "join", journal: journal)
-    step("caregiver-archive-relaunch", flow: "caregivers") {
-      openCaregivers()
-      let choice = element("caregiverResumeChoice")
-      XCTAssertTrue(choice.waitForExistence(timeout: 5))
-      requireJoinSummary(count: 132)
-      XCTAssertEqual(choice.label, "Archive on this iPhone")
-      XCTAssertEqual(app.buttons["caregiverResume"].label, "Continue")
-      XCTAssertFalse(app.buttons["caregiverAdd"].exists)
-      XCTAssertFalse(app.buttons["caregiverArchive"].exists)
-    }
+    openCaregivers()
   }
 
   @MainActor
   private func finishJoin(archive: Bool) {
     step(archive ? "caregiver-archived" : "caregiver-added", flow: "caregivers") {
-      press(app.buttons[archive ? "caregiverResume" : "caregiverAdd"])
+      // After the restart, the saved choice goes on by itself.
+      if !archive { press(app.buttons["caregiverAdd"]) }
       XCTAssertTrue(element("caregiverJoined").waitForExistence(timeout: 10))
       if !archive {
         XCTAssertEqual(

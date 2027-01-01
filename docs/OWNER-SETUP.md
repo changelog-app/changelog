@@ -616,9 +616,13 @@ The other device's widgets usually update within about a minute. iOS sometimes h
 an update back, mostly in Low Power Mode, and catches up when you open the app. A
 running timer shows only on the device that started it.
 
-A device that was in the practice log now opens as **This iPhone only**, with its own
-entries. The practice log is still on the server. To remove it, open Caregivers with
-the account that created it and tap **Delete practice log**.
+Shared logs are encrypted: only iPhones in a log can read it. Not you on the server, and not
+Supabase. A log from before the change ends on both iPhones, and both keep every entry. To share
+again, one of you starts a log and the other scans its code. The old copy on the server isn't
+encrypted. It's deleted 30 days after the update.
+
+A new iPhone gets the key from iCloud Keychain, or from a code on another iPhone in the log. If
+every iPhone with the log and every backup is gone, nobody can get it back.
 
 ### If sync stops after a quiet week
 

@@ -15,6 +15,7 @@ struct CaregiversScreen: View {
   @State var confirmation: ExitConfirmation?
   @FocusState private var editingName: Bool
   @Environment(\.pebbleMode) private var mode
+  @Environment(\.scenePhase) private var scenePhase
   @ScaledMetric(relativeTo: .body) private var signInHeight = Pebble.Size.minTapTarget
 
   init(flow: CaregiverFlow, store: QuickLogStore, joins: Bool = false) {
@@ -28,17 +29,17 @@ struct CaregiversScreen: View {
     store: QuickLogStore, account: any AccountService, directory: URL,
     stopSync: @escaping () async -> Void
   ) -> CaregiverFlow {
-    var client: (any MembershipClient)?
+    var client: MembershipClient?
     var prepare: CaregiverFlow.PrepareSharing = { try await $0.prepareSharing() }
     #if DEBUG && targetEnvironment(simulator)
       if QAHooks.enabled {
         client = CaregiverQA.client(directory: directory, journal: store.sharingSourceJournal)
         if CaregiverQA.failUpgrade { prepare = CaregiverQA.interruptUpgrade }
       } else {
-        client = LiveMembershipClient()
+        client = .live
       }
     #else
-      client = LiveMembershipClient()
+      client = .live
     #endif
     return CaregiverFlow(
       account: account, client: client, directory: directory, project: CaregiverIdentity.project,
@@ -51,6 +52,12 @@ struct CaregiversScreen: View {
     SettingsPage(title: joins ? "Join a log" : "Caregivers", spacing: Size.sectionGap) {
       if !joins { SharingStatusRow(flow: flow, status: status, store: store) }
       SharedLogReturnSection(flow: flow)
+      if !joins, flow.sharingSwitch != nil, flow.record == nil {
+        SettingsFootnote {
+          Text(CaregiverFlow.switchMessage).accessibilityIdentifier("caregiverSwitch")
+        }
+      }
+      SharingPauseSection(flow: flow) { scanner = true }
       VStack(alignment: .leading, spacing: Size.footnoteGap) {
         switch flow.account.state {
         case .notConfigured:
@@ -72,6 +79,12 @@ struct CaregiversScreen: View {
         SettingsFootnote { Text(message).accessibilityIdentifier("caregiverError") }
       }
       if !joins { exitTray.disabled(flow.busy) }
+    }
+    .overlay {
+      // The code holds the key, and iOS keeps a picture for the app switcher.
+      if scenePhase != .active, flow.invite != nil {
+        palette.background.ignoresSafeArea()
+      }
     }
     .modifier(LogReturnAnnouncement(flow: flow))
     .modifier(BirthDetailsAddQuestion(flow: flow, store: store))
@@ -117,7 +130,7 @@ struct CaregiversScreen: View {
   private var waiting: Bool { flow.busy && flow.logReturn.phase == nil }
 
   private var feedback: String? {
-    if case .unusableInvite = flow.page { return CaregiverFlow.unusableInviteMessage }
+    if case .unusableInvite = flow.page { return flow.codeRefusal }
     return flow.membershipFailure == nil ? flow.message : nil
   }
 }
@@ -146,8 +159,6 @@ extension CaregiversScreen {
       membersTray
     case .choice(let summary):
       historyTray(summary: summary)
-    case .resuming(let choice):
-      historyTray(summary: flow.record?.summary, saved: choice)
     case .joined(let conflicts):
       VStack(alignment: .leading, spacing: Size.footnoteGap) {
         SettingsTray(title: "Shared log") {
@@ -236,10 +247,6 @@ extension CaregiversScreen {
           SettingsRow(title: "Retry the sharing check above to continue.", symbol: "arrow.up") {}
         } else if case .checkingInvite = flow.page {
           if !flow.busy { refreshButton }
-        } else if case .join(let existing?) = flow.page {
-          action("Join as \(existing)", "person.badge.plus", "caregiverSubmit") {
-            await flow.submit(name: existing)
-          }
         } else {
           action(joining ? "Join log" : "Create log", "person.2.badge.plus", "caregiverSubmit") {
             editingName = false
@@ -255,7 +262,7 @@ extension CaregiversScreen {
 
   private var needsName: Bool {
     switch flow.page {
-    case .create, .join(nil): true
+    case .create, .join: true
     default: false
     }
   }
@@ -268,6 +275,8 @@ extension CaregiversScreen {
     SettingsFootnote {
       Text(
         """
+        \(SharingTexts.create)
+
         Your existing and new entries will upload. They may include entries and notes from \
         earlier shared logs. Entries you already removed stay on this iPhone.
         """

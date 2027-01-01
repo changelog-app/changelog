@@ -1,3 +1,4 @@
+import Core
 import Foundation
 
 extension CaregiverFlow {
@@ -8,32 +9,49 @@ extension CaregiverFlow {
     page = .create
   }
 
-  func scan(_ value: String) async {
-    guard canScan, record == nil, logReturn.phase == nil else {
+  private var canScan: Bool {
+    guard !busy else { return false }
+    if record != nil { return !asksHistory }
+    if logReturn.phase == .paused { return true }
+    return switch page {
+    case .home, .ended, .unusableInvite: logReturn.phase == nil
+    default: false
+    }
+  }
+
+  func scan(_ text: String) async {
+    guard canScan else {
       message = "This scan wasn’t used because your sharing status changed."
       return
     }
-    guard MembershipInvite.validCode(value) else {
-      rejectInvite()
+    let code: LogKeyCode
+    do { code = try LogKeyCode(text: text) } catch {
+      let refusal =
+        switch error {
+        case .old:
+          "That iPhone has an older version of Changelog. Update it, then show a new code."
+        case .newerVersion: Self.updateMessage
+        case .wrongLength, .damaged: Self.codeMessage
+        }
+      reject(refusal)
       return
     }
-    scannedCode = value
+    if let record { return await take(code, for: record) }
+    if let pending = pendingReturn { return await take(code, for: pending) }
+    scannedCode = code
     message = nil
     page = .checkingInvite
     await refresh()
   }
 
-  private var canScan: Bool {
-    switch page {
-    case .home, .ended, .unusableInvite: true
-    default: false
-    }
-  }
-
-  func rejectInvite() {
+  /// While this phone is in a log, a wrong code changes nothing but the text.
+  func reject(_ text: String) {
     scannedCode = nil
-    page = .unusableInvite
-    message = Self.unusableInviteMessage
+    if record == nil, logReturn.phase == nil {
+      codeRefusal = text
+      page = .unusableInvite
+    }
+    message = text
   }
 
   static let unusableInviteMessage = "This invite can’t be used. Ask your partner for a new code."
@@ -42,5 +60,65 @@ extension CaregiverFlow {
     scannedCode = nil
     message = nil
     page = sharingEnded ? .ended : .home
+  }
+}
+
+/// The key of a log this account is in already. Taking it changes nothing on the server.
+extension CaregiverFlow {
+  /// Someone in the log needs only the key. An invite in the code stays unused then.
+  func open(_ code: LogKeyCode, _ scope: Scope) async throws {
+    let entered: LogMembership.Entered
+    do {
+      entered = try await scope.client.membership().takeKey(from: code)
+    } catch LogMembership.Failure.notInLog {
+      try check(scope)
+      guard let invite = code.invite else { throw LogMembership.Failure.codeWithoutInvite }
+      let found = try await scope.client.look(at: invite)
+      try check(scope)
+      guard (try? found.checked(code.key)) != nil else {
+        throw LogMembership.Failure.codeDoesNotFit
+      }
+      page = .join
+      return
+    }
+    try check(scope)
+    try save(
+      PendingLogReturn(logID: entered.log.logID, keyCheck: entered.log.keyCheck), scope)
+    startLoading()
+    try await load(scope, accepting: true)
+  }
+
+  /// This phone shares, or did until its key went.
+  private func take(_ code: LogKeyCode, for record: CaregiverMembershipRecord) async {
+    await run("Couldn’t save the key on this iPhone. Try again.") {
+      let scope = try self.scope()
+      try self.save(code, of: record.logID, check: record.keyCheck, scope)
+    }
+    guard message == nil else { return }
+    await retrySync()
+    await checkMembership()
+    message = "The key is on this iPhone."
+  }
+
+  private func take(_ code: LogKeyCode, for pending: PendingLogReturn) async {
+    await run(Self.returnFailure) {
+      let scope = try self.scope()
+      try self.save(code, of: pending.logID, check: pending.keyCheck, scope)
+      self.startLoading()
+      try await self.load(scope, accepting: true)
+    }
+    settle()
+  }
+
+  private func save(
+    _ code: LogKeyCode, of logID: UUID, check: Data, _ scope: Scope
+  ) throws {
+    guard code.key.logID == logID, code.key.check == check else {
+      throw LogMembership.Failure.codeDoesNotFit
+    }
+    do { try scope.client.keychain.save(code.key) } catch {
+      throw LogMembership.Failure.keyNotSaved
+    }
+    scope.client.keychain.repairICloud(for: logID, check: check)
   }
 }

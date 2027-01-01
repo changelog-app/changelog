@@ -25,7 +25,8 @@
       let summary = try await journal.joinSummary()
       #expect(summary.count == 0)
       try await journal.finishJoin(
-        logID: scope.logID, joinID: join, choice: .add, summary: summary, lines: [], scope: scope)
+        logID: scope.logID, joinID: join, choice: .add, summary: summary, arrived: .init(lines: []),
+        scope: scope)
     }
 
     @Test(arguments: [legacy, opaque, opaque.replacingOccurrences(of: "\"v\":2", with: "\"v\":3")])

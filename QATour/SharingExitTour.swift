@@ -2,16 +2,22 @@ import XCTest
 
 extension QATourTests {
   private enum ExitDialog: String {
-    case leave, remove, delete, erase
+    case leave, remove, end, erase
 
-    var trigger: String { self == .erase ? "erase-phone" : "caregiver\(rawValue.capitalized)" }
-    var confirm: String { self == .erase ? "Erase this iPhone" : rawValue.capitalized }
+    var trigger: String { self == .erase ? "erase-phone" : "caregiver\(confirm)" }
+    var confirm: String {
+      switch self {
+      case .erase: "Erase this iPhone"
+      case .end: "End sharing"
+      case .leave, .remove: rawValue.capitalized
+      }
+    }
 
     var consequence: String {
       switch self {
       case .leave: "Your partner keeps the shared log."
       case .remove: "Partner’s iPhones stay there."
-      case .delete: "including ones your partner logged."
+      case .end: "The copy on the server is deleted"
       case .erase: "Older iPhone backups"
       }
     }
@@ -28,7 +34,7 @@ extension QATourTests {
     exerciseDialog(.leave) {
       self.joinLog(at: mode)
       XCTAssertTrue(self.element("caregiverJoined").waitForExistence(timeout: 10))
-      XCTAssertFalse(self.app.buttons["caregiverDelete"].exists)
+      XCTAssertFalse(self.app.buttons["caregiverEnd sharing"].exists)
       XCTAssertFalse(self.app.buttons["caregiverRemove"].exists)
       XCTAssertFalse(self.app.buttons["erase-phone"].exists)
     } result: {
@@ -106,24 +112,6 @@ extension QATourTests {
   }
 
   @MainActor
-  func deleteEndedLog() {
-    let delete = app.buttons["caregiverDeleteEnded"]
-    step("caregiver-delete-ended-dialog", flow: "caregivers") {
-      XCTAssertTrue(delete.waitForExistence(timeout: 10))
-      press(delete)
-      XCTAssertTrue(app.alerts["Delete ended log?"].waitForExistence(timeout: 5))
-    }
-    step("caregiver-delete-ended-result", flow: "caregivers") {
-      press(app.alerts.buttons["Cancel"])
-      XCTAssertTrue(delete.waitForExistence(timeout: 5))
-      press(delete)
-      press(app.alerts.buttons["Delete"])
-      XCTAssertTrue(app.alerts["Delete ended log?"].waitForNonExistence(timeout: 5))
-      XCTAssertTrue(delete.waitForNonExistence(timeout: 10))
-    }
-  }
-
-  @MainActor
   private func ownerExits(at mode: Mode) {
     exerciseDialog(.remove) {
       self.launchCaregivers(mode, role: "owner")
@@ -143,7 +131,7 @@ extension QATourTests {
       XCTAssertTrue(self.element("caregiverOwner").exists)
       self.requireHealthyCaregivers("Just you")
     }
-    exerciseDialog(.delete) {
+    exerciseDialog(.end) {
       XCTAssertTrue(self.element("caregiverOwner").exists)
     } result: {
       self.requireEnded()

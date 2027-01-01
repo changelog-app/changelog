@@ -7,7 +7,8 @@ public actor SyncSession {
   public static let partnerID = UUID(uuidString: "00000000-0000-4000-8000-000000000002")!
   public nonisolated let journal: Journal
   public nonisolated let caregiverID: UUID
-  private let transport: any SyncTransport
+  /// Only the practice log has one here.
+  private let transport: (any SyncTransport)?
   private let live: LiveSyncEngine?
   private var cursor: SyncCursor?
   private var failed: Set<UUID> = []
@@ -48,7 +49,7 @@ public actor SyncSession {
   ) throws {
     guard !journal.isolatedPractice else { throw SyncSessionError.realDataBlocked }
     self.journal = journal
-    self.transport = transport
+    self.transport = nil
     self.caregiverID = caregiverID
     self.live = LiveSyncEngine(
       journal: journal, scope: scope, transport: transport, author: caregiverID)
@@ -128,8 +129,8 @@ public actor SyncSession {
     return try await live.history()
   }
 
-  /// For `WidgetSnapshot.showing(server:known:shared:local:phone:)`.
-  public func knownWidget() async throws -> (times: WidgetSnapshot, shared: UUID?)? {
+  /// For `WidgetSnapshot.showing(_:known:shared:local:phone:)`.
+  public func knownWidget() async throws -> KnownWidget? {
     guard let live else { throw SyncSessionError.realDataBlocked }
     return try await live.knownWidget()
   }
@@ -142,9 +143,11 @@ public actor SyncSession {
 
   /// Run each caller's verified batch after the preceding pass, even across actor suspension.
   /// A caller whose time runs out can end its own pass. The others in the queue go on.
+  /// - Parameter readsOnly: Loads what is new in a real log and sends nothing, also no birth details.
   @discardableResult
   public func synchronize(
-    only verified: Set<UUID>? = nil, cancelPassOnCancellation: Bool = false
+    only verified: Set<UUID>? = nil, readsOnly: Bool = false,
+    cancelPassOnCancellation: Bool = false
   ) async throws -> SyncStateSnapshot {
     guard !invalidated else { throw CancellationError() }
     if cancelPassOnCancellation { try Task.checkCancellation() }
@@ -153,7 +156,7 @@ public actor SyncSession {
     let task = Task {
       _ = await previous?.result
       try Task.checkCancellation()
-      return try await runPass(only: verified)
+      return try await runPass(only: verified, readsOnly: readsOnly)
     }
     passes[id] = task
     tail = task
@@ -168,9 +171,12 @@ public actor SyncSession {
     }
   }
 
-  private func runPass(only verified: Set<UUID>?) async throws -> SyncStateSnapshot {
+  private func runPass(
+    only verified: Set<UUID>?, readsOnly: Bool
+  ) async throws -> SyncStateSnapshot {
     try await prepare()
-    if let live { return try await live.runPass(only: verified) }
+    if let live { return try await live.runPass(only: verified, readsOnly: readsOnly) }
+    guard let transport else { throw SyncSessionError.realDataBlocked }
     let outgoing = try await journal.pendingLines(only: verified)
     let attempted = Set(outgoing.map(\.id))
     if !outgoing.isEmpty {

@@ -215,13 +215,13 @@ struct PebbleRoot: View {
       guard caregiverFlow.currentUser != nil else { return }
       while !Task.isCancelled {
         do { try await Task.sleep(for: membershipInterval) } catch { return }
-        await caregiverFlow.checkMembership()
+        await caregiverFlow.checkMembershipByTimer()
       }
     }
     .task(id: scenePhase == .active && caregiverFlow?.logReturn.accepted == true) {
       guard scenePhase == .active, let caregiverFlow else { return }
       while caregiverFlow.logReturn.accepted {
-        do { try await Task.sleep(for: .seconds(10)) } catch { return }
+        do { try await Task.sleep(for: caregiverFlow.returnRetryDelay) } catch { return }
         // The retry itself ends this task. It must not cancel what's left to do.
         await Task { await caregiverFlow.retryReturn() }.value
       }

@@ -12,7 +12,7 @@ import Testing
         state: .signedIn, authenticate: {}, logout: {}, deleteRemote: {}, cleanup: { _ in })
       let (started, signal) = AsyncStream<Void>.makeStream()
       let flow = CaregiverFlow(
-        account: account, client: InMemoryMembershipHub().endpoint(userID: UUID()),
+        account: account, client: SharingWire().client,
         directory: directory, project: "test",
         realJournal: Journal(url: directory.appending(path: "CareJournal/events.jsonl")),
         recoveryKey: { id, _, _ in id },
@@ -52,7 +52,7 @@ import Testing
           await sharing?.run("Unexpected operation") { Issue.record("Started during erase") }
         }, drainWrites: { await sharing?.drainForErase() })
       let flow = CaregiverFlow(
-        account: account, client: InMemoryMembershipHub().endpoint(userID: user),
+        account: account, client: SharingWire(account: user).client,
         directory: directory, project: "test",
         realJournal: Journal(url: directory.appending(path: "CareJournal/events.jsonl")),
         recoveryKey: { id, _, _ in id })

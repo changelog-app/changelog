@@ -39,7 +39,7 @@
       if start != .create { try await log.store.add([log.partners]) }
       try await journal.finishJoin(
         logID: log.scope.logID, joinID: mine, choice: start.choice,
-        summary: journal.joinSummary(log.scope), lines: log.store.rows.map(\.line),
+        summary: journal.joinSummary(log.scope), arrived: log.store.arrived,
         scope: log.scope)
       let live = try session(journal, log)
       try await live.synchronize()
@@ -76,7 +76,7 @@
         #expect(try await answer(journal, one) == nil)
         #expect(
           await Set(two.store.uploads) == (second == .archive ? [] : Set(here.map(\.id))))
-        await #expect(throws: JournalError.restoreConflict) { try await live.synchronize() }
+        await #expect(throws: SyncSessionError.realDataBlocked) { try await live.synchronize() }
         #expect(await one.store.uploads == sent)
         let archives = try await journal.archivedLogIDs()
         var exported: Set<Set<UUID>> = []
@@ -95,16 +95,15 @@
       try await withJournalFile { url in
         let journal = Journal(url: url)
         try await journal.changeBirthDetails(.sex(.female))
-        let stamp = CareEvent.HLC(wall: 1, counter: 0)
         let birth = try #require(BirthDate(text: "2025-11-06"))
-        let theirs = BirthDetails(birthDate: BirthDetail(value: birth, stamp: stamp))
-        await one.store.setDetails(BirthDetailsRow(details: theirs, revision: 1))
+        let theirs = BirthDetailValues(birthDate: birth)
+        try await one.store.setDetails(birthDate: birth, sex: nil)
         _ = try await share(journal, one, .add)
-        #expect(try await journal.birthDetails().details.values == theirs.values)
+        #expect(try await journal.birthDetails().details.values == theirs)
         if yes {
           #expect(
             try await journal.includeBirthDetails(
-              theirs.values, seeing: BirthDetailsRow(), joinID: mine, scope: two.scope))
+              theirs, seeing: BirthDetailsRow(), joinID: mine, scope: two.scope))
           #expect(
             try await journal.hasOpenBirthDetailsAnswer(joinID: mine, scope: two.scope))
         }
@@ -112,8 +111,8 @@
         #expect(await one.store.detailRequests.isEmpty)
         #expect(await two.store.detailRequests.count == (yes ? 1 : 0))
         #expect(
-          await two.store.details.details.values == (yes ? theirs.values : BirthDetailValues()))
-        #expect(try await journal.ownBirthDetails().values == theirs.values)
+          await two.store.details.details.values == (yes ? theirs : BirthDetailValues()))
+        #expect(try await journal.ownBirthDetails().values == theirs)
       }
     }
 
@@ -156,7 +155,7 @@
         await #expect(throws: JournalError.verificationFailed) {
           try await interrupted.finishJoin(
             logID: one.scope.logID, joinID: mine, choice: first,
-            summary: interrupted.joinSummary(), lines: [line], scope: one.scope)
+            summary: interrupted.joinSummary(), arrived: .init(lines: [line]), scope: one.scope)
         }
         let journal = Journal(url: url)
         #expect(try await answer(journal, one)?.completed == false)
@@ -187,13 +186,14 @@
         try await live.synchronize()
         let next = try await share(journal, two)
         #expect(try await journal.returnToLog(joinID: mine, scope: one.scope) == .resumed)
-        await #expect(throws: JournalError.restoreConflict) { try await next.synchronize() }
+        await #expect(throws: SyncSessionError.realDataBlocked) { try await next.synchronize() }
         try await live.synchronize()
         #expect(await one.store.uploads == [entry.id])
 
-        let back = try await journal.returnBySignIn(joinID: mine, scope: two.scope, lines: [])
+        let back = try await journal.returnBySignIn(
+          joinID: mine, scope: two.scope, arrived: .init(lines: []))
         #expect(back == .resumed)
-        await #expect(throws: JournalError.restoreConflict) { try await live.synchronize() }
+        await #expect(throws: SyncSessionError.realDataBlocked) { try await live.synchronize() }
       }
     }
   }

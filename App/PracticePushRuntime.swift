@@ -214,20 +214,6 @@ final class PracticePushRuntime {
 }
 
 extension PushDevices {
-  private nonisolated static var bindingFile: PushDeviceFile<Binding> {
-    PushDeviceFile(
-      directory: URL.applicationSupportDirectory.appending(path: "PushDevice"),
-      project: CaregiverIdentity.project)
-  }
-
-  /// Nil until this device registers. Then its own uploads may wake it once, never miss another.
-  nonisolated static func registeredDevice(account: UUID, log: UUID) -> UUID? {
-    guard let binding = try? bindingFile.read(), binding.member.user == account,
-      binding.member.log == log
-    else { return nil }
-    return binding.device
-  }
-
   fileprivate static func live() -> PushDevices {
     let file = bindingFile
     let pending = PushDeviceFile<Revocation>(

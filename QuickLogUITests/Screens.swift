@@ -13,7 +13,8 @@ extension QuickLogScreenshotTests {
   ) {
     XCTAssertTrue(scroll.waitForExistence(timeout: Self.busyTimeout), file: file, line: line)
     let app = XCUIApplication()
-    for _ in 0..<14 where !app.canTap(control) {
+    for _ in 0..<14 {
+      if app.canTap(control) { return }
       drag(scroll, from: 0.8, to: 0.3)
     }
     XCTAssertTrue(

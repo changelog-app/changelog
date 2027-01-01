@@ -246,7 +246,7 @@ Only the app process may write journal entries. The app removes the retired App 
 `nursingRunning` Boolean at launch and on phone erase.
 
 ## Keys of shared logs
-[ADR 0028](0028-encrypted-shared-logs.md), not in use yet. Keychain only, no file: one item on this iPhone, one in
+[ADR 0028](0028-encrypted-shared-logs.md). Keychain only, no file: one item on this iPhone, one in
 iCloud Keychain. Erase and a fresh start delete the first; the app never deletes the second.
 
 ## First run and reinstall

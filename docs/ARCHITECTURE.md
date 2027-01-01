@@ -270,7 +270,7 @@ No server account or membership changes.
 
 ## Keys and boxes for shared logs
 
-[ADR 0028](decisions/0028-encrypted-shared-logs.md), first step: code and tests, nothing calls it yet.
+[ADR 0028](decisions/0028-encrypted-shared-logs.md), the only way a log is shared. `MembershipClient` and `EncryptedLogTransport` connect it to `CaregiverFlow` and `PracticeLiveSync`.
 `App/Sync`: `LogKey` (values made from the key, upload ID), `LogBox` (seal; open in `LogBoxOpening`), `LogKeyCode`
 (QR text), `LogKeychain` (both copies). CryptoKit stays out of Core; Core sees no encryption.
 On top, also `App/Sync`: `EncryptedLogRequests` + `EncryptedLogAnswers` (server functions, refusals, names),
@@ -278,8 +278,9 @@ On top, also `App/Sync`: `EncryptedLogRequests` + `EncryptedLogAnswers` (server 
 Core: `BirthDetailsLine` + `BirthDetailsServer` (rules for birth date and sex), `WidgetSnapshot.showing` (what a widget shows).
 Widget extension: `LogBoxOpening` + `WidgetLogRequest`, no key, Keychain or code file. Details:
 [sync design §7.1](sync-design.md#71-encrypted-logs).
-Core `ArrivingLine`: one check for every line from outside: entry, birth details or refused. `Journal.merge` keeps
-its own rule until the switch.
+Core `ArrivingLine`: one check for every line from outside: entry, birth details or refused.
+`App/CaregiverFlow+Switch.swift`: first launch after a readable log. Waits for the server's new functions, then leaves the
+old log once, keeps every entry and says so.
 Last local step: `PhoneSettingsReset` puts log buttons, shortcuts, ring, estimate, units, Live Activity,
 last backup date and first-run progress back to their start. New stored setting → add its key there.
 
@@ -313,14 +314,13 @@ Caregivers uses the signed-in Apple account for log membership. Redeeming an
 invite grants immediate access. A member's other phone needs none:
 `CaregiverFlow+Return` finds the account's logs, registers this phone's recovery nonce under
 the same membership and merges. It asks Add or Archive only about entries the log lacks. A device joining
-by code always chooses before upload. Leave and Remove use
+by code always chooses before upload. A phone in the log without its key sends and reads nothing until it scans a code
+from the owner's phone, which uses up no invite. Leave and Remove use
 the `leave_or_remove` policy. Foreign keys delete all the member's recovery
 nonces, device registrations and activity tokens for that log in one transaction.
 The sync switch follows `liveMembership`. Partner Off confirms Leave. Owner Off
-confirms `end_sharing`, which keeps the server log. Recheck the device enrollment
+loads what is new, then deletes the log on the server. If loading fails, nothing is deleted. Recheck the device enrollment
 after an exit attempt. Remove also checks the target join ID against the refreshed roster.
-Manage sharing lists the owner's ended logs and leftover practice logs, never an active shared
-log, and deletes only the confirmed ID.
 The phone keeps no list of ended logs on disk.
 Add merges shared lines by
 event ID. Archive keeps a local copy for export outside the active journal.

@@ -62,6 +62,8 @@ extension Journal {
     var wall: Int64 = 0
     var counter: Int64 = 0
     var conflicts: [String] = []
+    /// Versions before encrypted logs drop it when they save an entry.
+    var mark: Int?
 
     var clock: HLC { HLC(wall: wall, counter: counter) }
   }
@@ -128,12 +130,12 @@ extension Journal {
     return HybridClock(last: last)
   }
 
-  private func readState() throws -> SyncState {
+  func readState() throws -> SyncState {
     guard FileManager.default.fileExists(atPath: stateURL.path) else { return SyncState() }
     return try JSONDecoder().decode(SyncState.self, from: Data(contentsOf: stateURL))
   }
 
-  private func save(_ state: SyncState) throws {
+  func save(_ state: SyncState) throws {
     try staged.replace(stateURL, with: Self.canonical(state))
   }
 

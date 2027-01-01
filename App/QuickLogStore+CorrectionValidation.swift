@@ -112,7 +112,7 @@ extension QuickLogStore {
     let replacement = draft.replacement
     // Its own event: a partner's new time from the same moment stays.
     if isCurrent, let stopID, let amount = entry.value.amountAdded(by: replacement) {
-      let event = CareEvent(kind: .pumpAmount(stopID: stopID, amount: amount), by: localAuthor)
+      let event = CareEvent(kind: .pumpAmount(stopID: stopID, amount: amount), by: author)
       prepareUndo(of: event.id, on: entry, edited: replacement)
       if phase == .ready { _ = await save(event) } else { keepForRetry(event) }
     } else {
@@ -134,7 +134,7 @@ extension QuickLogStore {
       for: entry.id, replacement: replacement, replacingNursingSplit: replacingNursingSplit)
     let event = CareEvent(
       kind: .correction(entryID: entry.id, replacement: replacement, observed: observed),
-      by: localAuthor)
+      by: author)
     prepareUndo(of: event.id, on: entry, edited: replacement)
     expectedEntries[event.id] = entry.value
     keepForRetry(event)

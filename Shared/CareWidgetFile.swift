@@ -2,14 +2,6 @@ import Core
 import Foundation
 import Synchronization
 
-extension CareWidgetFile.Known {
-  /// Builds through 2836 wrote `shared` without comparing each amount and diaper kind.
-  private enum CodingKeys: String, CodingKey {
-    case member, times
-    case shared = "sharedInFull"
-  }
-}
-
 enum CareWidgetFile {
   enum Mode: String, Codable { case real, practice, membershipPractice }
   struct Member: Codable, Equatable, Sendable {
@@ -21,12 +13,15 @@ enum CareWidgetFile {
     let mode: Mode
     var member: Member?
   }
-  /// What the server held when this phone last caught up. Times only.
+  /// What the log held when this phone last caught up.
   struct Known: Codable, Equatable {
     let member: Member
-    let times: WidgetSnapshot
+    /// The newest upload then. Nil: the log was empty.
+    let upload: UUID?
     /// Names the entries here, if the server had all of them that a widget shows.
     let shared: UUID?
+    /// This phone couldn't read all of the log. Nil in files of older versions.
+    var hasGap: Bool?
   }
 
   private static let selectionLock = NSLock()

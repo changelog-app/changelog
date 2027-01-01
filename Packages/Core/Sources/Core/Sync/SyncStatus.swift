@@ -53,6 +53,8 @@ public struct SyncDiagnostics: Equatable, Sendable {
   public let pendingCount: Int
   public let heldCount: Int
   public let integrityConflictCount: Int
+  /// Uploads in the log this phone can't read, or not all of.
+  public let unreadableCount: Int
   public let lastErrorCode: String?
   public let serverMaybePaused: Bool
   public let clockSkewWarning: Bool
@@ -60,7 +62,7 @@ public struct SyncDiagnostics: Equatable, Sendable {
 
   public init(
     lastSync: Date? = nil, pendingCount: Int = 0, heldCount: Int = 0,
-    integrityConflictCount: Int = 0,
+    integrityConflictCount: Int = 0, unreadableCount: Int = 0,
     lastErrorCode: String? = nil, serverMaybePaused: Bool = false, clockSkewWarning: Bool = false,
     status: SyncStatus = .waiting
   ) {
@@ -68,6 +70,7 @@ public struct SyncDiagnostics: Equatable, Sendable {
     self.pendingCount = pendingCount
     self.heldCount = heldCount
     self.integrityConflictCount = integrityConflictCount
+    self.unreadableCount = unreadableCount
     self.lastErrorCode = lastErrorCode
     self.serverMaybePaused = serverMaybePaused
     self.clockSkewWarning = clockSkewWarning
@@ -82,7 +85,7 @@ public struct SyncStateSnapshot: Equatable, Sendable {
   public let catchUpFailed: Bool
   var passStatus: SyncStatus?
   public internal(set) var sharingEnded = false
-  /// The others' widgets lack something the log has. Worth another pass, not a message.
+  /// The others' widgets lack a box for the newest upload. Worth another pass, not a message.
   public internal(set) var summaryPending = false
 
   static var ended: Self {

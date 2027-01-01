@@ -42,6 +42,7 @@ public struct WaitingBirthDetails: Codable, Equatable, Sendable {
   }
 
   var isEmpty: Bool { birthDate == nil && sex == nil }
+  var ids: [UUID] { [birthDate?.change.id, sex?.change.id].compactMap(\.self) }
 }
 
 /// One phone's stretch in one log. Nothing else may read or send its details.
@@ -53,12 +54,11 @@ struct BirthDetailsEnrollment: Codable, Equatable, Sendable {
 
 struct SharedBirthDetails: Codable, Equatable, Sendable {
   let enrollment: BirthDetailsEnrollment
-  /// The log's last answer. Only a newer answer replaces it.
+  /// What the log's uploads come to so far.
   var row = BirthDetailsRow()
   /// Only a newer change here, or the log's decision about this very change, ends the wait.
   var waiting = WaitingBirthDetails()
-  /// Only in an encrypted log, where this phone decides itself: the changes decided about. Nil while
-  /// there are none, so a readable log's file stays as it was.
+  /// The changes this phone has decided about. Nil: none yet.
   private(set) var decided: Set<UUID>?
 
   var details: BirthDetails {
@@ -81,17 +81,6 @@ struct SharedBirthDetails: Codable, Equatable, Sendable {
     }
   }
 
-  /// - Parameter sent: The changes this answers. A change made meanwhile keeps waiting.
-  mutating func receive(_ answer: BirthDetailsRow, to sent: WaitingBirthDetails?) {
-    if answer.revision >= row.revision { row = answer }
-    dropExpired()
-    guard let sent else { return }
-    if waiting.birthDate?.change.id == sent.birthDate?.change.id { waiting.birthDate = nil }
-    if waiting.sex?.change.id == sent.sex?.change.id { waiting.sex = nil }
-  }
-
-  // MARK: Encrypted log (ADR 0028)
-
   /// Takes a line of the log. Reading one again changes nothing.
   /// - Parameter uploadedAt: The server's time of its upload.
   mutating func apply(_ line: BirthDetailsLine, uploadedAt: Date) {
@@ -106,10 +95,22 @@ struct SharedBirthDetails: Codable, Equatable, Sendable {
   /// This phone has read the log to its end. Before that, a yes could still be in what is unread.
   mutating func reachEnd() { dropExpired() }
 
+  /// Any yes is still about the row the question showed.
+  var answerHolds: Bool {
+    waiting.birthDate?.holds(for: row) != false && waiting.sex?.holds(for: row) != false
+  }
+
   /// A yes covers one row. With another one the log has these values by now, or keeps its own.
   private mutating func dropExpired() {
     if waiting.birthDate?.holds(for: row) == false { waiting.birthDate = nil }
     if waiting.sex?.holds(for: row) == false { waiting.sex = nil }
+  }
+
+  /// A yes said the log had none. With a part of it unread, nobody knows. Changes made while sharing
+  /// stay.
+  fileprivate mutating func dropAnswer() {
+    if waiting.birthDate?.agreedRevision != nil { waiting.birthDate = nil }
+    if waiting.sex?.agreedRevision != nil { waiting.sex = nil }
   }
 
   /// A new question starts over, what the log has decided stays.
@@ -130,6 +131,8 @@ struct StoredBirthDetails: Codable, Equatable, Sendable {
   /// This phone's own values: shown while it shares no log, untouched and never sent while it does.
   var own = BirthDetails()
   private(set) var shared: SharedBirthDetails?
+  /// Versions before encrypted logs drop it when they save.
+  var mark: Int?
 
   func shown(in enrollment: BirthDetailsEnrollment?) -> BirthDetails {
     guard let enrollment else { return own }
@@ -149,15 +152,7 @@ struct StoredBirthDetails: Codable, Equatable, Sendable {
     shared = details
   }
 
-  mutating func receive(
-    _ answer: BirthDetailsRow, to sent: WaitingBirthDetails?, in enrollment: BirthDetailsEnrollment
-  ) {
-    var details = shared(in: enrollment) ?? SharedBirthDetails(enrollment: enrollment)
-    details.receive(answer, to: sent)
-    shared = details
-  }
-
-  /// For an encrypted log: a line it holds, see `SharedBirthDetails.apply`.
+  /// A line the log holds, see `SharedBirthDetails.apply`.
   mutating func apply(
     _ line: BirthDetailsLine, uploadedAt: Date, in enrollment: BirthDetailsEnrollment
   ) {
@@ -166,10 +161,17 @@ struct StoredBirthDetails: Codable, Equatable, Sendable {
     shared = details
   }
 
-  /// For an encrypted log: this phone has read all of it.
+  /// This phone has read all of the log.
   mutating func reachEnd(in enrollment: BirthDetailsEnrollment) {
     guard var details = shared(in: enrollment) else { return }
     details.reachEnd()
+    shared = details
+  }
+
+  /// This phone couldn't read all of the log.
+  mutating func dropAnswer(in enrollment: BirthDetailsEnrollment) {
+    guard var details = shared(in: enrollment) else { return }
+    details.dropAnswer()
     shared = details
   }
 
@@ -192,13 +194,23 @@ struct StoredBirthDetails: Codable, Equatable, Sendable {
     return true
   }
 
-  /// Before joining has finished: no yes, or one about the values saved here now and, if given, the
-  /// log's row as it is now.
-  func answerHolds(
-    in enrollment: BirthDetailsEnrollment, seeing row: BirthDetailsRow? = nil
-  ) -> Bool {
+  /// Before joining has finished: no yes, or one about the values saved here now and the log's row as
+  /// it is now.
+  func answerHolds(in enrollment: BirthDetailsEnrollment) -> Bool {
     guard let shared = shared(in: enrollment), !shared.waiting.isEmpty else { return true }
-    return shared.details.values == own.values && row.map { $0 == shared.row } != false
+    return shared.details.values == own.values && shared.answerHolds
+  }
+
+  /// What the log's uploads come to, also while joining hasn't finished. Shown nowhere then.
+  func row(in enrollment: BirthDetailsEnrollment) -> BirthDetailsRow {
+    shared(in: enrollment)?.row ?? BirthDetailsRow()
+  }
+
+  /// The log is read from its start again.
+  mutating func forgetLog(_ enrollment: BirthDetailsEnrollment, keepingOwn: Bool) {
+    guard let details = shared(in: enrollment)?.details else { return }
+    if !keepingOwn, !details.isUntouched { own = details }
+    shared = nil
   }
 
   /// Before joining has finished: no yes, or not any more.

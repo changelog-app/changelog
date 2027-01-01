@@ -40,25 +40,31 @@ extension CaregiverFlow {
     return selectedJournal()
   }
 
+  func transport(for log: SyncScope) -> EncryptedLogTransport? {
+    guard let scope = try? scope(), let record = try? scope.file.read(), record.logID == log.logID
+    else { return nil }
+    let (journal, recoveryKey, project) = (selectedJournal(), recoveryKey, project)
+    return try? scope.client.makeTransport(log, record) {
+      guard let marker = try await journal.sharingCaregiverID() else {
+        throw SyncFailure.unavailable
+      }
+      return recoveryKey(marker, log.accountID, project)
+    }
+  }
+
+  /// Who signs an entry saved before sharing is back after a launch. Unsigned, it would look like
+  /// one from an older version.
+  var savedAuthor: UUID? {
+    guard let cached = try? scope().file.read(), cached.completed else { return nil }
+    return cached.joinID
+  }
+
   func binding(_ scope: Scope, _ record: CaregiverMembershipRecord) -> LiveMembership {
     LiveMembership(user: scope.user, log: record.logID, join: record.joinID)
   }
 
   func enableSync(_ scope: Scope, _ record: CaregiverMembershipRecord) {
     eligibleMembership = binding(scope, record)
-  }
-
-  // Only a successful Create reply carries consent to add this phone's history.
-  func completeCreation(_ scope: Scope, _ value: CaregiverMembershipRecord) async throws {
-    let journal = selectedJournal()
-    let summary = try await journal.joinSummary()
-    try check(scope)
-    invalidateUndo()
-    try await keepDetails(createdDetails, value, scope)
-    try await journal.finishJoin(
-      logID: value.logID, joinID: value.joinID, choice: .add, summary: summary,
-      lines: [], scope: binding(scope, value).scope)
-    try check(scope)
   }
 
   func needsEndCleanup(_ scope: Scope) throws -> Bool {
@@ -96,8 +102,11 @@ extension CaregiverFlow {
     guard disconnectingUser != scope.user,
       binding(scope, cached) != endedMembership
     else { return }
+    let journal = selectedJournal()
+    // What an older version saved in between was never meant for the log.
+    try await journal.stopAfterOlderBuild()
     guard cached.completed,
-      try await selectedJournal().joinAnswer(
+      try await journal.joinAnswer(
         joinID: cached.joinID, scope: binding(scope, cached).scope)?.completed == true
     else { return }
     try check(scope)
@@ -107,90 +116,14 @@ extension CaregiverFlow {
     enableSync(scope, cached)
   }
 
-  /// Back in a log this phone shared before: resume if nothing is new here, else ask about the
-  /// entries the log lacks.
-  func openReceipt(
-    _ scope: Scope, _ value: CaregiverMembershipRecord, _ journal: Journal
-  ) async throws -> (JoinReceipt?, missing: JoinSummary?) {
-    let syncScope = binding(scope, value).scope
-    func receipt() async throws -> JoinReceipt? {
-      let receipt = try await journal.joinAnswer(joinID: value.joinID, scope: syncScope)
-      try check(scope)
-      return receipt
-    }
-    if let current = try await receipt() { return (current, nil) }
-    var back = try await journal.returnToLog(joinID: value.joinID, scope: syncScope)
-    if back == .compare {
-      let lines = try await joinLines(scope, value, journal)
-      back = try await journal.returnToLog(joinID: value.joinID, scope: syncScope, lines: lines)
-    }
+  func showActive(_ scope: Scope, _ value: CaregiverMembershipRecord) async throws {
+    let receipt = try await selectedJournal().joinAnswer(
+      joinID: value.joinID, scope: binding(scope, value).scope)
     try check(scope)
-    switch back {
-    case .resumed: return (try await receipt(), nil)
-    case .choose(let summary): return (nil, summary)
-    case .first, .compare: return (nil, nil)
-    }
-  }
-
-  func joinLines(
-    _ scope: Scope, _ record: CaregiverMembershipRecord, _ journal: Journal
-  ) async throws -> [String] {
-    let lines = try await scope.client.fetchLines(logID: record.logID)
-    try check(scope)
-    guard let id = try await journal.sharingCaregiverID() else { throw MembershipError.forbidden }
-    try check(scope)
-    let membership = try await scope.client.recoverLog(
-      caregiverID: recoveryKey(id, scope.user, project))
-    try check(scope)
-    guard membership?.joinID == record.joinID, membership?.logID == record.logID else {
-      throw MembershipError.forbidden
-    }
-    return lines
-  }
-
-  func showActive(_ scope: Scope, _ saved: CaregiverMembershipRecord) async throws {
-    var value = saved
-    let journal = selectedJournal()
-    let syncScope = binding(scope, value).scope
-    let (receipt, missing) = try await openReceipt(scope, value, journal)
-    if let receipt {
-      value.choice = receipt.choice
-      value.summary = receipt.summary
-      value.completed = receipt.completed
-    } else if saved.completed {
-      value.choice = nil
-      value.summary = nil
-      value.completed = false
-    }
-    if !value.completed, value.choice != nil {
-      do {
-        try await journal.checkJoinHistory(
-          logID: value.logID, joinID: value.joinID, summary: value.summary, scope: syncScope)
-        try check(scope)
-      } catch let change as JoinHistoryChanged {
-        try requestChoice(scope, value, change.latest)
-        return
-      }
-    }
-    if saved != value { try scope.file.write(value) }
+    guard let receipt, receipt.completed else { throw MembershipError.unavailable }
     record = value
-    if value.completed {
-      enableSync(scope, value)
-      if isOwner {
-        page = .owner
-        return
-      }
-    } else {
-      eligibleMembership = nil
-    }
-    if value.completed {
-      page = .joined(conflicts: receipt?.conflictCount)
-    } else if let choice = value.choice {
-      page = .resuming(choice)
-    } else {
-      let summary = if let missing { missing } else { try await journal.joinSummary() }
-      try check(scope)
-      page = .choice(summary)
-    }
+    enableSync(scope, value)
+    scope.client.keychain.repairICloud(for: value.logID, check: value.keyCheck)
+    page = isOwner ? .owner : .joined(conflicts: receipt.conflictCount)
   }
 }

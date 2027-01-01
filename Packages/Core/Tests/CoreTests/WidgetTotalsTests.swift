@@ -50,20 +50,17 @@ struct WidgetTotalsTests {
 
   /// The snapshot, and what the others' widgets make of the same entries.
   private func both(_ events: [CareEvent]) throws -> [WidgetSnapshot] {
-    let content = try JSONEncoder().encode(
-      #require(WidgetContent(events: events, now: now, calendar: .current)))
-    let reply =
-      "{\"last_feed_at_ms\":null,\"last_diaper_at_ms\":null,\"nursing_since_ms\":null,"
-      + "\"updated_at_ms\":0,\"content\":" + (String(bytes: content, encoding: .utf8) ?? "") + "}"
+    let answer = LogWidgetAnswer(
+      upload: UUID(), uploadedAt: now,
+      content: WidgetContent(events: events, now: now, calendar: .current))
     let own: [CareEvent] = []
     let phone = PhoneWidgetState(
       summary: Summary(events: own), revision: own.revision, estimate: .off,
       volumeUnit: .milliliters)
     return [
       snapshot(events),
-      .showing(
-        server: try JSONDecoder().decode(PracticeWidgetTimes.self, from: Data(reply.utf8)),
-        known: nil, shared: own.revision, local: nil, phone: phone),
+      try #require(
+        .showing(answer, known: nil, shared: own.revision, local: nil, phone: phone)),
     ]
   }
 
@@ -126,13 +123,14 @@ struct WidgetTotalsTests {
 
   @Test func unknownStaysUnknownInTheFile() throws {
     let local = snapshot([event(-60, .diaper(.wet))])
-    let remote = WidgetSnapshot(serverFeed: nil, serverDiaper: now - 30, changedAt: now)
-    let merged = WidgetSnapshot.merging(
-      remote: remote, known: nil, local: local, automaticEstimate: false)
-    for shown in [local, merged] {
+    // Another phone changed the log, and nothing opened.
+    let other = LogWidgetAnswer(upload: UUID(), uploadedAt: now, content: nil)
+    let hidden = try #require(
+      WidgetSnapshot.showing(other, known: nil, shared: nil, local: local, phone: nil))
+    for shown in [local, hidden] {
       let data = try JSONEncoder().encode(shown)
       #expect(try JSONDecoder().decode(WidgetSnapshot.self, from: data) == shown)
     }
-    #expect(merged.marks?.count == 2 && merged.totals(now: now) == nil)
+    #expect(hidden.marks?.count == 1 && hidden.totals(now: now) == nil)
   }
 }

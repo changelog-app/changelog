@@ -18,7 +18,7 @@ struct ScopedSharingHistoryTests {
         JoinReceipt(
           logID: scope.logID, choice: .add, summary: nil, completed: true, conflictCount: 0,
           accountID: scope.accountID, enrollmentID: enrollment, removedRoots: []),
-        joinID: enrollment)
+        joinID: enrollment, scope: scope)
       let before = try Data(contentsOf: url)
       let never = try #require(await journal.sharingHistory(scope, enrollment: enrollment))
       #expect(never.lastSync == nil && never.pendingCount == 1)

@@ -1,6 +1,7 @@
 import Core
 import Foundation
 
+/// A one-time invite: from the server as its bare code, and on screen as the text of the QR code.
 struct MembershipInvite: Decodable, Equatable {
   let code: String
   let expiresAt: Date
@@ -10,6 +11,20 @@ struct MembershipInvite: Decodable, Equatable {
     case expiresAt = "expires_at"
   }
 
+  init(code: String, expiresAt: Date) {
+    self.code = code
+    self.expiresAt = expiresAt
+  }
+
+  init(from decoder: Decoder) throws {
+    let values = try decoder.container(keyedBy: CodingKeys.self)
+    code = try values.decode(String.self, forKey: .code)
+    let text = try values.decode(String.self, forKey: .expiresAt)
+    expiresAt = try Date.ISO8601FormatStyle(includingFractionalSeconds: text.contains("."))
+      .parse(text)
+  }
+
+  /// An invite from before logs had keys.
   static func validCode(_ code: String) -> Bool {
     code.utf8.count == 32
       && code.utf8.allSatisfy {
@@ -19,111 +34,199 @@ struct MembershipInvite: Decodable, Equatable {
   }
 }
 
-struct PendingCaregiver: Identifiable, Decodable, Equatable {
+struct PendingCaregiver: Identifiable, Equatable {
   let id: UUID
   let displayName: String
   let joinID: UUID
-
-  enum CodingKeys: String, CodingKey {
-    case id = "user_id"
-    case displayName = "display_name"
-    case joinID = "caregiver_id"
-  }
 }
 
 struct RosterEntry: Identifiable, Equatable {
-  enum Role: String, Decodable { case owner, partner }
+  enum Role: String { case owner, partner }
 
   let id: UUID
   let displayName: String
   let role: Role
   let isSelf: Bool
-  let joinID: UUID?
+  let joinID: UUID
   /// Only the owner's phone offers Remove.
   var removable = false
 
   var removalTarget: PendingCaregiver? {
-    guard removable, role == .partner, !isSelf, let joinID else { return nil }
+    guard removable, role == .partner, !isSelf else { return nil }
     return PendingCaregiver(id: id, displayName: displayName, joinID: joinID)
   }
 }
 
-struct RecoveredMembership: Equatable, Decodable {
-  let logID: UUID
-  let joinID: UUID
-
-  enum CodingKeys: String, CodingKey {
-    case logID = "log_id"
-    case joinID = "join_id"
-  }
-}
-
 /// A log this account can use on this phone without a code.
-struct AccountLog: Decodable, Equatable, Identifiable {
+struct AccountLog: Equatable, Identifiable {
   let id: UUID
   let joinID: UUID
+  let keyCheck: Data
   let startedAt: Date
-  /// The other caregivers' names, the owner's first.
+  /// The other caregivers' names, the owner's first. Empty without the key.
   let others: [String]
-
-  enum CodingKeys: String, CodingKey {
-    case id = "log_id"
-    case joinID = "join_id"
-    case startedAt = "started_at_ms"
-    case others
-  }
-}
-
-struct AccountLogs: Decodable, Equatable {
-  let logs: [AccountLog]
-  let wasInLog: Bool
-
-  enum CodingKeys: String, CodingKey {
-    case logs
-    case wasInLog = "was_in_log"
-  }
+  /// The key is on this phone. Without it nothing in the log can be read.
+  var hasKey = true
 }
 
 enum MembershipError: Error { case unavailable, invalidName, invalidInvite, forbidden }
 
-/// A log its owner can only delete: sharing ended, or it's from practice sharing, which is gone.
-struct LeftoverLog: Decodable, Equatable, Identifiable {
-  let id: UUID
-  let practice: Bool
-  let endedAt: Date?
+/// What the sharing pages ask about encrypted logs, for the account signed in now.
+@MainActor
+struct MembershipClient {
+  static let unknownName = "Unknown caregiver"
 
-  enum CodingKeys: String, CodingKey {
-    case id, practice
-    case endedAt = "ended_at"
+  let currentUser: () -> UUID?
+  let makeRequests: (UUID) throws -> EncryptedLogRequests
+  let keychain: LogKeychain
+  typealias ReadNonce = @Sendable () async throws -> UUID
+  typealias MakeTransport = (
+    SyncScope, CaregiverMembershipRecord, @escaping ReadNonce
+  ) throws -> EncryptedLogTransport?
+  let makeTransport: MakeTransport
+  private var pinnedUser: UUID?
+
+  init(
+    currentUser: @escaping () -> UUID?,
+    requests: @escaping (UUID) throws -> EncryptedLogRequests, keychain: LogKeychain,
+    transport: @escaping MakeTransport
+  ) {
+    self.currentUser = currentUser
+    makeRequests = requests
+    self.keychain = keychain
+    makeTransport = transport
+  }
+
+  var userID: UUID? {
+    let user = currentUser()
+    return pinnedUser == nil || pinnedUser == user ? user : nil
+  }
+
+  func pinned(to user: UUID) throws -> Self {
+    guard userID == user else { throw MembershipError.unavailable }
+    var client = self
+    client.pinnedUser = user
+    return client
+  }
+
+  private func requests() throws -> EncryptedLogRequests {
+    guard let userID else { throw MembershipError.unavailable }
+    return try makeRequests(userID)
+  }
+
+  /// `.forbidden` only if the server refused this log to this account.
+  private func ask<Answer>(
+    _ request: (EncryptedLogRequests) async throws -> Answer
+  ) async throws -> Answer {
+    do {
+      return try await request(requests())
+    } catch LogRequestFailure.notInLog {
+      throw MembershipError.forbidden
+    } catch LogRequestFailure.invalidInvite {
+      throw MembershipError.invalidInvite
+    }
+  }
+
+  func membership() throws -> LogMembership {
+    LogMembership(requests: try requests(), keychain: keychain)
+  }
+
+  // MARK: The key
+
+  func key(of logID: UUID, check: Data) throws -> CheckedLogKey {
+    try CheckedLogKey(
+      keychain.read(for: logID, check: check), logID: logID, check: check)
+  }
+
+  /// Before the first unlock nobody can tell, so that doesn't count as missing.
+  func lacksKey(of logID: UUID, check: Data) -> Bool {
+    do {
+      _ = try keychain.read(for: logID, check: check)
+      return false
+    } catch { return error != .notReadable }
+  }
+
+  // MARK: Logs
+
+  /// Throws unless the server knows encrypted logs.
+  func checkServer() async throws { _ = try await ask { try await $0.myLogs() } }
+
+  /// This phone's own registration.
+  func recoverLog(nonce: UUID) async throws -> EncryptedLog? {
+    try await ask { try await $0.myLog(nonce: nonce) }
+  }
+
+  func accountLogs() async throws -> [AccountLog] {
+    let logs = try await ask { try await $0.myLogs() }
+    var found: [AccountLog] = []
+    for log in logs {
+      let key = try? key(of: log.logID, check: log.keyCheck)
+      let names = key.map { key in log.others.map { $0.name(with: key).shown } }
+      let hasKey = key != nil || !lacksKey(of: log.logID, check: log.keyCheck)
+      found.append(
+        AccountLog(
+          id: log.logID, joinID: log.caregiverID, keyCheck: log.keyCheck,
+          startedAt: log.startedAt, others: names ?? [], hasKey: hasKey))
+    }
+    return found
+  }
+
+  func status(of logID: UUID) async throws -> MembershipStatus {
+    MembershipStatus(try await ask { try await $0.status(of: logID) })
+  }
+
+  func returnToLog(_ logID: UUID, nonce: UUID) async throws -> UUID {
+    try await ask { try await $0.returnToLog(logID, nonce: nonce) }
+  }
+
+  func arrived(in logID: UUID, check: Data) async throws -> ArrivedUploads {
+    let key = try key(of: logID, check: check)
+    return try await ask { try await $0.uploads(after: nil, with: key) }
+  }
+
+  // MARK: People
+
+  func roster(of logID: UUID, check: Data) async throws -> [RosterEntry] {
+    guard let caller = userID else { throw MembershipError.unavailable }
+    let people = try await ask { try await $0.people(in: logID) }
+    let key = try? key(of: logID, check: check)
+    let owns = people.contains { $0.userID == caller && $0.role == .owner }
+    return people.map { person in
+      RosterEntry(
+        id: person.userID, displayName: key.map { person.name(with: $0).shown } ?? Self.unknownName,
+        role: person.role == .owner ? .owner : .partner, isSelf: person.userID == caller,
+        joinID: person.caregiverID, removable: owns)
+    }
+  }
+
+  func membersOnSeveralDevices(_ logID: UUID) async throws -> Set<UUID> {
+    try await ask { try await $0.membersOnSeveralDevices(logID) }
+  }
+
+  func createInvite(for logID: UUID, check: Data) async throws -> MembershipInvite {
+    let key = try key(of: logID, check: check)
+    let invite = try await ask { try await $0.createInvite(for: logID) }
+    guard let code = LogKeyCode.Invite(serverCode: invite.code) else {
+      throw LogRequestFailure.invalidAnswer
+    }
+    return MembershipInvite(
+      code: LogKeyCode(key: key.key, invite: code).text, expiresAt: invite.expiresAt)
+  }
+
+  func look(at invite: LogKeyCode.Invite) async throws -> LogInvite {
+    try await ask { try await $0.look(at: invite) }
+  }
+
+  func remove(_ user: UUID, joinID: UUID, from logID: UUID) async throws {
+    try await ask { try await $0.removeMember(user, caregiver: joinID, from: logID) }
   }
 }
 
-@MainActor
-protocol MembershipClient: MembershipTransport {
-  // The caregiverID input is the private, account-scoped recovery nonce, never event attribution.
-  var userID: UUID? { get }
-  func pinned(to userID: UUID) throws -> any MembershipClient
-  func recoverLog(caregiverID: UUID) async throws -> RecoveredMembership?
-  func accountLogs() async throws -> AccountLogs
-  /// `.forbidden` only if the server refused this log to this account.
-  func returnToLog(logID: UUID, caregiverID: UUID) async throws -> UUID
-  /// Accounts that use this log on more than one device. A best guess by push token.
-  func membersOnSeveralDevices(logID: UUID) async throws -> Set<UUID>
-  func createLog(displayName: String, caregiverID: UUID) async throws -> UUID
-  func createInvite(logID: UUID) async throws -> MembershipInvite
-  func inviteMemberName(code: String) async throws -> String?
-  func acceptInvite(code: String, displayName: String, caregiverID: UUID) async throws -> UUID
-  func roster(logID: UUID) async throws -> [RosterEntry]
-  func leftoverLogs() async throws -> [LeftoverLog]
-  func deleteLeftoverLog(logID: UUID) async throws
-  func fetchLines(logID: UUID) async throws -> [String]
-  func birthDetails(logID: UUID) async throws -> BirthDetailsRow
-}
-
-extension MembershipClient {
-  func checkedName(_ name: String) throws -> String {
-    let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
-    guard (1...40).contains(trimmed.unicodeScalars.count) else { throw MembershipError.invalidName }
-    return trimmed
+extension LogName {
+  @MainActor fileprivate var shown: String {
+    switch self {
+    case .known(let name): name
+    case .unknown: MembershipClient.unknownName
+    }
   }
 }
