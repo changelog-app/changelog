@@ -40,6 +40,18 @@ extension CaregiverFlow {
     return selectedJournal()
   }
 
+  func transport(for log: SyncScope) -> EncryptedLogTransport? {
+    guard let scope = try? scope(), let record = try? scope.file.read(), record.logID == log.logID
+    else { return nil }
+    let (journal, recoveryKey, project) = (selectedJournal(), recoveryKey, project)
+    return try? scope.client.makeTransport(log, record) {
+      guard let marker = try await journal.sharingCaregiverID() else {
+        throw SyncFailure.unavailable
+      }
+      return recoveryKey(marker, log.accountID, project)
+    }
+  }
+
   /// Who signs an entry saved before sharing is back after a launch. Unsigned, it would look like
   /// one from an older version.
   var savedAuthor: UUID? {

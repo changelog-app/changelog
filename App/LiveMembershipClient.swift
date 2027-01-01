@@ -22,10 +22,12 @@ extension MembershipClient {
         guard let client = SyncClient.shared else { throw MembershipError.unavailable }
         return requests(client, user)
       }, keychain: LogKeychain(group: group),
-      transport: { scope, check in
+      transport: { scope, record, nonce in
         guard let client = SyncClient.shared else { return nil }
+        let check = record.keyCheck
         return EncryptedLogTransport(
-          requests: requests(client, scope.accountID), scope: scope,
+          requests: requests(client, scope.accountID), scope: scope, caregiverID: record.joinID,
+          readNonce: nonce,
           readKey: { try LogKeychain(group: group).read(for: scope.logID, check: check) },
           check: check, ear: EncryptedLogTransport.ear(client: client, scope: scope))
       })

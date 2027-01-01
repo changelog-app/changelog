@@ -7,12 +7,7 @@ extension PracticeLiveSync {
       publishKnown: { known, member in
         try PracticeWidgetPublication.publishKnown(known, member: member)
       },
-      makeTransport: { flow, scope in
-        guard let sharing = try? flow.scope(), let record = try? sharing.file.read(),
-          record.logID == scope.logID
-        else { return nil }
-        return try? sharing.client.makeTransport(scope, record.keyCheck)
-      })
+      makeTransport: { flow, scope in flow.transport(for: scope) })
     uploadTime = UploadTime.system
   }
 

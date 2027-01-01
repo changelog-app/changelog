@@ -81,5 +81,23 @@
       #expect(phone.member != nil)
       #expect(try await phone.entries() == owner.entries())
     }
+
+    /// The timer goes on after a lost connection. An answer nobody understands waits for a tap.
+    @Test(arguments: [LogRequestFailure.offline, .invalidAnswer])
+    func timerRetriesOnlyWhatTimeEnds(_ failure: LogRequestFailure) async throws {
+      let phone = try second(try await owner())
+      await phone.flow.refresh()
+      phone.wire.before["uploads"] = { throw failure }
+      await phone.flow.useLog(try #require(phone.flow.offeredLogs.first))
+      #expect(phone.flow.logReturn.phase == .paused && phone.flow.logReturn.accepted)
+      phone.wire.before = [:]
+      let calls = server.calls.count
+      await phone.flow.retryReturn()
+      await phone.flow.checkMembershipByTimer()
+      #expect((phone.member != nil) == (failure == .offline))
+      #expect((server.calls.count > calls) == (failure == .offline))
+      if phone.member == nil { await phone.flow.continueReturn() }
+      #expect(phone.member != nil)
+    }
   }
 #endif

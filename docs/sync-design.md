@@ -701,7 +701,7 @@ Refusals: go by `code` in the body, not by the HTTP status or the message. Befor
 
 | Code | Means | Try again |
 |---|---|---|
-| `42501` | No Apple account, not active in this encrypted log, or before the switch | After asking `log_status` |
+| `42501` | No Apple account, not active in this encrypted log, or before the switch | After asking `log_status`, a pass `my_log_by_nonce` |
 | `22023` | Code unknown, used, expired or of a readable log | With a new code. A lost answer may have used it: `my_log_by_nonce` |
 | `23505` | Log ID or phone nonce belongs to another log | Look up first |
 | `23514` | Not a box of version 1, wrong size, key check not 32 bytes | Never |
@@ -792,6 +792,8 @@ App side: written and tested, nothing calls it before the switch.
   after a successful catch-up in the current pass, even if no upload remains. If only that fails, the
   pass still counts: entries are through. Retry silently after 1 s, doubling to 60 s.
   A failed read leaves the summary pending.
+- Answer in an unknown form, for a pass, its widget box, a return or the membership check: no timer tries again.
+  Opening the app, Retry or something new does. HTTP 408, 429 and 5xx count as server failures, so they retry.
 - `.unauthorized` pass (no matching enrollment, other account, `pending`): ask for the membership
   first, at most 10 s. Ended, pending or another enrollment: stop. Still a member, no answer or a
   failed check: retry like any failed pass, as `401` and `403` do without asking. Same for a pass of a
@@ -806,8 +808,9 @@ App side: written and tested, nothing calls it before the switch.
   failed pass or a kept conflict, `synced` if only the live connection or the summary fails
   ([decided on #744](https://github.com/changelog-app/changelog/issues/744)).
 - Check membership before each live sync pass, on foreground, and every five
-  minutes while active. Only an authenticated `membership_status` reply of
-  `removed` sets Core's `sharingEnded` state. Clear the scoped checkpoint and
+  minutes while active. A pass asks `my_log_by_nonce`, not `log_status`: that one goes by account and says `active` to
+  a removed iPhone whose account came back on another one. Answer `null`, another log or another caregiver ID than
+  the stored one: sets Core's `sharingEnded` state before anything is read or sent. So does `removed` on foreground. Clear the scoped checkpoint and
   binding; keep the journal. Network, token and server failures keep the binding.
 - For a failed check, retain last sync and pending count for the matching enrollment.
   Cached enrollment does not verify membership. Keep roster names in memory only.

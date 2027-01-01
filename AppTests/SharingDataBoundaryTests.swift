@@ -83,7 +83,7 @@ import Testing
       try #require(member.log == owner.member?.log)
       let receipt = try await sharing.joinAnswer(joinID: member.join, scope: member.scope)
       try #require(receipt?.completed == true)
-      let transport = wire.transport(member.scope, check: try #require(flow.record).keyCheck)
+      let transport = try #require(flow.transport(for: member.scope))
       try await SyncSession.live(
         journal: sharing, transport: transport, scope: member.scope, caregiverID: member.join
       ).synchronize()

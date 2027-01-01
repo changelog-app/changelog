@@ -1,5 +1,4 @@
 #if DEBUG
-  import CryptoKit
   import Foundation
 
   @testable import Core
@@ -145,7 +144,7 @@
       let uploads = try packs.filter { !$0.isEmpty }.map { pack in
         let box = try JSONEncoder().encode(pack.flatMap(\.self))
         let id = (UInt8(0)...3).lazy.map { attempt in
-          Insecure.MD5.hash(data: box + [attempt]).withUnsafeBytes { $0.load(as: UUID.self) }
+          SHA256.digest([UInt8](box) + [attempt]).withUnsafeBytes { $0.load(as: UUID.self) }
         }.first { !unreadable.contains($0) }
         return OutgoingUpload(id: id ?? UUID(), box: box, entries: pack)
       }

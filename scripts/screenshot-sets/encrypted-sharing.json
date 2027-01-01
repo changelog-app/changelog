@@ -1,6 +1,6 @@
 {
   "area": "EncryptedSharing",
-  "minutes": 4.3,
+  "minutes": 4.9,
   "tests": [
     "QuickLogScreenshotTests/testEncryptedSharing"
   ],
@@ -19,11 +19,13 @@
     "encrypted-end-sheet-light",
     "encrypted-key-lost-light",
     "encrypted-key-missing-light",
+    "encrypted-old-code-light",
     "encrypted-removed-light",
     "encrypted-switch-light",
     "encrypted-unreadable-light",
     "encrypted-update-light",
-    "encrypted-warning-light"
+    "encrypted-warning-light",
+    "encrypted-wrong-code-light"
   ],
   "dark": [
     "encrypted-birth-dark",
@@ -33,10 +35,12 @@
     "encrypted-end-sheet-dark",
     "encrypted-key-lost-dark",
     "encrypted-key-missing-dark",
+    "encrypted-old-code-dark",
     "encrypted-removed-dark",
     "encrypted-switch-dark",
     "encrypted-unreadable-dark",
     "encrypted-update-dark",
-    "encrypted-warning-dark"
+    "encrypted-warning-dark",
+    "encrypted-wrong-code-dark"
   ]
 }

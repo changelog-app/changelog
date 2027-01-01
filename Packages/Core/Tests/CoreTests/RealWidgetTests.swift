@@ -157,13 +157,13 @@
           throw CancellationError()
         }
         _ = try? await reader.live.synchronize()
-        #expect(try await store.widget().content?.feeds == 1)
+        #expect(await store.widget().content?.feeds == 1)
         try await store.add([CareEvent(date: noon - 3000, kind: .bottle(amount: nil))])
-        #expect(try await store.widget().content == nil)
+        #expect(await store.widget().content == nil)
         await store.failBoxes(false)
         try await writer.log(-30, .diaper(.dirty))
         try await writer.live.synchronize()
-        let content = try #require(try await store.widget().content)
+        let content = try #require(await store.widget().content)
         #expect(content.feeds == 2 && content.wet == 1 && content.dirty == 1)
       }
     }

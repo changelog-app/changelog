@@ -48,7 +48,7 @@
         try await phone.log(5, .bottle(amount: nil))
         try await phone.live.synchronize()
         // The others' entries still arrive with their details. Totals wait.
-        #expect(try await store.widget().content?.complete == nil)
+        #expect(await store.widget().content?.complete == nil)
         #expect(try await isShared())
         try await phone.log(
           0,
@@ -67,7 +67,7 @@
         #expect(try await phone.journal.merge([line]).unknownKept == 1)
         #expect(try await !isShared())
         // Nor does this phone tell the others that it has everything.
-        #expect(try await store.widget().content != nil)
+        #expect(await store.widget().content != nil)
         try await phone.log(-1, .diaper(.wet))
         try await phone.live.synchronize()
         #expect(await store.widget().upload != nil)
@@ -118,7 +118,7 @@
         try await phone.live.synchronize()
         #expect(await store.requests.count == 2)
         #expect(await store.boxes.count == 1)
-        #expect(try await store.widget().content?.marks.count == 48)
+        #expect(await store.widget().content?.marks.count == 48)
       }
     }
 

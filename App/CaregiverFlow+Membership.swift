@@ -204,6 +204,13 @@ extension CaregiverFlow {
     }
   }
 
+  /// The regular look. What time alone doesn't end waits for someone.
+  func checkMembershipByTimer() async {
+    let paused = logReturn.phase == .paused ? logReturn.problem : nil
+    guard membershipFailure?.code.needsSomeone != true, paused?.needsSomeone != true else { return }
+    await checkMembership()
+  }
+
   func checkMembership() async {
     if accountChanged { reset() }
     guard !busy, !checkingMembership, let user = currentUser else { return }

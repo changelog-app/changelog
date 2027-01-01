@@ -79,13 +79,17 @@ struct MembershipClient {
   let currentUser: () -> UUID?
   let makeRequests: (UUID) throws -> EncryptedLogRequests
   let keychain: LogKeychain
-  let makeTransport: (SyncScope, _ check: Data) throws -> EncryptedLogTransport?
+  typealias ReadNonce = @Sendable () async throws -> UUID
+  typealias MakeTransport = (
+    SyncScope, CaregiverMembershipRecord, @escaping ReadNonce
+  ) throws -> EncryptedLogTransport?
+  let makeTransport: MakeTransport
   private var pinnedUser: UUID?
 
   init(
     currentUser: @escaping () -> UUID?,
     requests: @escaping (UUID) throws -> EncryptedLogRequests, keychain: LogKeychain,
-    transport: @escaping (SyncScope, _ check: Data) throws -> EncryptedLogTransport?
+    transport: @escaping MakeTransport
   ) {
     self.currentUser = currentUser
     makeRequests = requests

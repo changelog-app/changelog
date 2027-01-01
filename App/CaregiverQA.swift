@@ -97,7 +97,13 @@
     let joining: Bool
     let log: QAEncryptedLog
     private let journal: Journal
-    private var invalidScan = flag("qaInvalidScan")
+    /// `-qaInvalidScan YES`: the first code is none. `old`: one of an older version comes before it.
+    private var badCodes: [String] =
+      switch UserDefaults.standard.string(forKey: "qaInvalidScan") {
+      case "old": [String(repeating: "A", count: 32), "not-an-invite"]
+      case "YES": ["not-an-invite"]
+      default: []
+      }
     private var holdPeer = flag("qaHoldPeer")
     private var losesKey = flag("qaKeyLost")
     /// `-qaStoredBox newer|damaged`: someone stores an upload this phone can't read.
@@ -147,7 +153,7 @@
     private func aroundSync(_ function: String, answered: Bool) async throws {
       guard !answered else { return }
       if let failure = CaregiverQA.syncFailure { throw failure }
-      guard function == "log_status" else { return }
+      guard function == "my_log_by_nonce" else { return }
       if losesKey {
         losesKey = false
         partnerKey = try ownKey()
@@ -183,10 +189,7 @@
     }
 
     func scan() async throws -> String {
-      if invalidScan {
-        invalidScan = false
-        return "not-an-invite"
-      }
+      if !badCodes.isEmpty { return badCodes.removeFirst() }
       if let partnerKey { return try log.code(for: partnerKey).text }
       guard joining else { throw MembershipError.unavailable }
       let key = try await log.start(

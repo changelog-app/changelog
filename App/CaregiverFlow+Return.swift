@@ -94,7 +94,7 @@ extension CaregiverFlow {
 
   func retryReturn() async {
     guard !busy, logReturn.phase == .paused, logReturn.accepted,
-      logReturn.problem != .needsUpdate
+      logReturn.problem?.needsSomeone != true
     else { return }
     await refresh()
   }

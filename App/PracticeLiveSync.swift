@@ -357,13 +357,3 @@ extension PracticeLiveSync {
     } catch { return .failed }
   }
 }
-
-extension SyncFailure {
-  /// Time alone doesn't end it.
-  fileprivate var needsSomeone: Bool {
-    switch self {
-    case .keyMissing, .keyNotReadable, .needsUpdate: true
-    default: false
-    }
-  }
-}

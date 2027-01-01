@@ -215,7 +215,7 @@ struct PebbleRoot: View {
       guard caregiverFlow.currentUser != nil else { return }
       while !Task.isCancelled {
         do { try await Task.sleep(for: membershipInterval) } catch { return }
-        await caregiverFlow.checkMembership()
+        await caregiverFlow.checkMembershipByTimer()
       }
     }
     .task(id: scenePhase == .active && caregiverFlow?.logReturn.accepted == true) {

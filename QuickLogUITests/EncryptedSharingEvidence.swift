@@ -116,11 +116,32 @@ extension QuickLogScreenshotTests {
     app.terminate()
   }
 
+  /// An old code and a wrong one, from the open scanner. Leaves it open for the right one.
+  @MainActor
+  private func shootBadCodes(in app: XCUIApplication) throws {
+    tapWhenEnabled(app.buttons["caregiverFakeScan"])
+    try shootBadCode("That iPhone has an older version", named: "encrypted-old-code-light", in: app)
+    tapWhenEnabled(app.buttons["caregiverScanAgain"])
+    tapWhenEnabled(app.buttons["caregiverFakeScan"])
+    try shootBadCode("This code doesn’t fit", named: "encrypted-wrong-code-light", in: app)
+    tapWhenEnabled(app.buttons["caregiverScanAgain"])
+  }
+
+  @MainActor
+  private func shootBadCode(_ text: String, named name: String, in app: XCUIApplication) throws {
+    let message = app.descendants(matching: .any).matching(identifier: "caregiverError")
+      .matching(NSPredicate(format: "label BEGINSWITH %@", text)).firstMatch
+    XCTAssertTrue(message.waitForExistence(timeout: Self.busyTimeout), "Nothing says: \(text)")
+    try shoot(app, scroll: app.scrollViews.firstMatch, named: name)
+  }
+
   @MainActor
   private func shootPartner() throws {
-    let app = try openCaregivers(role: "join", extra: ["-qaStoredBox", "newer"])
+    let app = try openCaregivers(
+      role: "join", extra: ["-qaStoredBox", "newer", "-qaInvalidScan", "old"])
     let page = app.scrollViews.firstMatch
     tapWhenEnabled(app.buttons["caregiverJoin"])
+    try shootBadCodes(in: app)
     tapWhenEnabled(app.buttons["caregiverFakeScan"])
     reach(app.buttons["caregiverSubmit"], in: page)
     tapWhenEnabled(app.buttons["caregiverSubmit"])

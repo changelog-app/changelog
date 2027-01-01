@@ -258,6 +258,7 @@ actor LiveSyncEngine {
     } catch {
       // Every entry is through by now. The box stays owed for the next pass.
       try checkActive()
+      owesBox = !SyncFailure.classify(error).needsSomeone
     }
     return nil
   }

@@ -14,7 +14,8 @@ final class CaregiverFlow {
   let account: any AccountService
   let directory: URL
   let project: String
-  let recoveryKey: (UUID, UUID, String) -> UUID
+  typealias RecoveryKey = @Sendable (UUID, UUID, String) -> UUID
+  let recoveryKey: RecoveryKey
   private let realJournal: Journal
   let refreshJournal: () async -> Void
   let stopSync: () async -> Void
@@ -70,7 +71,7 @@ final class CaregiverFlow {
   @ObservationIgnored var invalidateUndo: () -> Void = {}
   init(
     account: any AccountService, client: MembershipClient?, directory: URL, project: String,
-    realJournal: Journal, recoveryKey: @escaping (UUID, UUID, String) -> UUID,
+    realJournal: Journal, recoveryKey: @escaping RecoveryKey,
     prepareSharing: @escaping PrepareSharing = { try await $0.prepareSharing() },
     refreshJournal: @escaping () async -> Void = {}, stopSync: @escaping () async -> Void = {}
   ) {

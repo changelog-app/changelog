@@ -7,6 +7,9 @@ import Supabase
 struct EncryptedLogTransport: PracticeListeningTransport {
   let requests: EncryptedLogRequests
   let scope: SyncScope
+  /// This phone's own ID in the log, and its recovery nonce.
+  let caregiverID: UUID
+  let readNonce: @Sendable () async throws -> UUID
   let readKey: @Sendable () throws -> LogKey
   /// The log's own value for its key.
   let check: Data
@@ -19,7 +22,12 @@ struct EncryptedLogTransport: PracticeListeningTransport {
   }
 
   func membership(scope: SyncScope) async throws -> MembershipStatus {
-    try await answer(scope) { MembershipStatus(try await requests.status(of: scope.logID)) }
+    try await answer(scope) {
+      // `log_status` goes by account. Someone removed and invited again on another iPhone is in the
+      // log there, and this one must stay out.
+      let own = try await requests.myLog(nonce: readNonce())
+      return own?.logID == scope.logID && own?.caregiverID == caregiverID ? .active : .none
+    }
   }
 
   func checkKey(scope: SyncScope) async throws {

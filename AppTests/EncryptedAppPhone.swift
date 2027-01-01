@@ -34,13 +34,17 @@
     var client: MembershipClient {
       MembershipClient(
         currentUser: { self.account }, requests: { self.requests(of: $0) },
-        keychain: phone.keychain, transport: { self.transport($0, check: $1) })
+        keychain: phone.keychain, transport: { self.transport($0, $1, $2) })
     }
 
-    func transport(_ scope: SyncScope, check: Data) -> EncryptedLogTransport {
-      let phone = phone
+    private func transport(
+      _ scope: SyncScope, _ record: CaregiverMembershipRecord,
+      _ nonce: @escaping MembershipClient.ReadNonce
+    ) -> EncryptedLogTransport {
+      let (phone, check) = (phone, record.keyCheck)
       return EncryptedLogTransport(
-        requests: requests(of: scope.accountID), scope: scope,
+        requests: requests(of: scope.accountID), scope: scope, caregiverID: record.joinID,
+        readNonce: nonce,
         readKey: { try phone.keychain.read(for: scope.logID, check: check) }, check: check,
         ear: { heard in
           try await heard.subscribed()
@@ -105,9 +109,7 @@
     /// The app again, from its files. What was running before ends.
     func launch() {
       wire.relaunch()
-      let live = PracticeLiveSync { [wire] flow, scope in
-        flow.record.map { wire.transport(scope, check: $0.keyCheck) }
-      }
+      let live = PracticeLiveSync { flow, scope in flow.transport(for: scope) }
       live.erasing = { false }
       live.pause = { _ in try await Task.sleep(for: .seconds(3_600)) }
       live.prepareJournal = { _ in }
@@ -162,7 +164,7 @@
     func sync(readsOnly: Bool = false) async throws -> SyncStateSnapshot {
       let member = try #require(flow.liveMembership)
       let scope = member.scope
-      let transport = wire.transport(scope, check: try #require(flow.record).keyCheck)
+      let transport = try #require(flow.transport(for: scope))
       return try await SyncSession.live(
         journal: journal, transport: transport, scope: scope, caregiverID: member.join
       ).synchronize(readsOnly: readsOnly)

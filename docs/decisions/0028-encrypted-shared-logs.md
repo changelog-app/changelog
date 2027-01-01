@@ -142,7 +142,7 @@ Core sees no encryption. One row = cursor + accepted lines + number of refused l
   this phone goes up under its true author.
 - **Names.** Trimmed, 1–40 characters, checked on the phone before sealing and after opening. A name that doesn't open shows “Unknown caregiver”,
   Remove still works. A member invented on the server shows up like that and has no key.
-- **Retry by timer** only after network and server failures. No key, damaged, newer version: wait until something changes that can help.
+- **Retry by timer** only after network and server failures. No key, damaged, newer version, answer in an unknown form: wait until something changes that can help.
 
 ### Joining, a second phone, a lost key
 
@@ -165,7 +165,7 @@ Each account has one caregiver ID, kept in a private table apart from the logs u
 gone. The phone sends nothing for it. The server learns nothing new: `members` holds such a random number per person and log today. The switch fills the table from the readable log each account came to last, practice logs excluded. The ID stays after the last log is gone, until the account is deleted
 ([#937 choice A](https://github.com/changelog-app/changelog/issues/937#issuecomment-8255798120)).
 
-- First log, or the account has used a code for this same log before → a new random ID, kept from then on. Someone removed and invited again keeps being a new enrollment, so an old phone can't slip back in.
+- First log, or the account has used a code for this same log before → a new random ID, kept from then on. Someone removed and invited again keeps being a new enrollment, so an old phone can't slip back in. Each pass asks `my_log_by_nonce` first and compares the caregiver ID: `log_status` can't tell an account's phones apart.
 - A phone never picks the ID. Else someone could join under another person's.
 - An ID alone no longer names one stretch of sharing. Phone: join receipts and “which stretch ends” go by log ID and caregiver ID.
 - The partner's name appears once the partner has joined. Someone who doesn't: no name, as for anyone who isn't in the log.
@@ -175,7 +175,7 @@ gone. The phone sends nothing for it. The server learns nothing new: `members` h
 End sharing deletes the server copy at once (owner decision 2026-12-31, [from chat](https://github.com/changelog-app/changelog/pull/935)). For encrypted logs this replaces [#518 choice A](https://github.com/changelog-app/changelog/issues/518#issuecomment-7906721756), which kept it.
 
 - The owner's phone deletes the `logs` row. Uploads, boxes, members, invites and devices go with it. An encrypted log is there or gone, never “ended”. “Delete the shared log” and the list of ended logs leave the app.
-- Every phone keeps all entries. The others ask `log_status`; a log that isn't there = removed → “Sharing ended. Entries stay on this iPhone.” Works weeks later too. Entries another phone hasn't sent stay there.
+- Every phone keeps all entries. The others ask `log_status`, a pass `my_log_by_nonce`; a log that isn't there = removed → “Sharing ended. Entries stay on this iPhone.” Works weeks later too. Entries another phone hasn't sent stay there.
 - Answer lost → ask `log_status`. Gone = done.
 - The app asks first: “Every iPhone stops syncing and keeps its entries. The copy on the server is deleted and can’t be brought back. Entries another iPhone hasn’t sent yet stay on that iPhone.”
 - The owner's delete policy covers encrypted logs only. Readable ones wait their 30 days, see [the switch](#the-switch).

@@ -75,7 +75,7 @@
           #expect(screen.status.reportState == .synced)
 
           // A pass that fails still speaks, until the next good one.
-          server.pageFailure = .invalidResponse
+          server.pageFailure = .authentication
           try await wait { screen.says == "failed" }
           server.pageFailure = .offline
           try await wait { screen.says == "offline" }
@@ -143,7 +143,7 @@
         })
     }
 
-    @Test(arguments: [true, false], [SyncFailure.invalidResponse, .unauthorized])
+    @Test(arguments: [true, false], [SyncFailure.authentication, .unauthorized])
     func failedPassesRetrySlowerButStillLookInTime(
       connected: Bool, failure: SyncFailure
     ) async throws {
@@ -172,7 +172,7 @@
         { _ in },
         { screen, server in
           try await #require(server.callbacks).subscribed(#require(server.scope))
-          server.boxFailure = .invalidResponse
+          server.boxFailure = .unavailable
           #expect(await screen.store.save(.diaper(.wet)))
           try await wait { screen.retries.count >= 3 }
           #expect(Array(screen.retries.prefix(3)) == [1, 2, 4])
@@ -223,7 +223,7 @@
           #expect(screen.says.isEmpty)
 
           // A real failure still speaks, and takes only its own message along.
-          server.pageFailure = .invalidResponse
+          server.pageFailure = .authentication
           try await wait { screen.says == "failed" && screen.status.retry == .pass }
           server.pageFailure = nil
           try await wait { screen.says.isEmpty && screen.error == nil }

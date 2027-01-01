@@ -97,6 +97,8 @@ struct EncryptedLogRequestsTests {
     #expect(failure(401, "PGRST301") == .signedOut)
     #expect(failure(503, "PGRST001") == .unavailable)
     #expect(failure(502, nil) == .unavailable)
+    #expect(failure(500, "57014") == .unavailable)
+    #expect(failure(408, nil) == .unavailable && failure(429, nil) == .unavailable)
     #expect(failure(500, "54000") == .limitReached)
     #expect(failure(404, nil) == .unknown(code: "HTTP 404"))
     #expect(failure(400, "99999") == .unknown(code: "99999"))

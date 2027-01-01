@@ -195,7 +195,7 @@ extension LiveSyncTests {
       #expect(try await journal.scopedState(scope).cursor == cursor)
       try await store.add(row(502))
       try await live.synchronize()
-      #expect(try await store.reads == [nil, peers, cursor])
+      #expect(await store.reads == [nil, peers, cursor])
       #expect(await store.uploads == [own.id])
       #expect(try await journal.load().count == 503)
     }

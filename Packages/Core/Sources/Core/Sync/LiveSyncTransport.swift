@@ -73,6 +73,14 @@ public enum SyncFailure: String, Error {
   /// The log holds something from a newer version.
   case needsUpdate
 
+  /// Time alone doesn't end it. Opening the app, Retry, a scan or an update may.
+  public var needsSomeone: Bool {
+    switch self {
+    case .keyMissing, .keyNotReadable, .needsUpdate, .invalidResponse: true
+    case .offline, .unavailable, .authentication, .unauthorized, .limitReached: false
+    }
+  }
+
   public static func classify(_ error: Error, fallback: Self = .unavailable) -> Self {
     if let failure = error as? Self { return failure }
     guard let network = error as? URLError else { return fallback }
@@ -85,6 +93,7 @@ public enum SyncFailure: String, Error {
 
 /// One encrypted log for one account. Seals and opens: Core never sees a box's key.
 public protocol LiveSyncTransport: Sendable {
+  /// About this phone, not only its account: `.none` also if the account came back on another one.
   /// Works without a key.
   func membership(scope: SyncScope) async throws -> MembershipStatus
   /// - Throws: `keyMissing` or `keyNotReadable`.

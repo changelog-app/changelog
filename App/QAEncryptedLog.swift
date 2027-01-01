@@ -107,10 +107,11 @@
         currentUser: { Self.local },
         requests: { [self] _ in requests { [weak self] in try await self?.hook($0, $1) } },
         keychain: phoneKeys.keychain,
-        transport: { [self] scope, check in
-          let keys = phoneKeys
+        transport: { [self] scope, record, nonce in
+          let (keys, check) = (phoneKeys, record.keyCheck)
           return EncryptedLogTransport(
             requests: requests { [weak self] in try await self?.syncHook($0, $1) }, scope: scope,
+            caregiverID: record.joinID, readNonce: nonce,
             readKey: { try keys.keychain.read(for: scope.logID, check: check) }, check: check,
             ear: { heard in
               try await heard.subscribed()

@@ -48,7 +48,7 @@ enum LogRequestFailure: Error, Equatable, Sendable {
       self =
         switch status {
         case 401: .signedOut
-        case 500...: .unavailable
+        case 408, 429, 500...: .unavailable
         default: .unknown(code: "HTTP \(status)")
         }
       return
@@ -62,6 +62,8 @@ enum LogRequestFailure: Error, Equatable, Sendable {
       case ("23505", _): .alreadyUsed
       case ("23514", _): .refusedValue
       case ("54000", _): .limitReached
+      // The server failed, like a timeout or a lock it gave up on. It refused nothing.
+      case _ where status >= 500: .unavailable
       default: .unknown(code: refusal.code)
       }
   }
