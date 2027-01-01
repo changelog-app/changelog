@@ -117,6 +117,10 @@ earliest stop, held follow-ups, causal corrections
 on a closed session writes nothing and returns `alreadyStopped`.
 Journal actor builds log, summary and entry-to-event ID index (`RestoredSnapshot`); main thread
 only assigns them.
+A save reads the whole file twice: before the write, and after it in the same journal turn (`CareLog.Commit.log`). Store shows
+that log: entry, message and enabled buttons come in one update. Each redraw of Today compares all loaded days → root, page
+and list never read `phase`, `banner` or `savedCount`. `OffWhileSaving`, `SwipeToDelete`, `SaveFeedback`, `LogBusyWatch` do, by themselves.
+Time checks (ring, drawers) stop at the longest session before the new one (`Timeline.entries(reaching:)`).
 Timeline groups projected rows into day trays. Each header plots entry times
 from the same projection. From 8 PM to 6 AM the top tray is
 Tonight; its line spans 8 PM to 8 AM. Marks link to existing entry IDs. The line
@@ -223,8 +227,8 @@ rows without a minimum: one shared row squeezes the buttons.
 `TimelineReveal` decides when days exist: off at launch, on at the first scroll off the top or VoiceOver's "Show entries".
 Before that no window, group, day line or row is built; one blank row, one screen high, gives the drag room.
 List gets only loaded days (`TimelineWindow`): today and 13 days before, then 14 more ending at
-the newest unloaded entry while loaded days end less than two screens below the visible part. Loaded days stay until relaunch
-or erase; nothing stored. Bottom content margin stands in for unloaded days (entries × average height per loaded entry),
+the newest unloaded entry while loaded days end less than two screens below the visible part. After a second at the top only
+the newest 14 stay; nothing stored. Bottom content margin stands in for unloaded days (entries × average height per loaded entry),
 so the scroll bar stays steady. Not a row: List ignores the height of a row far off screen.
 Totals, estimate, Trends, widgets, sync and export read the whole log.
 `PinnedStop` says how the one Stop nursing looks: stacked with Switch or beside it, ring on Today only. Scrolling publishes only
@@ -242,6 +246,9 @@ Edit drawer (#882): `EntryEditSheet` draws, `EntryEditSession` holds draft + ope
 `EntryEditHost`, which closes the session: Done, swipe, tap outside, VoiceOver escape run one path, one write. Not `onDisappear`: a text size
 or appearance change rebuilds content while the drawer stays. Unchanged → no write. Wrong value → no write, "Change not saved." + reason.
 App in background: drawer stays, nothing saved. Erase drops session and unadded note (`NoteDraft`, memory only).
+Log drawers: `LogDrawerDraft` holds typed + chosen values, one per opening, memory only, filled once. Holder = opener: `QuickLogSheet.log` on Today,
+`TrendsScreen`, `FirstRunPracticeModel`. Never `@State` in the drawer: return from background can rebuild sheet content while the drawer stays.
+Widget or Siri asks for the open drawer → same draft. Erase → new one.
 Log sheets save stepper offsets relative to the save tap and wheel picks at their chosen clock time.
 Growth logs and edits with the same fields; its Earlier date saves a fixed instant
 ([addendum](design/growth-entry-addendum.md)). Note keeps its date picker.
@@ -317,8 +324,10 @@ Caregivers uses the signed-in Apple account for log membership. Redeeming an
 invite grants immediate access. A member's other phone needs none:
 `CaregiverFlow+Return` finds the account's logs, registers this phone's recovery nonce under
 the same membership and merges. It asks Add or Archive only about entries the log lacks. A device joining
-by code always chooses before upload. A phone in the log without its key sends and reads nothing until it scans a code
-from the owner's phone, which uses up no invite. Leave and Remove use
+by code always chooses before upload. A phone in the log without its key sends and reads no entries until the key
+comes through iCloud Keychain or a code from any iPhone in the log: the key code (`CaregiverKeyCode`, no invite) or the owner's invite,
+which stays unused. `CaregiverFlow+Key` looks and scans, `WaitingForKey` is its section on Account, Caregivers and first run,
+`CaregiverFlow+GiveUp` ends or leaves a log no iPhone can open. Leave and Remove use
 the `leave_or_remove` policy. Foreign keys delete all the member's recovery
 nonces, device registrations and activity tokens for that log in one transaction.
 The sync switch follows `liveMembership`. Partner Off confirms Leave. Owner Off

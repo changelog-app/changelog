@@ -66,6 +66,8 @@ public actor Journal {
   let staged: StagedWrite
   private let backupEligible: Bool
   var pumpsFinished = false
+  /// How often the whole file was read. Only tests ask.
+  var reads = 0
   var replayCache: ReplayCache?
   var foldCache: FoldCache?
 

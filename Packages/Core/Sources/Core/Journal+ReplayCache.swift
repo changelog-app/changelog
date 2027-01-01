@@ -11,6 +11,7 @@ extension Journal {
   /// Same result as `replay`, but decodes only lines after the bytes it already knows. Any other
   /// difference decodes the whole file again. A later line's `bytes` don't share `data`'s indices.
   func replayed(_ data: Data) throws -> Replay {
+    reads += 1
     guard let cache = replayCache, data.prefix(cache.bytes.count) == cache.bytes else {
       replayCache = nil
       let history = try Self.replay(data)

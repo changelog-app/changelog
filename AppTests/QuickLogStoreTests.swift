@@ -6,6 +6,10 @@ import Testing
 
 extension SnapshotPublisher {
   static let discarding = Self(write: { _ in }, reload: {})
+
+  func publish(_ events: [CareEvent]) {
+    publish(RestoredSnapshot((events: events, newerEntries: .none)))
+  }
 }
 
 @MainActor
@@ -200,7 +204,7 @@ extension QuickLogStoreTests {
     async let first = CareLog.commit(bottle, journal: journal, publisher: publisher)
     async let second = CareLog.commit(diaper, journal: journal, publisher: publisher)
     let results = await [first, second]
-    #expect(results == [.saved, .saved])
+    #expect(results.map(\.result) == [.saved, .saved])
     let calls = probe.calls
     #expect(calls.count == 4)
     #expect(calls.suffix(2) == [.write(feed: bottle.date, diaper: diaper.date), .reload])

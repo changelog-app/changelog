@@ -3,32 +3,29 @@ import SwiftUI
 
 struct BottleEntrySheet: View {
   let store: QuickLogStore
+  @Bindable var draft: LogDrawerDraft
   var practice: RadialPractice?
   @AppStorage("bottleVolumeUnit") private var unit = VolumeUnit.milliliters
   @Environment(\.dismiss) private var dismiss
-  @State private var initialized = false
-  @State private var amount = AmountDraft(unit: .milliliters)
-  @State private var milk: MilkType?
-  @State private var selection = LogTimeSelection.now
 
   var body: some View {
     LogSheet(title: "Bottle", store: store, canCancel: true) {
-      if initialized {
-        MilkTypeControl(milk: $milk)
-        AmountControl(amount: $amount, fieldID: "bottleAmount")
-        LogTimeStepper(store: store, field: .when, selection: $selection)
+      if draft.isFilled {
+        MilkTypeControl(milk: $draft.milk)
+        AmountControl(amount: $draft.amount, fieldID: "bottleAmount")
+        LogTimeStepper(store: store, field: .when, selection: $draft.time)
       } else if store.phase != .unavailable {
         ProgressView("Opening journal")
       }
     } actions: {
       SheetPrimaryButton(
         title: "Log bottle", id: "saveBottle",
-        enabled: initialized && store.phase == .ready && amount.validation.hint == nil
+        enabled: draft.isFilled && store.phase == .ready && draft.amount.validation.hint == nil
       ) {
         let id = UUID()
-        let date = selection.date(at: LogSheetClock.now)
-        let volume = amount.validation.volume
-        let milk = milk
+        let date = draft.time.date(at: LogSheetClock.now)
+        let volume = draft.amount.validation.volume
+        let milk = draft.milk
         endTyping()
         if let practice {
           practice.chose(CareEvent(date: date, kind: .bottle(amount: volume, milk: milk)))
@@ -43,69 +40,58 @@ struct BottleEntrySheet: View {
       }
     }
     .task {
-      guard !initialized else { return }
+      guard !draft.isFilled else { return }
       if practice == nil { await store.refresh() }
-      loadDraftIfReady()
+      fill()
     }
-    .onChange(of: store.phase) { loadDraftIfReady() }
-    .onChange(of: amount.unit) { if practice == nil { unit = amount.unit } }
+    .onChange(of: store.phase) { fill() }
+    .onChange(of: draft.amount.unit) { if practice == nil { unit = draft.amount.unit } }
   }
 
-  private func loadDraftIfReady() {
-    guard !initialized, store.phase == .ready else { return }
-    var last: Volume?
-    if case .bottle(let amount, _) = store.summary?.lastBottle?.kind { last = amount }
-    amount = AmountDraft(last: last, unit: practice?.unit ?? unit)
-    milk = store.lastMilkType
-    initialized = true
-  }
+  private func fill() { draft.fill(from: store, unit: practice?.unit ?? unit) }
 }
 
 struct PumpEntrySheet: View {
   let store: QuickLogStore
+  @Bindable var draft: LogDrawerDraft
   @AppStorage("bottleVolumeUnit") private var unit = VolumeUnit.milliliters
   @Environment(\.dismiss) private var dismiss
-  @State private var initialized = false
-  @State private var amount = AmountDraft(unit: SettingsPreferences().volumeUnit)
-  @State private var minutes: Int?
-  @State private var endTime = LogTimeSelection.now
 
   var body: some View {
     LogSheet(title: "Pump", store: store, canCancel: true) {
-      AmountControl(amount: $amount, fieldID: "pumpAmount")
-      LogTimeStepper.LogDurationControl(minutes: $minutes)
+      AmountControl(amount: $draft.amount, fieldID: "pumpAmount")
+      LogTimeStepper.LogDurationControl(minutes: $draft.minutes)
       LogTimeStepper(
-        store: store, field: .ended, selection: $endTime, duration: minutes, issue: timeIssue)
+        store: store, field: .ended, selection: $draft.endTime, duration: draft.minutes,
+        issue: timeIssue)
     } actions: {
       TimelineView(.everyMinute) { _ in
         let now = LogSheetClock.shown(store)
         SheetPrimaryButton(
           title: "Log pump", id: "savePump",
-          enabled: store.phase == .ready && amount.validation.hint == nil
-            && timeIssue(endTime.date(at: now), now, nil) == nil
+          enabled: store.phase == .ready && draft.amount.validation.hint == nil
+            && timeIssue(draft.endTime.date(at: now), now, nil) == nil
         ) { submit() }
       }
     }
     .onChange(of: store.phase, initial: true) {
-      guard !initialized, store.phase == .ready else { return }
-      amount = AmountDraft(last: store.summary?.lastPumpAmount, unit: unit)
-      initialized = true
+      draft.fill(from: store, unit: unit)
     }
-    .onChange(of: amount.unit) { unit = amount.unit }
+    .onChange(of: draft.amount.unit) { unit = draft.amount.unit }
   }
 
-  private var duration: TimeInterval? { minutes.map { TimeInterval($0 * 60) } }
+  private var duration: TimeInterval? { draft.minutes.map { TimeInterval($0 * 60) } }
 
   private func timeIssue(_ date: Date, _ now: Date, _ through: Date?) -> String? {
-    let entry = Entry.pump(end: date, amount: amount.validation.volume, duration: duration)
+    let entry = Entry.pump(end: date, amount: draft.amount.validation.volume, duration: duration)
     return store.logSessionIssue(for: entry, through: through, now: now)?.logSheetMessage
   }
 
   private func submit() {
     let now = LogSheetClock.now
-    let date = endTime.date(at: now)
+    let date = draft.endTime.date(at: now)
     guard timeIssue(date, now, nil) == nil else { return }
-    save(.pump(amount: amount.validation.volume, duration: duration), at: date)
+    save(.pump(amount: draft.amount.validation.volume, duration: duration), at: date)
     endTyping()
   }
 

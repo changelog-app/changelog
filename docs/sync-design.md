@@ -324,8 +324,13 @@ never guess. Never rewrite a stored line to change its author. "By" means who lo
   the log lacks. The answer covers that exact set of entry IDs, not their number:
   compared again before the merge, asked again on change. The membership file appears only when finished.
   Interrupted: journal untouched. An accepted return retries every 10 s while the app is
-  open, on foreground and launch. A return without an answer from the server asks again after relaunch,
-  unless the server did register the phone. Refused or another join ID: drop it, look up again.
+  open, on foreground and launch. A return not registered yet goes on after relaunch while the server says the
+  account is in the log. Not in it, refused or another join ID: drop it, look up again.
+  Key missing: no registration, no network timer. Visible page looks in this phone's Keychain every 5 s, also on foreground and launch
+  (`CaregiverFlow+Key`). Or a scanned code brings the key: of the log the scan was opened for, nothing else.
+- No iPhone has the key ([ADR 0028](decisions/0028-encrypted-shared-logs.md)): `CaregiverFlow+GiveUp` asks for the role, then
+  checks account, log, role and Keychain again right before deleting (owner) or leaving (partner) by log ID. Only status "not in
+  it" counts as done. No intent on disk: a relaunch never deletes, it shows what the server has.
   Sign-out, account deletion and account change cancel it and wait. Joining by code
   keeps its count, its question at zero entries and its manual Continue.
 - Archive never moves a running timer or anything it depends on: start, switches, stops,
@@ -399,7 +404,7 @@ Keep the server log, account, membership, other iPhones and earlier backups inta
    in all three cases without waiting for cancelled work.
 3. Block session writes before logout. Limit the network wait to another 5 seconds.
    Clear local credentials, including the shared Keychain widget key and this iPhone's copies of log keys
-   ([ADR 0028](decisions/0028-encrypted-shared-logs.md); not in use yet). Log keys in iCloud Keychain stay: deleting
+   ([ADR 0028](decisions/0028-encrypted-shared-logs.md)). Log keys in iCloud Keychain stay: deleting
    one there deletes it on every device. The check doesn't look at them. Verify
    credentials are absent before clearing stores and again afterward.
 4. End local and legacy practice Live Activities. Clear journals (including practice, archives and upgrade copies),

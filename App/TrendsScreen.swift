@@ -7,7 +7,7 @@ struct TrendsScreen: View {
   let routing: MainScreenRouting
   @State private var navigation = TrendsNavigation()
   @State private var cache = TrendsCache()
-  @State private var adding = false
+  @State private var adding: LogDrawerDraft?
   @State private var choosingDate = false
   @State private var selection: EntryEditSession?
   @State private var edits = EntryEditHost()
@@ -25,7 +25,9 @@ struct TrendsScreen: View {
       .navigationBarTitleDisplayMode(.inline)
       .toolbarVisibility(.hidden, for: .navigationBar)
       .fadesUnderStatusBar()
-      .onChange(of: routing.addRequests) { if routing.page == .trends { adding = true } }
+      .onChange(of: routing.addRequests) {
+        if routing.page == .trends { adding = .opening(.growth, over: adding, in: store) }
+      }
       .onGeometryChange(for: CGSize.self) {
         $0.size
       } action: {
@@ -33,8 +35,8 @@ struct TrendsScreen: View {
       }
       // On the screen: the hint can go while its drawer is open.
       .modifier(BirthDetailDrawer(store: store, field: $birthDetail))
-      .sheet(isPresented: $adding) {
-        GrowthEntrySheet(store: store)
+      .sheet(item: $adding) {
+        GrowthEntrySheet(store: store, draft: $0)
       }
       .sheet(item: $selection) {
         edits.dismissed(showing: selection)

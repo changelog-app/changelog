@@ -64,8 +64,8 @@ extension CaregiverFlow {
     switch error {
     case MembershipError.invalidInvite, LogMembership.Failure.request(.invalidInvite):
       unusableInviteMessage
-    case LogMembership.Failure.codeDoesNotFit, LogMembership.Failure.codeWithoutInvite:
-      codeMessage
+    case LogMembership.Failure.codeDoesNotFit: codeMessage
+    case LogMembership.Failure.codeWithoutInvite: SharingTexts.codeWithoutInvite
     case LogMembership.Failure.inAnotherLog:
       "This iPhone is already in another shared log. Leave that one first."
     default: nil

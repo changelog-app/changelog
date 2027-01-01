@@ -8,9 +8,12 @@ extension CaregiverFlow {
 
   func announce(_ message: String) { logReturn.event = .init(message: message) }
 
-  func startLoading() {
+  static let loadingMessage = "Loading your shared log…"
+
+  func startLoading(_ message: String = loadingMessage) {
     logReturn.phase = .loading
-    announce("Loading your shared log…")
+    logReturn.notice = nil
+    announce(message)
   }
 
   /// Something stopped the operation before it could say how it ended.
@@ -47,9 +50,13 @@ extension CaregiverFlow {
       page = .home
       logReturn.accepted = pending.joinID != nil
       logReturn.problem = SyncFailure.reason(error)
+      logReturn.waiting = KeyWait(
+        user: scope.user, id: pending.logID, keyCheck: pending.keyCheck)
       logReturn.phase = .paused
       let message = "Loading paused"
       if !Task.isCancelled, logReturn.event?.message != message { announce(message) }
+      // After a launch nobody knows yet how many people are in the log.
+      if logReturn.problem == .keyMissing, logReturn.found == nil { await findLogs(scope) }
     }
   }
 
@@ -58,8 +65,15 @@ extension CaregiverFlow {
     let journal = selectedJournal()
     let key = recoveryKey(try await prepareSharing(journal), scope.user, project)
     try check(scope)
-    let joinID: UUID?
-    if pending.joinID == nil, accepting {
+    var joinID: UUID?
+    if pending.joinID != nil || !accepting { joinID = try await knownJoin(scope, pending, key) }
+    if pending.joinID == nil, joinID == nil {
+      // Chosen before, and the phone isn't registered yet: it goes on if the log is still there.
+      if !accepting, try await scope.client.status(of: pending.logID) == .none {
+        try check(scope)
+        return try await dropReturn(scope)
+      }
+      try check(scope)
       do {
         // The server registers a phone only once it can read the log.
         _ = try scope.client.key(of: pending.logID, check: pending.keyCheck)
@@ -67,8 +81,6 @@ extension CaregiverFlow {
       } catch MembershipError.forbidden {
         joinID = nil
       }
-    } else {
-      joinID = try await knownJoin(scope, pending, key)
     }
     try check(scope)
     guard let joinID else { return try await dropReturn(scope) }

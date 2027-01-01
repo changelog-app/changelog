@@ -14,7 +14,10 @@ proof of enforcement.
 - The app never covers its content when inactive. The app switcher may show the log and
   notes ([owner, from chat](https://github.com/changelog-app/changelog/issues/802#issuecomment-8147037965))
   and the partner invite code ([recorded choice A](https://github.com/changelog-app/changelog/issues/802#issuecomment-8148527874)).
-  A code also holds the log's key. So the app covers the code, and only the code, whenever it is inactive.
+  A code also holds the log's key. So the app covers the code, and only the code, whenever it is inactive:
+  the invite and the code for a new iPhone ([#939](https://github.com/changelog-app/changelog/issues/939)).
+  Any iPhone in the log shows the second one, without Face ID or passcode, with a warning (owner 2026-12-31). It holds log ID and
+  key, no invite: no membership, no request to show it. In memory until hidden, page left, sign-out or sharing ends.
   Anyone who scans an unused code within ten minutes can sign in with Apple and read the
   shared log. Whoever keeps a picture of it keeps the key, but reads nothing without membership. iOS keeps the switcher behind device unlock. Widget and Lock Screen rules below stay.
 - Manual backups contain plaintext care history, including edited and hidden
@@ -380,7 +383,7 @@ proof of enforcement.
   local session, key, binding, staged token or removal ID remains. A push or
   widget reload cannot restore the journal. A copied widget key may still work
   until server revocation.
-- Shared log keys ([ADR 0028](decisions/0028-encrypted-shared-logs.md); code there, no caller yet). Two Keychain
+- Shared log keys ([ADR 0028](decisions/0028-encrypted-shared-logs.md)). Two Keychain
   items per log, both in the app's private group, out of the widget's reach:
   - `com.kivarsha.changelog.logkey`: this iPhone only, after first unlock, never synced.
   - `com.kivarsha.changelog.logkey.icloud`: iCloud Keychain, after first unlock. Never deleted by the app. Replaced
@@ -390,6 +393,9 @@ proof of enforcement.
   iCloud Keychain is on: whoever can read it can open that log's boxes, but gets none from the server without
   membership. No key write during an unfinished erase. Key, values made from it and QR text never go into logs,
   diagnostics, errors, files, clipboard or backups; types that hold them print only their name.
+  A phone in the log without the key shows how many other caregivers it has, no names (#939 owner choice A).
+  Giving up a log without key: deletion can't be undone, so it fails closed. Key found, Keychain unreadable, offline or role
+  changed → nothing deleted.
   The widget's own item can also hold the widget value. It opens widget boxes, no upload or name.
 - Keychain outlives a deleted app. [#885 choice A](https://github.com/changelog-app/changelog/issues/885):
   a reinstalled app starts signed out. A provably fresh start clears session and widget key before anything

@@ -82,6 +82,7 @@ extension CaregiverFlow {
     endedMembership = member
     roster = nil
     invite = nil
+    keyCode = nil
     if busy {
       await refresh()
       return

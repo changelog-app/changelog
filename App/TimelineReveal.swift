@@ -88,7 +88,11 @@ struct TimelineReveal: Equatable {
   }
 
   private mutating func follows(_ place: Place, after old: Place?) -> Bool {
-    if let old, old.layout != place.layout { outdated = old.content }
+    if let old, old.layout != place.layout {
+      // Days that went left their average height as blank space: the old height is still right.
+      let went = (place.layout.start ?? .distantPast) > (old.layout.start ?? .distantFuture)
+      outdated = went ? nil : old.content
+    }
     if outdated != place.content { outdated = nil }
     return outdated == nil
   }

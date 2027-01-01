@@ -286,23 +286,23 @@ extension QuickLogStore {
   func commit(
     _ event: CareEvent, expecting entry: Entry?, journal: Journal,
     publisher: SnapshotPublisher, removalWrite: RemovalGeneration.Write? = nil
-  ) async -> CommitResult {
+  ) async -> CareLog.Commit {
     #if DEBUG && targetEnvironment(simulator)
       if let qaBeforeNursingStop, case .nursingStop(let startID) = event.kind {
         self.qaBeforeNursingStop = nil
         do {
           try await qaBeforeNursingStop(startID)
         } catch {
-          return .notConfirmed
+          return (.notConfirmed, nil)
         }
       }
       if qaFailNextStop, case .nursingStop = event.kind {
         qaFailNextStop = false
-        return .notConfirmed
+        return (.notConfirmed, nil)
       }
       if qaFailNextStop, case .correction(_, .growth?, _) = event.kind {
         qaFailNextStop = false
-        return .notConfirmed
+        return (.notConfirmed, nil)
       }
     #endif
     return await Self.commitScoped(
@@ -347,7 +347,8 @@ extension QuickLogStore {
     return (
       snapshot,
       await commitScoped(
-        event, expecting: value, journal: journal, publisher: publisher, removalWrite: removalWrite)
+        event, expecting: value, journal: journal, publisher: publisher, removalWrite: removalWrite
+      ).result
     )
   }
 

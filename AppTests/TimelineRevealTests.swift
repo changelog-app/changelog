@@ -147,6 +147,28 @@ struct TimelineRevealTests {
     #expect(reveal.blank(unloaded: 0, screen: Self.screen) == 0)
   }
 
+  /// At the top older days go again, and the list is as high as before.
+  @Test func daysThatGoLeaveTheirHeight() {
+    var reveal = Self.revealed()
+    _ = Self.load(&reveal, Self.newest, entries: 10, days: 2_000)
+    _ = Self.load(&reveal, Self.older, entries: 30, days: 6_000, blank: 18_000)
+    let blank = reveal.blank(unloaded: 70, screen: Self.screen)
+    let after = reveal.blank(unloaded: 90, screen: Self.screen)
+    #expect(2_000 + after == 6_000 + blank)
+
+    let loaded = Reveal.Loaded(start: Self.newest, entries: 10)
+    let rest = Self.place(0, days: 2_000, start: Self.newest, blank: after)
+    let atRest = reveal.scroll(
+      from: Self.place(0, days: 6_000, start: Self.older, blank: blank), to: rest, loaded: loaded)
+    #expect(!atRest)
+    #expect(reveal.blank(unloaded: 90, screen: Self.screen) == after)
+    // The height is the same as before the days went. Scrolling down still loads them again.
+    let scrolling = reveal.scroll(
+      from: rest, to: Self.place(900, days: 2_000, start: Self.newest, blank: after),
+      loaded: loaded)
+    #expect(scrolling)
+  }
+
   @Test func blankSpaceIsNeverNegative() {
     var reveal = Self.revealed()
     _ = Self.load(&reveal, Self.newest, entries: 10, days: -50)

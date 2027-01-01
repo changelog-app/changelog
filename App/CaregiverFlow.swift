@@ -32,6 +32,7 @@ final class CaregiverFlow {
         revision &+= 1
         roster = nil
         invite = nil
+        keyCode = nil
         membershipFailure = nil
         logReturn.severalDevices = []
         if record != nil { logReturn.found = nil }
@@ -59,6 +60,8 @@ final class CaregiverFlow {
   var disconnectingUser: UUID?
   var endedMembership: LiveMembership?
   var invite: MembershipInvite?
+  /// The text of the code for a new iPhone. It holds the key, so it's never saved or sent.
+  var keyCode: String?
   var isOwner = false
   var roster: [RosterEntry]?
   var sharingEnded = false
@@ -189,6 +192,7 @@ final class CaregiverFlow {
     eligibleMembership = nil
     roster = nil
     invite = nil
+    keyCode = nil
     if cached != nil { try scope.file.clear() }
     try save(
       PendingLogReturn(
@@ -223,6 +227,7 @@ extension CaregiverFlow {
     sharingEnded = false
     sharingSwitch = nil
     invite = nil
+    keyCode = nil
     scannedCode = nil
     message = nil
     page = .opening
@@ -240,6 +245,14 @@ extension CaregiverFlow {
     needsRefresh = false
     reset()
     page = .home
+  }
+
+  /// Once nothing else runs. What the person did meanwhile isn't lost.
+  func settled() async {
+    while busy, !Task.isCancelled {
+      if let currentOperation { _ = await currentOperation.result }
+      try? await Task.sleep(for: .milliseconds(20))
+    }
   }
 
   func run(_ failure: String, _ operation: @escaping @MainActor () async throws -> Void) async {

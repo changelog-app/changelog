@@ -4,54 +4,36 @@ import SwiftUI
 /// Logs a measurement.
 struct GrowthEntrySheet: View {
   let store: QuickLogStore
+  @Bindable var draft: LogDrawerDraft
   @Environment(\.dismiss) private var dismiss
-  @State private var draft: GrowthDraft
-  @State private var loaded = false
-  @State private var time = GrowthTime.now
   @FocusState private var focus: GrowthFocus?
-
-  init(store: QuickLogStore) {
-    self.store = store
-    _draft = State(initialValue: Self.newDraft(in: store))
-  }
 
   var body: some View {
     LogSheet(title: "Growth", store: store, canCancel: true) {
       VStack(alignment: .leading, spacing: 0) {
-        GrowthEntryFields(draft: $draft, focus: $focus)
-        GrowthTimeControl(store: store, time: $time)
+        GrowthEntryFields(draft: $draft.growth, focus: $focus)
+        GrowthTimeControl(store: store, time: $draft.day)
         if isOutOfRange { SheetReason("Measurement is out of range.").padding(.top, 8) }
       }
     } actions: {
       SheetPrimaryButton(
-        title: "Log growth", id: "entrySave", enabled: store.phase == .ready && draft.canSave(),
+        title: "Log growth", id: "entrySave",
+        enabled: store.phase == .ready && draft.growth.canSave(),
         action: submit)
-      GrowthTypingBar(draft: draft, focus: $focus)
+      GrowthTypingBar(draft: draft.growth, focus: $focus)
     }
     .task { await store.refresh() }
-    .onChange(of: store.phase) {
-      // Once, as soon as the entries are there. The fields are disabled until then.
-      guard !loaded, store.phase == .ready else { return }
-      loaded = true
-      if draft.measurement == GrowthMeasurement(), !draft.hasInvalidField {
-        draft = Self.newDraft(in: store)
-      }
-    }
-  }
-
-  private static func newDraft(in store: QuickLogStore) -> GrowthDraft {
-    GrowthDraft(
-      lastReadings: GrowthDraft.lastReadings(in: store.entries),
-      units: SettingsPreferences().growthUnits)
+    .onChange(of: store.phase) { draft.fill(from: store, unit: draft.amount.unit) }
   }
 
   private var isOutOfRange: Bool {
-    !draft.hasInvalidField && draft.measurement != GrowthMeasurement() && !draft.canSave()
+    !draft.growth.hasInvalidField && draft.growth.measurement != GrowthMeasurement()
+      && !draft.growth.canSave()
   }
 
   private func submit() {
     let event = CareEvent(
-      date: time.date(at: LogSheetClock.now), kind: .growth(draft.measurement))
+      date: draft.day.date(at: LogSheetClock.now), kind: .growth(draft.growth.measurement))
     focus = nil
     Task {
       let saved = await store.save(event)

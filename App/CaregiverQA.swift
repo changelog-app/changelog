@@ -97,11 +97,14 @@
     let joining: Bool
     let log: QAEncryptedLog
     private let journal: Journal
+    private let membership: CaregiverMembershipFile
     /// `-qaInvalidScan YES`: the first code is none. `old`: one of an older version comes before it.
+    /// `stranger`: the first is for a new iPhone of someone in a log this account isn't in.
     private var badCodes: [String] =
       switch UserDefaults.standard.string(forKey: "qaInvalidScan") {
       case "old": [String(repeating: "A", count: 32), "not-an-invite"]
       case "YES": ["not-an-invite"]
+      case "stranger": [LogKeyCode(key: LogKey()).text]
       default: []
       }
     private var holdPeer = flag("qaHoldPeer")
@@ -116,6 +119,8 @@
     init(directory: URL, journal: Journal, joining: Bool) throws {
       self.journal = journal
       self.joining = joining
+      membership = CaregiverMembershipFile(
+        directory: directory, project: CaregiverIdentity.project, userID: QAEncryptedLog.local)
       log = try QAEncryptedLog(directory: directory)
       if Self.flag("qaInviteExpires") { log.server.change { $0.inviteSeconds = 2 } }
       log.hook = { [weak self] in try await self?.around($0, answered: $1) }
@@ -137,6 +142,8 @@
       case ("create_invite", true): log.server.change { $0.inviteSeconds = 600 }
       case ("log_people", false): try await letPeerIn()
       case ("uploads", true) where Self.flag("qaInterruptFetch"):
+        // The app reads the log before it asks. Only what follows the saved choice breaks.
+        guard try membership.readReturn()?.choice != nil else { return }
         throw URLError(.cannotConnectToHost)
       case ("log_status", true) where CaregiverQA.pollForRemoval:
         // Right after a successful read. Only a later check can see the removal.

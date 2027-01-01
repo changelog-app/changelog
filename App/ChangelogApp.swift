@@ -87,7 +87,6 @@ struct PebbleRoot: View {
   @State private var radial = RadialInteraction()
   @State private var stopAccessibilityFocus = StopAccessibilityFocus()
   @State var account = AccountHolder()
-  @State private var savedBanner = SavedBannerPresentation()
   @State var lastFailureAnnouncement: String?
   #if DEBUG && targetEnvironment(simulator)
     @State private var qaReply: String?
@@ -242,20 +241,7 @@ struct PebbleRoot: View {
       updateUndoAccessibility()
     }
     .onOpenURL { routing.open($0) }
-    .sensoryFeedback(.success, trigger: store.savedCount)
-    .sensoryFeedback(.warning, trigger: store.failedCount)
-    // Bodies live in typed methods: inline, they made `body` one expression too slow to type-check under load
-    // (nightly run 50558931933: "unable to type-check this expression in reasonable time").
-    .onChange(of: store.aggregateSyncStatus) { _, status in
-      announceSyncFailure(status)
-    }
-    .onChange(of: store.failedCount) { announceFailedSave() }
-    .task(id: savedBanner.taskID(savedCount: store.savedCount, active: scenePhase == .active)) {
-      guard scenePhase == .active, !Task.isCancelled else { return }
-      savedBanner.shownCount = store.savedCount
-      await showSavedBanner()
-    }
-    .onChange(of: store.banner) { announceBannerFailure() }
+    .modifier(SaveFeedback(root: self))
   }
 
   private var savedMessage: some View {
@@ -273,6 +259,7 @@ struct PebbleRoot: View {
               store: store, flow: caregiverFlow, hour: hour, radial: radial, routing: routing,
               clearance: clearance
             )
+            .equatable()
             .radialHost(radial)
           }
           .environment(\.idlePageHeight, footerSpace.idleHeight)
@@ -309,7 +296,7 @@ struct PebbleRoot: View {
     .overlay { savedMessage }
     .disabled(account.service?.isErasing == true)
     .overlay { RadialOverlay(radial: radial) }
-    .onChange(of: isLogBusy, initial: true) { routing.logBusy = $1 }
+    .modifier(LogBusyWatch(root: self))
     .onChange(of: routing.sheetCloses) { UIApplication.shared.closeSheets() }
     .onChange(of: routing.linksOpened) { announcePage(hour) }
   }

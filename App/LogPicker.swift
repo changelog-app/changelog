@@ -2,33 +2,7 @@ import Core
 import SwiftUI
 
 struct LogPicker: View {
-  enum Kind: String, CaseIterable, Identifiable {
-    case bottle, diaper, nursing, pump, growth, note
-
-    var id: Self { self }
-
-    var title: LocalizedStringKey {
-      switch self {
-      case .bottle: "Bottle"
-      case .diaper: "Diaper"
-      case .nursing: "Nursing"
-      case .pump: "Pump"
-      case .growth: "Growth"
-      case .note: "Note"
-      }
-    }
-
-    var glyph: Image {
-      switch self {
-      case .bottle: Image("glyph-bottle")
-      case .diaper: Image("glyph-diaper")
-      case .nursing: Image("glyph-nurse")
-      case .pump: Image("glyph-pump")
-      case .growth: Image(systemName: "ruler")
-      case .note: Image(systemName: "note.text")
-      }
-    }
-  }
+  typealias Kind = LogDrawerDraft.Kind
 
   let store: QuickLogStore
   let select: (Kind) -> Void
@@ -84,6 +58,32 @@ struct LogPicker: View {
   }
 }
 
+extension LogDrawerDraft.Kind: Identifiable {
+  var id: Self { self }
+
+  var title: LocalizedStringKey {
+    switch self {
+    case .bottle: "Bottle"
+    case .diaper: "Diaper"
+    case .nursing: "Nursing"
+    case .pump: "Pump"
+    case .growth: "Growth"
+    case .note: "Note"
+    }
+  }
+
+  var glyph: Image {
+    switch self {
+    case .bottle: Image("glyph-bottle")
+    case .diaper: Image("glyph-diaper")
+    case .nursing: Image("glyph-nurse")
+    case .pump: Image("glyph-pump")
+    case .growth: Image(systemName: "ruler")
+    case .note: Image(systemName: "note.text")
+    }
+  }
+}
+
 struct SheetSelection: View {
   let selected: Bool
   @Environment(\.pebblePalette) private var palette
@@ -121,17 +121,17 @@ struct SheetChoiceLabel: View {
 
 struct LogDestination: View {
   let store: QuickLogStore
-  let kind: LogPicker.Kind
+  let draft: LogDrawerDraft
   let note: NoteDraft
 
   var body: some View {
-    switch kind {
-    case .bottle: BottleEntrySheet(store: store)
-    case .diaper: DiaperEntrySheet(store: store)
-    case .nursing: NursingEntrySheet(store: store)
-    case .pump: PumpEntrySheet(store: store)
-    case .growth: GrowthEntrySheet(store: store)
-    case .note: NoteEntrySheet(store: store, draft: note)
+    switch draft.kind {
+    case .bottle: BottleEntrySheet(store: store, draft: draft)
+    case .diaper: DiaperEntrySheet(store: store, draft: draft)
+    case .nursing: NursingEntrySheet(store: store, draft: draft)
+    case .pump: PumpEntrySheet(store: store, draft: draft)
+    case .growth: GrowthEntrySheet(store: store, draft: draft)
+    case .note: NoteEntrySheet(store: store, draft: note, drawer: draft)
     }
   }
 }

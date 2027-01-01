@@ -182,7 +182,7 @@ Owner setup: O3. blocked_by: 6, 7.
 Owner setup: none. blocked_by: 5, 8.
 
 - Settings > Caregivers: create a log (practice while the flag is off), choose a
-  display name, show a QR holding only the invite code (10 minutes, single use).
+  display name, show a QR with the invite code, log ID and key (10 minutes, single use).
 - Scan, sign in with Apple, enter a name or confirm the existing name.
   Join immediately. Superseded 2026-12-29
   ([#883](https://github.com/changelog-app/changelog/issues/883)): a member's own extra device returns
