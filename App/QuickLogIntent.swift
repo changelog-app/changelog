@@ -40,7 +40,7 @@ struct QuickLogIntent: AppIntent {
     #if WIDGET_EXTENSION
       throw CocoaError(.fileWriteNoPermission)
     #else
-      try await save(env: .live) { try CareWidgetFile.selection()?.mode }
+      try await save(env: .fromWidget()) { try CareWidgetFile.selection()?.mode }
     #endif
   }
 

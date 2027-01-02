@@ -13,7 +13,8 @@ extension FirstRunProgress {
       phone: Phone(
         file: .live, blocked: { isBlocked(in: directory) },
         log: { FirstRunGate.log(in: directory) },
-        usUnits: { Locale.current.measurementSystem == .us }, forgetSession: PhoneCredentials.erase)
+        usUnits: { Locale.current.measurementSystem == .us }, forgetSession: PhoneCredentials.erase,
+        asksReports: { AppReports.shared.asks })
     )
   }
 
@@ -35,7 +36,8 @@ extension FirstRunProgress {
         phone: Phone(
           file: file, blocked: { isBlocked(in: directory) },
           log: { FirstRunGate.log(in: directory) },
-          usUnits: { UserDefaults.standard.bool(forKey: "qaFirstRunUS") }, forgetSession: {}))
+          usUnits: { UserDefaults.standard.bool(forKey: "qaFirstRunUS") }, forgetSession: {},
+          asksReports: { AppReports.shared.asks }))
     }
   #endif
 }

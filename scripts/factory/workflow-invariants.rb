@@ -46,7 +46,8 @@ module FactoryWorkflowInvariants
   PIN = %r{\A[a-z0-9_-]+/[a-z0-9_.-]+(?:/[a-z0-9_-]+)*@[0-9a-f]{40}\z}i
   REQUIRED = %w[ci-core ci-ios].freeze
   MAIN = "github.ref == 'refs/heads/main'"
-  TESTFLIGHT_VARS = %w[ASC_APP_ID SUPABASE_URL SUPABASE_PUBLISHABLE_KEY].freeze
+  DELETE_KEY = { "name" => "Delete the API key file", "if" => "always()", "run" => 'rm -rf "$RUNNER_TEMP/asc"' }.freeze
+  TESTFLIGHT_VARS = %w[ASC_APP_ID SUPABASE_URL SUPABASE_PUBLISHABLE_KEY SENTRY_DSN].freeze
   # Owner 2026-12-22: the TestFlight job that gets a Mac builds the newest tested app commit on main. Only this pinned
   # picker may name it (main push runs, reachable from main, same proof gate; doubt → github.sha).
   TESTFLIGHT_PICK = 'python3 -I scripts/ci_flow.py latest | tee -a "$GITHUB_OUTPUT" >> "$GITHUB_STEP_SUMMARY"'
@@ -69,7 +70,7 @@ module FactoryWorkflowInvariants
   SECRET_JOBS = {
     "supabase-deploy.yml" => { "deploy" => %w[supabase SUPABASE_ACCESS_TOKEN SUPABASE_DB_PASSWORD] },
     "supabase-sync-check.yml" => { "check" => %w[supabase SUPABASE_ACCESS_TOKEN] },
-    "ci.yml" => { "testflight" => %w[testflight ASC_KEY_ID ASC_ISSUER_ID ASC_KEY_P8] },
+    "ci.yml" => { "testflight" => %w[testflight ASC_KEY_ID ASC_ISSUER_ID ASC_KEY_P8 SENTRY_AUTH_TOKEN SENTRY_ORG] },
     "testflight-external.yml" => { "send" => %w[testflight ASC_KEY_ID ASC_ISSUER_ID ASC_KEY_P8] },
     "mac-builder.yml" => {
       "build" => %w[factory COPILOT_GITHUB_TOKEN], "push" => %w[factory FACTORY_PRIVACY_DENYLIST],
@@ -172,6 +173,12 @@ module FactoryWorkflowInvariants
         s = s.merge("env" => vars.except(*TESTFLIGHT_VARS))
       end
       raise ArgumentError, "unexpected TestFlight variable reference" if testflight_vars?(s)
+      # Sentry gets symbols after the release, or not at all: one fixed step that can't fail the job. It runs Sentry's tool,
+      # so Apple's key file is gone by then.
+      next if (secrets(s) & %w[SENTRY_AUTH_TOKEN SENTRY_ORG]).empty?
+      raise ArgumentError, "Sentry secrets outside the symbol upload" unless s["run"] == "bash scripts/upload-symbols.sh" &&
+        s["continue-on-error"] == true && s["env"].keys.sort == %w[SENTRY_AUTH_TOKEN SENTRY_ORG] &&
+        steps.index(DELETE_KEY)&.between?(steps.index(upload.first) + 1, steps.index(s) - 1)
     end
   end
 

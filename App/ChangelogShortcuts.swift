@@ -63,7 +63,7 @@ struct StartNursingIntent: AppIntent {
 
   @MainActor
   func perform() async throws -> some IntentResult & ProvidesDialog {
-    let text = await reply(env: .live)
+    let text = await reply(env: .fromSiri())
     return .result(dialog: "\(text)")
   }
 }
@@ -80,7 +80,7 @@ struct StopNursingIntent: AppIntent {
 
   @MainActor
   func perform() async throws -> some IntentResult & ProvidesDialog {
-    let text = await reply(env: .live)
+    let text = await reply(env: .fromSiri())
     return .result(dialog: "\(text)")
   }
 }
@@ -145,7 +145,7 @@ struct StopTimerIntent: AppIntent {
 
   @MainActor
   func perform() async throws -> some IntentResult & ProvidesDialog {
-    let text = await reply(env: .live)
+    let text = await reply(env: .fromSiri())
     return .result(dialog: "\(text)")
   }
 }
@@ -165,7 +165,7 @@ struct LogDiaperIntent: AppIntent {
 
   @MainActor
   func perform() async throws -> some IntentResult & ProvidesDialog {
-    let text = await reply(env: .live)
+    let text = await reply(env: .fromSiri())
     return .result(dialog: "\(text)")
   }
 }
@@ -212,7 +212,7 @@ struct LastFeedIntent: AppIntent {
 
   @MainActor
   func perform() async throws -> some IntentResult & ProvidesDialog {
-    let text = await reply(env: .live)
+    let text = await reply(env: .fromSiri())
     return .result(dialog: "\(text)")
   }
 }

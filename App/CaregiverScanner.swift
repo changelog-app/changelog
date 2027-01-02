@@ -31,6 +31,7 @@ struct CaregiverScanner: View {
           ) {
             SheetPrimaryButton(
               title: "Continue", id: "caregiverCameraContinue", enabled: true, insetsLabel: true,
+              logs: false,
               action: requestCamera)
           }
         case .settings:
@@ -43,7 +44,7 @@ struct CaregiverScanner: View {
             if let url = URL(string: UIApplication.openSettingsURLString) {
               SheetPrimaryButton(
                 title: "Open Settings", id: "caregiverCameraSettings", enabled: true,
-                insetsLabel: true
+                insetsLabel: true, logs: false
               ) { openURL(url) }
             }
           }

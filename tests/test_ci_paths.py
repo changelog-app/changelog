@@ -52,8 +52,10 @@ class CiPathsTests(unittest.TestCase):
             self.assertTrue(ci_paths.hit(path.rstrip("/") + "/x", ci_paths.APP) or ci_paths.hit(path, ci_paths.APP), path)
         steps = load_workflow(WORKFLOWS / "ci.yml")["jobs"]["testflight"]["steps"]
         scripts = {m for s in steps for m in re.findall(r"scripts/[\w./-]+", s.get("run", ""))}
-        # require-xcode checks the version; ci_flow picks which commit to build (owner 2026-12-22). Neither ships.
-        self.assertEqual(scripts - set(ci_paths.APP), {"scripts/require-xcode.sh", "scripts/ci_flow.py"})
+        # require-xcode checks the version; ci_flow picks which commit to build (owner 2026-12-22); upload-symbols runs
+        # after the release. None ships.
+        self.assertEqual(scripts - set(ci_paths.APP),
+                         {"scripts/require-xcode.sh", "scripts/ci_flow.py", "scripts/upload-symbols.sh"})
 
     def test_touches(self):
         for paths, hit in ((["docs/PRODUCT.md", "scripts/factory/admission.py", ".github/workflows/factory-controller.yml"], False),

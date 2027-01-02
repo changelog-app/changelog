@@ -30,7 +30,8 @@ struct EntryEditSheet: View {
       }
     } actions: {
       VStack(spacing: 8) {
-        SheetPrimaryButton(title: "Done", id: "entryDone", enabled: true, action: close)
+        SheetPrimaryButton(
+          title: "Done", id: "entryDone", enabled: true, logs: false, action: close)
         Button(action: delete) {
           Text("Delete")
             .font(Pebble.TypeStyle.logButtonLabel)

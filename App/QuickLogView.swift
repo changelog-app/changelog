@@ -179,6 +179,7 @@ struct QuickLogView: View {
   }
 
   private func showEntry(_ kind: LogPicker.Kind) {
+    if sheet == nil { AppReports.shared.begin(.drawerOpen) }
     sheet = .log(kind, over: sheet, in: store)
   }
 }

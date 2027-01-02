@@ -346,6 +346,7 @@ extension BackupContent {
     case .failed: report("Couldn’t share the backup. Try again.")
     case .shared:
       SettingsPreferences.recordBackupShare(completed: true, failed: false)
+      AppReports.shared.use(.backup)
       page = nil
       didShare = true
       report("Backup shared.")

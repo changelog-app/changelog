@@ -22,6 +22,8 @@ final class FirstRunProgress: Identifiable {
     var defaults = UserDefaults.standard
     /// The Keychain outlives a deleted app. A new start is signed out.
     var forgetSession: () throws -> Void
+    /// Whether crash and usage reports are still an open question. Never in a build that can't send any.
+    var asksReports: () -> Bool = { false }
   }
 
   static let features: [Page] = [.practice, .today, .widgets]
@@ -33,6 +35,8 @@ final class FirstRunProgress: Identifiable {
   let replays: Bool
   /// The log already has both details, so nobody is asked for them.
   var hasBirthDetails = false
+  /// Stays as it was at the start: the answer on the last page must not take that page away.
+  private(set) var asksReports = false
   @ObservationIgnored private let phone: Phone?
   @ObservationIgnored private var state = FirstRunState()
   /// A fresh start that is due, for as long as its file can't say so.
@@ -61,7 +65,7 @@ final class FirstRunProgress: Identifiable {
 
   var page: Page? { if case .page(let page) = screen { page } else { nil } }
 
-  var segments: Int { replays ? 4 : hasBirthDetails ? 6 : 7 }
+  var segments: Int { replays ? 4 : 7 - (hasBirthDetails ? 1 : 0) + (asksReports ? 1 : 0) }
 
   /// 1 to `segments`.
   var position: Int {
@@ -72,12 +76,14 @@ final class FirstRunProgress: Identifiable {
     case .widgets: 4
     case .begin, .bring, .joined, .imported, .restored: 5
     case .units: 6
-    case .details: segments
+    case .details: min(7, segments)
+    case .reports: segments
     }
   }
 
   func decide() {
     guard let phone else { return }
+    asksReports = phone.asksReports()
     let decision = FirstRunGate.decide(
       blocked: phone.blocked(), state: { try phone.file.read() ?? due }, log: phone.log)
     state = FirstRunState()
@@ -96,6 +102,7 @@ final class FirstRunProgress: Identifiable {
     case .resume(let saved):
       state = saved
       screen = saved.page.map(Screen.page) ?? .undecided
+      if page == .reports, !asksReports { finish() }
     case .fresh: start(phone)
     }
   }
@@ -138,9 +145,21 @@ final class FirstRunProgress: Identifiable {
     case .today: show(.widgets)
     case .widgets: if replays { finish() } else { show(.begin) }
     case .begin, .bring, .joined, .imported, .restored: show(.units)
-    case .units: if hasBirthDetails { finish() } else { show(.details) }
-    case .details: finish()
+    case .units: if hasBirthDetails { finishSetup() } else { show(.details) }
+    case .details: finishSetup()
+    case .reports: finish()
     case nil: break
+    }
+  }
+
+  private func finishSetup() { if asksReports { show(.reports) } else { finish() } }
+
+  /// Whether Today comes after this page.
+  var isLast: Bool {
+    switch page {
+    case .units: hasBirthDetails && !asksReports
+    case .details: !asksReports
+    default: page == .reports
     }
   }
 
@@ -153,6 +172,7 @@ final class FirstRunProgress: Identifiable {
     case .bring: show(.begin, forward: false)
     case .units: show(state.result ?? .begin, forward: false)
     case .details: show(.units, forward: false)
+    case .reports: show(hasBirthDetails ? .units : .details, forward: false)
     default: break
     }
   }

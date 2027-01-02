@@ -15,6 +15,7 @@ import Foundation
     private(set) var sheet = Sheet.bottle
 
     func open(_ sheet: Sheet, access: DemoModeStore.Access) {
+      AppReports.shared.use(.widget)
       self.sheet = sheet
       pending = access
       // Cold launch can precede the Today tab's notification subscription.
@@ -64,7 +65,7 @@ struct LogLastBottleIntent: AppIntent {
     #if WIDGET_EXTENSION
       throw CocoaError(.fileWriteNoPermission)
     #else
-      try await save(env: .live) { try CareWidgetFile.selection()?.mode }
+      try await save(env: .fromWidget()) { try CareWidgetFile.selection()?.mode }
     #endif
   }
 

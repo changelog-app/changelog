@@ -7,7 +7,8 @@ glance should answer last feed, side or amount, estimated next feed. Minimize ti
 from locked device to verified save. Log now, fix later; timers are stored
 events. Design for one hand, darkness, quiet. Never say item logged until
 saved. Label estimates as estimates, never alarms. No ads or third-party SDKs
-beyond selected backend dependencies.
+beyond selected backend dependencies and Sentry, which starts only after a yes
+([ADR 0029](decisions/0029-crash-and-usage-reports.md)).
 
 ## MVP checklist
 
@@ -30,4 +31,6 @@ beyond selected backend dependencies.
 Sleep tracking out of scope. Diaper size, color and consistency out of scope.
 Estimates not medical advice or alarms. The [pump reminder](design/pump-reminder-addendum.md) (approved, not
 built yet) is the only notification, off until someone switches it on.
-No advertising or unrelated third-party analytics SDKs.
+No advertising. No third-party analytics SDKs except Sentry for crashes, speed and feature use
+([owner, 2027-01-01](decisions/0029-crash-and-usage-reports.md)): asked once, off until a yes, never what was logged.
+No feedback form, no session replay.

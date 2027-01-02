@@ -604,6 +604,13 @@ configured. Never include matched content in reports.
   distribution entitlements and bundled sync settings before uploading that IPA.
   Only the app links the pinned Supabase SDK. Its publishable key is public;
   row-level security must protect journal data. Never bundle a service-role key.
+- Sentry: owner decision 2027-01-01 ([ADR 0029](decisions/0029-crash-and-usage-reports.md)). New data holder, United States, only for people who said yes.
+  Gets crashes, hangs, daily speed and feature use, a random installation ID. Never entries, names, IDs, keys, message texts, registers,
+  hours or kinds of entries: `ReportFilter` is an allow list with a form per value, tests read the real SDK's bytes. Sentry still sees the IP address
+  of a request (project set not to store it) and when a report arrives. DSN is public: anyone can send junk to the project, nobody can read with it.
+  Takeover of the owner's Sentry account shows reports, no entries. Binary SDK, pinned by checksum: its code runs inside the app after a yes and
+  could read what the app reads, so update only by hand. `SENTRY_AUTH_TOKEN` (`org:ci`) and `SENTRY_ORG`: environment `testflight`, `main` only, one fixed step
+  after the release, without Apple's key. That step runs Sentry's CLI, pinned by checksum, and keeps its output out of the public log.
 - External TestFlight group: owner decision 2026-12-31
   ([from chat](https://github.com/changelog-app/changelog/pull/931#issuecomment-8251803119)), off until he sets
   `TESTFLIGHT_EXTERNAL_GROUP`. `testflight-external.yml` job `send`: Linux, `main`
