@@ -3,28 +3,37 @@ import Foundation
 /// Stands where Sentry's server would be and keeps every byte it gets.
 final class SentryStub: URLProtocol {
   nonisolated(unsafe) private static var bodies: [String] = []
-  nonisolated(unsafe) private static var offline = false
+  nonisolated(unsafe) private static var network = Network.works
+  nonisolated(unsafe) private static var cancelled = 0
   private static let lock = NSLock()
 
   static let address = "https://0123456789abcdef0123456789abcdef@o1.ingest.us.sentry.io/2"
 
-  static func reset(offline: Bool = false) {
-    lock.withLock { (bodies, self.offline) = ([], offline) }
+  /// Slow: the answer never comes.
+  enum Network { case works, offline, slow }
+
+  static func reset(_ network: Network = .works) {
+    lock.withLock { (bodies, self.network, cancelled) = ([], network, 0) }
   }
 
   static var received: [String] { lock.withLock { bodies } }
+  /// Uploads that ended without an answer.
+  static var ended: Int { lock.withLock { cancelled } }
 
   override static func canInit(with request: URLRequest) -> Bool { true }
   override static func canonicalRequest(for request: URLRequest) -> URLRequest { request }
-  override func stopLoading() {}
+  override func stopLoading() {
+    Self.lock.withLock { if Self.network == .slow { Self.cancelled += 1 } }
+  }
 
   override func startLoading() {
     let text = Self.text(request)
-    let offline = Self.lock.withLock {
+    let network = Self.lock.withLock {
       Self.bodies.append(text)
-      return Self.offline
+      return Self.network
     }
-    guard let url = request.url, !offline,
+    if network == .slow { return }
+    guard let url = request.url, network == .works,
       let answer = HTTPURLResponse(url: url, statusCode: 200, httpVersion: nil, headerFields: nil)
     else {
       client?.urlProtocol(self, didFailWithError: URLError(.notConnectedToInternet))

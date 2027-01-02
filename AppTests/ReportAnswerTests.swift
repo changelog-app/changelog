@@ -21,22 +21,19 @@ struct ReportAnswerTests {
   @MainActor
   private final class Fixture {
     let root = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
-    let suite = UUID().uuidString
-    let defaults: UserDefaults
     let sender = Sender()
     var hasAddress = true
     var now = Date(timeIntervalSince1970: 1_780_000_000)
+    var version = ReportDay.Version(app: "1", system: "27.1")
     var folder: URL { root.appending(path: "Reports") }
     var cache: URL { root.appending(path: "Cache") }
-
-    init() throws { defaults = try #require(UserDefaults(suiteName: suite)) }
 
     /// A launch: everything known comes from the iPhone.
     func launch() -> AppReports {
       AppReports(
         phone: .init(
-          sender: hasAddress ? sender : nil, files: ReportFiles(directory: folder), cache: cache,
-          defaults: defaults, now: { self.now }, pause: .zero))
+          sender: hasAddress ? sender : nil, files: ReportFiles(directory: folder),
+          traces: [cache], version: version, now: { self.now }, pause: .zero))
     }
 
     func useEverything(_ reports: AppReports) async {
@@ -52,17 +49,14 @@ struct ReportAnswerTests {
 
     var isUntouched: Bool {
       !FileManager.default.fileExists(atPath: root.path) && sender.starts.isEmpty
-        && sender.sent.isEmpty && defaults.persistentDomain(forName: suite) == nil
+        && sender.sent.isEmpty
     }
 
-    func clean() {
-      try? FileManager.default.removeItem(at: root)
-      defaults.removePersistentDomain(forName: suite)
-    }
+    func clean() { try? FileManager.default.removeItem(at: root) }
   }
 
   @Test func withoutAYesNothingHappens() async throws {
-    let fixture = try Fixture()
+    let fixture = Fixture()
     defer { fixture.clean() }
     let reports = fixture.launch()
     #expect(reports.asks)
@@ -74,7 +68,7 @@ struct ReportAnswerTests {
 
   /// No address in the build: no question, no switch, and an answer changes nothing.
   @Test func withoutAnAddressNothingHappens() async throws {
-    let fixture = try Fixture()
+    let fixture = Fixture()
     defer { fixture.clean() }
     fixture.hasAddress = false
     let reports = fixture.launch()
@@ -87,19 +81,60 @@ struct ReportAnswerTests {
   }
 
   @Test func aNoIsAskedOnceAndLeavesNothingBehind() async throws {
-    let fixture = try Fixture()
+    let fixture = Fixture()
     defer { fixture.clean() }
     fixture.launch().answer(false)
     let again = fixture.launch()
     #expect(!again.asks)
     #expect(again.answer == .declined)
     await fixture.useEverything(again)
-    #expect(!FileManager.default.fileExists(atPath: fixture.root.path))
+    let left = try FileManager.default.contentsOfDirectory(atPath: fixture.root.path)
+    #expect(left == ["ReportsDeclined"])
     #expect(fixture.sender.starts.isEmpty)
   }
 
+  /// A widget can start the app after a restart, before the iPhone was unlocked: files can be seen but not read.
+  @Test(arguments: [true, false])
+  func beforeTheFirstUnlockAnAnswerIsNotForgotten(_ share: Bool) throws {
+    let fixture = Fixture()
+    defer { fixture.clean() }
+    fixture.launch().answer(share)
+    let file = fixture.root.appending(path: share ? "Reports/consent.json" : "ReportsDeclined")
+    let lock = { (rights: Int) in
+      try FileManager.default.setAttributes([.posixPermissions: rights], ofItemAtPath: file.path)
+    }
+    try lock(0)
+    let reports = fixture.launch()
+    #expect(!reports.asks)
+    try lock(0o600)
+    #expect(!reports.asks)
+    #expect(reports.answer == (share ? .agreed : .declined))
+  }
+
+  /// The numbers of the old app stay its own, and nothing counts twice that day.
+  @Test func anUpdateStartsANewRecord() async throws {
+    let fixture = Fixture()
+    defer { fixture.clean() }
+    let old = fixture.launch()
+    old.answer(true)
+    old.use(.siri)
+    old.add(.firstScreen, 2000)
+    old.saved()
+    fixture.version = .init(app: "2", system: "27.1")
+    let new = fixture.launch()
+    for feature in [ReportDay.Feature.siri, .plus] { new.use(feature) }
+    new.add(.firstScreen, 500)
+    fixture.now += 86_400
+    await new.opened { (10, []) }
+    let sent = fixture.sender.sent
+    #expect(sent.map(\.version.app) == ["1", "2"])
+    #expect(sent.map(\.features) == [[.siri], [.plus]])
+    #expect(sent.flatMap(\.summary).map(\.slowest) == [2000, 500])
+    #expect(sent.allSatisfy { $0.logSize == nil }, "The log wasn't open that day")
+  }
+
   @Test func aYesSendsEachDayOnceAndOnlyWhenItIsOver() async throws {
-    let fixture = try Fixture()
+    let fixture = Fixture()
     defer { fixture.clean() }
     let reports = fixture.launch()
     reports.answer(true)
@@ -125,7 +160,7 @@ struct ReportAnswerTests {
 
   @Test(arguments: [false, true])
   func switchingOffAndErasingDeleteWhatWaitsAndTheID(erases: Bool) async throws {
-    let fixture = try Fixture()
+    let fixture = Fixture()
     defer { fixture.clean() }
     let reports = fixture.launch()
     reports.answer(true)
@@ -148,7 +183,7 @@ struct ReportAnswerTests {
   /// An earlier build had an address, this one has none. Or the app ended while it was still deleting.
   @Test(arguments: [false, true])
   func leftoversGo(hasAddress: Bool) throws {
-    let fixture = try Fixture()
+    let fixture = Fixture()
     defer { fixture.clean() }
     fixture.launch().answer(!hasAddress)
     try FileManager.default.createDirectory(at: fixture.cache, withIntermediateDirectories: true)
@@ -161,7 +196,7 @@ struct ReportAnswerTests {
   }
 
   @Test func switchedOffWhileItStartsItStopsAgain() async throws {
-    let fixture = try Fixture()
+    let fixture = Fixture()
     defer { fixture.clean() }
     let reports = fixture.launch()
     reports.answer(true)
@@ -175,7 +210,7 @@ struct ReportAnswerTests {
   }
 
   @Test func theYesIsInNoBackup() throws {
-    let fixture = try Fixture()
+    let fixture = Fixture()
     defer { fixture.clean() }
     fixture.launch().answer(true)
     let values = try fixture.folder.resourceValues(forKeys: [.isExcludedFromBackupKey])
@@ -183,7 +218,7 @@ struct ReportAnswerTests {
   }
 
   @Test func theWayToLogCountsOnceTheEntryShows() async throws {
-    let fixture = try Fixture()
+    let fixture = Fixture()
     defer { fixture.clean() }
     let reports = fixture.launch()
     reports.answer(true)

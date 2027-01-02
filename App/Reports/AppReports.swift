@@ -12,17 +12,14 @@ final class AppReports {
     /// Nil in a build without Sentry's address: nobody is asked and nothing is sent.
     var sender: (any ReportSender)?
     var files: ReportFiles
-    /// Sentry's own folder. Empty as long as nobody said yes.
-    var cache: URL
-    var defaults = UserDefaults.standard
+    /// What Sentry itself writes. None of it is there as long as nobody said yes.
+    var traces: [URL]
+    var version = ReportDay.Version.running
     var now: () -> Date = { .now }
     var calendar: () -> Calendar = { .current }
     /// The first picture of the app matters more.
     var pause = Duration.seconds(1)
   }
-
-  /// A no may travel in a backup: whoever said no isn't asked again on the next iPhone.
-  static let declinedKey = "reportsDeclined"
 
   /// Nil until something needs it, and while the iPhone can't read it before its first unlock.
   private(set) var answer: Answer?
@@ -45,11 +42,14 @@ final class AppReports {
   func read() -> Answer? {
     if let answer { return answer }
     guard isAvailable else { return nil }
-    do { consent = try phone.files.consent() } catch { return nil }
-    answer =
-      consent != nil ? .agreed : phone.defaults.bool(forKey: Self.declinedKey) ? .declined : .open
+    do {
+      consent = try phone.files.consent()
+      answer = try consent != nil ? .agreed : phone.files.isDeclined() ? .declined : .open
+    } catch { return nil }
     // The app can end before a switch-off has deleted everything.
-    if consent == nil { disk.async { [cache = phone.cache] in try? LocalErase.remove(cache) } }
+    if consent == nil {
+      disk.async { [traces = phone.traces] in for url in traces { try? LocalErase.remove(url) } }
+    }
     return answer
   }
 
@@ -61,15 +61,13 @@ final class AppReports {
     if share {
       let consent = ReportFiles.Consent(since: phone.now())
       if (try? phone.files.agree(consent)) != nil {
-        phone.defaults.removeObject(forKey: Self.declinedKey)
         self.consent = consent
         answer = .agreed
         return
       }
       // A yes that can't be kept is none.
-      try? phone.files.erase()
     }
-    phone.defaults.set(true, forKey: Self.declinedKey)
+    try? phone.files.decline()
     answer = .declined
   }
 
@@ -78,9 +76,8 @@ final class AppReports {
     forget()
     try disk.sync {
       try phone.files.erase()
-      try LocalErase.remove(phone.cache)
+      for url in phone.traces { try LocalErase.remove(url) }
     }
-    phone.defaults.removeObject(forKey: Self.declinedKey)
     answer = nil
   }
 
@@ -91,7 +88,7 @@ final class AppReports {
     consent = nil
     days = nil
     running = [:]
-    disk.sync { try? phone.files.erase() }
+    disk.sync { try? phone.files.eraseYes() }
   }
 
   // MARK: One day
@@ -142,8 +139,11 @@ final class AppReports {
 
   private func change(_ edit: (inout ReportDay) -> Bool) {
     var all = loaded()
-    let today = ReportDay(phone.now(), calendar: phone.calendar())
-    var day = all.last?.date == today.date ? all.removeLast() : today
+    let (now, calendar, version) = (phone.now(), phone.calendar(), phone.version)
+    var day = ReportDay(now, calendar: calendar, version: version)
+    if let last = all.last {
+      day = last.next(now, calendar: calendar, version: version) ?? all.removeLast()
+    }
     guard edit(&day) else { return }
     days = all + [day]
     save()

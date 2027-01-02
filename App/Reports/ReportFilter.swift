@@ -8,11 +8,16 @@ struct ReportFilter: Sendable {
   let id: String
   let since: Date
   let logSize: ReportDay.LogSize
+  let calendar: Calendar
 
-  init(_ consent: ReportFiles.Consent, logSize: ReportDay.LogSize) {
+  init(
+    _ consent: ReportFiles.Consent, logSize: ReportDay.LogSize,
+    calendar: Calendar = .autoupdatingCurrent
+  ) {
     id = consent.id.uuidString.lowercased()
     since = consent.since
     self.logSize = logSize
+    self.calendar = calendar
   }
 
   // MARK: Crashes and hangs
@@ -24,7 +29,9 @@ struct ReportFilter: Sendable {
     else { return nil }
     let clean = Event(level: event.level)
     clean.eventId = event.eventId
-    clean.timestamp = Self.day(time)
+    // The day on this iPhone. Where that begins before UTC's, the day before: Sentry replaces a time still to come with
+    // the second it got the report.
+    clean.timestamp = min(ReportDay.date(of: time, calendar: calendar), Self.day(time))
     clean.platform = "cocoa"
     clean.environment = Self.environment
     clean.releaseName = Self.text(event.releaseName, .release)
@@ -143,6 +150,14 @@ struct ReportFilter: Sendable {
   static let used = "app.used"
   static let speed = "app.speed."
 
+  /// What a day says about itself. Sentry fills in the app that runs now, maybe a newer one.
+  enum Noted {
+    static let app = "day.app"
+    static let system = "day.system"
+    static let logSize = "day.log_size"
+    static let all = ["sentry.release": app, "os.version": system, "log_size": logSize]
+  }
+
   func metric(_ metric: SentryMetric) -> SentryMetric? {
     let speeds = ReportDay.Speed.allCases.map { Self.speed + $0.rawValue }
     guard metric.name == Self.used || speeds.contains(metric.name) else { return nil }
@@ -150,17 +165,18 @@ struct ReportFilter: Sendable {
     clean.timestamp = Self.day(metric.timestamp)
     clean.spanId = nil
     clean.attributes = Self.attributes.reduce(into: [:]) { result, attribute in
-      guard case .string(let value) = metric.attributes[attribute.key] else { return }
+      let source = Noted.all[attribute.key] ?? attribute.key
+      guard case .string(let value) = metric.attributes[source] else { return }
       result[attribute.key] = Self.text(value, attribute.value).map { .string($0) }
     }
     clean.attributes["user.id"] = .string(id)
-    clean.attributes["log_size"] = .string(logSize.rawValue)
     clean.attributes["sentry.environment"] = .string(Self.environment)
     return clean
   }
 
   private static let attributes: [String: Form] = [
     "feature": .oneOf(ReportDay.Feature.allCases.map(\.rawValue)), "of_day": .oneOf(OfDay.all),
+    "log_size": .oneOf(ReportDay.LogSize.allCases.map(\.rawValue)),
     "sentry.release": .release, "sentry.sdk.name": .oneOf(["sentry.cocoa"]),
     "sentry.sdk.version": .version, "os.name": .word, "os.version": .version,
     "device.model": .model, "device.family": .word,

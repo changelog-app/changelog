@@ -6,12 +6,17 @@ import Foundation
 @MainActor
 final class SentrySender: ReportSender {
   nonisolated static let folder = URL.cachesDirectory.appending(path: "Reports")
+  /// Sentry's notes about itself. It puts them here wherever its folder is, and never sends them.
+  nonisolated static let log = URL.cachesDirectory.appending(path: "async.log")
+  nonisolated static let traces = [folder, log]
 
   private let address: String
   private let folder: URL
   private let protocols: [AnyClass]
   /// Asking a Sentry that never ran would already set it up.
   private var hasRun = false
+  /// One for good. Sentry asks it for more while it closes, and would crash on one that has ended.
+  private lazy var session = URLSession(configuration: Self.network(protocols))
 
   /// `protocols` let a test answer in place of Sentry's server.
   init(
@@ -27,18 +32,23 @@ final class SentrySender: ReportSender {
     if hasRun { SentrySDK.close() }
     hasRun = true
     ReportGate.isOpen = true
-    let (address, path) = (address, folder.path)
-    let network = URLSessionConfiguration.ephemeral
-    network.protocolClasses = [ReportGate.self] + protocols + (network.protocolClasses ?? [])
-    network.urlCache = nil
-    network.httpCookieStorage = nil
-    let session = URLSession(configuration: network)
+    let (address, path, session) = (address, folder.path, session)
     // It reads and writes files first. Only its last part needs the main thread, and queues there by itself.
     await Task.detached(priority: .utility) {
       let options = Self.options(address: address, path: path, filter: filter)
       options.urlSession = session
       SentrySDK.start(options: options)
     }.value
+  }
+
+  nonisolated static func network(_ protocols: [AnyClass]) -> URLSessionConfiguration {
+    let network = URLSessionConfiguration.ephemeral
+    network.protocolClasses = [ReportGate.self] + protocols + (network.protocolClasses ?? [])
+    network.urlCache = nil
+    network.httpCookieStorage = nil
+    // Else iOS names the languages of this iPhone in every request.
+    network.httpAdditionalHeaders = ["Accept-Language": "*"]
+    return network
   }
 
   func send(_ days: [ReportDay]) {
@@ -49,11 +59,15 @@ final class SentrySender: ReportSender {
   }
 
   private func add(_ day: ReportDay) {
+    var noted: [String: SentryAttributeValue] = [
+      ReportFilter.Noted.app: day.version.app, ReportFilter.Noted.system: day.version.system,
+    ]
+    noted[ReportFilter.Noted.logSize] = day.logSize?.rawValue
     for feature in day.features {
       SentrySDK.metrics.count(
         ReportFilter.used, value: 1,
         options: SentryMetricOptions(
-          attributes: ["feature": feature.rawValue], timestamp: day.date))
+          attributes: noted.merging(["feature": feature.rawValue]) { $1 }, timestamp: day.date))
     }
     for time in day.summary {
       let unit: SentryUnit = time.speed == .listScroll ? .generic("ms_per_s") : .millisecond
@@ -63,20 +77,25 @@ final class SentrySender: ReportSender {
         SentrySDK.metrics.distribution(
           ReportFilter.speed + time.speed.rawValue, value: Double(value),
           options: SentryMetricOptions(
-            unit: unit, attributes: ["of_day": ofDay], timestamp: day.date))
+            unit: unit, attributes: noted.merging(["of_day": ofDay]) { $1 }, timestamp: day.date))
       }
     }
   }
 
   func stop() {
     ReportGate.isOpen = false
-    if hasRun { SentrySDK.close() }
-    let folder = folder
-    guard (try? LocalErase.isAbsent(folder)) != true else { return }
-    try? LocalErase.remove(folder)
+    if hasRun {
+      // The gate stops only what hasn't begun.
+      session.getAllTasks { for task in $0 { task.cancel() } }
+      SentrySDK.close()
+    }
+    let traces = [folder, Self.log]
+    guard traces.contains(where: { (try? LocalErase.isAbsent($0)) != true }) else { return }
+    let remove = { @Sendable in for url in traces { try? LocalErase.remove(url) } }
+    remove()
     // A last write can still be on its way in Sentry's own queue.
     DispatchQueue.global(qos: .utility).asyncAfter(deadline: .now() + 3) {
-      if !ReportGate.isOpen { try? LocalErase.remove(folder) }
+      if !ReportGate.isOpen { remove() }
     }
   }
 

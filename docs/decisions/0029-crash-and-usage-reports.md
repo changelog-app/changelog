@@ -21,13 +21,15 @@ One question, two equal buttons, never again. Switch: Settings > About > Share r
 
 - Before a yes: Sentry not started, no file, no ID, no request.
 - New people: last page of the introduction. Update: first tap on Settings while no feed runs. Never over Today or Trends.
-- Off or Erase this iPhone: network gate closes first, then Sentry, then folder, waiting days and ID go.
-- Yes lies in a folder outside backups. A no may travel in one: nobody who declined is asked again.
+- Off or Erase this iPhone: network gate closes first, running uploads end, then Sentry, then its folder and log, waiting days and ID go.
+- Yes lies in a folder outside backups. A no may travel in one: nobody who declined is asked again. Both are files:
+  before the first unlock iOS shows settings as empty, and a no would look like no answer.
 - Build without `SENTRY_DSN` (every debug build, every CI build): no question, no switch.
 
 **One way out.** `App/Reports/ReportFilter.swift` builds each report again from a list of fields, each with the form its value must have.
 Rest is dropped. `ReportPrivacyTests` plants private values in every field of an event, in a crash file as iOS leaves it and in a
-metric, runs them through the real SDK and reads the bytes that would go out.
+metric, runs them through the real SDK and reads what it hands to iOS. Headers iOS adds itself were read once on a local server: it named
+the iPhone's languages, now `*`.
 
 | Leaves | Never leaves |
 |---|---|
@@ -40,10 +42,12 @@ metric, runs them through the real SDK and reads the bytes that would go out.
 | Once a day: feature was used | How often, when, which kind of entry |
 | Once a day: usual and slowest time of six steps | Each single time |
 
+East of UTC a crash in the first hours of a day gets the day before: Sentry replaces a time still to come with the second the report arrived.
+
 Registers go because a short Swift text fits into two of them. Addresses outside a loaded binary go because they can be text, too.
 
 **No spans, no sessions.** Both carry the second the app was opened, often the second before an entry. Speed is measured by
-`AppReports`, kept on the phone for the day and sent as application metrics on a later day. MetricKit's own daily numbers stay off:
+`AppReports`, kept on the phone for the day, with the versions that ran, and sent as application metrics on a later day. MetricKit's own daily numbers stay off:
 one value per launch. Hangs, crashes before Sentry starts and crashes in the background come from MetricKit as diagnostics.
 
 Sentry notes when a report arrives. No setting turns that off. It says "app was open", since numbers wait for a later day.

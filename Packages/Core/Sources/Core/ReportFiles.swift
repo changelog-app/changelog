@@ -1,7 +1,7 @@
 import Foundation
 
-/// The yes to crash and usage reports, and the days that wait to be sent. In no backup, so a yes never reaches
-/// another iPhone. No yes: no folder.
+/// The answer about crash and usage reports, and the days that wait to be sent. A yes lies in a folder outside backups,
+/// so it never reaches another iPhone. No yes: no folder.
 public struct ReportFiles: Sendable {
   public struct Consent: Codable, Equatable, Sendable {
     /// Random, made for the reports and used for nothing else.
@@ -20,6 +20,11 @@ public struct ReportFiles: Sendable {
   public let directory: URL
   private var consentURL: URL { directory.appending(path: "consent.json") }
   private var daysURL: URL { directory.appending(path: "days.json") }
+  /// A no. Empty: that it's there says it all, also before the first unlock, when nothing can be read. It may travel in
+  /// a backup: whoever said no isn't asked again on the next iPhone.
+  private var declinedURL: URL {
+    directory.deletingLastPathComponent().appending(path: "ReportsDeclined")
+  }
 
   public init(directory: URL) { self.directory = directory }
 
@@ -30,6 +35,15 @@ public struct ReportFiles: Sendable {
     return try? JSONDecoder().decode(Consent.self, from: data)
   }
 
+  public func isDeclined() throws -> Bool { try !LocalErase.isAbsent(declinedURL) }
+
+  public func decline() throws {
+    try eraseYes()
+    try FileManager.default.createDirectory(
+      at: declinedURL.deletingLastPathComponent(), withIntermediateDirectories: true)
+    try Data().write(to: declinedURL)
+  }
+
   public func agree(_ consent: Consent) throws {
     var folder = directory
     try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
@@ -37,6 +51,7 @@ public struct ReportFiles: Sendable {
     values.isExcludedFromBackup = true
     try folder.setResourceValues(values)
     try write(consent, to: consentURL)
+    try LocalErase.remove(declinedURL)
   }
 
   public func days() -> [ReportDay] {
@@ -49,7 +64,13 @@ public struct ReportFiles: Sendable {
     try write(Array(days.suffix(Self.keptDays)), to: daysURL)
   }
 
-  public func erase() throws { try LocalErase.remove(directory) }
+  /// The ID goes, and the days.
+  public func eraseYes() throws { try LocalErase.remove(directory) }
+
+  public func erase() throws {
+    try eraseYes()
+    try LocalErase.remove(declinedURL)
+  }
 
   private func write(_ value: some Encodable, to url: URL) throws {
     try JSONEncoder().encode(value).write(

@@ -31,6 +31,14 @@ public struct ReportDay: Codable, Equatable, Sendable {
     }
   }
 
+  /// What ran that day. By the time the day is sent, a newer app can be installed.
+  public struct Version: Codable, Equatable, Sendable {
+    public let app: String
+    public let system: String
+
+    public init(app: String, system: String) { (self.app, self.system) = (app, system) }
+  }
+
   public struct Time: Equatable, Sendable {
     public let speed: Speed
     /// The middle one of the day, and the longest.
@@ -43,12 +51,28 @@ public struct ReportDay: Codable, Equatable, Sendable {
 
   /// Midnight UTC of the calendar day on this iPhone, so it holds neither an hour nor a time zone.
   public let date: Date
+  public let version: Version
   public private(set) var features: Set<Feature> = []
-  public var logSize = LogSize.under500
+  /// Counted the same day already, before the update.
+  private var counted: Set<Feature> = []
+  /// Nil on a day when only a widget or Siri was used.
+  public var logSize: LogSize?
   /// Stays on this iPhone: how many there are is how often something was logged.
   private var times: [String: [Int]] = [:]
 
-  public init(_ now: Date, calendar: Calendar) { date = Self.date(of: now, calendar: calendar) }
+  public init(_ now: Date, calendar: Calendar, version: Version) {
+    date = Self.date(of: now, calendar: calendar)
+    self.version = version
+  }
+
+  /// This day goes on, or a new one starts: with the date, or with an update.
+  public func next(_ now: Date, calendar: Calendar, version: Version) -> ReportDay? {
+    var next = ReportDay(now, calendar: calendar, version: version)
+    guard next.date == date else { return next }
+    guard version != self.version else { return nil }
+    next.counted = counted.union(features)
+    return next
+  }
 
   public static func date(of now: Date, calendar: Calendar) -> Date {
     var utc = Calendar(identifier: .gregorian)
@@ -60,13 +84,19 @@ public struct ReportDay: Codable, Equatable, Sendable {
   }
 
   /// False if nothing changed, so nobody has to save it.
-  public mutating func use(_ feature: Feature) -> Bool { features.insert(feature).inserted }
+  public mutating func use(_ feature: Feature) -> Bool {
+    !counted.contains(feature) && features.insert(feature).inserted
+  }
 
   public mutating func add(_ speed: Speed, _ value: Double) {
     guard value.isFinite, value >= 0, value <= Double(speed.limit) else { return }
+    let rounded = Int((value / Double(speed.step)).rounded()) * speed.step
     var all = times[speed.rawValue] ?? []
-    guard all.count < Self.kept else { return }
-    all.append(Int((value / Double(speed.step)).rounded()) * speed.step)
+    if all.count < Self.kept {
+      all.append(rounded)
+    } else if let slowest = all.indices.max(by: { all[$0] < all[$1] }), all[slowest] < rounded {
+      all[slowest] = rounded
+    }
     times[speed.rawValue] = all
   }
 

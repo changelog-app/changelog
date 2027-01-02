@@ -32,11 +32,11 @@ extension AppReports {
     #endif
     let files = ReportFiles(directory: .applicationSupportDirectory.appending(path: "Reports"))
     #if DEBUG
-      return Phone(sender: nil, files: files, cache: SentrySender.folder)
+      return Phone(sender: nil, files: files, traces: SentrySender.traces)
     #else
       return Phone(
         sender: address(in: Bundle.main.infoDictionary ?? [:]).map { SentrySender(address: $0) },
-        files: files, cache: SentrySender.folder)
+        files: files, traces: SentrySender.traces)
     #endif
   }
 
@@ -57,8 +57,7 @@ extension AppReports {
       return Phone(
         sender: asks ? SilentSender() : nil,
         files: ReportFiles(directory: directory.appending(path: "Reports")),
-        cache: directory.appending(path: "ReportsCache"),
-        defaults: UserDefaults(suiteName: directory.lastPathComponent) ?? .standard)
+        traces: [directory.appending(path: "ReportsCache")])
     }
 
     private struct SilentSender: ReportSender {
@@ -67,6 +66,20 @@ extension AppReports {
       func stop() {}
     }
   #endif
+}
+
+extension ReportDay.Version {
+  /// As Sentry writes them into a crash report.
+  static var running: Self {
+    let info = Bundle.main.infoDictionary ?? [:]
+    let text = { (key: String) in info[key] as? String ?? "" }
+    let system = ProcessInfo.processInfo.operatingSystemVersion
+    let patch = system.patchVersion == 0 ? "" : ".\(system.patchVersion)"
+    return Self(
+      app: "\(text("CFBundleIdentifier"))@\(text("CFBundleShortVersionString"))"
+        + "+\(text("CFBundleVersion"))",
+      system: "\(system.majorVersion).\(system.minorVersion)\(patch)")
+  }
 }
 
 extension ShortcutEnvironment {
