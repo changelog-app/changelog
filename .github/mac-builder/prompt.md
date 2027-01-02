@@ -36,11 +36,13 @@ another name. If one is wrong in a way that changes what people see or the chose
 5. Write the pull request, see below.
 6. `builder done`. It refuses until step 3 passed on the current code and the pull request has what it needs.
 
-Fail fast. Write in `$ROOT/save/notes.md` what you tried, what happened instead and which change to the plan would solve it, then
-`builder stuck WHY`, as soon as
-- something the plan promises can't be done with standard means: system controls, public API, the app's own components. A
+Fail fast. Three attempts per goal: another way to it is the next one, a wrong picture a failed one. Then, or once standard means (system
+controls, public API, the app's own components) can't do it:
+- Main point: write in `$ROOT/save/notes.md` what you tried, what happened and which plan would work, then `builder stuck WHY`. A
   custom-built replacement or a smaller result is the owner's decision.
-- the third attempt at the same problem failed, also when its tests pass and only the picture is wrong.
+- Side detail: leave it out, with a `Missing:` line in the pull request.
+- Only for tests (identifiers, hooks, exact names in the accessibility tree): 15 minutes at most. Then check another way or less, and
+  say so there.
 
 `builder look` does your steps and leaves the app open: the next one goes on from there, in seconds. After an edit of the app's code or
 another build it builds first and begins with `launch`. A step that fails lists what is on the screen: go on from there, not from the start.

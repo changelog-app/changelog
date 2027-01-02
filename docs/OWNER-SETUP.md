@@ -133,19 +133,16 @@ from the factory on that item, never more. If work stops moving for four hours, 
 leaves a note on that issue or pull request without mentioning you. Its own
 logs and the weekly digest go to the closed #84 issue, which you can ignore.
 
-GitHub's scheduled runs aren't firing right now, so a Copilot Automation
-called **Factory heartbeat (user)** wakes the factory once a day at 14:00 UTC.
-It belongs to your account rather than the repository and runs on your
-Copilot seat. It does one thing: it updates its own comment on the closed
-Factory status issue (#147) with the current time, and that edit starts a full
-controller sweep. You can
-view, pause or delete it from your Copilot Automations. It acts as you, so
-pause it if its comment ever shows anything other than the heartbeat line.
+Almost everything that happens here wakes the factory, like a new idea, a comment or
+a finished check. GitHub's timer also starts it every few hours, late and at
+no fixed time: the last twelve of these runs up to January 2, 2027 came 4.5 to 8.3
+hours apart. The Copilot Automation on your account that woke it once a day is
+gone since that day.
 
 The repository limits comments to collaborators until 2027-06-11. Renew that
-limit before it expires, because the heartbeat reads comments on #147.
+limit before it expires.
 
-If the heartbeat stops and no other event reaches the controller, no card can
+If the timer stops and no other event reaches the controller, no card can
 arrive. Look at the latest **Factory controller** run before you read a quiet
 inbox as a healthy queue.
 
@@ -212,7 +209,7 @@ Never enter the token in an issue, variable or workflow input.
 
 ## Start the Mac builder
 
-This works from a phone browser. Open **Actions > Mac builder pilot > Run workflow**,
+This works from a phone browser. Open **Actions > Mac builder > Run workflow**,
 type the number of a planned idea and leave the other fields empty.
 
 - If the idea has no pull request yet, the builder builds it on a free Mac and opens one. If `main`
@@ -271,7 +268,7 @@ someone has to run the app afterwards.
 Sometimes a merged pull request delivers only a part of an idea. The idea then stays open, and the
 board shows "A part is missing, needs a start by hand". A comment on the idea says what the review
 found missing. Someone has to notice it, because nothing builds the rest by itself. To go on, open
-Actions > Mac builder pilot, choose **Run workflow** and type only the idea's number. The next part
+Actions > Mac builder, choose **Run workflow** and type only the idea's number. The next part
 doesn't close the idea either. Close it by hand once nothing is missing.
 
 Fix rounds can also start by themselves, at most two per pull request, while the variable

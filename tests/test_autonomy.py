@@ -195,7 +195,7 @@ class RedMainTests(unittest.TestCase):
         # #963: green in run 53072798601, closed by hand. Open, it would have hidden the next red `main`.
         both = ("ci-ios-screens", "ci-ios-test")
         idea, fix = red_idea(jobs=both), {"number": 31, "head": {"repo": {"full_name": REPO}}, "body": "Fixes #30"}
-        build = {"id": 9, "status": "in_progress", "head_branch": "main", "display_title": "Mac builder pilot, idea 30"}
+        build = {"id": 9, "status": "in_progress", "head_branch": "main", "display_title": "Mac builder, idea 30"}
 
         def closed(*results, issue=idea, pulls=(), builds=(), halt=False):
             """`results` of both jobs in full-suite runs 2, 3, ..."""
@@ -606,34 +606,17 @@ class DrillTests(unittest.TestCase):
                     a.main(["wake"])
                 self.assertEqual(output.read_text(), "proceed=true\nsweep=true\n")
 
-    def test_owner_heartbeat_on_status_is_the_backup_wake(self):
-        owner = {"login": "Lead", "type": "User"}
-        beat = {"action": "edited", "issue": {"number": a.HEARTBEAT_ISSUE},  # Closed #147 keeps the heartbeat.
-                "comment": {"user": owner, "body": a.HEARTBEAT + "\nHeartbeat 2026-12-16T14:00:00Z"}}
-        with patch.dict(os.environ, FACTORY_OWNER_LOGIN="lead"):
-            self.assertTrue(a.heartbeat("issue_comment", beat))
-            self.assertTrue(a.heartbeat("issue_comment", beat | {"action": "created"}))
-            for event, payload in (("issues", beat), ("issue_comment", beat | {"action": "deleted"}),
-                                   ("issue_comment", beat | {"issue": {"number": 84}}),
-                                   ("issue_comment", beat | {"issue": {"number": a.HEARTBEAT_ISSUE, "pull_request": {}}}),
-                                   ("issue_comment", beat | {"comment": beat["comment"] | {"user": {"login": "other", "type": "User"}}}),
-                                   ("issue_comment", beat | {"comment": beat["comment"] | {"user": owner | {"type": "Bot"}}}),
-                                   ("issue_comment", beat | {"comment": beat["comment"] | {"body": "Heartbeat " + a.HEARTBEAT}})):
-                with self.subTest(event=event, payload=payload):
-                    self.assertFalse(a.heartbeat(event, payload))
-            self.when = NOW.strftime("%Y-%m-%dT%H:%M:%SZ")
-            self.assertTrue(a.wake(REPO, "issue_comment", "1", NOW, beat))
-            self.assertFalse(self.wake("issue_comment", 1))
-            self.when = (NOW + timedelta(hours=24)).strftime("%Y-%m-%dT%H:%M:%SZ")
-            self.assertTrue(a.wake(REPO, "issue_comment", "1", NOW + timedelta(hours=24), beat))
-            self.assertEqual(a.drill_log(REPO)[a.week(NOW)]["recovered"][2], "heartbeat")
-            for event, payload, sweep in (("issue_comment", beat, "true"), ("issue_comment", {}, "false"),
-                                          ("workflow_dispatch", {}, "true")):
-                with self.subTest(sweep=event), tempfile.TemporaryDirectory() as directory, \
-                        patch.object(a, "wake", return_value=True):
-                    event_path, output = Path(directory, "event.json"), Path(directory, "out")
-                    event_path.write_text(json.dumps(payload))
-                    with patch.dict(os.environ, GH_REPO=REPO, EVENT=event, RUN_ID="1", GITHUB_EVENT_PATH=str(event_path),
-                                    GITHUB_OUTPUT=str(output)):
-                        a.main(["wake"])
-                    self.assertEqual(output.read_text(), f"proceed=true\nsweep={sweep}\n")
+    def test_only_the_timer_and_a_dispatch_sweep(self):
+        # Until 2027-01-02 the owner's daily comment on #147 did too. His comments are plain events now.
+        beat = {"action": "edited", "issue": {"number": 147}, "comment": {
+            "user": {"login": "kivarsha", "type": "User"}, "body": "<!-- factory-heartbeat:v1 -->\nHeartbeat 2027-01-01T14:17:00Z"}}
+        for event, payload, sweep in (("schedule", {}, "true"), ("workflow_dispatch", {}, "true"), ("issue_comment", beat, "false"),
+                                      ("workflow_run", {}, "false")):
+            with self.subTest(sweep=event), tempfile.TemporaryDirectory() as directory, \
+                    patch.object(a, "wake", return_value=True):
+                event_path, output = Path(directory, "event.json"), Path(directory, "out")
+                event_path.write_text(json.dumps(payload))
+                with patch.dict(os.environ, GH_REPO=REPO, EVENT=event, RUN_ID="1", GITHUB_EVENT_PATH=str(event_path),
+                                GITHUB_OUTPUT=str(output)):
+                    a.main(["wake"])
+                self.assertEqual(output.read_text(), f"proceed=true\nsweep={sweep}\n")

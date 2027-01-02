@@ -215,11 +215,13 @@ a temporary broadcast channel and a dummy authorization code.
 `supabase/functions/_shared/apns.ts` signs APNs requests. Isolates share one
 provider JWT through `apns_token_cache` (`supabase/migrations/`).
 
-Today, Trends and Settings are the tabs ([bottom bar](design/bottom-bar-addendum.md)). + stands beside them: six-kind picker on Today,
-Add measurement on Trends, empty slot on Settings.
-`TabView` keeps each page's state; its own bar is hidden. `PinnedFooter` lies over all pages: Offline (Today), Stop and Switch, `BottomBar`
-(system glass). Reason: the system bar centers itself and gets wider or narrower with a bottom accessory, so no fixed place for +.
-`FooterSpace` measures the footer. Each page and each page behind Settings keeps clear with `clearOfFooter()`, which also reports where the page starts.
+Today, Trends and Settings are the tabs ([bottom bar](design/bottom-bar-addendum.md)). + = prominent tab: six-kind picker on Today
+and Settings, Add measurement on Trends.
+`MainTabs` wraps UIKit's `UITabBarController`: keeps each page's state, never selects +. `MainScreenRouting.choose` counts a tap on + as
+request of the open page. `SettingsLog` hosts Settings' Log at the root: a link rebuilds Settings, not the drawer. Each page = own
+`UIHostingController`; `Surroundings` hands over root environment values by name, new one → add it there.
+Names of + go on the bar's button views: SwiftUI's `Tab` loses them, UIKit passes no Voice Control names.
+`PinnedFooter` lies over all pages, on top of the bar: Offline (Today), Stop and Switch. `FooterSpace` measures the system's inset and the footer. Each page and each page behind Settings keeps clear with `clearOfFooter()`, which also reports where the page starts.
 `SavedMessageLayer` is a second root overlay beside `PinnedFooter`, under the ring: saved message low, failed saves at the top.
 No page has an inset or row for feedback, so none moves ([saved message](design/saved-message-addendum.md)).
 Today is one lazy `List` (`TimelineScreen`): banner, diaper band, estimate and log strip are its
@@ -542,25 +544,22 @@ canary and Pages dashboard.
 
 ### Wakes and authority
 
-Controller wakes on GitHub events, manual dispatch and backup wakes. Owner
-decision 2026-12-13 (option A): backup = owner's daily Copilot Automation
-heartbeat (14:00 UTC) editing one owner comment on #147 (closed 2026-12-22, still the heartbeat anchor)
-(`<!-- factory-heartbeat:v1 -->`). Actions cron lines stay as free fallback;
-scheduled runs currently unreliable. `wake` job defines sweep once
-(`autonomy.backup`): cron, heartbeat (owner author, #147, marker, created or
-edited) or dispatch. Sweep adds Dependabot triage, repair health and
+Controller wakes on GitHub events, manual dispatch and a backup wake: Actions cron. Asked for twice an
+hour, it comes late: 73 runs by 2027-01-02, the last twelve 4.5 to 8.3 h apart. Owner 2027-01-02, from chat: daily heartbeat
+(Copilot Automation, 2026-12-13 option A) removed. `wake` job defines sweep once
+(`autonomy.main`): cron or dispatch. Nothing needs a fixed hour: daily work is due once per UTC day. Sweep adds Dependabot triage, repair health and
 repair, decisions and stall notes. `autonomy` (upkeep) runs on sweeps and after completed push CI on `main` only; full
 suite and nightly wake nothing (Actions token), next sweep reads them. Closed PR: no `assignment-plan`, nothing starts
 then. Checkouts leave out `docs/design/mockups/` (79 of 82 MiB; on a slow connection up to 11 min, and passes run one at
 a time). Only `privacy` takes everything, history included. Same in Factory project and `testflight-external.yml`. Rule: `LEAN` in
 `workflow-invariants.rb`. Pushes to `main` run
 only the privacy scan. No self-dispatch. Actions-token runs emit no
-`workflow_run`, so Factory Review (every run) and planner retries end with
+`workflow_run`, so Factory review (every run) and planner retries end with
 one controller dispatch (#213 stall); autonomy logs it as `bot_dispatch`,
 never a human dispatch.
 [Owner chose GitHub-only recovery](https://github.com/changelog-app/changelog/issues/84#issuecomment-7651497829):
-heartbeat is a GitHub-hosted Copilot Automation. If events, heartbeat and
-cron all stop, no in-repository job can detect the wedge or send a card.
+no outside monitor. If events and cron both stop, no in-repository job can
+detect the wedge or send a card.
 
 Event = wake, never authority. Privileged jobs run trusted `main` code,
 never PR code or upstream artifacts, and recheck live state before writing.
@@ -1257,7 +1256,7 @@ Linux (`ci-core`, Copilot setup, `.swift-version`) has that Xcode's Swift, 6.4.2
 of them is raised (2026-12-29; 6.2.3 before refused code the Macs had compiled, #892). So no PR check compiles Core with Xcode 26.6's
 older Swift: only nightly `build` does, red opens a fix idea (below). `swift-tools-version` stays 6.2 for it.
 
-Mac builder pilot ([ADR 0026](decisions/0026-mac-builder-pilot.md)): `mac-builder.yml`, owner's account only, by hand or by the controller with his token. One agent
+Mac builder ([ADR 0026](decisions/0026-mac-builder-pilot.md)): `mac-builder.yml`, owner's account only, by hand or by the controller with his token. One agent
 builds a planned idea on a free Mac: first build while it writes, quick looks at the spot in question, then lint, the
 unit test classes it names and the idea's own screen test once at the end, Mac free. Old screen tests: adapted, compiled, run first on `main` ([ADR 0025](decisions/0025-ui-test-budget.md)). Can't be built as planned: stops with a report. Work saved every
 10 min, load and memory every minute. Linux jobs: `push` scans change and PR text, pushes `mac-builder/<issue>-<run>`, also

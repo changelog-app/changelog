@@ -156,7 +156,7 @@ extension CaregiverFlow {
       let scope = try self.scope()
       guard self.isWaiting(log) else { throw MembershipError.forbidden }
       do { try self.save(code, of: log.id, check: log.keyCheck, scope) } catch {
-        Report.problem(.takeKey, error)
+        self.fails(.takeKey, error)
         refusal = Self.explanation(error)
         return
       }

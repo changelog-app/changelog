@@ -189,7 +189,7 @@ class UpdateTests(unittest.TestCase):
     def test_an_idea_moves_with_its_mac_build_and_on_with_its_pr(self):
         def stage(status, conclusion=None, prs=(), pushed=(), **idea):
             build = ci_run(900, "main", conclusion, status) | {
-                "path": flow.BUILDER, "event": "workflow_dispatch", "display_title": "Mac builder pilot, idea 10"}
+                "path": flow.BUILDER, "event": "workflow_dispatch", "display_title": "Mac builder, idea 10"}
             source = Source({10: issue(10, labels=["plan:posted", "factory:parked"], **idea), **{n: issue(n, pr=True) for n in prs}},
                             {20: pull(20) | {"head": {"ref": "mac-builder/10-900"}}},
                             [ci_run(1, "mac-builder/10-900", None, "in_progress")], builds=[build], pushed=pushed)

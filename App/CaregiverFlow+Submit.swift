@@ -25,7 +25,7 @@ extension CaregiverFlow {
       do {
         marker = try await self.prepareSharing(self.selectedJournal())
       } catch JournalError.verificationFailed {
-        Report.problem(.startSharing, JournalError.verificationFailed)
+        self.fails(.startSharing, JournalError.verificationFailed)
         self.message = "Couldn’t verify the journal update. Sharing hasn’t started. Try again."
         return
       }

@@ -184,7 +184,7 @@ class MacBuilderTests(unittest.TestCase):
 
     def test_a_look_stays_open_until_the_app_changes_or_something_is_built(self):
         with tempfile.TemporaryDirectory() as folder:
-            root, script = Path(folder) / "pilot", Path(folder) / "tools/mac_builder.py"
+            root, script = Path(folder) / "mac-builder", Path(folder) / "tools/mac_builder.py"
             app, said = root / "app", root / "said"
             for path in (script.parent, app / "App", app / "QuickLogUITests", Path(folder) / "bin"):
                 path.mkdir(parents=True)
@@ -608,7 +608,7 @@ if "test-without-building" in sys.argv:
 
     def test_commands_run_one_after_the_other_and_report_their_own_result(self):
         with tempfile.TemporaryDirectory() as folder:
-            root, script = Path(folder) / "pilot", Path(folder) / "tools/mac_builder.py"
+            root, script = Path(folder) / "mac-builder", Path(folder) / "tools/mac_builder.py"
             script.parent.mkdir()  # The installed copy: `prepare` empties the checkout it runs from.
             script.write_text(Path(mac_builder.__file__).read_text().replace('Path("/opt/mac-builder")', f'Path("{script.parent}")'))
             for path in (root / "app/QuickLogUITests", Path(folder) / "bin"):
@@ -1093,7 +1093,7 @@ if "test-without-building" in sys.argv:
                     args[-1].mkdir()
                     if args[-1].name == "minute-020":  # The newest was cut off.
                         (args[-1] / "state.json").write_text(json.dumps(saved))
-                with mock.patch.multiple(mac_builder, ROOT=root / "pilot", APP=root / "app", SAVE=root / "save", STATE=root / "save/state.json", sh=sh,
+                with mock.patch.multiple(mac_builder, ROOT=root / "mac-builder", APP=root / "app", SAVE=root / "save", STATE=root / "save/state.json", sh=sh,
                                          read=lambda *args, **options: json.dumps(answer(*args)) if args[0] == "gh" else REAL(*args, **options)), \
                         mock.patch("scripts.factory.assignment.api", answer), mock.patch.dict(os.environ, env), contextlib.redirect_stdout(io.StringIO()):
                     stopped = None
@@ -1157,10 +1157,10 @@ if "test-without-building" in sys.argv:
             # `main` has moved since #8 was built: the idea starts from the merge of both, and its own change is one commit on top.
             under, own = fresh(before=lambda: commit("main", "main", E="merged since\n", flow="newer checks"))
             self.assertEqual((root / "app/App/E.swift").read_text() + (root / "app/App/B.swift").read_text(), "merged since\nunderneath\n")
-            brief = (root / "pilot/brief.md").read_text()
+            brief = (root / "mac-builder/brief.md").read_text()
             self.assertIn("# Underneath: pull request #8, feat: underneath", brief)
             self.assertIn("That isn't your job", brief)
-            self.assertIn("+the idea underneath", (root / "pilot/under.diff").read_text())
+            self.assertIn("+the idea underneath", (root / "mac-builder/under.diff").read_text())
             self.assertEqual(git("log", "-2", "--first-parent", "--format=%P %aI", own, at=hub).splitlines(), [
                 f"{git('rev-parse', f'{own}^', at=hub)} 2026-12-28T01:02:03Z", f"{under} {git('rev-parse', 'main', at=hub)} {git('log', '-1', '--format=%aI', 'main', at=hub)}"])
             self.assertEqual(git("diff", "--name-only", f"{own}^", own, at=hub).split(), ["App/A.swift", "App/D.swift"])
@@ -1325,7 +1325,7 @@ if "test-without-building" in sys.argv:
         where, body = self.say(finished="credits")
         self.assertEqual((where, body), ("repos/o/r/issues/722/comments", (
             "The Mac builder ended this build without a pull request. Its own words, a claim to check ([run](https://github.com/o/r/actions/runs/5)):\n\n"
-            "```\nIt has used up its credits.\n```\n\nIts work is saved for 14 days. To go on from there, start [Mac builder pilot]"
+            "```\nIt has used up its credits.\n```\n\nIts work is saved for 14 days. To go on from there, start [Mac builder]"
             f"(https://github.com/o/r/actions/workflows/mac-builder.yml) with the issue number 722, `base` `{'a' * 40}` and `resume` `5`.\n\n"
             "<!-- factory-builder-ended:v1:5 -->")))
         self.assertIn("```\nIt ran out of time.\n```", self.say()[1])
@@ -1508,7 +1508,7 @@ if "test-without-building" in sys.argv:
             brief(held="#7 changes App/A.swift too")
         # Owner 2026-12-28: any number at once, never two for one idea. This one is 9; what started after it stops itself.
         def run(number, idea, hour=1, **more):
-            return {"id": number, "status": "in_progress", "head_branch": "main", "display_title": f"Mac builder pilot, idea {idea}, newest version",
+            return {"id": number, "status": "in_progress", "head_branch": "main", "display_title": f"Mac builder, idea {idea}, newest version",
                     "run_started_at": f"2026-12-28T0{hour}:00:00Z"} | more
         mine = run(9, 722, 2)
         for others in ([], [run(8, 7), run(7, 6), run(6, 5)], [run(10, 722, 3)], [run(5, 722, 3)], [run(8, 722, status="completed")]):
@@ -1537,7 +1537,7 @@ if "test-without-building" in sys.argv:
                 "assignees": [], "html_url": "x", "created_at": "2026-12-01T00:00:00Z", "updated_at": "2026-12-03T00:00:00Z"}
         plan = comment(bot, "Factory plan (v1)\n`App/A.swift`", "2026-12-01T00:00:00Z") | {"id": 1, "issue_url": "https://api.github.com/repos/o/r/issues/722"}
         review = f"Factory review (v1) {head}\n\nVerdict: clean\n\nMust-fix:\n\n- none\n\nNits:\n\n- none\n\nDelivery:\n\n- #722: partial - the widget has no button\n"
-        ours = {"id": 5, "status": "completed", "conclusion": "success", "head_branch": "main", "display_title": "Mac builder pilot, idea 722, newest version",
+        ours = {"id": 5, "status": "completed", "conclusion": "success", "head_branch": "main", "display_title": "Mac builder, idea 722, newest version",
                 "run_started_at": "2026-12-02T00:00:00Z"}
 
         def brief(part="Part of #722", who=None, **change):
@@ -1625,7 +1625,7 @@ if "test-without-building" in sys.argv:
                                                                       "repository": {"full_name": "o/r"}, "pull_request": {"merged_at": "2099-01-01T00:00:00Z"}}}}
 
             def brief(comments, inline=(), reviews=(), failed=(), timeline=(), pulls=(pull,), idea=(), mac=False, merge="", commits=(built,), runs=(), resume="", log={"return_value": ""}, **change):
-                shutil.rmtree(root / "pilot", ignore_errors=True)
+                shutil.rmtree(root / "mac-builder", ignore_errors=True)
                 (root / "out").unlink(missing_ok=True)
                 live = pull | change
                 answers = {
@@ -1643,15 +1643,15 @@ if "test-without-building" in sys.argv:
                 def read(*args):
                     clock[0] += timedelta(minutes=1)
                     return json.dumps(answers[args[-1].removeprefix("repos/o/r/").split("?")[0]])
-                with mock.patch.multiple(mac_builder, ROOT=root / "pilot", STATE=root / "pilot/state.json"), mock.patch.dict("os.environ", env), \
+                with mock.patch.multiple(mac_builder, ROOT=root / "mac-builder", STATE=root / "mac-builder/state.json"), mock.patch.dict("os.environ", env), \
                         mock.patch.object(mac_builder, "read", read), mock.patch.object(mac_builder, "datetime", SimpleNamespace(now=lambda _: clock[0], fromisoformat=datetime.fromisoformat)), \
                         mock.patch("scripts.factory.diagnose.failures", return_value=failed), mock.patch("scripts.factory.autonomy.read", **log), contextlib.redirect_stdout(io.StringIO()):
                     mac_builder.brief()
-                self.assertFalse((root / "pilot/history").exists())
+                self.assertFalse((root / "mac-builder/history").exists())
                 # Which screen tests are old: those of `main`, and those it dropped since that this branch still has.
-                self.assertEqual(json.loads((root / "pilot/state.json").read_text())["old"], {"A/testNewer": [], "A/testDropped": ["try walk()"]})
-                self.assertNotIn("is merged already", (root / "pilot/brief.md").read_text())  # This one may have the whole rest.
-                return (root / "pilot/brief.md").read_text().split("# Pull request #8 has this idea already", 1)[1]
+                self.assertEqual(json.loads((root / "mac-builder/state.json").read_text())["old"], {"A/testNewer": [], "A/testDropped": ["try walk()"]})
+                self.assertNotIn("is merged already", (root / "mac-builder/brief.md").read_text())  # This one may have the whole rest.
+                return (root / "mac-builder/brief.md").read_text().split("# Pull request #8 has this idea already", 1)[1]
             notes = [{"path": "AppTests/B.swift", "start_line": 3, "title": "testRow()", "message": "is\n1, not 2"},
                      {"path": ".github", "start_line": 1, "title": None, "message": "Process completed with exit code 1."}]
             text = brief([start, *other, *must, row("Bigger button.", owner, -30), row("Smaller button.", owner, -100),
@@ -1676,13 +1676,13 @@ if "test-without-building" in sys.argv:
                 f"base={head}", "number=8", "branch=mac-builder/722-1", "merge=", "under=", "ready=", f"wording={mac_builder.wording(pull)}",
                 f"read={now:%Y-%m-%dT%H:%M:%SZ}"])  # Before the first comment was read, not after the last.
             self.assertNotIn("Conflicts with", text)
-            change = (root / "pilot/pull.diff").read_text()
+            change = (root / "mac-builder/pull.diff").read_text()
             self.assertIn("+the idea", change)
             self.assertNotIn("newer main", change)
-            self.assertEqual((root / "pilot/pull-request.md").read_text(), f"{TITLE}\n\n{TEXT}\n```\nx\n")
+            self.assertEqual((root / "mac-builder/pull-request.md").read_text(), f"{TITLE}\n\n{TEXT}\n```\nx\n")
             for body in (f"Fixes #722\n\n```\n{TEXT}\n```", pull["body"] + "\n\nHis warning.", "His words.\n\n" + pull["body"]):
                 brief([start, *must], mac=True, body=body)  # Someone else's words in it: all of it.
-                self.assertEqual((root / "pilot/pull-request.md").read_text(), f"{TITLE}\n\n{body}\n")
+                self.assertEqual((root / "mac-builder/pull-request.md").read_text(), f"{TITLE}\n\n{body}\n")
             brief([start, *must], mac=True)
             fork = pull | {"number": 9, "head": pull["head"] | {"repo": {"full_name": "someone/r"}}}
             brief([start, *must], pulls=(fork, pull))
@@ -1726,10 +1726,10 @@ if "test-without-building" in sys.argv:
                     ("closed or changed", [start, *must], {"mac": True, "head": pull["head"] | {"sha": "d" * 40}})):
                 with self.subTest(why=why, more=more), self.assertRaisesRegex(SystemExit, why):
                     brief(comments, **more)
-            build = {"id": 1, "status": "in_progress", "head_branch": "main", "display_title": "Mac builder pilot, idea 722"}
+            build = {"id": 1, "status": "in_progress", "head_branch": "main", "display_title": "Mac builder, idea 722"}
             with self.assertRaisesRegex(SystemExit, "another run works on #722"):  # A fix as well.
                 brief([start, *must], runs=[build])
-            brief([start, *must], runs=[build | {"display_title": "Mac builder pilot, idea 7"}])
+            brief([start, *must], runs=[build | {"display_title": "Mac builder, idea 7"}])
             brief([start, *must], idea={"labels": [{"name": "factory:parked"}]})  # That one only keeps Copilot away from the idea.
             # `main` changes the same line. The Mac merges the commit that Linux saw.
             main = commit("b.swift", "another\n")

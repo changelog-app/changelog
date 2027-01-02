@@ -1,4 +1,4 @@
-name: Factory Ready
+name: Factory ready
 # Signal only: its end wakes the controller on `main` through workflow_run (#681 waited 34 min for the next wake; #749 100
 # min after its description was edited). A pull request runs its own copy of this file, so it gets no permissions, secrets
 # or checkout. No filter on edits: a skipped controller run could still replace a waiting one.

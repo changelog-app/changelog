@@ -66,7 +66,7 @@ Names match `pebble-tokens.json > color`. Use one `PebblePalette` instance per m
 
 Other colors:
 - The Delete account confirmation uses `stopLabel` on `stopFill` at both contrast settings.
-- `tabSelectedFill` is the capsule behind the selected tab. All three tabs use `tabSelected` for symbol and label.
+- The system draws the bar and the capsule behind the selected tab. We only set `tabSelected` as tint.
 - `mockGlassBar` is how the mockups fake the Liquid Glass bar. Use the native bar.
 
 ## 4. Depth
@@ -147,7 +147,7 @@ Pebble's capsule and tray rules:
 | Log buttons | See pump addendum for grid dimensions. Scale Today log glyphs from 26 to 44 and Stop glyphs from 24 to 40. |
 | Switch pill | Min height 44, horizontal padding 16, glyph 17 → 28 with Dynamic Type, gap 7. |
 | Stop and Switch tray | min height 60, radius 30; inner padding 7; two buttons, gap 8 |
-| Bottom bar | `bottomBar` in `pebble-tokens.json`; same places on every page |
+| Bottom bar | The system's; same places on every page |
 | Saved message | min height 60; buttons 44; 24 leading, 16 trailing, gaps 8; 16 above the log buttons or 11 above the bar ([saved message](saved-message-addendum.md)) |
 | Nav buttons (sheets, pages behind Settings) | 44 × 44 circle |
 | Minimum tap target | 44 × 44 everywhere |
@@ -415,10 +415,9 @@ One message for everything logged, changed or removed, on every page. Look, plac
 - Clear it automatically after a successful sync. Never show it on a phone that does not share.
 
 ### Tab bar
-- Today, Trends, Settings in one glass capsule, + in a glass circle to the right ([bottom bar](bottom-bar-addendum.md)).
-  `TabView` keeps the pages; its own bar is hidden, because it can't leave the same room for + on every page.
-- Tabs never move. Settings leaves the + slot empty. No minimizing.
-- + : "Log" (`logAnything`) on Today, "Add measurement" (`addMeasurement`) on Trends.
+- Apple's tab bar: Today, Trends, Settings, + as prominent tab to the right ([bottom bar](bottom-bar-addendum.md)).
+- Tabs and + never move. No minimizing, no bottom accessory.
+- + : "Log" (`logAnything`) on Today and Settings, "Add measurement" (`addMeasurement`) on Trends. Never selected.
 
 ### Home Screen widget
 Care times uses the [12-hour day line](widgets-addendum.md#5-care-times-per-family)
@@ -570,7 +569,7 @@ All text uses text styles. At accessibility sizes (`dynamicTypeSize.isAccessibil
 - Running card: one combined element with the label shown in section 11. Switch and Stop are separate buttons.
 - Don't announce every second. The elapsed value is read on focus.
 - Estimate box: combine both lines into one element. Hide the decorative clock from VoiceOver.
-- + is labelled "Log" on Today, "Add measurement" on Trends. Voice Control also takes "Plus".
+- + is labelled "Log" on Today and Settings, "Add measurement" on Trends. Voice Control also takes "Plus".
 - Section headers get `.accessibilityAddTraits(.isHeader)`.
 - Offline button label: "Offline, newer entries may be missing". Hint: "Opens Caregivers".
 - Add "Not synced yet" to the unsent Timeline row's spoken text. Do not make the row icon a separate focus stop.

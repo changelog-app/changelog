@@ -25,8 +25,8 @@ struct TrendsScreen: View {
       .navigationBarTitleDisplayMode(.inline)
       .toolbarVisibility(.hidden, for: .navigationBar)
       .fadesUnderStatusBar()
-      .onChange(of: routing.addRequests) {
-        if routing.page == .trends { adding = .opening(.growth, over: adding, in: store) }
+      .onChange(of: routing.addRequests[.trends]) {
+        adding = .opening(.growth, over: adding, in: store)
       }
       .onGeometryChange(for: CGSize.self) {
         $0.size
@@ -44,9 +44,9 @@ struct TrendsScreen: View {
         EntryEditSheet(session: session)
       }
       .onChange(of: selection?.id) { edits.shows(selection) }
-      .onChange(of: routing.page == .trends && navigation.category == .growth) { _, shown in
-        if shown { AppReports.shared.use(.growth) }
-      }
+      // Each visit: the page stays while another one shows.
+      .onAppear { usesGrowth() }
+      .onChange(of: navigation.category) { usesGrowth() }
       .sheet(isPresented: $choosingDate) {
         TrendsDatePicker(
           date: navigation.selectedDay(now: now, calendar: calendar, since: growth.since)
@@ -73,6 +73,10 @@ struct TrendsScreen: View {
       }
     }
     .foregroundStyle(palette.textPrimary)
+  }
+
+  private func usesGrowth() {
+    if navigation.category == .growth { AppReports.shared.use(.growth) }
   }
 
   private var text: TrendsText {

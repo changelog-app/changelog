@@ -109,7 +109,7 @@ proof of enforcement.
   ([design §17](sync-design.md#17-threat-model-deltas)).
 - 2026-12-29: Agent QA removed ([ADR 0018](decisions/0018-agent-qa.md)). `COPILOT_GITHUB_TOKEN` on a macOS runner: only
   the Mac builder below. No model-written issue is planned by itself anymore.
-- 2026-12-26: Mac builder pilot ([ADR 0026](decisions/0026-mac-builder-pilot.md)).
+- 2026-12-26: Mac builder ([ADR 0026](decisions/0026-mac-builder-pilot.md)).
   Job `build` in `mac-builder.yml` (`main`, owner account only, read-only token) holds
   `COPILOT_GITHUB_TOKEN` on a macOS runner next to an agent with a shell. The CLI
   strips the key from the agent's commands, `ps` and `sudo` are denied, artifacts are searched
@@ -450,17 +450,9 @@ session history. Two-request limit relies on owner's marked comments:
 deleting one erases history; editing one blocks repair. Comment API has no
 conditional head write; comment names checked SHA, authorizes no merge.
 
-Owner decision 2026-12-13 (option A): Copilot Automation `Factory heartbeat
-(user)` acts as owner daily (user-owned, owner's Copilot seat, requires actor
-write permission). Tools only `issue_read`, `add_issue_comment`,
-`update_issue_comment`; write scope repository; prompt: edit own marker
-comment on #147 only (closed 2026-12-22; factory no longer posts there). It
-reads #147 comments = prompt-injection surface,
-limited by repository interaction limit `collaborators_only` (expires
-2027-06-11; renew before). Worst case: owner-attributed comments on any repo
-issue or PR, including `@copilot` mentions that start Copilot work; no labels,
-assignment, code or merge. Controller treats heartbeat only as wake (owner
-author, #147, marker → sweep). Suspected misuse → disable automation.
+Owner 2027-01-02, from chat: Copilot Automation `Factory heartbeat (user)` removed (since 2026-12-13, option A, it acted
+as owner once a day and read the comments on #147). That prompt-injection surface is gone; no comment starts a sweep.
+Repository interaction limit `collaborators_only` stays (expires 2027-06-11; renew before).
 
 Critics ([ADR 0015](decisions/0015-adversarial-review.md)) are quality gates,
 not security gates. Build critic reads untrusted diff and plan as data; no

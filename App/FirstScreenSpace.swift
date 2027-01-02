@@ -35,22 +35,24 @@ struct FirstScreenSpace: Equatable {
   }
 }
 
-/// The room between the top of the footer and the bottom of the screen.
+/// What stands at the bottom of every page: Offline, Stop and Switch, and below them the system's tab bar.
 struct FooterSpace: Equatable {
-  /// All of the footer: the pages scroll clear of it.
-  var footer: CGFloat = 0
+  /// Offline, Stop and Switch. The pages add it to what the bar takes from them by itself.
+  var controls: CGFloat = 0
   var offline: CGFloat = 0
   /// From the status bar to the home indicator.
   var page: CGFloat = 0
-  var hasHomeIndicator = true
+  /// Under the bar: the room of the home indicator.
+  var home: CGFloat = 0
+  /// What a page loses at the bottom to the bar and the home indicator. Measured inside a page.
+  var inset: CGFloat = 0
 
-  /// The bar reaches into the room of the home indicator, like the system's.
-  var barBottom: CGFloat {
-    hasHomeIndicator ? -Pebble.Size.BottomBar.sink : Pebble.Size.BottomBar.lift
-  }
+  var bar: CGFloat { max(0, inset - home) }
+
+  /// All of it: messages stand above.
+  var footer: CGFloat { controls + bar }
 
   /// Between the status bar and the footer as if no feed ran, so that Start and Stop change nothing that follows it.
-  var idleHeight: CGFloat {
-    max(0, page - Pebble.Size.BottomBar.height - barBottom - offline)
-  }
+  /// Zero until the bar is measured.
+  var idleHeight: CGFloat { inset > 0 ? max(0, page - bar - offline) : 0 }
 }

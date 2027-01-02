@@ -182,7 +182,7 @@ class ReportTests(unittest.TestCase):
         self.assertEqual(run(waiting, closed=[merged(1, ref="infra/x")]), [2, 3])
         self.assertEqual(run(waiting, closed=[merged(241)]), [2, 3])  # Its turn for 4 h: a real stall.
         # A Mac builds idea 3, up to 5 h, and nothing moves the issue. Once it ended without a pull request the note is right.
-        build = {"id": 5, "status": "queued", "head_branch": "main", "display_title": "Mac builder pilot, idea 3, newest version"}
+        build = {"id": 5, "status": "queued", "head_branch": "main", "display_title": "Mac builder, idea 3, newest version"}
         self.assertEqual(run(waiting, builds=[build]), [])
         self.assertEqual(run(waiting, builds=[build | {"status": "completed"}]), [2, 3])
 

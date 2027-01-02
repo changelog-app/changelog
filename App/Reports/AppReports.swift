@@ -182,15 +182,18 @@ final class AppReports {
     times.comeToFront()
     handed = nil
     say(.began(times.id, trace))
-    if trace != .openApp { giveUp(on: trace, times) }
+    giveUp(on: trace, times)
     return times
   }
 
-  /// A drawer that never opens must not wait for the next one.
+  /// A drawer that never opens must not wait for the next one, nor a start in the background for its screen. One with a
+  /// screen counts however long it takes.
   private func giveUp(on trace: ReportTrace, _ times: StepTimes) {
+    let seconds = [ReportTrace.openApp: 8, .openDrawer: 10][trace] ?? 30
     Task { [weak self] in
-      try? await Task.sleep(for: .seconds(trace == .openDrawer ? 10 : 30))
-      if let self, running[trace] === times { drop(trace) }
+      try? await Task.sleep(for: .seconds(seconds))
+      guard let self, running[trace] === times, trace != .openApp || !wasOnScreen else { return }
+      drop(trace)
     }
   }
 

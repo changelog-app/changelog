@@ -87,7 +87,9 @@ public enum ReportStep: String, CaseIterable, Sendable {
 
 /// How much a step handled. Never what.
 public enum ReportSize: String, CaseIterable, Sendable {
-  case bytes, lines, entries, days, uploads
+  /// Not of one written entry: that would tell how long a note is.
+  case bytes
+  case lines, entries, days, uploads
   case bytesSent = "bytes_sent"
   case bytesReceived = "bytes_received"
   /// How late the pictures of a second came while scrolling.

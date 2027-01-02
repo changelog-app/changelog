@@ -74,7 +74,7 @@ parent. gh-aw agents need Linux + Docker (AWF); iOS simulators need macOS.
   Owner 2026-12-22: `needs redesign` flows are filed the same way; the planner
   routes them to designer rounds, or asks the owner only for a new product
   direction.
-- Trigger: controller sweep wake (heartbeat, cron or dispatch) once per UTC
+- Trigger: controller sweep wake (cron or dispatch; the heartbeat too, until the owner removed it 2027-01-02) once per UTC
   day dispatches Agent QA when `App/` or `Packages/` changed on `main` since
   the last run; manual dispatch too. Event-driven one-shot of another
   workflow, not polling; controller no-self-dispatch (ADR 0010, 0013) holds.

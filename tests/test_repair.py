@@ -332,7 +332,7 @@ class RepairTests(unittest.TestCase):
         for moved in ([], [[7, old, "e" * 40, True]], [[8, HEAD, "e" * 40, True]], [[7, HEAD, "f" * 40, False]]):  # Next pass.
             self.assertEqual(rounds(pr=dirty, mac=moved), ("", []))
         # Owner 2026-12-28: next to other builds, never twice for one idea. Copilot's merge needs no Mac.
-        other, twin = ({"status": "in_progress", "display_title": f"Mac builder pilot, idea {n}"} for n in (170, "070, newest version"))
+        other, twin = ({"status": "in_progress", "display_title": f"Mac builder, idea {n}"} for n in (170, "070, newest version"))
         self.assertEqual(rounds(pr=dirty, builds=[other, twin])[1][0][0], "copilot")
         self.assertEqual(rounds(reviewed(HEAD), builds=[other, other | {"status": "queued"}, twin | {"status": "completed"}])[1], build)
         self.assertEqual(rounds(reviewed(HEAD), builds=[other], checked=(7, 8))[1], build)
@@ -458,7 +458,7 @@ class RepairTests(unittest.TestCase):
         dropped = "The job was not acquired by Runner of type hosted even after multiple attempts"
         his = "The run was canceled by @someone."
         def run(idea=70, hours=1.0, conclusion="failure", notes=(dropped,), runner="", steps=(), job="cancelled", start="success",
-                push="skipped", title="Mac builder pilot, idea {}, newest version", **more):
+                push="skipped", title="Mac builder, idea {}, newest version", **more):
             at, end = ((datetime.now(timezone.utc) - timedelta(hours=n)).strftime("%Y-%m-%dT%H:%M:%SZ") for n in (hours, hours - 0.25))
             return {"id": next(ids), "updated_at": end, "run_attempt": 1, "status": "completed", "conclusion": conclusion, "actor": {"id": 49215128},
                     "display_title": title.format(idea), "created_at": at, "run_started_at": at, "jobs": [
@@ -502,7 +502,10 @@ class RepairTests(unittest.TestCase):
             self.assertEqual((len(re.findall("No Mac for #|Planned idea #|Build of #|waits\\.", log.getvalue())), log.getvalue().count("::warning::")), (len(made) + told, told * (not dropped and not waits and not refused)))
             return made + ["told"] * told
         self.assertEqual(started(run()), [70])
-        plain = "Mac builder pilot, idea {}"
+        old = "Mac builder pilot, idea {}, newest version"  # Before 2027-01-02. Both names are one row.
+        self.assertEqual(started(run(title=old)), [70])
+        self.assertEqual(started(*[run(hours=n, **({"title": old} if n > 3 else {})) for n in range(1, 7)]), ["told"])
+        plain = "Mac builder, idea {}"
         for why, one in (("he cancelled it while it waited", run(conclusion="cancelled", notes=[his])),
                          ("cancelled just as it was dropped", run(conclusion="cancelled")),
                          ("cancelled, whatever GitHub calls the run", run(notes=[his])), ("both", run(notes=[dropped, his])),
@@ -520,7 +523,7 @@ class RepairTests(unittest.TestCase):
         self.assertEqual(started(run(), labels=["factory:rejected"]), [])
         self.assertEqual(started(run(), halted=[{"number": 9}]), [])  # Wherever the label sits.
         # What came after a dropped run decides: he cancelled the new start, however he typed the number, or gave inputs of his own.
-        for title in ("Mac builder pilot, idea {}, newest version", "Mac builder pilot, idea 0{}, newest version"):
+        for title in ("Mac builder, idea {}, newest version", "Mac builder, idea 0{}, newest version"):
             self.assertEqual(started(run(conclusion="cancelled", notes=[his], title=title), run(hours=2)), [])
         self.assertEqual(started(run(conclusion="success", job="success", title=plain), run(hours=2)), [])
         # Five more starts, counted from his: a run that had a Mac, or one he cancelled, begins a new count. The end is said.
@@ -535,7 +538,7 @@ class RepairTests(unittest.TestCase):
         self.assertEqual(started(*row), ["told"])
         first = datetime.fromisoformat(row[-1]["created_at"])
         self.assertEqual(said[0]["body"], f"GitHub had no free Mac for this idea in 6 tries since {first:%B %-d, %H:%M} UTC. The factory has "
-                         "stopped trying.\n\nTo start the build by hand, open [Actions > Mac builder pilot]"
+                         "stopped trying.\n\nTo start the build by hand, open [Actions > Mac builder]"
                          f"(https://github.com/{REPO}/actions/workflows/mac-builder.yml), choose **Run workflow** and type only the idea's number, 70."
                          f"\n\n<!-- factory-no-mac:v1:{row[0]['id']} -->")
         told = list(said)
@@ -620,9 +623,9 @@ class RepairTests(unittest.TestCase):
         self.assertEqual(jobs["assign"]["outputs"], {"build": "${{ steps.verify.outputs.build }}", "refused": "${{ steps.verify.outputs.refused }}"})
         self.assertEqual(jobs["assignment-plan"]["steps"][-1]["env"]["BUILDER_STARTS"], "${{ vars.MAC_BUILDER_STARTS }}")
         controller = (WORKFLOWS / "factory-controller.yml").read_text()  # The end of a build wakes it.
-        self.assertRegex(controller, r"workflows: \[[^\]]*\bMac builder pilot\]")
+        self.assertIn("Mac builder", load_workflow(WORKFLOWS / "factory-controller.yml")["true"]["workflow_run"]["workflows"])
         self.assertIn("workflow_run.path == '.github/workflows/mac-builder.yml' && github.event.workflow_run.head_branch == 'main'", controller)
-        self.assertEqual(load_workflow(WORKFLOWS / "mac-builder.yml")["name"], "Mac builder pilot")
+        self.assertEqual(load_workflow(WORKFLOWS / "mac-builder.yml")["name"], "Mac builder")
 
     def test_repair_requests_count_from_a_restart(self):
         def ask(sha):
@@ -707,7 +710,7 @@ class RepairTests(unittest.TestCase):
         url = f"https://github.com/{REPO}/pull/7#issuecomment-55"
         verdict = {"user": {"id": 41898282}, "created_at": "t", "updated_at": "t", "html_url": url,
                    "body": f"Factory review (v1) {HEAD}\n\nVerdict: must-fix\n\nMust-fix:\n- x\n\nNits:\n- none\n\n"
-                           "> Generated by Factory Review"}
+                           "> Generated by Factory review"}
         comments, posts = [verdict], []
         def api(path, **_):
             return comments if "/comments?" in path else [] if "/timeline?" in path else PR

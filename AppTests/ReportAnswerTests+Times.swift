@@ -1,4 +1,5 @@
 import Foundation
+import Synchronization
 import Testing
 
 @testable import Core
@@ -103,4 +104,34 @@ extension ReportAnswerTests {
     reports.scrolled(12)
     #expect(try await traces(fixture, reports) == [.scroll])
   }
+
+  #if DEBUG
+    /// Some steps say themselves what went wrong, and return.
+    @Test func aStepOfSharingThatFailsIsNotDone() async {
+      let heard = Mutex<[ReportItem]>([])
+      let folder = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+      defer { try? FileManager.default.removeItem(at: folder) }
+      let account = SessionAccountService(
+        state: .signedIn, authenticate: {}, logout: {}, deleteRemote: {}, cleanup: { _ in })
+      let flow = CaregiverFlow(
+        account: account, client: SharingWire().client, directory: folder, project: "test",
+        realJournal: Journal(url: folder.appending(path: "CareJournal/events.jsonl")),
+        recoveryKey: { id, _, _ in id },
+        prepareSharing: { _ in throw JournalError.verificationFailed })
+      flow.startCreate()
+      let ear: Report.Listener = { item, _ in heard.withLock { $0.append(item) } }
+      await Report.$ear.withValue(ear) { await flow.submit(name: "Sample") }
+      let sharing = heard.withLock { $0 }.filter {
+        switch $0 {
+        case .problem(.startSharing, _, _, _), .note(.sharing, _): true
+        default: false
+        }
+      }
+      #expect(
+        sharing == [
+          .problem(.startSharing, ReportCause(JournalError.verificationFailed), nil)
+        ])
+      #expect(flow.message != nil)
+    }
+  #endif
 }

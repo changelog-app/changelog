@@ -1,6 +1,6 @@
-# Mac builder pilot
+# Mac builder
 
-Status: Accepted, pilot
+Status: Accepted. Pilot until 2026-12-29: since then it makes all app changes (first point of the decision)
 
 ## Context
 Copilot cloud agent builds on Linux, can't compile or run app. App changes: 2.3 failed
@@ -126,8 +126,11 @@ made mergeable by one agent on a free Mac. Planning, review and release stay.
   1. First build starts at once; agent reads and writes meanwhile. Simulator boots after it.
   2. Iterate: `builder look` = steps to the spot in question in an app that stays open, pictures in light and dark. Own point below. Widget's edit
      screen: a look in Swift, light only, a switch there leaves the simulator light.
-     Fail fast: standard means can't do what the plan promises, or third attempt failed → `builder stuck`, report in the
-     job summary. No workaround.
+     Fail fast, counted per goal: another way to the same goal is the next attempt. Standard means can't do it, or third attempt failed → main
+     point of the plan: `builder stuck`, report in the job summary, no workaround. Side detail: rest is built, `Missing:` line, so the PR says
+     `Part of` and the idea stays open. What only tests need: 15 min, then the test checks less and the PR says so.
+     Decided by factory 2027-01-02 because #986's build took almost 4 h: its bar worked after 42 min, then about two hours and more than ten
+     approaches went into the hidden names of one button, and the bar was rebuilt in UIKit for them. Each approach had counted as a new problem.
   3. `builder done` needs lint, unit test classes the agent names and each screen test the idea adds, the widget boards too if a widget file changed, on the same code. App file changed, no such
      test (nobody sees the change) → one `look` with a picture, no step missed. Then the Mac is free. Agent is told to take every screen it visibly changes: the PR round
      takes none ([ADR 0025](0025-ui-test-budget.md)). Stops mistakes, not a hostile agent: it could write the marks itself.

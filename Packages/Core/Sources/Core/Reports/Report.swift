@@ -22,7 +22,12 @@ public enum Report {
 
   public static func listen(_ listener: Listener?) { lock.withLock { self.listener = listener } }
 
-  public static func say(_ item: ReportItem) { lock.withLock { listener }?(item, Date()) }
+  /// Hears instead of it what one task says. For a test, next to others.
+  @TaskLocal static var ear: Listener?
+
+  private static var hears: Listener? { ear ?? lock.withLock { listener } }
+
+  public static func say(_ item: ReportItem) { hears?(item, Date()) }
 
   public static func note(_ note: ReportNote, _ fields: [ReportField: ReportWord] = [:]) {
     say(.note(note, fields))
@@ -92,7 +97,7 @@ public enum Report {
   public nonisolated(nonsending) static func whole<Value>(
     _ trace: ReportTrace, _ work: nonisolated(nonsending) () async throws -> Value
   ) async rethrows -> Value {
-    guard lock.withLock({ listener != nil }) else { return try await work() }
+    guard hears != nil else { return try await work() }
     let times = StepTimes(trace)
     say(.began(times.id, trace))
     defer { say(.timed(times.result())) }
@@ -103,7 +108,7 @@ public enum Report {
   public static func whole<Value>(
     _ trace: ReportTrace, _ work: () throws -> Value
   ) rethrows -> Value {
-    guard lock.withLock({ listener != nil }) else { return try work() }
+    guard hears != nil else { return try work() }
     let times = StepTimes(trace)
     say(.began(times.id, trace))
     defer { say(.timed(times.result())) }

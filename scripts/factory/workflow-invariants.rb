@@ -33,7 +33,7 @@ module FactoryWorkflowInvariants
   CONTROLLER = ".github/workflows/factory-controller.yml"
   PLANNER = ".github/workflows/factory-planner.lock.yml"
   REVIEW = ".github/workflows/factory-review.lock.yml"
-  # Owner 2026-12-26 (ADR 0026), pilot by hand, owner's account only. The Mac never gets a write token.
+  # Owner 2026-12-26 (ADR 0026), owner's account only. The Mac never gets a write token.
   BUILDER = ".github/workflows/mac-builder.yml"
   TIMER = ".github/workflows/feed-timer.yml"
   MACS = [CI, BUILDER, TIMER].freeze

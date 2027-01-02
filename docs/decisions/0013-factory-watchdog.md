@@ -9,6 +9,7 @@ Trusted-check repairs authorized by the [direct owner decision in #151](https://
 Consolidation authorized by the [#152 decision receipt](https://github.com/changelog-app/changelog/issues/152#issuecomment-7671608753).
 Owner decisions 2026-12-13 removed trusted checks, runner-outage pause, unrelated-red veto, owner ping on park, planner lock and reservation handshake.
 Owner decision 2026-12-13 (option A, Project chat): daily owner Copilot Automation heartbeat replaces dead Actions cron as backup wake.
+Replaced by owner 2027-01-02, from chat: heartbeat removed. Actions cron runs again: 73 controller runs, the last twelve 4.5 to 8.3 h apart.
 
 ## Context
 Branches, PRs and planned ideas can stall between jobs.
@@ -19,12 +20,9 @@ uses the Actions token; never reads environment secrets or checks out PR
 code. Factory status (#147) showed live work and observable setup problems until the owner retired it
 (2026-12-22): stall notes go on the stalled item, bot lines on closed #84.
 Commit timestamp alone does not establish a stall. Triggers: issue and
-comment events, closed PRs, completed `CI` and `Factory Planner` runs,
-manual dispatch, backup wakes. Backup = user-owned Copilot Automation
-`Factory heartbeat (user)`, daily 14:00 UTC: edits one owner comment on #147
-(`<!-- factory-heartbeat:v1 -->`); that `issue_comment` run sweeps like
-cron. Off-minute cron kept as free fallback (scheduled runs currently dead).
-Only wake service = that heartbeat; no self-dispatch, duplicate watchdog
+comment events, closed PRs, completed `CI` and `Factory planner` runs,
+manual dispatch, backup wakes. Backup = off-minute Actions cron, late but there.
+No other wake service, self-dispatch, duplicate watchdog
 sweep or external monitor. Missed-wake drill recovery bar: 25 h. Owner
 2026-12-23: daily docs canary, weekly iOS canary and #84 autonomy gate
 retired (gate never passed; coordinator writes as owner). Weekly drill kept,

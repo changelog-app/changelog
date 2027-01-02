@@ -54,7 +54,6 @@ class AssignmentIsolationTests(unittest.TestCase):
                 ("CI in the merge queue", ci | {"event": "merge_group", "head_branch": "gh-readonly-queue/main/x"}, True, False),
                 ("push of another workflow", ci | {"path": ".github/workflows/factory-ready.yml"}, True, False),
                 ("cron", {"event_name": "schedule"} | sweep, True, True),
-                ("heartbeat", {"event_name": "issue_comment"} | sweep, True, True),
                 ("dispatch", {"event_name": "workflow_dispatch"} | sweep, True, True),
                 ("skipped by the weekly drill", ci | {"proceed": "false"}, False, False)):
             values = {"ref": "refs/heads/main", "result": "success", "proceed": "true", "FACTORY_ASSIGN_ENABLED": "true",

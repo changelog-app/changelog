@@ -50,6 +50,7 @@ final class CaregiverFlow {
   var sharingSwitch: SharingSwitch?
   private var needsRefresh = false
   @ObservationIgnored private var currentOperation: Task<Void, any Error>?
+  @ObservationIgnored private var stepFailed = false
   var checkingMembership = false
   var membershipFailure: MembershipFailure?
   private(set) var revision: UInt = 0
@@ -257,6 +258,12 @@ extension CaregiverFlow {
     do { try await selectedJournal().stopSharing() } catch { Report.problem(.endSharing, error) }
   }
 
+  /// A failure that `run` doesn't see: its operation says what to do about it and returns.
+  func fails(_ step: ReportProblem, _ error: any Error) {
+    stepFailed = true
+    Report.problem(step, error)
+  }
+
   /// - Parameter step: How reports name it.
   func run(
     _ failure: String, as step: ReportProblem = .updateSharing,
@@ -266,6 +273,7 @@ extension CaregiverFlow {
     revision &+= 1
     busy = true
     message = nil
+    stepFailed = false
     let task = Task {
       try Task.checkCancellation()
       try await operation()
@@ -279,7 +287,7 @@ extension CaregiverFlow {
     guard currentOperation == task else { return }
     switch result {
     case .success:
-      if let word = ReportWord(sharing: step) {
+      if !stepFailed, let word = ReportWord(sharing: step) {
         Report.note(.sharing, [.sharing: word, .result: .done])
       }
     case .failure(is CancellationError):

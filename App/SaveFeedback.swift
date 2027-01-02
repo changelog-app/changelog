@@ -26,11 +26,13 @@ struct SaveFeedback: ViewModifier {
   }
 }
 
-/// Links wait while the log is busy. Each save starts and ends that.
+/// Links wait while the log is busy, and + is off until it is ready. Each save starts and ends that.
 struct LogBusyWatch: ViewModifier {
   let root: PebbleRoot
 
   func body(content: Content) -> some View {
-    content.onChange(of: root.isLogBusy, initial: true) { root.routing.logBusy = $1 }
+    content
+      .onChange(of: root.isLogBusy, initial: true) { root.routing.logBusy = $1 }
+      .onChange(of: root.canAdd, initial: true) { root.routing.canAdd = $1 }
   }
 }
