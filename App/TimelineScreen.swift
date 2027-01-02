@@ -175,8 +175,13 @@ private struct ShownDays {
 
   init(_ window: TimelineWindow, log: [TimelineEntry], hour: TimelineHour, calendar: Calendar) {
     self.window = window
-    loaded = window.loaded(from: log)
-    days = TimelineDays.group(loaded.entries, now: hour.start, calendar: calendar)
+    (loaded, days) = Report.timed(.groupDays) {
+      let loaded = window.loaded(from: log)
+      let days = TimelineDays.group(loaded.entries, now: hour.start, calendar: calendar)
+      Report.size(.entries, loaded.entries.count)
+      Report.size(.days, days.count)
+      return (loaded, days)
+    }
     unloaded = loaded.older == nil ? 0 : log.count - loaded.entries.count
   }
 }
@@ -308,7 +313,7 @@ extension TimelineScreen {
     let requestsFocus = focusRequest == entry.id
     return Button {
       guard !amountSlide.ownsTouch else { return }
-      AppReports.shared.begin(.drawerOpen)
+      AppReports.shared.begin(.openDrawer)
       sheet = .edit(entry, in: store)
     } label: {
       TimelineRow(

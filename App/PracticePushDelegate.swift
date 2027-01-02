@@ -1,3 +1,4 @@
+import Core
 import UIKit
 
 @MainActor
@@ -9,6 +10,12 @@ final class PracticePushDelegate: NSObject, UIApplicationDelegate {
   }
 
   func application(
+    _ application: UIApplication, didFailToRegisterForRemoteNotificationsWithError error: any Error
+  ) {
+    Report.problem(.getPushAddress, error)
+  }
+
+  func application(
     _ application: UIApplication, didReceiveRemoteNotification userInfo: [AnyHashable: Any],
     fetchCompletionHandler completion: @escaping (UIBackgroundFetchResult) -> Void
   ) {
@@ -16,9 +23,11 @@ final class PracticePushDelegate: NSObject, UIApplicationDelegate {
       completion(.noData)
       return
     }
+    Report.note(.woken)
     let delivery = Delivery(completion)
     let work = Task {
       let result = await PracticePushRuntime.shared.fetch()
+      await AppReports.shared.sendsFromBackground()
       switch result {
       case .newData: delivery.finish(.newData)
       case .noData: delivery.finish(.noData)
@@ -27,6 +36,7 @@ final class PracticePushDelegate: NSObject, UIApplicationDelegate {
     }
     delivery.deadline = Task {
       do { try await Task.sleep(for: .seconds(23)) } catch { return }
+      Report.problem(.finishInBackground)
       work.cancel()
       delivery.finish(.failed)
     }

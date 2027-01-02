@@ -82,7 +82,7 @@ extension CaregiverFlow {
   func useLog(_ log: AccountLog) async {
     guard !busy, !account.isErasing, offeredLogs.contains(log), log.hasKey else { return }
     startLoading()
-    await run(Self.returnFailure) {
+    await run(Self.returnFailure, as: .loadSharedLog) {
       let scope = try self.scope()
       try self.save(PendingLogReturn(logID: log.id, keyCheck: log.keyCheck), scope)
       try await self.load(scope, accepting: true)
@@ -111,7 +111,7 @@ extension CaregiverFlow {
   func chooseAfterReturn(_ choice: JoinChoice, _ pending: PendingLogReturn) async {
     guard !busy, !account.isErasing, case .choice(let shown) = page, record != nil else { return }
     startLoading()
-    await run(Self.returnFailure) {
+    await run(Self.returnFailure, as: .loadSharedLog) {
       let scope = try self.scope()
       var answered = pending
       answered.choice = choice

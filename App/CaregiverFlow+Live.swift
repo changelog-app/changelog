@@ -87,7 +87,7 @@ extension CaregiverFlow {
       await refresh()
       return
     }
-    await run("Couldn’t finish ending sharing. Refresh to try again.") {
+    await run("Couldn’t finish ending sharing. Refresh to try again.", as: .endSharing) {
       let scope = try self.scope()
       guard member.user == scope.user, let record = try scope.file.read(),
         record.logID == member.log, record.joinID == member.join

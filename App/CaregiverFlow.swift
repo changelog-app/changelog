@@ -102,7 +102,7 @@ final class CaregiverFlow {
     }
     guard currentUser != nil else {
       // A session can also disappear by itself. Entries logged from now on need a new answer.
-      if account.state == .signedOut { try? await selectedJournal().stopSharing() }
+      if account.state == .signedOut { await endSharingHere() }
       if case .opening = page { page = .home }
       return
     }
@@ -253,7 +253,15 @@ extension CaregiverFlow {
     }
   }
 
-  func run(_ failure: String, _ operation: @escaping @MainActor () async throws -> Void) async {
+  private func endSharingHere() async {
+    do { try await selectedJournal().stopSharing() } catch { Report.problem(.endSharing, error) }
+  }
+
+  /// - Parameter step: How reports name it.
+  func run(
+    _ failure: String, as step: ReportProblem = .updateSharing,
+    _ operation: @escaping @MainActor () async throws -> Void
+  ) async {
     guard !busy, !account.isErasing else { return }
     revision &+= 1
     busy = true
@@ -270,10 +278,14 @@ extension CaregiverFlow {
     }
     guard currentOperation == task else { return }
     switch result {
-    case .success: break
+    case .success:
+      if let word = ReportWord(sharing: step) {
+        Report.note(.sharing, [.sharing: word, .result: .done])
+      }
     case .failure(is CancellationError):
       message = "Canceled."
     case .failure(let error):
+      Report.problem(step, error)
       if let refusal = Self.codeRefusal(error) {
         reject(refusal)
       } else {

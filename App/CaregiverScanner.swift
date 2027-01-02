@@ -183,6 +183,7 @@ private struct QRReader: UIViewControllerRepresentable {
   func updateUIViewController(_ scanner: DataScannerViewController, context: Context) {
     guard !scanner.isScanning else { return }
     do { try scanner.startScanning() } catch {
+      Report.problem(.openCamera, error)
       Task { @MainActor in unavailable() }
     }
   }
@@ -219,6 +220,7 @@ private struct QRReader: UIViewControllerRepresentable {
       _ dataScanner: DataScannerViewController,
       becameUnavailableWithError error: DataScannerViewController.ScanningUnavailable
     ) {
+      Report.problem(.openCamera, error)
       unavailable()
     }
   }

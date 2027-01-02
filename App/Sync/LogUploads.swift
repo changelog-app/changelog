@@ -104,18 +104,20 @@ extension EncryptedLogRequests {
       guard !page.isEmpty, page.count <= Self.pageSize else {
         throw LogRequestFailure.invalidAnswer
       }
-      for row in page {
-        let position = try row.position(in: key.logID)
-        guard last.map({ $0.createdAt < position.createdAt }) ?? true,
-          position == end || position.createdAt < end.createdAt, ids.insert(position.id).inserted
-        else { throw LogRequestFailure.invalidAnswer }
-        guard let upload = try row.open(at: position, with: key) else {
-          reading.needsUpdate = true
-          return reading
+      reading.needsUpdate = try Report.timed(.decrypt) {
+        for row in page {
+          let position = try row.position(in: key.logID)
+          guard last.map({ $0.createdAt < position.createdAt }) ?? true,
+            position == end || position.createdAt < end.createdAt,
+            ids.insert(position.id).inserted
+          else { throw LogRequestFailure.invalidAnswer }
+          guard let upload = try row.open(at: position, with: key) else { return true }
+          reading.uploads.append(upload)
+          last = position
         }
-        reading.uploads.append(upload)
-        last = position
+        return false
       }
+      if reading.needsUpdate { return reading }
     }
     return reading
   }

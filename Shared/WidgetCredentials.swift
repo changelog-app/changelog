@@ -51,6 +51,7 @@ enum WidgetCredentials {
     match[kSecReturnData as String] = true
     var result: CFTypeRef?
     let status = SecItemCopyMatching(match as CFDictionary, &result)
+    Report.keychain(.readWidgetKey, status, fine: errSecItemNotFound)
     if status == errSecItemNotFound { return nil }
     guard status == errSecSuccess, let bytes = result as? Data else {
       throw CocoaError(.fileReadNoPermission)
@@ -74,9 +75,9 @@ enum WidgetCredentials {
     var item = query
     item[kSecValueData as String] = try JSONEncoder().encode(access)
     item[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
-    guard SecItemAdd(item as CFDictionary, nil) == errSecSuccess else {
-      throw CocoaError(.fileWriteNoPermission)
-    }
+    let status = SecItemAdd(item as CFDictionary, nil)
+    Report.keychain(.saveWidgetKey, status)
+    guard status == errSecSuccess else { throw CocoaError(.fileWriteNoPermission) }
     return access
   }
 
@@ -104,15 +105,16 @@ enum WidgetCredentials {
     var match = query
     match[kSecReturnData as String] = true
     let (status, bytes) = calls.copy(match as CFDictionary)
+    Report.keychain(.readWidgetKey, status)
     guard status == errSecSuccess, let bytes else { throw CocoaError(.fileReadNoPermission) }
     var access = try access(from: bytes)
     guard access.log == log else { throw CocoaError(.fileWriteNoPermission) }
     guard access.widgetValue != widgetValue else { return }
     access.widgetValue = widgetValue
     let change = [kSecValueData as String: try JSONEncoder().encode(access)]
-    guard calls.update(query as CFDictionary, change as CFDictionary) == errSecSuccess else {
-      throw CocoaError(.fileWriteNoPermission)
-    }
+    let saved = calls.update(query as CFDictionary, change as CFDictionary)
+    Report.keychain(.saveWidgetKey, saved)
+    guard saved == errSecSuccess else { throw CocoaError(.fileWriteNoPermission) }
   }
 
   private static func access(from bytes: Data) throws -> Access {
@@ -124,6 +126,7 @@ enum WidgetCredentials {
   static func clear(device: UUID) throws {
     guard let current = try read(), current.device == device else { return }
     let status = SecItemDelete(query as CFDictionary)
+    Report.keychain(.deleteKeys, status, fine: errSecItemNotFound)
     guard status == errSecSuccess || status == errSecItemNotFound else {
       throw CocoaError(.fileWriteNoPermission)
     }

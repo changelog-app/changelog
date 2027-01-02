@@ -45,7 +45,7 @@ final class MainScreenRouting {
     if next == page, next == .today { showTop(animated: true) }
     if next == .trends, page != .trends {
       AppReports.shared.use(.trends)
-      AppReports.shared.begin(.trendsOpen)
+      AppReports.shared.begin(.openTrends)
     }
     if next == .settings, page != .settings { settingsVisits += 1 }
     page = next
@@ -53,7 +53,7 @@ final class MainScreenRouting {
 
   func add() {
     AppReports.shared.use(.plus)
-    AppReports.shared.begin(.drawerOpen)
+    AppReports.shared.begin(.openDrawer)
     addRequests += 1
   }
 

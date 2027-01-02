@@ -217,6 +217,8 @@ struct StopNursingSlot: View {
 
   private func stop() {
     let tapTime = RadialSlot.now
+    // As from its ring: only a feed has this button.
+    AppReports.shared.tapped(.saveFromRing)
     Task { _ = await store.save(.nursingStop(startID: id), at: tapTime) }
   }
 }

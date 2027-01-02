@@ -4,7 +4,10 @@ import UIKit
 
 @MainActor
 final class PracticePushRuntime {
-  static let shared = PracticePushRuntime(store: makeStore())
+  static let shared = {
+    AppReports.windowOpens()
+    return Report.timed(.setUpSharing) { PracticePushRuntime(store: makeStore()) }
+  }()
   let store: QuickLogStore
   lazy var live: PracticeLiveSync = {
     let sync = PracticeLiveSync()
@@ -23,11 +26,13 @@ final class PracticePushRuntime {
           warning: subject.map { .init(subject: $0, wasOwner: self.ownerBeforeErase) })
       }, finished: { FirstRunProgress.shared.decide() }))
   lazy var flow: CaregiverFlow? = store.accountFiles.map { files in
-    let flow = CaregiversScreen.makeFlow(
-      store: store, account: account, directory: files.directory,
-      stopSync: { [unowned self] in await self.stopMembershipSync() })
-    store.sharing = flow
-    return flow
+    Report.timed(.setUpSharing) {
+      let flow = CaregiversScreen.makeFlow(
+        store: store, account: account, directory: files.directory,
+        stopSync: { [unowned self] in await self.stopMembershipSync() })
+      store.sharing = flow
+      return flow
+    }
   }
   private var token: Data?
   /// The erase itself forgets who created the log.
@@ -41,8 +46,8 @@ final class PracticePushRuntime {
     guard allowsPush, member == nil else { return }
     await FeedTimers.clear(practice: true)
     token = nil
-    try? clearSnapshot()
-    try? await devices.update(member: nil, token: nil, eligible: { nil })
+    Report.attempt(.updateWidgets) { try clearSnapshot() }
+    await register { try await $0.update(member: nil, token: nil, eligible: { nil }) }
   }
 
   private func stopAccountSync() async {
@@ -53,7 +58,7 @@ final class PracticePushRuntime {
     await live.stop()
     if allowsPush || (account.isErasing && store.journal === CareJournal.shared) {
       await FeedTimers.clear(practice: true)
-      if !account.isErasing { try? clearSnapshot() }
+      if !account.isErasing { Report.attempt(.updateWidgets) { try clearSnapshot() } }
     }
   }
 
@@ -118,14 +123,15 @@ final class PracticePushRuntime {
 
   private func selectWidget(normalLaunch: Bool = false) {
     guard !PhoneErase.blocked else { return }
-    let changed: Bool?
-    if allowsPush, let member {
-      changed = try? CareWidgetFile.selectMember(
-        .init(user: member.user, log: member.log, join: member.join), normalLaunch: normalLaunch)
-    } else if allowsPush, let flow {
-      changed = try? flow.selectWidgetWithoutLiveMembership(normalLaunch: normalLaunch)
-    } else {
-      changed = try? CareWidgetFile.selectForPublication(.real, normalLaunch: normalLaunch)
+    let changed = Report.attempt(.updateWidgets) {
+      if allowsPush, let member {
+        return try CareWidgetFile.selectMember(
+          .init(user: member.user, log: member.log, join: member.join), normalLaunch: normalLaunch)
+      }
+      if allowsPush, let flow {
+        return try flow.selectWidgetWithoutLiveMembership(normalLaunch: normalLaunch)
+      }
+      return try CareWidgetFile.selectForPublication(.real, normalLaunch: normalLaunch)
     }
     if changed == true {
       SnapshotPublisher.reloadNow()
@@ -140,7 +146,7 @@ final class PracticePushRuntime {
     guard previous != member else { return }
     if allowsPush, previous != nil {
       await FeedTimers.clear(practice: true)
-      try? clearSnapshot()
+      Report.attempt(.updateWidgets) { try clearSnapshot() }
     }
     await reconcile(requestToken: true)
   }
@@ -151,12 +157,18 @@ final class PracticePushRuntime {
     let current = member
     guard flow?.widgetSelectionUnresolved != true else { return }
     if current == nil {
-      try? clearSnapshot()
+      Report.attempt(.updateWidgets) { try clearSnapshot() }
       await FeedTimers.clear(practice: true)
     }
     if current != nil, requestToken { UIApplication.shared.registerForRemoteNotifications() }
-    try? await devices.update(
-      member: current, token: requestToken ? nil : token, eligible: { self.member })
+    await register {
+      try await $0.update(
+        member: current, token: requestToken ? nil : token, eligible: { self.member })
+    }
+  }
+
+  private func register(_ update: (PushDevices) async throws -> Void) async {
+    do { try await update(devices) } catch { Report.problem(.registerPush, error) }
   }
 
   func registered(_ value: Data) async {

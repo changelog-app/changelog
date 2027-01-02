@@ -132,10 +132,7 @@ final class QuickLogStore {
 
   func save(_ draft: CareEvent, radialMinutes: Int? = nil) async -> Bool {
     let event =
-      author.map {
-        CareEvent(id: draft.id, date: draft.date, kind: draft.kind, by: $0)
-      }
-      ?? draft
+      author.map { CareEvent(id: draft.id, date: draft.date, kind: draft.kind, by: $0) } ?? draft
     guard phase == .ready, let summary, !failures.contains(where: { $0.id == event.id }) else {
       return false
     }
@@ -167,11 +164,14 @@ final class QuickLogStore {
   }
 
   private func savePastFeed(start: CareEvent, stop: CareEvent, recovering: Bool) async -> Bool {
+    AppReports.shared.saves()
     phase = .working
     show(nil)
+    Report.goes()
     do {
       let (result, snapshot) = try await Self.commitPastFeed(
         start: start, stop: stop, recovering: recovering, journal: journal, publisher: publisher)
+      Report.isBack()
       if let snapshot {
         project(snapshot)
         // Use the start's "Feed saved" banner without offering to undo the stop.
@@ -181,6 +181,7 @@ final class QuickLogStore {
       }
       return await finish(result, for: start)
     } catch {
+      Report.problem(.saveEntry, error)
       return await finish(.notConfirmed, for: start)
     }
   }
@@ -213,6 +214,7 @@ final class QuickLogStore {
       queueSync()
       return true
     } catch {
+      Report.problem(.saveEntry, error)
       guard checkRemovalResult(scope, id: id) else { return false }
       unavailable()
       explainUndoFailure(event)
@@ -251,10 +253,11 @@ final class QuickLogStore {
   func clearSummary() { summary = nil }
 
   private func assign(_ snapshot: RestoredSnapshot) {
-    events = snapshot.history.events
-    timeline = snapshot.timeline
-    observedIDs = snapshot.observedIDs
-    summary = snapshot.summary
+    Report.timed(.showEntries) {
+      (events, timeline) = (snapshot.history.events, snapshot.timeline)
+      (observedIDs, summary) = (snapshot.observedIDs, snapshot.summary)
+    }
+    AppReports.shared.handsOver()
   }
 
   func unavailable() {
@@ -268,8 +271,7 @@ extension QuickLogStore {
     expectedEntries.removeAll()
     retryAnchors.removeAll()
     pendingRadialMinutes.removeAll()
-    confirmedRadial = nil
-    confirmedReceipt = nil
+    (confirmedRadial, confirmedReceipt) = (nil, nil)
     pastFeedStops.removeAll()
     failures.removeAll()
     syncState = nil
@@ -300,8 +302,7 @@ extension QuickLogStore {
       phase = .ready
       failedCount += 1
       return false
-    case .saved:
-      return true
+    case .saved: return true
     case .alreadyRunning, .notRunning, .feedChanged, .alreadyStopped:
       let wasPending = failures.contains { $0.id == event.id }
       forget(event.id)
@@ -364,9 +365,8 @@ extension QuickLogStore {
   }
 
   func confirm(_ event: CareEvent, offerUndo: Bool = true) {
-    if syncEnabled {
-      recordSyncSave(event.id, paired: pastFeedStops[event.id]?.id)
-    }
+    if timeline.isUnsaid(event) { Report.hush() }
+    if syncEnabled { recordSyncSave(event.id, paired: pastFeedStops[event.id]?.id) }
     if offerUndo { updateUndo(for: event) }
     confirmedRadial = pendingRadialMinutes[event.id].map { (event.id, $0) }
     confirmedReceipt = SavedReceipt(

@@ -3,28 +3,34 @@ import Testing
 
 @testable import Core
 
-/// The question, the answer and the days that wait, with a sender that only counts.
+/// The question, the answer and what goes out after it, with a sender that only notes.
 @MainActor
 struct ReportAnswerTests {
-  @MainActor
-  private final class Sender: ReportSender {
-    var starts: [ReportFiles.Consent] = []
-    var sent: [ReportDay] = []
-    var stops = 0
-    func start(_ consent: ReportFiles.Consent, logSize: ReportDay.LogSize) async {
+  final class Sender: ReportSender, @unchecked Sendable {
+    private let lock = NSLock()
+    private var all: [(said: ReportSaid, times: Int)] = []
+    @MainActor var starts: [ReportFiles.Consent] = []
+    @MainActor var stops = 0
+    /// A start that isn't done yet.
+    @MainActor var holds = false
+    var sent: [(said: ReportSaid, times: Int)] { lock.withLock { all } }
+    var items: [ReportItem] { sent.map(\.said.item) }
+
+    @MainActor func start(_ consent: ReportFiles.Consent) async {
       starts.append(consent)
+      while holds { await Task.yield() }
     }
-    func send(_ days: [ReportDay]) { sent += days }
-    func stop() { stops += 1 }
+    func send(_ said: ReportSaid, times: Int) { lock.withLock { all.append((said, times)) } }
+    func screen(_ isOpen: Bool) {}
+    @MainActor func stop() { stops += 1 }
   }
 
   @MainActor
-  private final class Fixture {
+  final class Fixture {
     let root = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
     let sender = Sender()
     var hasAddress = true
     var now = Date(timeIntervalSince1970: 1_780_000_000)
-    var version = ReportDay.Version(app: "1", system: "27.1")
     var folder: URL { root.appending(path: "Reports") }
     var cache: URL { root.appending(path: "Cache") }
 
@@ -33,18 +39,19 @@ struct ReportAnswerTests {
       AppReports(
         phone: .init(
           sender: hasAddress ? sender : nil, files: ReportFiles(directory: folder),
-          traces: [cache], version: version, now: { self.now }, pause: .zero))
+          traces: [cache], now: { self.now }, pause: .zero))
     }
 
     func useEverything(_ reports: AppReports) async {
-      for feature in ReportDay.Feature.allCases { reports.use(feature) }
-      for speed in ReportDay.Speed.allCases {
-        reports.begin(speed)
-        reports.end(speed)
+      for feature in ReportFeature.allCases { reports.use(feature) }
+      for trace in ReportTrace.allCases {
+        reports.begin(trace)
+        reports.end(trace)
       }
       reports.entryShows()
-      await reports.opened { (4000, [.sharing]) }
-      reports.saved()
+      reports.outbox.add(.problem(.saveKey, ReportCause(keychain: -34018), nil), now)
+      await reports.opened { [.sharing] }
+      reports.outbox.settle()
     }
 
     var isUntouched: Bool {
@@ -55,13 +62,12 @@ struct ReportAnswerTests {
     func clean() { try? FileManager.default.removeItem(at: root) }
   }
 
-  @Test func withoutAYesNothingHappens() async throws {
+  @Test func withoutAYesNothingHappens() async {
     let fixture = Fixture()
     defer { fixture.clean() }
     let reports = fixture.launch()
-    #expect(reports.asks)
     await fixture.useEverything(reports)
-    fixture.now += 3 * 86_400
+    #expect(reports.asks)
     await fixture.useEverything(fixture.launch())
     #expect(fixture.isUntouched)
   }
@@ -77,16 +83,6 @@ struct ReportAnswerTests {
     #expect(!AppReports.isQuiet(over, isBusy: true, hasSheet: false))
     #expect(!AppReports.isQuiet(over, isBusy: false, hasSheet: true))
     #expect(!AppReports.isQuiet(nil, isBusy: false, hasSheet: false))
-  }
-
-  /// Opened long after a start in the background: no wait. A process that iOS started slowly: one.
-  @Test func aSlowLaunchCountsAndABackgroundStartDoesNot() {
-    AppReports.launched()
-    AppReports.launch = .now - .seconds(10)
-    AppReports.checkLaunch(at: .now + .seconds(4))
-    #expect(AppReports.launch != nil)
-    AppReports.checkLaunch(at: .now + .seconds(6))
-    #expect(AppReports.launch == nil)
   }
 
   /// No address in the build: no question, no switch, and an answer changes nothing.
@@ -113,7 +109,29 @@ struct ReportAnswerTests {
     await fixture.useEverything(again)
     let left = try FileManager.default.contentsOfDirectory(atPath: fixture.root.path)
     #expect(left == ["ReportsDeclined"])
-    #expect(fixture.sender.starts.isEmpty)
+    #expect(fixture.sender.starts.isEmpty && fixture.sender.sent.isEmpty)
+  }
+
+  /// A yes from before reports were live, with its days and what Sentry kept.
+  @Test func anOlderYesAsksAgainAndLeavesNothing() async throws {
+    let fixture = Fixture()
+    defer { fixture.clean() }
+    for folder in [fixture.folder, fixture.cache] {
+      try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+    }
+    try Data(#"{"id":"5E1F0000-AAAA-4BBB-8CCC-0123456789AB","since":1}"#.utf8)
+      .write(to: fixture.folder.appending(path: "consent.json"))
+    try Data("[]".utf8).write(to: fixture.folder.appending(path: "days.json"))
+    let reports = fixture.launch()
+    await fixture.useEverything(reports)
+    #expect(reports.asks)
+    #expect(fixture.sender.starts.isEmpty && fixture.sender.sent.isEmpty)
+    // An answer waits until the old files are gone.
+    reports.answer(true)
+    let left = try FileManager.default.contentsOfDirectory(atPath: fixture.folder.path)
+    #expect(left == ["consent.json"])
+    #expect(!FileManager.default.fileExists(atPath: fixture.cache.path))
+    #expect(!fixture.launch().asks)
   }
 
   /// A widget can start the app after a restart, before the iPhone was unlocked: files can be seen but not read.
@@ -134,51 +152,32 @@ struct ReportAnswerTests {
     #expect(reports.answer == (share ? .agreed : .declined))
   }
 
-  /// The numbers of the old app stay its own, and nothing counts twice that day.
-  @Test func anUpdateStartsANewRecord() async throws {
-    let fixture = Fixture()
-    defer { fixture.clean() }
-    let old = fixture.launch()
-    old.answer(true)
-    old.use(.siri)
-    old.add(.firstScreen, 2000)
-    old.saved()
-    fixture.version = .init(app: "2", system: "27.1")
-    let new = fixture.launch()
-    for feature in [ReportDay.Feature.siri, .plus] { new.use(feature) }
-    new.add(.firstScreen, 500)
-    fixture.now += 86_400
-    await new.opened { (10, []) }
-    let sent = fixture.sender.sent
-    #expect(sent.map(\.version.app) == ["1", "2"])
-    #expect(sent.map(\.features) == [[.siri], [.plus]])
-    #expect(sent.flatMap(\.summary).map(\.slowest) == [2000, 500])
-    #expect(sent.allSatisfy { $0.logSize == nil }, "The log wasn't open that day")
-  }
+  // MARK: After a yes
 
-  @Test func aYesSendsEachDayOnceAndOnlyWhenItIsOver() async throws {
+  /// Also what happened before Sentry ran, like a Keychain that refuses while the app starts.
+  @Test func aYesSendsAtOnceWithTheRealTime() async throws {
     let fixture = Fixture()
     defer { fixture.clean() }
+    fixture.launch().answer(true)
     let reports = fixture.launch()
-    reports.answer(true)
-    await fixture.useEverything(reports)
-    await fixture.useEverything(reports)
+    let early = fixture.now
+    reports.outbox.add(.problem(.readKey, ReportCause(keychain: -34018), nil), early)
+    fixture.now += 2
+    await reports.opened { [.estimate] }
+    fixture.now += 60
+    reports.use(.trends)
+    reports.outbox.settle()
+    let sent = fixture.sender.sent
+    #expect(sent.first?.said.item == .problem(.readKey, ReportCause(keychain: -34018), nil))
+    #expect(sent.map(\.said.time) == [early, early + 2, early + 2, early + 62])
+    #expect(Array(fixture.sender.items.suffix(2)) == [.used(.estimate), .used(.trends)])
+    guard case .note(.opened, let fields)? = fixture.sender.items.dropFirst().first else {
+      Issue.record("Nobody knows that it was opened")
+      return
+    }
+    #expect(fields[.start] == .cold && fields[.lastOpened] == .never)
+    await reports.opened { [] }
     #expect(fixture.sender.starts.count == 1)
-    #expect(fixture.sender.sent.isEmpty, "Today isn't over")
-
-    fixture.now += 86_400
-    let next = fixture.launch()
-    #expect(!next.asks)
-    await next.opened { (10, []) }
-    await next.opened { (10, []) }
-    let day = try #require(fixture.sender.sent.first)
-    #expect(fixture.sender.sent.count == 1)
-    #expect(day.features == Set(ReportDay.Feature.allCases))
-    #expect(day.logSize == .more)
-    #expect(Set(fixture.sender.starts.map(\.id)).count == 1)
-    next.saved()
-    await fixture.launch().opened { (10, []) }
-    #expect(fixture.sender.sent.count == 1)
   }
 
   @Test(arguments: [false, true])
@@ -189,33 +188,23 @@ struct ReportAnswerTests {
     reports.answer(true)
     await fixture.useEverything(reports)
     let first = try #require(fixture.sender.starts.first?.id)
+    let sent = fixture.sender.sent.count
+    #expect(sent > 0)
     if erases { try reports.erase() } else { reports.answer(false) }
     #expect(!FileManager.default.fileExists(atPath: fixture.folder.path))
     #expect(fixture.sender.stops >= 2)
     await fixture.useEverything(reports)
+    // The pictures that end its times come later.
+    try await Task.sleep(for: .milliseconds(200))
+    #expect(fixture.sender.sent.count == sent)
     #expect(!FileManager.default.fileExists(atPath: fixture.folder.path))
     #expect(fixture.launch().asks == erases, "Only an erased iPhone asks again")
 
     reports.answer(true)
-    fixture.now += 86_400
-    await reports.opened { (0, []) }
-    #expect(fixture.sender.sent.isEmpty, "Nothing from before comes back")
+    await reports.opened { [] }
+    reports.outbox.settle()
+    #expect(fixture.sender.sent.count == sent + 1, "Only that it was opened")
     #expect(fixture.sender.starts.last?.id != first)
-  }
-
-  /// An earlier build had an address, this one has none. Or the app ended while it was still deleting.
-  @Test(arguments: [false, true])
-  func leftoversGo(hasAddress: Bool) throws {
-    let fixture = Fixture()
-    defer { fixture.clean() }
-    fixture.launch().answer(!hasAddress)
-    try FileManager.default.createDirectory(at: fixture.cache, withIntermediateDirectories: true)
-    fixture.hasAddress = hasAddress
-    let reports = fixture.launch()
-    if hasAddress { reports.read() } else { try reports.erase() }
-    reports.saved()
-    #expect(!FileManager.default.fileExists(atPath: fixture.cache.path))
-    #expect(!FileManager.default.fileExists(atPath: fixture.folder.path))
   }
 
   @Test func switchedOffWhileItStartsItStopsAgain() async throws {
@@ -223,13 +212,17 @@ struct ReportAnswerTests {
     defer { fixture.clean() }
     let reports = fixture.launch()
     reports.answer(true)
-    async let opened: Void = reports.opened { (0, []) }
+    fixture.sender.holds = true
+    let opened = Task { await reports.opened { [] } }
+    while fixture.sender.starts.isEmpty { await Task.yield() }
     reports.answer(false)
-    await opened
+    let stops = fixture.sender.stops
+    fixture.sender.holds = false
+    #expect(await !opened.value)
+    #expect(fixture.sender.stops == stops + 1, "What came up in between")
     await fixture.useEverything(reports)
-    #expect(fixture.sender.starts.count <= 1)
+    #expect(fixture.sender.starts.count == 1)
     #expect(fixture.sender.sent.isEmpty)
-    #expect(fixture.sender.stops > fixture.sender.starts.count)
   }
 
   @Test func theYesIsInNoBackup() throws {
@@ -240,33 +233,18 @@ struct ReportAnswerTests {
     #expect(values.isExcludedFromBackup == true)
   }
 
-  @Test func theWayToLogCountsOnceTheEntryShows() async throws {
+  /// A loop is one report with its count. No network is none.
+  @Test func repeatsAndOutagesAreNotedButNoReports() async {
     let fixture = Fixture()
     defer { fixture.clean() }
     let reports = fixture.launch()
     reports.answer(true)
-    reports.entryShows()
-    reports.begin(.ringSave)
-    reports.dropAll()
-    reports.entryShows()
-    // That entry never showed.
-    reports.begin(.ringSave)
-    reports.begin(.drawerSave)
-    reports.entryShows()
-    reports.saved()
-    fixture.now += 86_400
-    await reports.opened { (0, []) }
-    #expect(fixture.sender.sent.first?.features == [.drawer])
-  }
-
-  @Test(arguments: [
-    ("https://0123456789abcdef0123456789abcdef@o1.ingest.us.sentry.io/2", true),
-    ("", false), ("$(CHANGELOG_SENTRY_DSN)", false),
-    ("http://0123456789abcdef0123456789abcdef@o1.ingest.us.sentry.io/2", false),
-    ("https://0123456789abcdef0123456789abcdef@o1.ingest.example.com/2", false),
-    ("https://0123456789abcdef0123456789abcdef:secret@o1.ingest.us.sentry.io/2", false),
-  ])
-  func onlyAnAddressOfSentryCounts(_ address: String, counts: Bool) {
-    #expect((AppReports.address(in: ["ChangelogReportsAddress": address]) != nil) == counts)
+    await reports.opened { [] }
+    let broken = ReportItem.problem(.saveKey, ReportCause(keychain: -34018), nil)
+    for _ in 0..<5 { reports.outbox.add(broken, fixture.now) }
+    reports.outbox.add(
+      .problem(.askServer, ReportCause(SyncFailure.offline), .uploads), fixture.now)
+    reports.outbox.settle()
+    #expect(fixture.sender.sent.dropFirst().map(\.times) == [1, 0, 0, 0, 0, 0])
   }
 }

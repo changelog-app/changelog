@@ -445,8 +445,8 @@ it from the group while the variable is set, the next check adds it again.
 
 ## Crash and usage reports
 
-The app can send crashes, its speed and the features people used to Sentry, but only from
-people who said yes. Without the setup below, nobody is asked and nothing is sent.
+The app can send crashes, problems it notices, its speed and the features people use to
+Sentry, but only from people who said yes. Without the setup below, nobody is asked and nothing is sent.
 
 Everything here was set up on January 1, 2027. Use these steps if you start over.
 
@@ -455,8 +455,9 @@ Everything here was set up on January 1, 2027. Use these steps if you start over
    the privacy policy names it.
 2. Create a project for iOS and name it `changelog`.
 3. In the project, open **Settings > Security & Privacy**. Turn on **Prevent Storing of IP
-   Addresses**, and leave **Data Scrubber** and **Use Default Scrubbers** on. The privacy policy
-   says that IP addresses aren't stored.
+   Addresses**, and leave **Data Scrubber** and **Use Default Scrubbers** on. Under **Advanced
+   Data Scrubbing**, add two rules that remove anything in `$user.geo.**` and
+   `$user.ip_address`. The privacy policy says that neither is stored.
 4. Open **Settings > Client Keys (DSN)** in the project and copy the DSN. It only says where
    reports go, so it isn't a secret.
 5. In your organization's settings, open **Auth Tokens** and create an organization token. It
@@ -469,9 +470,14 @@ Everything here was set up on January 1, 2027. Use these steps if you start over
    [this list](#what-to-declare-under-app-privacy).
 
 The next TestFlight build asks people. New people see the question at the end of the
-introduction, everyone else the first time they open Settings. In Sentry you'll find crashes and
-hangs under **Issues**, and speed and features under **Explore > Metrics**. Their names start
-with `app.speed.` and `app.used`. Speed and features arrive a day late on purpose.
+introduction, everyone else the first time they open Settings. Anyone who said yes before
+January 2, 2027 is asked again, because reports now say more.
+
+In Sentry you'll find crashes, hangs and problems under **Issues**. **Explore > Traces** shows
+each slow moment with its steps, for example `open app` or `save from ring`. **Explore > Logs**
+shows what happened before a problem. **Explore > Metrics** has the averages: `app.speed.` for
+speed, `app.used` for features. Until January 15, 2027, about half of the traces for opening
+the app and Trends also have a profile, which shows the functions that were running.
 
 To stop, delete the variable `SENTRY_DSN`. The next build sends nothing and no longer shows the
 question or the switch. Builds people already have keep sending until they update, unless you
@@ -616,7 +622,7 @@ Adding the signing capabilities alone doesn't send journal entries.
 
 Open **App Store Connect > Apps > Changelog > App Privacy**. For the privacy policy, enter
 `https://github.com/changelog-app/changelog/blob/main/docs/PRIVACY.md`.
-Then declare six kinds of data:
+Then declare seven kinds of data:
 
 | In App Store Connect | What it is |
 |---|---|
@@ -625,12 +631,14 @@ Then declare six kinds of data:
 | Usage Data > Other Usage Data | When something was sent, by which account and roughly how big it was |
 | Diagnostics > Crash Data | Crashes and hangs, from people who said yes |
 | Diagnostics > Performance Data | How fast the app is, from people who said yes |
-| Usage Data > Product Interaction | Which features were used on a day, from people who said yes |
+| Diagnostics > Other Diagnostic Data | Problems the app noticed and what happened before them, from people who said yes |
+| Usage Data > Product Interaction | Which features were used and when, from people who said yes |
 
 The first three are linked to the user's identity, and their only purpose is App
-Functionality. The last three go to Sentry and aren't linked to anyone. Choose App
-Functionality for Crash Data and Performance Data, and Analytics for Product Interaction.
-None of the six is used for tracking. `App/PrivacyInfo.xcprivacy` in the app lists the same six.
+Functionality. The last four go to Sentry and aren't linked to anyone. Choose App
+Functionality for the three under Diagnostics, and Analytics for Product Interaction.
+None of the seven is used for tracking. `App/PrivacyInfo.xcprivacy` in the app lists the same
+seven.
 
 Leave out health data, names, notes, birth date and sex, and remove them if you declared them
 before. They only leave an iPhone encrypted, and

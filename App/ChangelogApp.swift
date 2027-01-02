@@ -15,7 +15,9 @@ struct ChangelogApp: App {
       FirstRunProgress.shared.decide()
     #endif
     SnapshotPublisher.live.queue.async { CareWidgetFile.confirmation() }
-    try? AccountJournalFiles.removeLegacyNursingFlag(in: AccountJournalFiles.appGroupDefaults)
+    Report.attempt(.updateWidgets) {
+      try AccountJournalFiles.removeLegacyNursingFlag(in: AccountJournalFiles.appGroupDefaults)
+    }
     ShortcutEnvironment.resolveSharing = {
       let runtime = PracticePushRuntime.shared
       guard runtime.store.journal === CareJournal.shared, let flow = runtime.flow else {
@@ -25,6 +27,7 @@ struct ChangelogApp: App {
       runtime.store.live = runtime.live
       return runtime.store
     }
+    AppReports.isSetUp()
   }
 
   var body: some Scene {

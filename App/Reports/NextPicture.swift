@@ -34,13 +34,19 @@ final class ScrollWatch: NSObject {
     link?.add(to: .main, forMode: .common)
   }
 
-  /// Milliseconds late per second. Nil for less than half a second: one late picture would be all of it.
-  func end() -> Double? {
+  /// Milliseconds late per second, and how long it scrolled. Nil for less than half a second: one late picture would be
+  /// all of it.
+  func end() -> (late: Int, seconds: Double)? {
     guard link != nil else { return nil }
+    stop()
+    let seconds = CACurrentMediaTime() - start
+    return seconds >= 0.5 ? (Int((late / seconds * 1000).rounded()), seconds) : nil
+  }
+
+  /// Without a result: the app left the screen, and no picture comes there.
+  func stop() {
     link?.invalidate()
     link = nil
-    let seconds = CACurrentMediaTime() - start
-    return seconds >= 0.5 ? late / seconds * 1000 : nil
   }
 
   @objc private func shown(_ link: CADisplayLink) {

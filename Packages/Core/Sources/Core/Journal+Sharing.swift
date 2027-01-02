@@ -316,7 +316,7 @@ extension Journal {
     let handle = try FileHandle(forWritingTo: url)
     defer { try? handle.close() }
     try handle.synchronize()
-    let bytes = try Data(contentsOf: url)
+    let bytes = try contents()
     guard try readBack(url, 0) == bytes else { throw JournalError.verificationFailed }
     return bytes
   }

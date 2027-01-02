@@ -69,12 +69,13 @@ final class PracticeLiveSync {
         bufferingPolicy: .bufferingNewest(1))
       wake = continuation
       await reload(session)
-      try? await publishWidget(session)
+      await showInWidgets(session)
       guard current(session), !Task.isCancelled else { return }
       pass = Task { await self.process(stream, session: session) }
       listener = Task { await self.listen(transport, session: session) }
       continuation.yield(())
     } catch {
+      Report.problem(.syncPass, error)
       sharingHistory.recordLocalFailure()
     }
   }
@@ -183,21 +184,21 @@ extension PracticeLiveSync {
       let began = ContinuousClock.now
       var summaryPending = false
       do {
-        let result = try await session.synchronize(only: store?.verifiedLiveIDs)
+        let result = try await pass(session)
         if result.sharingEnded {
           await finishEndedMembership(session)
           continue
         }
         summaryPending = result.summaryPending
-        await reload(session, passCompleted: true)
         if current(session), !Task.isCancelled, !result.catchUpFailed {
-          try? await publishWidget(session)
+          await showInWidgets(session)
           if current(session), flow?.membershipFailure != nil {
             await Task { if current(session) { await flow?.checkMembership() } }.value
           }
         }
       } catch {
         guard current(session), !Task.isCancelled else { return }
+        Report.problem(.syncPass, error)
         sharingHistory.recordLocalFailure()
       }
       guard current(session), !Task.isCancelled else { return }
@@ -241,6 +242,7 @@ extension PracticeLiveSync {
 
   private func listen(_ transport: any PracticeListeningTransport, session: SyncSession) async {
     var delay = 1.0
+    var misses = 0
     while current(session), !Task.isCancelled {
       do {
         try await transport.listen(
@@ -250,9 +252,12 @@ extension PracticeLiveSync {
         guard current(session), !Task.isCancelled else { return }
         // A drop can mean a real outage: find out at once. A failed attempt says nothing new.
         if subscribed {
-          delay = 1
+          (delay, misses) = (1, 0)
           wake?.yield(())
         }
+        misses += 1
+        // An outage shows in the passes. That the server answers them and never rings is news.
+        if misses > 2, diagnostics?.lastErrorCode == nil { Report.problem(.listen, error) }
         subscribed = false
       }
       do { try await pause(delay) } catch { return }
@@ -265,7 +270,7 @@ extension PracticeLiveSync {
     else { throw CancellationError() }
   }
 
-  private func publishWidget(_ session: SyncSession) async throws {
+  func publishWidget(_ session: SyncSession) async throws {
     // A widget trusts this phone's snapshot up to these times, so the snapshot lands first.
     await store?.publisher.finishPublication()
     let known = try await session.knownWidget()
@@ -285,7 +290,7 @@ extension PracticeLiveSync {
   }
 
   @discardableResult
-  private func reload(_ session: SyncSession, passCompleted: Bool = false) async -> [CareEvent]? {
+  func reload(_ session: SyncSession, passCompleted: Bool = false) async -> [CareEvent]? {
     var lastRead: SyncDiagnostics?
     do {
       let report = try await session.diagnostics()
@@ -297,7 +302,7 @@ extension PracticeLiveSync {
       // Events first: a save in between is then in the snapshot, never lost from both.
       let history = try await session.liveHistory()
       let events = history.events
-      let state = try await session.snapshot()
+      let state = try await Report.timed(.readSyncState) { try await session.snapshot() }
       guard current(session) else { return nil }
       entries = events
       await store?.applyLive(history, state: state)
@@ -306,13 +311,25 @@ extension PracticeLiveSync {
       sharingHistory.known = true
       return events
     } catch {
-      if current(session), !Task.isCancelled { sharingHistory.recordLocalFailure(lastRead) }
+      if current(session), !Task.isCancelled {
+        Report.problem(.readJournal, error)
+        sharingHistory.recordLocalFailure(lastRead)
+      }
       return nil
     }
   }
 }
 extension PracticeLiveSync {
   func fetch(flow: CaregiverFlow) async -> FetchResult {
+    Report.note(.syncStarted)
+    return await Report.whole(.sync) {
+      let result = await fetchOnce(flow: flow)
+      says(result == .failed ? .failed : nil)
+      return result
+    }
+  }
+
+  private func fetchOnce(flow: CaregiverFlow) async -> FetchResult {
     do {
       guard let member = flow.liveMembership, let session = try await connect(flow, member)
       else { return .noData }
@@ -352,6 +369,9 @@ extension PracticeLiveSync {
       try await publishWidget(session)
       guard current(session), !Task.isCancelled else { return .noData }
       return before != after ? .newData : .noData
-    } catch { return .failed }
+    } catch {
+      Report.problem(.syncPass, error)
+      return .failed
+    }
   }
 }

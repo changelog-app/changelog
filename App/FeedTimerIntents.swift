@@ -76,7 +76,10 @@ struct SwitchFeedSideIntent: LiveActivityIntent {
         })
       switch outcome {
       case .openToday: return .result(opensIntent: OpenTodayForTimerIntent())
-      case .saved: await FeedTimers.drain()
+      case .saved:
+        // Like the widget's buttons. Only a feed has this one.
+        if self == .stop { AppReports.shared.use(.widget) }
+        await FeedTimers.drain()
       case .ignored: break
       }
       return .result()

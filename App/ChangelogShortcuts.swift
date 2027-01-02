@@ -63,7 +63,8 @@ struct StartNursingIntent: AppIntent {
 
   @MainActor
   func perform() async throws -> some IntentResult & ProvidesDialog {
-    let text = await reply(env: .fromSiri())
+    // Not counted: nothing in reports tells that a timer was started.
+    let text = await reply(env: .live)
     return .result(dialog: "\(text)")
   }
 }

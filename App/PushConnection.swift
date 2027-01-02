@@ -1,3 +1,4 @@
+import Core
 import CryptoKit
 import Foundation
 import Supabase
@@ -57,8 +58,9 @@ extension PushDevices {
           params: ["device_id": binding.device.uuidString, "key_hash": "\\x" + digest]
         ).execute()
         // Without the value the widget shows what this phone knows. The next start tries again.
-        if let value = try? widgetValue(member) {
-          try? WidgetCredentials.update(widgetValue: value, log: member.log)
+        Report.attempt(.saveWidgetKey) {
+          guard let value = try widgetValue(member) else { return }
+          try WidgetCredentials.update(widgetValue: value, log: member.log)
         }
       },
       uploadWidgetToken: { binding, token in

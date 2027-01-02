@@ -90,7 +90,10 @@ struct HuckleberryImportSheet: View {
     do {
       file = try await source.read()
     } catch {
-      if !Task.isCancelled { finish(Self.readError(error)) }
+      if !Task.isCancelled {
+        Report.problem(.importEntries, error)
+        finish(Self.readError(error))
+      }
       return
     }
     do {
@@ -140,6 +143,7 @@ struct HuckleberryImportSheet: View {
   }
 
   private func finishJournalError(_ error: any Error) async {
+    Report.problem(.importEntries, error)
     if case JournalError.unsupportedHistory = error {
       let notice = await BackupRefusal.huckleberry(store.sharingSourceJournal).notice()
       guard !Task.isCancelled else { return }

@@ -67,6 +67,7 @@ struct ErasePhoneControl<Content: View>: View {
         message =
           "Open Settings > Account to resolve the account deletion request before erasing this iPhone."
       } catch {
+        Report.problem(.erasePhone, error)
         message = interrupted
       }
 

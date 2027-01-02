@@ -21,7 +21,7 @@ extension Journal {
   public func upgradeGrowthStorage() throws {
     guard try !hasUpgradedGrowthStorage else { return }
     try prepareFile()
-    let bytes = try Data(contentsOf: url)
+    let bytes = try contents()
     if let candidate = try Self.canonicalGrowthHistory(bytes, replay: Self.replay(bytes)) {
       try withGrowthOriginal(bytes) { try staged.replace(url, with: candidate) }
     }

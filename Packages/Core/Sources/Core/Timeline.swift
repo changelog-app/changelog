@@ -37,6 +37,10 @@ public enum Entry: Codable, Equatable, Sendable {
   /// A session nobody has stopped yet.
   var isRunning: Bool { sortGroup < 2 }
 
+  /// A running timer isn't uploaded, so a save without an upload would tell of one. Measurements are also added on
+  /// Trends, where nothing else can be.
+  var isUnsaid: Bool { if case .growth = self { true } else { isRunning } }
+
   fileprivate var sortGroup: Int {
     switch self {
     case .nursing(_, nil, _): 0
@@ -259,6 +263,18 @@ public struct Timeline: Sendable {
 
   func acceptsPumpAmount(target: UUID) -> Bool {
     pumpAmountTarget(for: stopOwners[target] ?? target) == target
+  }
+
+  /// Whether reports say nothing about a saved change, because that it was saved tells its kind.
+  public func isUnsaid(_ event: CareEvent) -> Bool {
+    let id: UUID? =
+      switch event.kind {
+      case .nursingStart, .pumpStart, .growth: event.id
+      case .nursingSwitch(let id, _), .correction(let id, _, _): id
+      case .stopUndone(let stop): stopOwners[stop]
+      default: nil
+      }
+    return id.flatMap(correctionTarget)?.value.isUnsaid == true
   }
 
   public func undoReplacement(stopID: UUID) -> TimelineEntry? {

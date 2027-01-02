@@ -90,10 +90,11 @@ extension CaregiverFlow {
 
   func runMembershipCheck(
     _ failure: String = "Couldn’t check sharing. Try refreshing.",
+    as step: ReportProblem = .checkSharing,
     _ operation: @escaping @MainActor () async throws -> Void
   ) async {
     let user = currentUser
-    await run(failure) {
+    await run(failure, as: step) {
       do {
         try await operation()
         if self.record == nil { self.membershipFailure = nil }

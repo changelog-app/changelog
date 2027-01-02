@@ -1,25 +1,37 @@
 import Foundation
 
-/// The answer about crash and usage reports, and the days that wait to be sent. A yes lies in a folder outside backups,
-/// so it never reaches another iPhone. No yes: no folder.
+/// The answer about crash and usage reports. A yes lies in a folder outside backups, so it never reaches another
+/// iPhone. No yes: no folder.
 public struct ReportFiles: Sendable {
   public struct Consent: Codable, Equatable, Sendable {
+    /// Goes up when reports say more than the question did. A yes to an older one doesn't count.
+    static let question = 2
+
     /// Random, made for the reports and used for nothing else.
     public let id: UUID
     public let since: Date
+    private let question: Int?
 
     public init(id: UUID = UUID(), since: Date) {
       self.id = id
       self.since = since
+      question = Self.question
     }
+
+    var isCurrent: Bool { question == Self.question }
   }
 
-  /// A phone that is offline for long keeps the newest ones.
-  static let keptDays = 14
+  /// What the reports need to know from the last time.
+  public struct Memory: Codable, Equatable, Sendable {
+    public var limits = ReportLimits()
+    public var opened: Date?
+
+    public init() {}
+  }
 
   public let directory: URL
   private var consentURL: URL { directory.appending(path: "consent.json") }
-  private var daysURL: URL { directory.appending(path: "days.json") }
+  private var memoryURL: URL { directory.appending(path: "memory.json") }
   /// A no. Empty: that it's there says it all, also before the first unlock, when nothing can be read. It may travel in
   /// a backup: whoever said no isn't asked again on the next iPhone.
   private var declinedURL: URL {
@@ -28,11 +40,11 @@ public struct ReportFiles: Sendable {
 
   public init(directory: URL) { self.directory = directory }
 
-  /// Nil without a yes. Throws while the iPhone can't read it yet.
+  /// Nil without a yes to today's question. Throws while the iPhone can't read it yet.
   public func consent() throws -> Consent? {
     guard try !LocalErase.isAbsent(consentURL) else { return nil }
     let data = try Data(contentsOf: consentURL)
-    return try? JSONDecoder().decode(Consent.self, from: data)
+    return (try? JSONDecoder().decode(Consent.self, from: data)).flatMap { $0.isCurrent ? $0 : nil }
   }
 
   public func isDeclined() throws -> Bool { try !LocalErase.isAbsent(declinedURL) }
@@ -54,17 +66,17 @@ public struct ReportFiles: Sendable {
     try LocalErase.remove(declinedURL)
   }
 
-  public func days() -> [ReportDay] {
-    (try? JSONDecoder().decode([ReportDay].self, from: Data(contentsOf: daysURL))) ?? []
+  public func memory() -> Memory {
+    (try? JSONDecoder().decode(Memory.self, from: Data(contentsOf: memoryURL))) ?? Memory()
   }
 
   /// Without the folder nobody has agreed, or not anymore.
-  public func save(_ days: [ReportDay]) throws {
+  public func save(_ memory: Memory) throws {
     guard try !LocalErase.isAbsent(consentURL) else { return }
-    try write(Array(days.suffix(Self.keptDays)), to: daysURL)
+    try write(memory, to: memoryURL)
   }
 
-  /// The ID goes, and the days.
+  /// The ID goes, and everything beside it.
   public func eraseYes() throws { try LocalErase.remove(directory) }
 
   public func erase() throws {

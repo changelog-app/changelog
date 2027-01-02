@@ -13,7 +13,7 @@ struct SheetPrimaryButton: View {
 
   var body: some View {
     Button {
-      if logs { AppReports.shared.begin(.drawerSave) }
+      if logs { AppReports.shared.tapped(.saveFromDrawer) }
       action()
     } label: {
       label

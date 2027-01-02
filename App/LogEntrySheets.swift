@@ -187,7 +187,11 @@ struct LogSheet<Content: View, Actions: View>: View {
     .presentationDetents(fits ? [.height(requestedHeight)] : [.large])
     .presentationDragIndicator(.visible)
     .presentationBackground(palette.sheetBackground)
-    .onAppear { AppReports.shared.end(.drawerOpen) }
+    .onAppear {
+      AppReports.shared.end(.openDrawer)
+      Report.note(.drawerOpened)
+    }
+    .onDisappear { Report.note(.drawerClosed) }
     .interactiveDismissDisabled(!savesOnClose && store.phase == .working)
     .accessibilityAction(.escape) {
       if savesOnClose || store.phase != .working { dismiss() }

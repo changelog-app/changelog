@@ -39,7 +39,7 @@ struct EncryptedLogRequests: Sendable {
       return Self.database(
         url: url.appending(path: "rest/v1"), headers: Self.headers(key: key, device: device()),
         token: session.accessToken, check: check
-      ) { try await Self.network.data(for: $0) }
+      ) { try await ReportNetwork.data(for: $0, on: Self.network) }
     }
   }
 
@@ -84,17 +84,36 @@ struct EncryptedLogRequests: Sendable {
       url: url, headers: headers, logger: nil,
       fetch: { request in
         try check()
-        let (data, response) = try await fetch(request)
+        let (data, response) = try await asked(request, fetch)
         try check()
         guard let status = (response as? HTTPURLResponse)?.statusCode else {
           throw LogRequestFailure.invalidAnswer
         }
         guard (200...299).contains(status) else {
-          throw LogRequestFailure(status: status, answer: data)
+          let refusal = LogRequestFailure(status: status, answer: data)
+          Report.problem(.askServer, refusal, request: .init(request.url), status: status)
+          throw refusal
         }
+        Report.say(.answered(.init(request.url)))
         return (data, response)
       }, retryEnabled: false
     ).setAuth(token)
+  }
+
+  private static func asked(
+    _ request: URLRequest, _ fetch: PostgrestClient.FetchHandler
+  ) async throws -> (Data, URLResponse) {
+    try await Report.timed(.askServer) {
+      do {
+        let (data, response) = try await fetch(request)
+        Report.size(.bytesSent, request.httpBody?.count ?? 0)
+        Report.size(.bytesReceived, data.count)
+        return (data, response)
+      } catch {
+        Report.problem(.askServer, error, request: .init(request.url))
+        throw error
+      }
+    }
   }
 
   func send<Answer: Decodable>(
@@ -130,8 +149,12 @@ struct EncryptedLogRequests: Sendable {
         ? LogRequestFailure.offline : LogRequestFailure.unavailable
     case AuthError.api(_, _, _, let response) where response.statusCode >= 500:
       return LogRequestFailure.unavailable
-    case is AuthError: return LogRequestFailure.signedOut
-    default: return LogRequestFailure.invalidAnswer
+    case is AuthError:
+      Report.problem(.askServer, error)
+      return LogRequestFailure.signedOut
+    default:
+      Report.problem(.askServer, error)
+      return LogRequestFailure.invalidAnswer
     }
   }
 }

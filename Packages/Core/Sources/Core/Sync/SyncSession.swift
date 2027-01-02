@@ -154,7 +154,7 @@ public actor SyncSession {
     let previous = tail
     let id = UUID()
     let task = Task {
-      _ = await previous?.result
+      await Report.timed(.waitForPass) { _ = await previous?.result }
       try Task.checkCancellation()
       return try await runPass(only: verified, readsOnly: readsOnly)
     }

@@ -13,6 +13,9 @@ struct ReportPrivacyTests {
     let consent = ReportFiles.Consent(since: Date(timeIntervalSinceNow: -40 * 86_400))
     let sender: SentrySender
     var cache: URL { folder.appending(path: "Sentry") }
+    /// Where Sentry itself writes after this yes.
+    var home: URL { cache.appending(path: id) }
+    var id: String { consent.id.uuidString.lowercased() }
 
     init(_ network: SentryStub.Network = .works) {
       SentryStub.reset(network)
@@ -21,7 +24,11 @@ struct ReportPrivacyTests {
         protocols: [SentryStub.self])
     }
 
-    func start() async { await sender.start(consent, logSize: .under3000) }
+    func start() async { await sender.start(consent) }
+
+    func say(_ item: ReportItem, _ profile: ReportProfile? = nil) {
+      sender.send(ReportSaid(item: item, time: Planted.time, profile: profile), times: 1)
+    }
 
     func end() {
       sender.stop()
@@ -46,48 +53,71 @@ struct ReportPrivacyTests {
 
   static func clean(_ text: String) -> [String] { Planted.all.filter { text.contains($0) } }
 
+  /// Everything a mistake of ours could hand to Sentry, in every kind of report.
   @Test func plantedPrivateValuesStayHere() async throws {
     let fixture = Fixture()
     defer { fixture.end() }
     await fixture.start()
     SentrySDK.configureScope(Self.plant)
-    let crumb = Breadcrumb(level: .info, category: "http")
-    crumb.setData(value: Planted.address, key: "url")
-    SentrySDK.addBreadcrumb(crumb)
+    SentrySDK.addBreadcrumb(Self.crumb(Planted.name))
+    SentrySDK.addBreadcrumb(Self.crumb(ReportNote.page.rawValue))
     SentrySDK.capture(event: Self.event)
+    SentrySDK.capture(event: Self.problem)
     SentrySDK.capture(error: NSError(domain: Planted.note, code: 1, userInfo: ["id": Planted.id]))
     SentrySDK.capture(message: Planted.note)
     SentrySDK.logger.error(Planted.note)
-    SentrySDK.startTransaction(name: Planted.address, operation: Planted.name).finish()
+    SentrySDK.logger.info(ReportNote.saved.rawValue, attributes: Self.fields)
+    let trace = SentrySDK.startTransaction(name: Planted.address, operation: Planted.name)
+    trace.startChild(operation: Planted.note, description: Planted.note).finish()
+    trace.finish()
+    SentrySDK.startTransaction(name: ReportTrace.openApp.rawValue, operation: "app").finish()
     SentrySDK.metrics.count(Planted.name, value: 1)
     SentrySDK.metrics.count(
       ReportFilter.used, value: 1,
-      options: .init(attributes: [
-        "feature": Planted.note, "name": Planted.name, "user.email": Planted.name,
-        "sentry.release": Planted.note, "device.model": Planted.name,
-        ReportFilter.Noted.app: Planted.note, ReportFilter.Noted.logSize: Planted.name,
-      ]))
+      options: .init(
+        unit: .generic(Planted.name),
+        attributes: [
+          "feature": Planted.note, "name": Planted.name, "user.email": Planted.name,
+          "sentry.release": Planted.note, "device.model": Planted.name,
+        ]))
+    SentrySDK.startSession()
+    SentrySDK.endSession()
+    fixture.say(.timed(Self.timing), ReportProfile(Self.profile))
 
-    for text in ["EXC_BAD_ACCESS", ReportFilter.used] {
+    let all = [
+      "EXC_BAD_ACCESS", "save key", ReportFilter.used, "\"body\"", "\"sid\"", "uncovered_ms",
+    ]
+    for text in all {
       try await Self.wait { SentryStub.received.contains { $0.contains(text) } }
     }
     let sent = SentryStub.received.joined(separator: "\n")
-    let id = fixture.consent.id.uuidString.lowercased()
     #expect(Self.clean(sent) == [])
     #expect(fixture.files.flatMap(Self.clean) == [])
+    let traces = sent.split(separator: "\n").filter { $0.contains(#""type":"transaction""#) }
+    #expect(traces.count(where: { $0.contains("event_id") }) == 1, "Only ours")
+  }
 
+  @Test func aCrashSaysWhereAndWhen() async throws {
+    let fixture = Fixture()
+    defer { fixture.end() }
+    await fixture.start()
+    fixture.say(.note(.page, [.page: .trends]))
+    let sample = Self.event
+    SentrySDK.capture(event: sample)
+    try await Self.wait { SentryStub.received.contains { $0.contains("EXC_BAD_ACCESS") } }
     let event = try Self.item("EXC_BAD_ACCESS")
     #expect(
       Set(event.keys).isSubset(of: [
         "event_id", "timestamp", "platform", "level", "release", "dist", "environment", "user",
-        "tags", "sdk", "contexts", "exception", "threads", "debug_meta",
+        "sdk", "contexts", "exception", "threads", "debug_meta", "breadcrumbs",
       ]), "\(event.keys.sorted())")
     #expect(event["release"] as? String == "com.kivarsha.changelog@1.0+77")
-    #expect(event["tags"] as? [String: String] == ["log_size": "under_3000"])
-    #expect(event["user"] as? [String: String] == ["id": id])
-    // The day, without its hour.
+    #expect(event["user"] as? [String: String] == ["id": fixture.id])
     let time = try #require(event["timestamp"] as? Double)
-    #expect(time.truncatingRemainder(dividingBy: 86_400) == 0)
+    #expect(abs(time - (sample.timestamp?.timeIntervalSince1970 ?? 0)) < 1)
+    let crumbs = try #require(event["breadcrumbs"] as? [[String: Any]])
+    #expect(crumbs.map { $0["category"] as? String } == ["page"])
+    #expect(crumbs.first?["data"] as? [String: String] == ["page": "trends"])
     let stack = try Self.stack(event)
     #expect(stack["registers"] == nil || (stack["registers"] as? [String: String])?.isEmpty == true)
     let frames = try #require(stack["frames"] as? [[String: Any]])
@@ -101,7 +131,7 @@ struct ReportPrivacyTests {
     let fixture = Fixture()
     defer { fixture.end() }
     let bundle = Bundle.main.object(forInfoDictionaryKey: "CFBundleName") as? String ?? "Unknown"
-    let reports = fixture.cache.appending(path: "SentryCrash/\(bundle)/Reports")
+    let reports = fixture.home.appending(path: "SentryCrash/\(bundle)/Reports")
     try FileManager.default.createDirectory(at: reports, withIntermediateDirectories: true)
     // Sentry's reader has no room for a file without the line breaks its writer makes.
     try JSONSerialization.data(withJSONObject: Self.crash, options: .prettyPrinted)
@@ -116,63 +146,10 @@ struct ReportPrivacyTests {
     try await Self.wait { fixture.files.allSatisfy { Self.clean($0).isEmpty } }
   }
 
-  @Test func aDayGoesOutWithoutItsHoursAndWithoutHowOften() async throws {
-    let fixture = Fixture()
-    defer { fixture.end() }
-    await fixture.start()
-    var calendar = Calendar(identifier: .gregorian)
-    calendar.timeZone = try #require(TimeZone(identifier: "America/Los_Angeles"))
-    // Since then the app and iOS were updated.
-    var day = ReportDay(
-      Date(timeIntervalSinceNow: -2 * 86_400), calendar: calendar,
-      version: .init(app: "com.kivarsha.changelog@1.0+12", system: "27.1"))
-    day.logSize = .more
-    _ = day.use(.ring)
-    for time in [120.0, 410, 980] { day.add(.ringSave, time) }
-    fixture.sender.send([day])
-    try await Self.wait { SentryStub.received.contains { $0.contains("app.speed.ring_save") } }
-    let metrics = try #require(Self.item("app.speed.ring_save")["items"] as? [[String: Any]])
-    #expect(
-      metrics.compactMap { $0["name"] as? String }.sorted() == [
-        "app.speed.ring_save", "app.speed.ring_save", "app.used",
-      ])
-    #expect(metrics.compactMap { $0["value"] as? Double }.sorted() == [1, 400, 1000])
-    for metric in metrics {
-      let time = try #require(metric["timestamp"] as? Double)
-      #expect(time == day.date.timeIntervalSince1970)
-      #expect(time.truncatingRemainder(dividingBy: 86_400) == 0)
-      let attributes = try #require(metric["attributes"] as? [String: [String: Any]])
-      #expect(
-        Set(attributes.keys).isSubset(of: [
-          "feature", "of_day", "log_size", "user.id", "sentry.environment", "sentry.release",
-          "sentry.sdk.name", "sentry.sdk.version", "os.name", "os.version", "device.model",
-          "device.family",
-        ]), "\(attributes.keys.sorted())")
-      let noted = ["sentry.release", "os.version", "log_size"].map {
-        attributes[$0]?["value"] as? String
-      }
-      #expect(noted == ["com.kivarsha.changelog@1.0+12", "27.1", "3000_or_more"])
-    }
-  }
-
-  /// The day on the iPhone, as for speed and features. Never a day that hasn't begun in UTC.
-  @Test(arguments: [("America/Los_Angeles", -1), ("Europe/Berlin", 0), ("Pacific/Auckland", 0)])
-  func aCrashHasTheDayOfThisIPhone(_ zone: String, days: Double) throws {
-    var calendar = Calendar(identifier: .gregorian)
-    calendar.timeZone = try #require(TimeZone(identifier: zone))
-    let midnight = Date(timeIntervalSince1970: 1_798_761_600)
-    let event = Self.event
-    event.timestamp = midnight + 3_600
-    let filter = ReportFilter(.init(since: .distantPast), logSize: .more, calendar: calendar)
-    #expect(filter.event(event)?.timestamp == midnight + days * 86_400)
-    event.timestamp = midnight + 20 * 3_600
-    #expect(filter.event(event)?.timestamp == midnight)
-  }
-
-  /// iOS reports what it saw before the yes, and a day that began before it.
+  /// iOS reports what it saw before the yes, too.
   @Test func nothingFromBeforeTheYes() {
     let now = Date(timeIntervalSince1970: 1_780_000_000)
-    let filter = ReportFilter(.init(since: now), logSize: .more)
+    let filter = ReportFilter(.init(since: now))
     let event = Self.event
     event.timestamp = now.addingTimeInterval(-60)
     #expect(filter.event(event) == nil)
@@ -183,6 +160,7 @@ struct ReportPrivacyTests {
   /// What went wrong, in iOS's own numbers. Any other message stays here.
   @Test(arguments: [
     ("MXHangDiagnostic", "MXHangDiagnostic hangDuration:1.25 sec", true),
+    ("MXAppLaunchDiagnostic", "MXAppLaunchDiagnostic launchDuration:4.1 sec", true),
     ("MXCrashDiagnostic", "MachException Type:1 Code:1 Signal:11", true),
     ("MXCrashDiagnostic", "MachException Type:nil Code:nil Signal:6", true),
     ("NSRangeException", "index 120 beyond bounds of \(Planted.name)", false),
@@ -193,7 +171,7 @@ struct ReportPrivacyTests {
     event.exceptions?[0].type = type
     event.exceptions?[0].value = message
     event.debugMeta?[0].imageSize = nil
-    let filter = ReportFilter(.init(since: .distantPast), logSize: .more)
+    let filter = ReportFilter(.init(since: .distantPast))
     let clean = try #require(filter.event(event)?.exceptions?.first)
     #expect(clean.type == type)
     #expect(clean.value == (passes ? message : nil))
@@ -205,8 +183,11 @@ struct ReportPrivacyTests {
     defer { fixture.end() }
     await fixture.start()
     SentrySDK.capture(event: Self.event)
+    fixture.say(.timed(Self.timing))
     try await Self.wait { !SentryStub.received.isEmpty }
-    try await Self.wait { fixture.files.contains { $0.contains("EXC_BAD_ACCESS") } }
+    for text in ["EXC_BAD_ACCESS", "uncovered_ms"] {
+      try await Self.wait { fixture.files.contains { $0.contains(text) } }
+    }
     #expect(fixture.files.flatMap(Self.clean) == [])
 
     #if os(iOS)
@@ -216,6 +197,7 @@ struct ReportPrivacyTests {
     fixture.sender.stop()
     SentrySDK.capture(event: Self.event)
     SentrySDK.metrics.count(ReportFilter.used, value: 1)
+    fixture.say(.timed(Self.timing))
     try await Self.wait { !FileManager.default.fileExists(atPath: fixture.cache.path) }
     try await Task.sleep(for: .seconds(4))
     #expect(SentryStub.received.isEmpty, "Switching off must not send what waits")
@@ -233,13 +215,17 @@ struct ReportPrivacyTests {
     while !ReportGate.isOpen { await Task.yield() }
     fixture.sender.stop()
     let second = ReportFiles.Consent(since: fixture.consent.since)
-    await fixture.sender.start(second, logSize: .more)
+    let id = second.id.uuidString.lowercased()
+    await fixture.sender.start(second)
     await first
     SentrySDK.capture(event: Self.event)
-    try await Self.wait { SentryStub.received.contains { $0.contains("EXC_BAD_ACCESS") } }
-    let event = try Self.item("EXC_BAD_ACCESS")
-    #expect(event["user"] as? [String: String] == ["id": second.id.uuidString.lowercased()])
-    #expect(!SentryStub.received.joined().contains(fixture.consent.id.uuidString.lowercased()))
+    fixture.sender.screen(true)
+    for text in ["EXC_BAD_ACCESS", "\"sid\""] {
+      try await Self.wait { SentryStub.received.contains { $0.contains(text) } }
+    }
+    #expect(try Self.item("EXC_BAD_ACCESS")["user"] as? [String: String] == ["id": id])
+    #expect(try Self.item("\"sid\"")["did"] as? String == id)
+    #expect(!SentryStub.received.joined().contains(fixture.id))
   }
 
   @Test func switchingOffEndsAnUploadThatRuns() async throws {
@@ -255,7 +241,7 @@ struct ReportPrivacyTests {
 
   @Test func whatSentryCouldDoByItselfIsOff() {
     let options = SentrySender.options(
-      address: SentryStub.address, path: "/tmp", filter: .init(.init(since: .now), logSize: .more))
+      address: SentryStub.address, path: "/tmp", filter: .init(.init(since: .now)))
     #expect(
       ![
         options.sendDefaultPii, options.enableSwizzling, options.enableAutoSessionTracking,
@@ -264,23 +250,8 @@ struct ReportPrivacyTests {
         options.enableFileIOTracing, options.enableCoreDataTracing,
         options.enableAutoPerformanceTracing, options.enableMemoryIntrospection,
         options.enableMetricKitRawPayload, options.enableWatchdogTerminationTracking,
-        options.enableAppHangTracking, options.enableLogs, options.sendClientReports,
+        options.enableAppHangTracking, options.sendClientReports,
         options.enableScopePersistence, options.isTracingEnabled,
       ].contains(true))
-  }
-}
-
-extension ReportPrivacyTests {
-  /// The JSON object in what was sent that holds this text.
-  static func item(_ text: String) throws -> [String: Any] {
-    let lines = SentryStub.received.flatMap { $0.split(separator: "\n") }
-    let line = try #require(lines.first { $0.hasPrefix("{") && $0.contains(text) })
-    return try #require(
-      JSONSerialization.jsonObject(with: Data(line.utf8)) as? [String: Any])
-  }
-
-  static func stack(_ event: [String: Any]) throws -> [String: Any] {
-    let values = try #require((event["exception"] as? [String: Any])?["values"] as? [[String: Any]])
-    return try #require(values.first?["stacktrace"] as? [String: Any])
   }
 }

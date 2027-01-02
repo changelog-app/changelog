@@ -8,9 +8,17 @@
     "App/Reports/AppReports+Live.swift",
     "App/Reports/AppReports.swift",
     "App/Reports/NextPicture.swift",
+    "App/Reports/ReportEnvelope.swift",
+    "App/Reports/ReportFilter+Live.swift",
     "App/Reports/ReportFilter.swift",
+    "App/Reports/ReportForm.swift",
+    "App/Reports/ReportNetwork.swift",
+    "App/Reports/ReportOutbox.swift",
+    "App/Reports/ReportPermissions.swift",
+    "App/Reports/ReportProfiler.swift",
     "App/Reports/ReportQuestion.swift",
     "App/Reports/ReportSender.swift",
+    "App/Reports/SentryOptions.swift",
     "App/Reports/SentrySender.swift"
   ],
   "light": [

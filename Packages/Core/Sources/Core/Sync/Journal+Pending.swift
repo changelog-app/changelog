@@ -2,7 +2,7 @@ import Foundation
 
 extension Journal {
   func pendingHistory(scoped: Bool) throws -> Replay {
-    let history = try replayed(scoped ? verifiedJournalBytes() : Data(contentsOf: url))
+    let history = try replayed(scoped ? verifiedJournalBytes() : contents())
     // An update may have made a previously unsupported v1 kind readable since opt-in.
     guard history.lines.contains(where: \.legacy) else { return history }
     try upgradeToV2()

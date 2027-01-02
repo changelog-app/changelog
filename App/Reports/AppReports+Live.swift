@@ -3,16 +3,43 @@ import Foundation
 
 extension AppReports {
   static let shared = AppReports(phone: live)
-  /// The app's start, until Today can be used. Nil once that is measured or says nothing.
-  static var launch: ContinuousClock.Instant?
+  /// Since our first line. Nil once the window is asked for.
+  private static var begun = ContinuousClock.now
+  private static var setUp: ContinuousClock.Instant?
+  private static var layout: ContinuousClock.Instant?
 
   /// First thing in the app's start. Counts from when iOS started the process.
   static func launched() {
     begun = .now
-    launch = begun - (sinceProcessStart ?? .zero)
+    guard shared.isAvailable else { return }
+    Report.listen { [outbox = shared.outbox] in outbox.add($0, $1) }
+    if let since = sinceProcessStart {
+      let times = shared.begin(.openApp, at: begun - since)
+      times?.add(.startProcess, from: begun - since)
+      if let times { shared.profileStart(times) }
+    }
+    // What goes wrong without a screen waits for this.
+    Task(priority: .utility) {
+      try? await Task.sleep(for: .seconds(8))
+      await shared.startSending()
+    }
   }
 
-  private static var begun = ContinuousClock.now
+  /// The app's own first lines are done. iOS makes the window now.
+  static func isSetUp() {
+    setUp = .now
+    Report.waited(.setUpApp, since: begun)
+  }
+
+  static func windowOpens() {
+    if let setUp { Report.waited(.openWindow, since: setUp) }
+    (setUp, layout) = (nil, .now)
+  }
+
+  static func isLaidOut() {
+    if let layout { Report.waited(.layOut, since: layout) }
+    layout = nil
+  }
 
   private static var sinceProcessStart: Duration? {
     // iOS can prepare the process long before anyone opens the app.
@@ -28,8 +55,8 @@ extension AppReports {
 
   /// Started in the background, for a push or a widget, and opened later: that time isn't a wait. Counts from our first
   /// line, so a slow start of the process or a slow log still counts as slow.
-  static func checkLaunch(at now: ContinuousClock.Instant = .now) {
-    if begun.duration(to: now) > .seconds(5) { launch = nil }
+  static func isLate(at now: ContinuousClock.Instant = .now) -> Bool {
+    begun.duration(to: now) > .seconds(5)
   }
 
   private static var live: Phone {
@@ -42,7 +69,7 @@ extension AppReports {
     #else
       return Phone(
         sender: address(in: Bundle.main.infoDictionary ?? [:]).map { SentrySender(address: $0) },
-        files: files, traces: SentrySender.traces)
+        files: files, traces: SentrySender.traces, sampler: .sentry)
     #endif
   }
 
@@ -66,26 +93,13 @@ extension AppReports {
         traces: [directory.appending(path: "ReportsCache")])
     }
 
-    private struct SilentSender: ReportSender {
-      func start(_ consent: ReportFiles.Consent, logSize: ReportDay.LogSize) async {}
-      func send(_ days: [ReportDay]) {}
+    private final class SilentSender: ReportSender {
+      func start(_ consent: ReportFiles.Consent) async {}
+      func send(_ said: ReportSaid, times: Int) {}
+      func screen(_ isOpen: Bool) {}
       func stop() {}
     }
   #endif
-}
-
-extension ReportDay.Version {
-  /// As Sentry writes them into a crash report.
-  static var running: Self {
-    let info = Bundle.main.infoDictionary ?? [:]
-    let text = { (key: String) in info[key] as? String ?? "" }
-    let system = ProcessInfo.processInfo.operatingSystemVersion
-    let patch = system.patchVersion == 0 ? "" : ".\(system.patchVersion)"
-    return Self(
-      app: "\(text("CFBundleIdentifier"))@\(text("CFBundleShortVersionString"))"
-        + "+\(text("CFBundleVersion"))",
-      system: "\(system.majorVersion).\(system.minorVersion)\(patch)")
-  }
 }
 
 extension ShortcutEnvironment {
