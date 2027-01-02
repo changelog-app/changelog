@@ -828,8 +828,9 @@ class RecoveryTests(unittest.TestCase):
         from tests.test_assignment_isolation import WORKFLOWS
 
         named = load_workflow(WORKFLOWS / "factory-planner.lock.yml")["run-name"]
-        def run(number, status):
-            return {"status": status, "display_title": re.sub(r"\$\{\{.*\}\}", str(number), named)}
+        self.assertTrue(named.startswith("Factory planner, idea "))
+        def run(number, status, title=named):
+            return {"status": status, "display_title": re.sub(r"\$\{\{.*\}\}", str(number), title)}
         spent = [self.comment(n, "%s%d:%s:%s -->" % (recovery.PREFIX, n, *followup.revision(self.issue)), timedelta(hours=2)) for n in (1, 2)]
         plan = [self.comment(11, FollowupTests.valid_body, timedelta(hours=1))]
         self.now += timedelta(hours=3)
@@ -840,6 +841,8 @@ class RecoveryTests(unittest.TestCase):
                 self.comments, self.runs = list(comments), [run(70, "completed"), run(7, status)]
                 with self.subTest(comments=len(comments), status=status):
                     self.assertEqual(self.reconcile(), [])
+            self.runs = [run(7, "in_progress", "Factory Planner, idea ${{ x }}")]  # Started before 2027-01-02.
+            self.assertEqual(self.reconcile(), [])
             self.runs = [run(70, "in_progress"), run(7, "completed")]
             self.assertEqual(self.reconcile(), then)
 

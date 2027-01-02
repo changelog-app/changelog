@@ -1627,6 +1627,22 @@ class ChangedSinceTests(unittest.TestCase):
             with patch.object(a.subprocess, "run", run), self.assertRaisesRegex(RuntimeError, "history"):
                 a.changed_since(self.reviewed, head)
 
+class WorkflowNameTests(unittest.TestCase):
+    def test_every_workflow_that_starts_after_another_one_names_it_as_it_is(self):
+        # A name nobody has starts nothing, and GitHub says nothing. Case counts.
+        flows = {path.name: load_workflow(path) for path in WORKFLOWS.glob("*.yml")}
+        names = {flow["name"] for flow in flows.values()}
+        # Names until 2027-01-02, only next to the new one. They can go on 2027-02-01.
+        old = {"Factory Planner": "Factory planner", "Factory Review": "Factory review", "Factory Ready": "Factory ready",
+               "Factory Diagnose": "Factory diagnose", "Mac builder pilot": "Mac builder"}
+        heard = {file: flow["true"]["workflow_run"]["workflows"] for file, flow in flows.items() if "workflow_run" in flow["true"]}
+        self.assertIn("factory-controller.yml", heard)
+        for file, listed in heard.items():
+            with self.subTest(file):
+                self.assertEqual({old.get(name, name) for name in listed} - names, set())
+                self.assertEqual({old[name] for name in listed if name in old} - set(listed), set())
+
+
 class ReadySignalTests(unittest.TestCase):
     def test_marking_ready_or_editing_wakes_the_controller_on_main_without_giving_the_pull_request_anything(self):
         # #681 was marked ready 19:04Z and queued 19:39Z; an edit of #749's text woke nothing. A pull_request run uses the PR's own file, so it only signals.

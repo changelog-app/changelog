@@ -32,7 +32,7 @@ def ci(updated, event="pull_request", prs=(), branch="copilot/x", created=None, 
 
 def build(updated, idea, status="completed", conclusion=None, created=None, started=None, event="workflow_dispatch"):
     return {"id": idea, "path": pw.flow.BUILDER, "event": event, "run_attempt": 1, "run_number": 1, "head_sha": "a",
-            "html_url": "https://example.test/run", "display_title": f"Mac builder pilot, idea {idea}", "status": status,
+            "html_url": "https://example.test/run", "display_title": f"Mac builder, idea {idea}", "status": status,
             "conclusion": conclusion, "created_at": created or updated, "run_started_at": started or created or updated,
             "updated_at": updated}
 
@@ -225,7 +225,7 @@ class WiringTests(unittest.TestCase):
         on = wf.get("on", wf.get("true"))
         # No hourly cron, issue or per-commit trigger: updates come from the controller and from Mac builds only.
         self.assertEqual(sorted(on), ["schedule", "workflow_dispatch", "workflow_run"])
-        self.assertEqual(on["workflow_run"], {"workflows": [load_workflow("mac-builder.yml")["name"]],
+        self.assertEqual(on["workflow_run"], {"workflows": [load_workflow("mac-builder.yml")["name"], "Mac builder pilot"],  # Until 2027-01-02.
                                               "types": ["requested", "in_progress", "completed"]})
         self.assertIn("(github.event_name != 'workflow_run' || github.event.workflow_run.event == 'workflow_dispatch')",
                       wf["jobs"]["sync"]["if"])

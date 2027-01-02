@@ -19,7 +19,7 @@ uses the Actions token; never reads environment secrets or checks out PR
 code. Factory status (#147) showed live work and observable setup problems until the owner retired it
 (2026-12-22): stall notes go on the stalled item, bot lines on closed #84.
 Commit timestamp alone does not establish a stall. Triggers: issue and
-comment events, closed PRs, completed `CI` and `Factory Planner` runs,
+comment events, closed PRs, completed `CI` and `Factory planner` runs,
 manual dispatch, backup wakes. Backup = user-owned Copilot Automation
 `Factory heartbeat (user)`, daily 14:00 UTC: edits one owner comment on #147
 (`<!-- factory-heartbeat:v1 -->`); that `issue_comment` run sweeps like

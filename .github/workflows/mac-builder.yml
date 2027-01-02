@@ -1,6 +1,6 @@
-name: Mac builder pilot
+name: Mac builder
 # `newest version` = only the number was typed: the factory may start that again (controller job `builder-restart`). It can't read the other inputs.
-run-name: Mac builder pilot, idea ${{ inputs.issue }}${{ !(inputs.base || inputs.until || inputs.resume) && ', newest version' || '' }}
+run-name: Mac builder, idea ${{ inputs.issue }}${{ !(inputs.base || inputs.until || inputs.resume) && ', newest version' || '' }}
 # Owner 2026-12-26 (ADR 0026): one Copilot agent on a free Mac takes a planned idea to a change that works.
 # Started by hand, or by the factory controller with the owner's token. Also for a proven repair of a red `main` (2026-12-29).
 on:
@@ -117,7 +117,7 @@ jobs:
         if: inputs.resume != ''
         with:
           pattern: '*'
-          path: ${{ runner.temp }}/pilot/resume
+          path: ${{ runner.temp }}/mac-builder/resume
           run-id: ${{ inputs.resume }}
           github-token: ${{ github.token }}
       - name: Check out the base commit, block github.com, start the first build
@@ -135,7 +135,7 @@ jobs:
         run: python3 -I /opt/mac-builder/mac_builder.py agent
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()  # `save` fills this folder only with files it has searched for the key.
-        with: {name: mac-builder, path: "${{ runner.temp }}/pilot/out", retention-days: 14}
+        with: {name: mac-builder, path: "${{ runner.temp }}/mac-builder/out", retention-days: 14}
       - name: Report
         id: finish
         run: python3 -I /opt/mac-builder/mac_builder.py finish

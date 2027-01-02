@@ -1,6 +1,6 @@
-# Mac builder pilot
+# Mac builder
 
-Status: Accepted, pilot
+Status: Accepted. Pilot until 2026-12-29: since then it makes all app changes (first point of the decision)
 
 ## Context
 Copilot cloud agent builds on Linux, can't compile or run app. App changes: 2.3 failed

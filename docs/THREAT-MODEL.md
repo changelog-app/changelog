@@ -109,7 +109,7 @@ proof of enforcement.
   ([design §17](sync-design.md#17-threat-model-deltas)).
 - 2026-12-29: Agent QA removed ([ADR 0018](decisions/0018-agent-qa.md)). `COPILOT_GITHUB_TOKEN` on a macOS runner: only
   the Mac builder below. No model-written issue is planned by itself anymore.
-- 2026-12-26: Mac builder pilot ([ADR 0026](decisions/0026-mac-builder-pilot.md)).
+- 2026-12-26: Mac builder ([ADR 0026](decisions/0026-mac-builder-pilot.md)).
   Job `build` in `mac-builder.yml` (`main`, owner account only, read-only token) holds
   `COPILOT_GITHUB_TOKEN` on a macOS runner next to an agent with a shell. The CLI
   strips the key from the agent's commands, `ps` and `sudo` are denied, artifacts are searched

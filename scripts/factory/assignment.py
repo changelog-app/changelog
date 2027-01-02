@@ -37,7 +37,9 @@ PATHS = re.compile(r"`((?:App|Packages|Shared|Widgets|Controls|AppTests|QuickLog
 IDLE = timedelta(days=1)
 BUILDER_RUNS = "actions/workflows/mac-builder.yml/runs?per_page=100"  # One page is enough.
 BUILDER_PAST = "actions/workflows/mac-builder.yml/runs?branch=main&created=%3E%3D{}&per_page=100"  # Every page.
-BUILDER_RUN = re.compile(r"Mac builder pilot, idea\W*0*([1-9]\d*)\b.*")  # Its `run-name`, however he typed the number.
+# Its `run-name`, however he typed the number. ` pilot`: until 2027-01-02. It can go on 2027-02-01, once no open idea had its
+# only build before (`had_build`): that one would start again by itself.
+BUILDER_RUN = re.compile(r"Mac builder(?: pilot)?, idea\W*0*([1-9]\d*)\b.*")
 # Owner 2026-12-28 (ADR 0026): a build may start next to current work that changes the same files, up to SHARED of these.
 SOURCE, SHARED = ("App/", "Packages/*/Sources/*", "Packages/*[/]", "Shared/", "Widgets/"), 2  # `[/]`: a package's folder itself.
 # Owner 2026-12-28 (ADR 0026): a build may stand on another build's open pull request. Its commit says on which one, and has the

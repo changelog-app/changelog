@@ -399,7 +399,7 @@ def built_on_a_mac(**idea):
     mac, steps = ("xcode-27",), [["Set up job", t(5, 25), t(5, 30)],
                                  ["Unit tests and one short UI test before the agent starts", t(5, 30), t(5, 40)],
                                  ["Agent, slice 1", t(5, 40), t(6, 25)], ["Report", t(6, 25), t(6, 30)]]
-    build = run(900, "main", "workflow_dispatch", flow.BUILDER, t(5), title="Mac builder pilot, idea 1", human=True,
+    build = run(900, "main", "workflow_dispatch", flow.BUILDER, t(5), title="Mac builder, idea 1", human=True,
                 attempt=2, started=t(5, 15), updated=t(6, 32))
     pr = item(2, pr=True, head="mac-builder/1-900", created=t(6, 40), merged=t(9), state="closed", closed=t(9), human=True)
     test = run(10, pr["head"], created=t(6, 40), updated=t(8, 30))
@@ -523,7 +523,7 @@ class BuilderTests(unittest.TestCase):
         agent = [["Agent", t(5, 5), t(5, 10)]]
         for changed, jobs, want in (
                 ({}, [mac()], "Waits for a free Mac"),  # Nobody took it: it starts again by itself.
-                ({"title": "Mac builder pilot, idea 1"}, [mac()], "Planned, the factory checks when it can start"),  # Later, as if never built.
+                ({"title": "Mac builder, idea 1"}, [mac()], "Planned, the factory checks when it can start"),  # Later, as if never built.
                 ({}, [mac(conclusion="skipped")], "Planned, the factory checks when it can start"),  # Refused on Linux.
                 ({}, [mac(conclusion="failure", runner=True)], "Mac build failed early, being checked"),
                 ({}, [mac(conclusion="failure", runner=True, steps=agent)], "Stopped, needs a restart by hand"),
@@ -531,7 +531,7 @@ class BuilderTests(unittest.TestCase):
                 ({"conclusion": "cancelled"}, None, "Stopped, needs a restart by hand"),
                 ({"conclusion": "success"}, None, "Stopped, needs a restart by hand")):
             build = run(900, "main", "workflow_dispatch", flow.BUILDER, t(5), conclusion="failure",
-                        title="Mac builder pilot, idea 1, newest version") | changed
+                        title="Mac builder, idea 1, newest version") | changed
             s = snap([item(1, labels=["plan:posted"])], {1: []}, [build], {} if jobs is None else {900: jobs})
             with self.subTest(want=want):
                 self.assertEqual(flow.Flow(s, NOW).step(1)[0], want)
@@ -566,7 +566,7 @@ class BuilderTests(unittest.TestCase):
     def test_a_start_refused_after_a_build_without_a_mac_ends_the_wait_for_one(self):
         # 2026-12-30, #885: no Mac at 15:30, started again at 15:53 and refused because of #909. Nothing is built: planned, as before.
         mac = lambda rid, conclusion: job(rid, "build", conclusion, created=t(5), started=t(5), completed=t(5), labels=["xcode-27"], runner=False)
-        start = lambda rid, **kw: run(rid, "main", "workflow_dispatch", flow.BUILDER, conclusion="failure", title="Mac builder pilot, idea 1, newest version", **kw)
+        start = lambda rid, **kw: run(rid, "main", "workflow_dispatch", flow.BUILDER, conclusion="failure", title="Mac builder, idea 1, newest version", **kw)
         same, blocked = {"same": {1: [[9], True]}}, [ev("blocked_by_added", t(1), blocker=7)]
         hand, waits = "Got no Mac, needs a restart by hand", "Waits for #9, it changes the same files"
         up = said(t(5, 30), "GitHub had no free Mac.\n\n<!-- factory-no-mac:v1:900 -->")
@@ -614,7 +614,7 @@ class BuilderTests(unittest.TestCase):
         rescues = lambda: len(flow.Incidents(s, flow.Flow(s, NOW), flow.interventions(s), NOW).list)
         self.assertEqual(rescues(), 0)
         s["runs"][902] = s["runs"][900] | {"id": 902, "created": t(3), "started": t(3), "updated": t(4), "conclusion": "failure",
-                                           "human": False, "title": "Mac builder pilot, idea 7"}
+                                           "human": False, "title": "Mac builder, idea 7"}
         self.assertEqual(rescues(), 0)  # Another idea's build failed before.
         s["runs"][902]["title"] = s["runs"][900]["title"]
         self.assertEqual(rescues(), 1)
@@ -1538,7 +1538,7 @@ class ServeTests(unittest.TestCase):
 
     def test_a_running_build_is_shown_next_to_older_ones_with_their_steps(self):
         s, read = built_on_a_mac(state="open"), []
-        s["runs"][901] |= {"title": "Mac builder pilot, idea 9", "created": t(3)}  # Finished, of another idea.
+        s["runs"][901] |= {"title": "Mac builder, idea 9", "created": t(3)}  # Finished, of another idea.
         s["runs"][900] |= {"status": "in_progress", "conclusion": None}
         ideas = flow_dashboard.Ideas(self.out, self.cache)
         with patch.object(flow_dashboard, "load_cache", return_value=s), \

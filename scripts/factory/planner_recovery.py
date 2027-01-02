@@ -151,7 +151,8 @@ def corrected(repo, issue, api, write_json):
 
 def working(repo, number, api):
     """A planner run for this idea hasn't ended: queued, planning or publishing. Never lost, however long it takes (#938 got a second one)."""
-    return any(r["status"] != "completed" and r["display_title"] == f"Factory Planner, idea {number}"  # Its `run-name`.
+    titles = (f"Factory planner, idea {number}", f"Factory Planner, idea {number}")  # Its `run-name`, and until 2027-01-02: can go on 2027-02-01.
+    return any(r["status"] != "completed" and r["display_title"] in titles
                for r in api(f"repos/{repo}/{WORKFLOW}/runs?per_page=100")["workflow_runs"])  # Newest first, several days.
 
 

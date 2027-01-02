@@ -1,5 +1,6 @@
 ---
-run-name: Factory Planner, idea ${{ github.event.issue.number || inputs.issue_number }}  # `planner_recovery.working` reads it.
+name: Factory planner
+run-name: Factory planner, idea ${{ github.event.issue.number || inputs.issue_number }}  # `planner_recovery.working` reads it.
 on:
   issues:
     types: [opened, labeled]
