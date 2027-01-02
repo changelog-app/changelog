@@ -142,6 +142,16 @@ struct StepTimesTests {
 
   private func wait(_ milliseconds: UInt32) { usleep(milliseconds * 1000) }
 
+  /// On a thread of its own. A task would wait for the other suites, whose steps fill the list meanwhile.
+  private func elsewhere(_ work: @escaping @Sendable () -> Void) {
+    let done = DispatchSemaphore(value: 0)
+    Thread.detachNewThread {
+      work()
+      done.signal()
+    }
+    done.wait()
+  }
+
   @Test func stepsHoldStepsAndAGapShows() throws {
     let heard = Heard()
     Report.listen { item, _ in heard.add(item) }
@@ -172,9 +182,7 @@ struct StepTimesTests {
     let times = StepTimes(.saveFromRing)
     times.comeToFront()
     Report.goes()
-    await Task.detached {
-      Report.timed(.prepareDrawer) { _ = usleep(5_000) }
-    }.value
+    elsewhere { Report.timed(.prepareDrawer) { _ = usleep(5_000) } }
     // A pass has its own whole and stays out.
     let heard = Heard()
     Report.listen { item, _ in heard.add(item) }
