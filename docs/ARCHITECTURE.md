@@ -542,13 +542,10 @@ canary and Pages dashboard.
 
 ### Wakes and authority
 
-Controller wakes on GitHub events, manual dispatch and backup wakes. Owner
-decision 2026-12-13 (option A): backup = owner's daily Copilot Automation
-heartbeat (14:00 UTC) editing one owner comment on #147 (closed 2026-12-22, still the heartbeat anchor)
-(`<!-- factory-heartbeat:v1 -->`). Actions cron lines stay as free fallback;
-scheduled runs currently unreliable. `wake` job defines sweep once
-(`autonomy.backup`): cron, heartbeat (owner author, #147, marker, created or
-edited) or dispatch. Sweep adds Dependabot triage, repair health and
+Controller wakes on GitHub events, manual dispatch and a backup wake: Actions cron. Asked for twice an
+hour, it comes late: 73 runs by 2027-01-02, the last twelve 4.5 to 8.3 h apart. Owner 2027-01-02, from chat: daily heartbeat
+(Copilot Automation, 2026-12-13 option A) removed. `wake` job defines sweep once
+(`autonomy.main`): cron or dispatch. Nothing needs a fixed hour: daily work is due once per UTC day. Sweep adds Dependabot triage, repair health and
 repair, decisions and stall notes. `autonomy` (upkeep) runs on sweeps and after completed push CI on `main` only; full
 suite and nightly wake nothing (Actions token), next sweep reads them. Closed PR: no `assignment-plan`, nothing starts
 then. Checkouts leave out `docs/design/mockups/` (79 of 82 MiB; on a slow connection up to 11 min, and passes run one at
@@ -559,8 +556,8 @@ only the privacy scan. No self-dispatch. Actions-token runs emit no
 one controller dispatch (#213 stall); autonomy logs it as `bot_dispatch`,
 never a human dispatch.
 [Owner chose GitHub-only recovery](https://github.com/changelog-app/changelog/issues/84#issuecomment-7651497829):
-heartbeat is a GitHub-hosted Copilot Automation. If events, heartbeat and
-cron all stop, no in-repository job can detect the wedge or send a card.
+no outside monitor. If events and cron both stop, no in-repository job can
+detect the wedge or send a card.
 
 Event = wake, never authority. Privileged jobs run trusted `main` code,
 never PR code or upstream artifacts, and recheck live state before writing.
