@@ -29,7 +29,8 @@ beyond selected backend dependencies and Sentry, which starts only after a yes
 ## Non-goals
 
 Sleep tracking out of scope. Diaper size, color and consistency out of scope.
-Estimates not medical advice or alarms.
+Estimates not medical advice or alarms. The [pump reminder](design/pump-reminder-addendum.md) (approved, not
+built yet) is the only notification, off until someone switches it on.
 No advertising. No third-party analytics SDKs except Sentry for crashes, speed and feature use
 ([owner, 2027-01-01](decisions/0029-crash-and-usage-reports.md)): asked once, off until a yes, never what was logged.
 No feedback form, no session replay.

@@ -14,7 +14,6 @@
 
       var keychain: LogKeychain {
         LogKeychain(
-          group: "qa",
           calls: .init(
             copy: { [self] query in
               let name = Self.name(query)

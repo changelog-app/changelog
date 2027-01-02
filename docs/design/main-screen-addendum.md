@@ -30,6 +30,7 @@ Give elapsed time the full line so “8h 50min ago” stays together. Keep the T
 The estimate and two-column strip follow. Everything scrolls in one list. Reverse the scroll to bring each control back.
 Nothing stays above history. Remove the separate last bottle, nursing and pump rows.
 Keep the estimate source, disclosure and detail sheet.
+With the [pump reminder](pump-reminder-addendum.md) on (not built yet), the next pump shares that row and stays there alone while nursing.
 Never collapse controls under an active press, radial gesture or assistive focus. A scroll cancels a tap.
 Clip hit testing to the visible list. Reveal a partly covered target fully before activation; never log from a sliver.
 Keep a 44 pt minimum target and scroll clearance above footers.
@@ -60,7 +61,7 @@ Keep the amount and time rings. Pump entries stay editable in history and never 
 Logging a pump leaves nursing and the estimate rules unchanged.
 
 Pin Stop nursing and Switch right above the tabs on every page ([bottom bar §C](bottom-bar-addendum.md#c-what-stays-reachable-pebble-11-1516)).
-During nursing, replace Last feed with the nursing band. Keep the diaper below it and hide the estimate.
+During nursing, replace Last feed with the nursing band. Keep the diaper below it and hide the feed estimate.
 
 Nursing leaves the grid while a feed runs; three buttons left form one row. Stop shows even if Nursing is hidden. Never two active copies.
 Stop at tap time. Keep radial actions on Today and Undo. A failed stop leaves Stop nursing reachable.

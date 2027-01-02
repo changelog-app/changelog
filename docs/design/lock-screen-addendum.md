@@ -123,7 +123,7 @@ Add Care times for the last feed and diaper, or Next feed estimate for the next 
 - **Times show while the phone is locked**, including Always On.
   - Lock Screen families don't apply `.privacySensitive()` to times, marks or the running bar.
   - Anyone who sees the phone can read the time since the last feed and diaper, the next feed estimate, and the last 12 hours as dots.
-- **Never on the Lock Screen:** feed kind, nursing side, bottle amount, milk type, diaper kind, totals, names, notes, pumps.
+- **Never on the Lock Screen:** feed kind, nursing side, bottle amount, milk type, diaper kind, totals, names, notes, pumps. Widgets only: the [pump reminder](pump-reminder-addendum.md#c-what-does-it-say), once switched on, is a notification and names the last pump's start.
 - **System switch:** Settings › Face ID & Passcode › Allow Access When Locked › Lock Screen Widgets. Off makes WidgetKit show placeholders until unlock.
 - **Home Screen and StandBy keep `.privacySensitive()`** (widgets §11). Branch on `widgetFamily`: `accessory*` families skip it.
 - **Owner records:** [`THREAT-MODEL.md`](../THREAT-MODEL.md) owner decisions, and [ADR 0002](../decisions/0002-storage.md#widget-snapshot) ("Lock Screen and StandBy widgets show only times"). The ADR already allows this. No new snapshot fields.

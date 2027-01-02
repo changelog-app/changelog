@@ -38,6 +38,7 @@ Replace the source once. Don't add a third line. Use local clock format and add 
 Refresh from the same result on existing minute ticks and widget timeline entries, including with the app closed.
 Re-evaluate on resume, midnight and time zone changes. Recompute immediately on save, edit, deletion, Undo, sync or setting change.
 Use whichever state the result warrants, even after deleting the newest feed. Keep Off, no feed and running nursing unchanged.
+With the [pump reminder](pump-reminder-addendum.md#a-what-does-the-row-show) on, the feed's half shows “now” at the same minute and has no second line.
 No background job, countdown, notification, advice, urgency colour or assertion about the baby ([Pebble §§1, 14, 16](pebble-spec.md)).
 
 ## C. What stays on the sheet?

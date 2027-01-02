@@ -46,6 +46,7 @@ Settings is the third tab ([bottom bar](bottom-bar-addendum.md)): no title row, 
 | ACCOUNT AND SHARING | Account, Caregivers, Sync with caregivers | none |
 | GROWTH PERCENTILES | Birth date, Sex ([addendum](growth-percentiles-addendum.md#c-what-goes-in-settings--8-10-14)) | Optional, used for the first two years, age starts at birth; in a shared log also who sees them |
 | NEXT FEED ESTIMATE (`settingsEstimate`) | Show next feed estimate; Feed interval (only while on) | Only while Feed interval is Automatic |
+| PUMP REMINDER (`settingsPumpReminder`), not built yet | Remind me to pump; Pump interval (only while on); Allow notifications (only while iOS refuses) ([pump reminder §D](pump-reminder-addendum.md#d-what-goes-in-settings): rows, IDs, copy) | While on |
 | CUSTOMIZE | Log buttons, Time shortcuts, Bottle amount shortcuts, [Live Activity](live-activity-addendum.md#a-settings) | none |
 | UNITS | Bottle volume, Growth units | none |
 | DATA | Export backup; Restore backup and Import from Huckleberry (only while sync is off); Erase this iPhone | Erase busy and result text, when present |
