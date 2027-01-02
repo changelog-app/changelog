@@ -9,7 +9,9 @@ on:
   pull_request:
     types: [closed]
   workflow_run: # zizmor: ignore[dangerous-triggers] - never load triggering code or artifacts.
-    workflows: [CI, Factory Planner, Factory Review, Factory Ready, Mac builder pilot]
+    # Runs from before 2027-01-02 have the old names, the second line. It can go on 2027-02-01. `==` ignores case.
+    workflows: [CI, Factory planner, Factory review, Factory ready, Mac builder,
+                Factory Planner, Factory Review, Factory Ready, Mac builder pilot]
     types: [completed]
   workflow_dispatch:
   schedule:
@@ -103,7 +105,7 @@ jobs:
     permissions: {contents: read, issues: write}
     outputs:
       proceed: ${{ steps.drill.outputs.proceed }}
-      # Sweep = backup wake (cron or owner heartbeat comment on closed #147) or any dispatch, mostly Factory Review's. Defined once in autonomy.py.
+      # Sweep = backup wake (cron or owner heartbeat comment on closed #147) or any dispatch, mostly Factory review's. Defined once in autonomy.py.
       sweep: ${{ steps.drill.outputs.sweep }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -401,7 +403,7 @@ jobs:
         run: python3 -m scripts.factory.repair stop
         env:
           GH_TOKEN: ${{ github.token }}
-          CHECK_REPAIR_HEALTH: ${{ vars.FACTORY_ASSIGN_ENABLED == 'true' && (needs.wake.outputs.sweep == 'true' || (github.event_name == 'workflow_run' && (github.event.workflow_run.name == 'CI' || github.event.workflow_run.name == 'Factory Review'))) }}
+          CHECK_REPAIR_HEALTH: ${{ vars.FACTORY_ASSIGN_ENABLED == 'true' && (needs.wake.outputs.sweep == 'true' || (github.event_name == 'workflow_run' && (github.event.workflow_run.name == 'CI' || github.event.workflow_run.name == 'Factory review'))) }}
           FACTORY_OWNER_LOGIN: ${{ vars.FACTORY_OWNER_LOGIN || 'kivarsha' }}
           FACTORY_ALLOWED_AUTHORS: ${{ vars.FACTORY_ALLOWED_AUTHORS || format('[{0}]', toJSON(vars.FACTORY_OWNER_LOGIN || 'kivarsha')) }}
 
@@ -431,7 +433,7 @@ jobs:
       vars.FACTORY_ASSIGN_ENABLED == 'true' && needs.stop.outputs.checked != '' &&
       (needs.wake.outputs.sweep == 'true' ||
        (github.event_name == 'workflow_run' && (github.event.workflow_run.name == 'CI' ||
-        github.event.workflow_run.name == 'Factory Review')))
+        github.event.workflow_run.name == 'Factory review')))
     environment: factory-assign
     concurrency: {group: factory-repair, cancel-in-progress: false}
     runs-on: ubuntu-24.04
@@ -1245,7 +1247,7 @@ jobs:
           import json, os, re, subprocess, time
 
           REPO, BUILDS = os.environ["GITHUB_REPOSITORY"], "actions/workflows/mac-builder.yml"
-          TITLE = re.compile(r"Mac builder pilot, idea\W*0*([1-9]\d*)\b(.*)")
+          TITLE = re.compile(r"Mac builder(?: pilot)?, idea\W*0*([1-9]\d*)\b(.*)")  # ` pilot` until 2027-01-02, can go on 2027-02-01.
           BARE = ", newest version"  # The number was all he typed. Nobody can read what else he typed, so only these start again.
           OWNER, BOT, AGAIN, SPAN = 49215128, 41898282, 5, timedelta(hours=24)
 
@@ -1298,7 +1300,7 @@ jobs:
               tries = "1 try" if len(streak) == 1 else f"{len(streak)} tries"
               api(f"issues/{idea}/comments", body={"body":
                   f"GitHub had no free Mac for this idea in {tries} since {first:%B %-d, %H:%M} UTC. The factory has stopped trying.\n\n"
-                  f"To start the build by hand, open [Actions > Mac builder pilot](https://github.com/{REPO}/actions/workflows/mac-builder.yml), "
+                  f"To start the build by hand, open [Actions > Mac builder](https://github.com/{REPO}/actions/workflows/mac-builder.yml), "
                   f"choose **Run workflow** and type only the idea's number, {idea}.\n\n{mark(streak[0])}"})
               print(f"::warning::No Mac for #{idea} in {tries}. Said so on the idea.")
 

@@ -1,4 +1,5 @@
 ---
+name: Factory review
 on:
   workflow_dispatch:
     inputs:

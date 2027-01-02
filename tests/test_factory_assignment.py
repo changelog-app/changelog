@@ -290,7 +290,7 @@ class AssignmentTests(unittest.TestCase):
             return {"event": kind, "head_branch": "main", "head_sha": "a" * 40, "jobs": jobs, "status": "completed" if ended is not None else "queued",
                     "conclusion": None if ended is None else end, "updated_at": ago(ended or 0), "run_attempt": max((j["run_attempt"] for j in jobs), default=1)} | more
         tests, build = lambda *jobs, **more: run("pull_request", *jobs, **more), lambda idea, *jobs, **more: run(
-            "workflow_dispatch", *jobs, display_title=f"Mac builder pilot, idea {idea}, newest version", **more)
+            "workflow_dispatch", *jobs, display_title=f"Mac builder, idea {idea}, newest version", **more)
         lost = {"end": "cancelled"}
         pull = {"number": 868, "labels": [], "head": {"sha": "a" * 40, "ref": "mac-builder/798-1", "repo": {"full_name": REPO}}}
         repair = red_idea() | {"number": 900, "state": "open"}
@@ -416,6 +416,7 @@ class AssignmentTests(unittest.TestCase):
         run = {"id": 5, "status": "in_progress", "head_branch": "main", "display_title": title, "run_started_at": "2026-12-28T02:00:00Z"}
         allowed = ALLOWED
         for change, number in (({}, 3), ({"display_title": whole}, 3), ({"display_title": f"{named} 01"}, 3), ({"status": "queued"}, 3),
+                               ({"display_title": "Mac builder pilot, idea 1, newest version"}, 3),  # Started before 2027-01-02.
                                ({"status": "completed"}, 1), ({"head_branch": "fix/x"}, 1),
                                ({"display_title": title[:-1] + "999"}, 1)):  # A closed idea: replay, never merged.
             with self.subTest(change=change):
@@ -466,13 +467,13 @@ class AssignmentTests(unittest.TestCase):
             self.assertEqual(a.Reads(REPO)(a.BUILDER_RUNS), {"workflow_runs": []})
         asked.assert_called_once_with(f"repos/{REPO}/actions/workflows/mac-builder.yml/runs?per_page=100")
         # Two runs in each other's way: only the one that started later stops, also when it is an old run started again.
-        runs = [{"id": n, "status": "queued", "head_branch": "main", "display_title": f"Mac builder pilot, idea {n}", "run_started_at": at}
+        runs = [{"id": n, "status": "queued", "head_branch": "main", "display_title": f"Mac builder, idea {n}", "run_started_at": at}
                 for n, at in ((1, "2026-12-28T01:00:00Z"), (2, "2026-12-28T02:00:00Z"))]
         read = self.queue(three, three, ["App/Pebble/"], ["App/Pebble/"], runs=runs)
         self.assertEqual((why(read, 1, "1"), why(read, 2, "2")[:10]), (None, "#1 changes"))
         read[a.BUILDER_RUNS]["workflow_runs"][0]["run_started_at"] = late
         self.assertEqual((why(read, 1, "1")[:10], why(read, 2, "2")), ("#2 changes", None))
-        runs[0]["display_title"] = "Mac builder pilot, idea 3"  # A folder both plans name: nobody knows how many files.
+        runs[0]["display_title"] = "Mac builder, idea 3"  # A folder both plans name: nobody knows how many files.
         self.assertEqual(why(self.queue(three, three, ["App/Pebble/"], ["App/Pebble/"], runs=runs[:1]), 4), "#3 changes App/Pebble/ too")
 
     def test_his_planned_ideas_start_on_the_mac_builder_once_and_nobody_elses(self):
@@ -509,16 +510,17 @@ class AssignmentTests(unittest.TestCase):
         self.assertIsNone(chosen([], past=[], pulls=[self.flight], files=app))  # Too vague next to other app work.
         # One build by itself. `builder stuck` ends as a success without a pull request.
         run = {"id": 5, "status": "completed", "conclusion": "failure", "run_attempt": 1, "created_at": hour, "head_branch": "main",
-               "display_title": "Mac builder pilot, idea 1, newest version"}
+               "display_title": "Mac builder, idea 1, newest version"}
         refused = [("start", "failure"), ("build", "skipped"), ("push", "skipped")]
         for why, change, jobs, number in (
                 ("the Mac failed", {}, [("start", "success"), ("build", "failure")], 2), ("no Mac", {}, [("start", "success"), ("build", "cancelled")], 1),
                 ("stuck, or its pull request was closed", {"conclusion": "success"}, (), 2), ("he cancelled it", {"conclusion": "cancelled"}, refused, 2),
                 ("still going", {"conclusion": None, "status": "queued"}, (), 2), ("refused on Linux just now", {"created_at": now}, refused, 2),
                 ("refused when he started a failed one again", {"run_attempt": 2}, refused, 2),
-                ("typed by hand", {"display_title": "Mac builder pilot, idea 01", "conclusion": "success"}, (), 2),
+                ("typed by hand", {"display_title": "Mac builder, idea 01", "conclusion": "success"}, (), 2),
+                ("built before 2027-01-02, under the old name", {"display_title": "Mac builder pilot, idea 1, newest version", "conclusion": "success"}, (), 2),
                 ("refused on Linux an hour ago: nothing was built", {}, refused, 1),
-                ("another idea's", {"display_title": "Mac builder pilot, idea 11", "conclusion": "success"}, (), 1)):
+                ("another idea's", {"display_title": "Mac builder, idea 11", "conclusion": "success"}, (), 1)):
             with self.subTest(why):
                 self.assertEqual(chosen([view], [view], past=[run | change], jobs=jobs), number)
         self.assertEqual(chosen([view], [view]), 2)  # Its runs can't be read.
@@ -648,7 +650,7 @@ class AssignmentTests(unittest.TestCase):
         self.assertEqual(chosen(body="Do something else"), (None, ["changed"]))  # The App's, but no longer its words.
         self.assertEqual(chosen(labels=[{"name": a.UNBLOCKER}]), (None, []))  # Its plan is still being written.
         run = {"id": 5, "status": "completed", "conclusion": "success", "run_attempt": 1, "created_at": self.now, "head_branch": "main",
-               "display_title": "Mac builder pilot, idea 1, newest version"}
+               "display_title": "Mac builder, idea 1, newest version"}
         self.assertEqual(chosen(past=[run]), (None, []))  # One build by itself, as for his ideas.
         self.assertEqual(chosen(body="Do something else", user={"id": 7, "login": "someone", "type": "User"}), (None, []))
 
@@ -656,7 +658,7 @@ class AssignmentTests(unittest.TestCase):
         # 2026-12-30, #885: no Mac in run 52781274178, and run 52785373519, its restart, was refused because of #909.
         ago = lambda minutes: (datetime.now(timezone.utc) - timedelta(minutes=minutes)).isoformat()
         run = lambda n, minutes, **kw: {"id": n, "status": "completed", "conclusion": "failure", "run_attempt": 1, "created_at": ago(minutes),
-                                        "head_branch": "main", "display_title": "Mac builder pilot, idea 1, newest version"} | kw
+                                        "head_branch": "main", "display_title": "Mac builder, idea 1, newest version"} | kw
         lost = {"name": "build", "conclusion": "cancelled", "runner_name": "", "steps": []}
         refused = {"name": "build", "conclusion": "skipped", "runner_name": None, "steps": []}
         mac = lost | {"runner_name": "GitHub Actions 1", "steps": [{"name": "Agent", "conclusion": "cancelled"}]}
@@ -750,7 +752,7 @@ class AssignmentTests(unittest.TestCase):
         self.assertEqual(self.base(self.stack(mergeable=False)), ("it would be built on top of #10, which conflicts with `main`", "mac-builder/2-900"))
         self.assertEqual(self.base(self.stack(mergeable=None)), under)
         self.assertEqual(self.base(self.stack(mergeable=False), given="mac-builder/2-900"), under)
-        fixing = {"id": 5, "status": "in_progress", "head_branch": "main", "display_title": "Mac builder pilot, idea 2, newest version",
+        fixing = {"id": 5, "status": "in_progress", "head_branch": "main", "display_title": "Mac builder, idea 2, newest version",
                   "run_started_at": "2026-12-28T02:00:00Z"}
         self.assertEqual(self.base(self.stack(runs=[fixing])), under)
         self.assertEqual(self.base(self.stack(files[:1], files, blockers=[2])), under)  # Only the link is in the way.
@@ -763,7 +765,7 @@ class AssignmentTests(unittest.TestCase):
                 ("a draft", {"change": {"draft": True}}), ("stalled", {"change": {"labels": [{"name": "factory:stalled"}]}}),
                 ("not a builder's", {"change": {"user": MEMBER, "head": {"ref": "fix/x", "sha": SHA, "repo": {"full_name": REPO}}}}),
                 ("two in the way", {"pulls": [self.flight | {"number": 11}], "files": {11: files}}),
-                ("the other one is another build", {"plans": [files] * 3, "runs": [fixing | {"display_title": "Mac builder pilot, idea 3"}]})):
+                ("the other one is another build", {"plans": [files] * 3, "runs": [fixing | {"display_title": "Mac builder, idea 3"}]})):
             with self.subTest(why):
                 got, on = self.base(self.stack(*options.pop("plans", ()), **options))
                 self.assertIsNone(on)
@@ -852,7 +854,7 @@ class AssignmentTests(unittest.TestCase):
             read["issues/1/timeline?per_page=100"] = list(timeline)
             read[a.BUILDER_PAST.format("2026-01-01")] = [
                 {"id": n, "status": "completed", "conclusion": end, "run_attempt": 1, "created_at": long_ago, "head_branch": "main",
-                 "display_title": "Mac builder pilot, idea 1, newest version"} for n, end in ((950, "success"), *runs)]
+                 "display_title": "Mac builder, idea 1, newest version"} for n, end in ((950, "success"), *runs)]
             read[a.BUILDER_PAST.format("2026-01-01")][0] |= first
             read.update({f"actions/runs/{n}/jobs": {"jobs": list(jobs)} for n, _ in runs})
             with tempfile.TemporaryDirectory() as folder, patch.dict(os.environ, BUILDER_STARTS=switch, GITHUB_OUTPUT=f"{folder}/out"), \

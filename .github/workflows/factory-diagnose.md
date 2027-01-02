@@ -1,4 +1,5 @@
 ---
+name: Factory diagnose
 on:
   workflow_dispatch:
     inputs:

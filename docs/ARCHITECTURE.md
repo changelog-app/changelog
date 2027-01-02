@@ -555,7 +555,7 @@ then. Checkouts leave out `docs/design/mockups/` (79 of 82 MiB; on a slow connec
 a time). Only `privacy` takes everything, history included. Same in Factory project and `testflight-external.yml`. Rule: `LEAN` in
 `workflow-invariants.rb`. Pushes to `main` run
 only the privacy scan. No self-dispatch. Actions-token runs emit no
-`workflow_run`, so Factory Review (every run) and planner retries end with
+`workflow_run`, so Factory review (every run) and planner retries end with
 one controller dispatch (#213 stall); autonomy logs it as `bot_dispatch`,
 never a human dispatch.
 [Owner chose GitHub-only recovery](https://github.com/changelog-app/changelog/issues/84#issuecomment-7651497829):
@@ -1257,7 +1257,7 @@ Linux (`ci-core`, Copilot setup, `.swift-version`) has that Xcode's Swift, 6.4.2
 of them is raised (2026-12-29; 6.2.3 before refused code the Macs had compiled, #892). So no PR check compiles Core with Xcode 26.6's
 older Swift: only nightly `build` does, red opens a fix idea (below). `swift-tools-version` stays 6.2 for it.
 
-Mac builder pilot ([ADR 0026](decisions/0026-mac-builder-pilot.md)): `mac-builder.yml`, owner's account only, by hand or by the controller with his token. One agent
+Mac builder ([ADR 0026](decisions/0026-mac-builder-pilot.md)): `mac-builder.yml`, owner's account only, by hand or by the controller with his token. One agent
 builds a planned idea on a free Mac: first build while it writes, quick looks at the spot in question, then lint, the
 unit test classes it names and the idea's own screen test once at the end, Mac free. Old screen tests: adapted, compiled, run first on `main` ([ADR 0025](decisions/0025-ui-test-budget.md)). Can't be built as planned: stops with a report. Work saved every
 10 min, load and memory every minute. Linux jobs: `push` scans change and PR text, pushes `mac-builder/<issue>-<run>`, also

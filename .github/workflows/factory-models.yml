@@ -6,7 +6,9 @@ name: Factory models
 on:
   workflow_dispatch:
   workflow_run: # zizmor: ignore[dangerous-triggers] - signal only; checks out workflow_sha, never triggering code or artifacts.
-    workflows: [Factory Planner, Factory Review, Factory Diagnose]
+    # Runs from before 2027-01-02 have the old names, the second line. It can go on 2027-02-01.
+    workflows: [Factory planner, Factory review, Factory diagnose,
+                Factory Planner, Factory Review, Factory Diagnose]
     types: [completed]
 permissions: {}
 concurrency:

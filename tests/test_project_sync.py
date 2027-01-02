@@ -118,7 +118,7 @@ class FullTests(unittest.TestCase):
     def test_a_mac_build_and_its_minutes_count_before_the_idea_has_a_pr(self):
         run = {"id": 9, "path": ".github/workflows/mac-builder.yml", "event": "workflow_dispatch", "run_attempt": 1,
                "run_number": 1, "head_sha": "a", "html_url": "https://example.test/run", "status": "in_progress",
-               "display_title": "Mac builder pilot, idea 1", "created_at": "2026-12-20T11:00:00Z",
+               "display_title": "Mac builder, idea 1", "created_at": "2026-12-20T11:00:00Z",
                "updated_at": "2026-12-20T11:30:00Z"}
         idea = item(1, node="N1", url="https://example.test/1", closed=None, assignees=[], labels=["plan:posted"])
         early = run | {"id": 8, "status": "completed", "conclusion": "failure", "created_at": "2026-12-20T09:00:00Z"}

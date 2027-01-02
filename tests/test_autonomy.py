@@ -195,7 +195,7 @@ class RedMainTests(unittest.TestCase):
         # #963: green in run 53072798601, closed by hand. Open, it would have hidden the next red `main`.
         both = ("ci-ios-screens", "ci-ios-test")
         idea, fix = red_idea(jobs=both), {"number": 31, "head": {"repo": {"full_name": REPO}}, "body": "Fixes #30"}
-        build = {"id": 9, "status": "in_progress", "head_branch": "main", "display_title": "Mac builder pilot, idea 30"}
+        build = {"id": 9, "status": "in_progress", "head_branch": "main", "display_title": "Mac builder, idea 30"}
 
         def closed(*results, issue=idea, pulls=(), builds=(), halt=False):
             """`results` of both jobs in full-suite runs 2, 3, ..."""

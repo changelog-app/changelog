@@ -67,7 +67,7 @@ LINK = re.compile(r"(?i)#\d|GH-\d|github\.com|/(?:issues|pull|discussions)/")
 SEEN = re.compile(r"[\n -~¡-¬®-ÿ–—‘’“”…•←↑→↓≠≤≥≈]")
 TEXT, WIDE = 7000, 80  # The review reads 8,000 characters of a description (scripts/factory/review.py), `push` adds a few.
 PLANNING = timedelta(minutes=50)  # From the planner's look at the comments to its plan: up to 35 min, with its queue and scan up to this.
-ROOT = Path(os.environ.get("RUNNER_TEMP", "/nonexistent")) / "pilot"
+ROOT = Path(os.environ.get("RUNNER_TEMP", "/nonexistent")) / "mac-builder"
 APP, SAVE, OUT, STATE = ROOT / "app", ROOT / "save", ROOT / "out", ROOT / "state.json"
 DERIVED = ROOT.parent / "derived"
 TOOLS_AT = Path("/opt/mac-builder")
@@ -1274,7 +1274,7 @@ def say():
     text = f"The Mac builder ended this {'build without a pull request' if first else 'fix round without a new version'}"
     if wrong:
         text += f". It says that [the factory review]({given[-1][2]['html_url']}) is wrong"
-    saved = (f"Its work is saved for 14 days. To go on from there, start [Mac builder pilot](https://github.com/{repo}/actions/workflows/"
+    saved = (f"Its work is saved for 14 days. To go on from there, start [Mac builder](https://github.com/{repo}/actions/workflows/"
              f"mac-builder.yml) with the issue number {number}, `base` `{head}` and `resume` `{run}`.\n\n") * first
     block = "\n".join(textwrap.wrap("privacy check failed" if hidden else why, 100))
     sh("gh", "api", "--method", "POST", f"repos/{repo}/issues/{number}/comments", "--input", "-", quiet=True, input=json.dumps({"body": (

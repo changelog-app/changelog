@@ -12,7 +12,8 @@ on:
   # Nothing else wakes when a Mac build is queued, starts or ends. Not through the controller: its skipped runs for every
   # other workflow's start could replace a waiting one. A re-run sends no `requested`.
   workflow_run: # zizmor: ignore[dangerous-triggers] - signal only; checks out workflow_sha, never triggering code or artifacts.
-    workflows: [Mac builder pilot]
+    # A run from before 2027-01-02 has the old name. It can go on 2027-02-01.
+    workflows: [Mac builder, Mac builder pilot]
     types: [requested, in_progress, completed]
   workflow_dispatch:
     inputs:
