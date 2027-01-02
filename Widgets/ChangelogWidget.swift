@@ -43,8 +43,8 @@ private struct CareWidgetView: View {
     )
     .widgetURL(CareWidgetFile.todayURL)
     .widgetFace(palette, margins: margins)
-    .containerBackground(
-      family == .accessoryRectangular ? Color.clear : palette.surfaceRaised, for: .widget)
+    .widgetSurface(
+      family == .accessoryRectangular ? Color.clear : palette.surfaceRaised, entry: entry)
   }
 }
 

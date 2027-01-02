@@ -3,7 +3,7 @@ public struct QuickLogWidgetLayout: Sendable {
     case bottle, wet, dirty, mixed, nursing, pump
   }
 
-  public enum Slot: Sendable {
+  public enum Slot: Equatable, Sendable {
     case empty, off
     case action(Tile)
 

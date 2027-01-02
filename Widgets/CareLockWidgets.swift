@@ -9,7 +9,7 @@ struct NextFeedWidget: Widget {
     return StaticConfiguration(kind: Self.kind, provider: provider) { entry in
       NextFeedAccessoryFace(content: entry.content, now: entry.date)
         .widgetURL(CareWidgetFile.todayURL)
-        .containerBackground(.clear, for: .widget)
+        .widgetSurface(.clear, entry: entry)
     }
     .pushHandler(CarePushHandler.self)
     .configurationDisplayName(NextFeedAccessoryFace.title)

@@ -16,20 +16,22 @@ struct FeedTimerLiveActivity: Widget {
 
   var body: some WidgetConfiguration {
     ActivityConfiguration(for: FeedTimerAttributes.self) { context in
-      face(context).card(expanded: false)
+      let timer = face(context)
+      timer.card(expanded: false)
+        .unanimated(on: timer.shown)
         .widgetURL(CareWidgetFile.todayURL)
     } dynamicIsland: { context in
       let timer = face(context)
       return DynamicIsland {
         DynamicIslandExpandedRegion(.bottom) {
-          timer.card(expanded: true)
+          timer.card(expanded: true).unanimated(on: timer.shown)
         }
       } compactLeading: {
-        timer.compactLeading
+        timer.compactLeading.unanimated(on: timer.shown)
       } compactTrailing: {
-        timer.compactTrailing
+        timer.compactTrailing.unanimated(on: timer.shown)
       } minimal: {
-        timer.minimal
+        timer.minimal.unanimated(on: timer.shown)
       }
       .keylineTint(PebblePalette.dark.timer)
       .widgetURL(CareWidgetFile.todayURL)
