@@ -151,7 +151,10 @@ extension Journal {
     return receipt
   }
 
-  /// - Parameter arrived: Everything in the log.
+  /// - Parameters:
+  ///   - arrived: Everything in the log.
+  ///   - sendsDetails: This phone started the log, or the person tapped Add. Its birth date and sex
+  ///     then go along, unless the log has either or a part of it couldn't be read.
   ///
   /// Call only after server approval and explicit choice. Never sends a line.
   /// The archive file is the durable cutoff: a retry can neither archive a second time nor
@@ -160,7 +163,7 @@ extension Journal {
   // swiftlint:disable:next function_parameter_count
   public func finishJoin(
     logID: UUID, joinID: UUID, choice: JoinChoice, summary: JoinSummary?,
-    arrived: ArrivedUploads, scope: SyncScope
+    arrived: ArrivedUploads, sendsDetails: Bool = false, scope: SyncScope
   ) throws -> Int? {
     guard scope.logID == logID else { throw SyncSessionError.realDataBlocked }
     guard !arrived.needsUpdate else { throw SyncFailure.needsUpdate }
@@ -169,10 +172,6 @@ extension Journal {
     var receipt: JoinReceipt
     let prior = try checkJoinHistory(
       logID: logID, joinID: joinID, summary: summary, scope: scope)
-    _ = try stageBirthDetails(arrived, joinID: joinID, scope: scope)
-    guard try birthDetailsAnswerHolds(joinID: joinID, scope: scope) else {
-      throw BirthDetailsChanged()
-    }
     if let previous = prior {
       guard previous.choice == choice else { throw JournalError.restoreConflict }
       receipt = previous
@@ -198,6 +197,8 @@ extension Journal {
     if choice == .archive {
       try trimArchive(archiveURL(receipt.archiveID ?? joinID), scope: scope, arrived: arrived)
     }
+    try joinBirthDetails(
+      sendsOwn: sendsDetails && choice == .add && arrived.isWhole, joinID: joinID, scope: scope)
     try markStretch()
     receipt.completed = true
     receipt.startedAt = now()

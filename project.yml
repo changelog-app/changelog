@@ -119,7 +119,6 @@ targets:
       - App/BirthDetailsModel.swift
       - App/CaregiverCamera.swift
       - App/CaregiverFlow.swift
-      - App/CaregiverFlow+Details.swift
       - App/CaregiverFlow+GiveUp.swift
       - App/CaregiverFlow+Invite.swift
       - App/CaregiverFlow+Key.swift

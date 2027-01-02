@@ -34,11 +34,6 @@ extension QuickLogScreenshotTests {
       enter: { if $0 == .dark { start($0) } })
     start(.light)
     tapWhenEnabled(alert.buttons["OK"])
-    openSettings("birthDetails-sex", in: app)
-    tapWhenEnabled(app.buttons["sex-female"])
-    tapWhenEnabled(app.buttons["birthDetailDone"])
-    let settings = app.scrollViews["settingsScroll"]
-    settings.swipeDown()
     openSettings("settingsCaregivers", in: app)
     XCTAssertTrue(
       element("caregiverSwitch", in: app).waitForExistence(timeout: Self.busyTimeout))
@@ -46,10 +41,6 @@ extension QuickLogScreenshotTests {
     try shoot(app, scroll: page, named: "encrypted-switch-stays-light")
     tapWhenEnabled(app.buttons["caregiverCreate"])
     try shoot(app, scroll: page, named: "encrypted-create-light")
-    reach(app.buttons["caregiverSubmit"], in: page)
-    tapWhenEnabled(app.buttons["caregiverSubmit"])
-    reach(app.buttons["birthDetailsCancel"], in: page)
-    try shoot(app, scroll: page, named: "encrypted-birth-light")
     app.terminate()
   }
 

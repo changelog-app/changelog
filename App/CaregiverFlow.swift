@@ -66,9 +66,7 @@ final class CaregiverFlow {
   var roster: [RosterEntry]?
   var sharingEnded = false
   var logReturn = LogReturn()
-  /// Belongs to the page it was asked on.
-  var detailsQuestion: BirthDetailsQuestion?
-  var page = Page.opening { didSet { detailsQuestion = nil } }
+  var page = Page.opening
   private(set) var busy = false
   var message: String?
   @ObservationIgnored var invalidateUndo: () -> Void = {}

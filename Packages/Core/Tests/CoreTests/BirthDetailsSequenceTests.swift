@@ -11,9 +11,9 @@ struct BirthDetailsSequenceTests {
     [.join(0)],
     [.join(0), .set(0, .birthDate), .send(0), .readAll(1)],
     [.join(0), .set(0, .birthDate), .send(0), .remove(0, .birthDate), .send(0)],
-    [.set(0, .birthDate), .set(0, .sex), .ask(0)],
-    [.set(0, .birthDate), .set(0, .sex), .ask(0), .include(0), .join(0)],
-    [.set(1, .sex), .lose(1), .set(0, .birthDate), .set(0, .sex), .ask(0), .include(0), .join(0)],
+    [.set(0, .birthDate), .set(0, .sex), .shareCutOff(0)],
+    [.set(0, .birthDate), .set(0, .sex), .share(0)],
+    [.set(1, .sex), .lose(1), .set(0, .birthDate), .set(0, .sex), .share(0)],
   ]
 
   @Test(arguments: starts, [0, 5 * 3600.0])

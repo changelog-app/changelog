@@ -108,7 +108,6 @@ struct CaregiversScreen: View {
       }
     }
     .modifier(LogReturnAnnouncement(flow: flow))
-    .modifier(BirthDetailsAddQuestion(flow: flow, store: store))
     .navigationBarBackButtonHidden(waiting)
     .refreshable { await flow.refresh() }
     .task {
@@ -247,7 +246,6 @@ extension CaregiversScreen {
             .accessibilityLabel("Display name")
             .accessibilityIdentifier("caregiverName")
             .focused($editingName)
-            .onChange(of: name) { flow.detailsQuestion = nil }
             .submitLabel(.done)
             .onSubmit { editingName = false }
         }
@@ -256,9 +254,7 @@ extension CaregiversScreen {
       }
     }
     if case .join = flow.page, flow.membershipFailure == nil { joinNotice }
-    if let question = flow.detailsQuestion {
-      BirthDetailsCreateQuestion(flow: flow, question: question)
-    } else if !joins || flow.account.state == .signedIn {
+    if !joins || flow.account.state == .signedIn {
       submitTray(joining: joining)
     }
   }

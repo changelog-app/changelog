@@ -53,7 +53,7 @@ extension BirthDetailsWorld {
     }
     guard new == change else { return "The log made something up" }
     if past.contains(change.id) { return "An old change came back" }
-    if let agreed = made.agreed, agreed != before { return "A yes replaced the log's details" }
+    if let agreed = made.agreed, agreed != before { return "Joining replaced the log's details" }
     guard let unseen, let other = self.made[unseen.id] else { return nil }
     if made.removes { return nil }
     if unseen.removed { return "A value undid a removal nobody there had seen" }

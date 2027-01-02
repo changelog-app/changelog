@@ -2,8 +2,8 @@
 body { width:402px; height:874px; overflow:hidden }
 main { display:grid; background:var(--separator); transform-origin:top left; width:1206px; grid-template-columns:repeat(3,402px); transform:scale(.33333333) }
 .phone { transform:scale(.98); border-radius:30px; font:550 17px/22px var(--font-rounded); font-variant-numeric:tabular-nums }
-.light { --chart:url(baseline/growth-light-1.png); --settings:url(baseline/settings-light.png); --create:url(baseline/caregiver-real-light-create.png); --add:url(baseline/caregiver-real-light-choice.png) }
-.dark { --chart:url(baseline/growth-dark-1.png); --settings:url(baseline/settings-dark.png); --create:url(baseline/caregiver-real-dark-create.png); --add:url(baseline/caregiver-real-dark-choice.png) }
+.light { --chart:url(baseline/growth-light-1.png); --settings:url(baseline/settings-light.png) }
+.dark { --chart:url(baseline/growth-dark-1.png); --settings:url(baseline/settings-dark.png) }
 .phone { --real:var(--chart) }
 .real-tabs { top:726px; height:148px; background-position-y:-726px }
 .content { height:610px; background:var(--background) }
@@ -52,10 +52,7 @@ p { margin:12px 24px; color:var(--text-secondary); font-size:16px }
 .ax span { display:block; font-size:42px; margin:16px 0 }
 .ax article::after { position:absolute; right:24px; top:36px; font-size:42px }
 .settings { --real:var(--settings) }
-.create { --real:var(--create) }
-.add { --real:var(--add) }
 .panel { position:absolute; inset:373px 0 0; background:var(--sheet-background) }
-.create .panel { top:451px }
 h2 { font-size:13px; font-weight:600; letter-spacing:1px; padding:5px 24px; margin:0; text-transform:uppercase }
 .row { min-height:56px; gap:12px }
 .row b { text-align:right }

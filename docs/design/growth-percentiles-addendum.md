@@ -17,7 +17,7 @@ All time without a birth date, then two scroll positions at AX5.
 | Screen | Light | Dark |
 |---|---|---|
 | Growth | <img src="mockups/growth-percentiles/pairs-light.png" width="320" alt="All time, Month, Week and largest text"> | <img src="mockups/growth-percentiles/pairs-dark.png" width="320" alt="Pairs in dark mode"> |
-| Settings: empty, one, both shared. Edit sex, remove, Create. Add, existing details, edit birth date. | <img src="mockups/growth-percentiles/setup-light.png" width="320" alt="Optional details and sharing choices"> | <img src="mockups/growth-percentiles/setup-dark.png" width="320" alt="Settings and sharing in dark mode"> |
+| Settings: empty, one, both shared. Edit sex, remove, edit birth date. | <img src="mockups/growth-percentiles/setup-light.png" width="320" alt="Optional details in Settings"> | <img src="mockups/growth-percentiles/setup-dark.png" width="320" alt="Settings in dark mode"> |
 
 ## A. Where does the number go? (§§6, 10, 11, 14)
 
@@ -88,28 +88,12 @@ On a local log replace “for everyone in this log” with “from this log on t
 
 ## D. What leaves this iPhone? (§§10, 14)
 
-Ask before upload. Keep [sharing](sharing-addendum.md) disclosures for entries, earlier logs, notes and removed entries.
-Show “Include birth date and sex?”, the saved values and the shared-log notice from C.
-No default. Cancel or close sends nothing.
-
-| Step | Include | Skip |
-|---|---|---|
-| Create a shared log | “Create and include both” | “Create without either” |
-| Add to the log | “Add entries and both details” | “Add entries only” |
-
-One saved detail: show both rows, one “Not set”. Ask “Include birth date?” or “Include sex?”.
-Use “Create with birth date”, “Create without birth date” or “Add entries and birth date”, “Add entries only”.
-For sex use “Create with sex”, “Create without sex” or “Add entries and sex”, “Add entries only”.
-Neither saved: keep the existing flow. Archive never uploads either field.
-Skipped details stay with the local source and never queue for the shared log.
-
-If the destination already has both, show the shared notice and:
-
-> This log already has a birth date and sex. It will keep both. This iPhone won’t send its birth date or sex.
-
-Only “Add entries only” or close. For one existing field say “This log already has a birth date.” or “This log already has sex recorded.”
-Then “This iPhone won’t send either detail. You can change them in Settings.”
-Never silently combine two logs’ details. Recheck before sending. Changed destination or values invalidate consent.
+No question ([owner](https://github.com/changelog-app/changelog/issues/982#issuecomment-8297677383) on [#982](https://github.com/changelog-app/changelog/issues/982)).
+Birth date and sex belong to the log like its entries. Create and “Add to the log” send what is set, encrypted.
+Keep [sharing](sharing-addendum.md) disclosures for entries, earlier logs, notes and removed entries.
+Neither saved: nothing about them appears. Archive never uploads either field.
+The log has one or both: it keeps its own, this iPhone sends neither. Never silently combine two logs’ details.
+The notice from C says who sees them, in Settings and both drawers.
 
 Export, above “Share backup”:
 

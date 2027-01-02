@@ -53,7 +53,7 @@
 
     private static let stamp = CareEvent.HLC(wall: 1, counter: 0)
 
-    /// `-qaLogDetails both|sex`: what the log to join, or the backup, already has.
+    /// `-qaLogDetails both|sex`: what the backup has.
     static var logDetails: BirthDetailsRow? {
       guard let kind = UserDefaults.standard.string(forKey: "qaLogDetails") else { return nil }
       let birth = BirthDate(one.date(8, 4), calendar: .current)

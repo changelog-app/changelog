@@ -16,7 +16,7 @@ struct BirthDetailsSettings: View {
           Button {
             self.field = field
           } label: {
-            BirthDetailRow(field: field, values: store.birth.values, opens: true)
+            BirthDetailRow(field: field, values: store.birth.values)
           }
           .buttonStyle(PebbleButtonStyle(drawsSurface: false))
           .accessibilityLabel(field.title)
@@ -64,10 +64,9 @@ struct BirthDetailDrawer: ViewModifier {
   }
 }
 
-struct BirthDetailRow: View {
+private struct BirthDetailRow: View {
   let field: BirthDetailField
   let values: BirthDetailValues
-  var opens = false
   @Environment(\.pebblePalette) private var palette
   @Environment(\.dynamicTypeSize) private var typeSize
   private typealias Size = Pebble.Size.SettingsGroup
@@ -83,7 +82,7 @@ struct BirthDetailRow: View {
       HStack(spacing: Size.gap) {
         Text(field.text(values) ?? "Not set")
           .font(.body.bold()).foregroundStyle(palette.logButtonGlyph)
-        if opens { SettingsChevron() }
+        SettingsChevron()
       }
     }
     .padding(Size.rowPadding)

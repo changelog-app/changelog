@@ -64,8 +64,7 @@ Show Owner or Partner once per account. Clear names on account, log or enrollmen
 2. **Create.** Require Sign in with Apple. Ask for a display name, 1 to 40 trimmed Unicode scalars.
    Before Create, show what uploads: existing and new entries. Say that they may include
    entries and notes from earlier shared logs. Same for Add, unless this phone has no entries.
-   Birth date or sex saved here: ask separately, on Create below the name, on Add in a drawer. No default,
-   cancel sends nothing ([growth percentiles D](growth-percentiles-addendum.md#d-what-leaves-this-iphone--10-14)).
+   Birth date or sex saved here go along on Create and Add, no question ([growth percentiles D](growth-percentiles-addendum.md#d-what-leaves-this-iphone--10-14)).
 3. **Invite.** Owner only. Before revealing the QR, explain: “Anyone who scans and signs in with Apple can read this log immediately.”
    One use, ten minutes. QR holds the invite code, log ID and key, no link or entries. Keep a white quiet zone in both modes.
    Show expiry above the QR. Replace expired QR with Show a new code. Dismissing the QR doesn’t revoke it.

@@ -231,8 +231,11 @@ proof of enforcement.
   before upload ([sync design §5](sync-design.md#5-deletion-semantics)).
 - Birth date and sex ([#884](https://github.com/changelog-app/changelog/issues/884)): linked to the account through the log, used only for growth
   percentiles and the shade for today's weight ([ADR 0027](decisions/0027-weight-band.md)), both computed on the phone. The
-  shade never becomes a number and never reaches list, Today, widgets, Siri, export, backup, server or logs. No tracking. They leave a phone after “include” on Create or Add, or after a
-  change in a log already shared; the drawer says so above the picker. Every active member reads and changes them;
+  shade never becomes a number and never reaches list, Today, widgets, Siri, export, backup, server or logs. No tracking. If set, they leave a phone without a question
+  after Create or a tap on Add, or after a change in a log already shared; Settings and the drawer say who sees them.
+  Never after Archive, a return nobody had to answer, or into a log that has either or that the phone couldn't read whole.
+  Accepted by the owner ([#982](https://github.com/changelog-app/changelog/issues/982), choice A): no way to leave them out, and values kept from an
+  earlier shared log, maybe typed by another caregiver, go along into the next. Every active member reads and changes them;
   strangers, former members and ended logs can't. The server holds them only inside encrypted uploads, old
   values included, until sharing ends. Never in entries, widgets, Siri,
   pushes, diagnostics or logs. In a backup file: yes, the export screen says so. Sign-out, Leave and End keep them

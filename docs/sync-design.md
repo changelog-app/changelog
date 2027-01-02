@@ -267,7 +267,7 @@ What each side keeps, per field:
 |---|---|---|
 | Phone, `own` | Last change made while sharing nothing | User changes it, or sharing stops |
 | Phone, `row` | Log's last answer | Newer answer |
-| Phone, `waiting` | One change not decided yet: ID, value or removed, `(wall, counter)`, `seen`, `agreed` | Log answered to this very change, a newer change here replaced it, or sharing stops. From “include” also: answer changed to no or sign-out before joining, or the phone read another `revision` than `agreed` |
+| Phone, `waiting` | One change not decided yet: ID, value or removed, `(wall, counter)`, `seen`, `agreed` | Log answered to this very change, a newer change here replaced it, or sharing stops. Sent by joining also: a retry before joining finished decides anew, or the phone read another `revision` than `agreed` |
 | Server, row | Last change taken, `revision` | Newer change taken |
 | Server, `decided` | ID of every change decided about, plus all in its `seen` | Log deleted |
 
@@ -277,15 +277,14 @@ What each side keeps, per field:
 - Server decides about each change once. ID in `decided` → no effect, whatever arrived since.
 - `seen` holds the log's current change → taken, clocks don't matter. Else neither knew of the other: removal wins
   over value, later `(wall, counter, id)` wins of two values, first of two removals stays. Server caps `wall` at its own clock.
-- Create and Add ask first, only if this phone has a value and the log has none. “Include” makes waiting changes
-  for exactly the shown values, with `agreed` = the log's revision at the question. Values or row changed before the
-  answer → asked again. Nothing leaves before joining has finished. A retry and the step before `finishJoin` read the
-  row again and compare both: changed → nothing sent, asked again; both values removed → answer dropped. `finishJoin`
-  itself refuses changed values. After joining, every pass reads before it sends: other revision → the included values
+- Create and a tap on Add send them, no question ([#982](https://github.com/changelog-app/changelog/issues/982)). `finishJoin` decides once, after the
+  merge and before the receipt says completed, so nothing leaves earlier: `sendsDetails`, the whole log readable and
+  neither detail in it → this phone's newest values become waiting changes, with `agreed` = the log's revision. A retry
+  drops what the try before left waiting. After joining, every pass reads before it sends: other revision → these values
   stay here, the log's details show. Changed between that read and the request → the server doesn't take them. A later
   change in Settings carries no `agreed`: the drawer says that everyone sees it. Archive, resume and a silent return
   send nothing.
-- Skipped or not asked: this phone's own values stay here, hidden while it shares. They come back when
+- Not sent: this phone's own values stay here, hidden while it shares. They come back when
   sharing stops, unless the log ever had details.
 - Changes wait in `birth-details.json`, bound to account, log and enrollment, and go out at the end of a sync pass,
   after entries. A failure there never holds entries back, a request that hangs holds the next pass 15 s at most. A later
@@ -747,7 +746,7 @@ App side: in use. Before the switch the server refuses every call, and the app c
   or `log_status`, so it can stop anywhere and run again. Key saved and read back before a membership starts.
 - **Birth date, sex** (`BirthDetailsLine`): one line per change, decided in upload order with the upload's server time as
   clock cap. Decided IDs stay in `birth-details.json`. Date after the upload's UTC day + 1 or unknown sex: decided,
-  no effect. “Include” judged only at the end of the log.
+  no effect. What joining sends judged only at the end of the log.
 - **Widget** (`WidgetLogRequest`, `WidgetSnapshot.showing`): `v=2`, 5 s, no redirect. Box opened with the widget value
   from the widget's Keychain item. Extension has no code that gets the log's key.
 - **Tests**: `PretendLogServer`, debug builds only, gives the example answers. Loses answers, stores late, goes offline.

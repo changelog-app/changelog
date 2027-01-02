@@ -139,7 +139,9 @@ Rejected: a network monitor for retries. A 10-second retry of an accepted return
 Rules: [sync design §3.7](../sync-design.md#birth-date-and-sex).
 Since [ADR 0028](0028-encrypted-shared-logs.md#birth-date-and-sex): no row, only inside encrypted uploads.
 
-- Separate consent. The Add or Create answer for entries doesn't cover them. No answer sends nothing.
+- Create and a tap on Add send them with the entries, no separate consent
+  ([owner](https://github.com/changelog-app/changelog/issues/982#issuecomment-8297677383) on [#982](https://github.com/changelog-app/changelog/issues/982), 2027-01-01; choice A, from chat: also after an earlier no and
+  from an earlier shared log). Archive and a return without an answer send nothing.
 - A log's own values are never replaced by those of a joining phone.
 - Removal wins over changes from phones that hadn't seen it.
 - Server decides about each change once and keeps the IDs. Phone repeats a change until answered. Rejected: guessing
