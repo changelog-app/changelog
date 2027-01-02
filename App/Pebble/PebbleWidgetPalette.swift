@@ -64,6 +64,17 @@ extension PebblePalette {
 }
 
 extension View {
+  /// Every timeline widget's outermost modifier: iOS's container background, and a new entry replaces the old at once.
+  func widgetSurface(_ background: some ShapeStyle, entry: some Equatable) -> some View {
+    containerBackground(background, for: .widget).unanimated(on: entry)
+  }
+
+  /// iOS blurs changed text by default. An Always-On display runs no animations, so that blur would stay (#990).
+  /// `Transaction` doesn't work in widgets.
+  func unanimated(on value: some Equatable) -> some View {
+    contentTransition(.identity).transition(.identity).animation(nil, value: value)
+  }
+
   /// In dark mode iOS shades the container from top to bottom. The same color drawn as content covers that, and goes
   /// away with the container (#686).
   func widgetFace(_ palette: PebblePalette, margins: EdgeInsets) -> some View {

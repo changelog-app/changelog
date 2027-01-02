@@ -393,6 +393,14 @@ Stop nursing and check that the estimate returns. Turn the estimate off and chec
 No “Updated” line. Tap each widget to open Today.
 Turn off Lock Screen Widgets under Allow Access When Locked and check for placeholders.
 StandBy shows only times and redacts them when locked data is hidden.
+A new entry replaces the old one at once (#990). iOS blurs changed text by default; an Always-On display runs no
+animations, so the blur stays. Every timeline widget ends in `widgetSurface(_:entry:)`: container background, identity
+transitions, no animation, keyed to the whole entry. The Live Activity's five views end in `unanimated(on:)`. iOS draws
+the timer's own minute: only the identity content transition reaches it. `WidgetMotionTests` checks the change,
+`tests/test_target_sources.py` that no widget lacks the call. Simulators have no dimmed display. On an iPhone with
+Always On and a synthetic log: both Lock Screen widgets dimmed 5 minutes, also from 59m to 1h; the nursing card dimmed
+over several minutes and right after Switch. Every time, title and button stays sharp. Clear or Tinted Home Screen
+widgets still update.
 
 On two devices in one log, log a synthetic bottle on one. Without opening the app on
 the other, check its feed time, day line and estimate. A timer running there must not

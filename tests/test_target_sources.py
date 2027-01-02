@@ -104,5 +104,43 @@ class DebugHookTests(unittest.TestCase):
         self.assertTrue(self.shipped("#if DEBUG\n#else\nnotify_register_dispatch()\n#endif"))
 
 
+class WidgetMotionTests(unittest.TestCase):
+    """#990: on an Always-On display a change that iOS animates stays blurred. Each face turns that off in one call."""
+    TIMELINE = re.compile(r"\b(?:Static|AppIntent|Intent)Configuration\s*\(")
+    LIVE = re.compile(r"\bcard\(expanded: \w+\)|\btimer\.(?:compactLeading|compactTrailing|minimal)\b")
+
+    def missing(self, sources):
+        """What is wrong in {file name: Swift text}, [] if every face is still."""
+        found = []
+        for name, text in sources.items():
+            widgets, calls = len(self.TIMELINE.findall(text)), len(re.findall(r"\.widgetSurface\(", text))
+            if calls < widgets:
+                found.append(f"{name}: {widgets} timeline widgets, {calls} .widgetSurface(…, entry: entry)")
+            if re.search(r"\.containerBackground\(", text):
+                found.append(f"{name}: .widgetSurface sets the container background")
+            if "ActivityConfiguration(" in text:
+                found += [f"{name}: {view[0]} without .unanimated(on:)" for view in self.LIVE.finditer(text)
+                          if not re.match(r"\s*\.unanimated\(on: ", text[view.end():])]
+        return found
+
+    def widgets(self):
+        return {p.name: p.read_text(encoding="utf-8") for p in sorted((ROOT / "Widgets").rglob("*.swift"))}
+
+    def test_every_widget_changes_at_once(self):
+        sources = self.widgets()
+        self.assertEqual(self.missing(sources), [])
+        self.assertEqual(sum(len(self.TIMELINE.findall(t)) for t in sources.values()), 3)
+        self.assertEqual(len(self.LIVE.findall(sources["FeedTimerLiveActivity.swift"])), 5)
+
+    def test_finds_a_widget_without_the_call(self):
+        good = "StaticConfiguration(kind: kind, provider: provider) { Face($0).widgetSurface(.clear, entry: $0) }\n"
+        self.assertEqual(self.missing({"A.swift": good}), [])
+        self.assertTrue(self.missing({"A.swift": good + "StaticConfiguration(kind: other, provider: provider) { Face($0) }\n"}))
+        self.assertTrue(self.missing({"A.swift": good + "Face().containerBackground(.clear, for: .widget)\n"}))
+        timer = self.widgets()["FeedTimerLiveActivity.swift"]
+        for view in ("timer.minimal", "timer.card(expanded: true)"):
+            self.assertTrue(self.missing({"T.swift": timer.replace(f"{view}.unanimated(on: timer.shown)", view)}), view)
+
+
 if __name__ == "__main__":
     unittest.main()

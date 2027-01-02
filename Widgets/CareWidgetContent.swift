@@ -8,7 +8,7 @@ enum CareEstimateText {
   }
 }
 
-enum CareWidgetContent {
+enum CareWidgetContent: Equatable {
   case empty, emptyDemo, unavailable, demoMode
   case ready(WidgetSnapshot)
 

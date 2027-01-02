@@ -2,7 +2,7 @@ import Core
 import Foundation
 import WidgetKit
 
-struct CareWidgetEntry: WidgetKit.TimelineEntry {
+struct CareWidgetEntry: WidgetKit.TimelineEntry, Equatable {
   let date: Date
   let content: CareWidgetContent
 

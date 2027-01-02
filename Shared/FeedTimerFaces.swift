@@ -52,6 +52,15 @@ struct FeedTimerFace {
   let state: FeedTimerAttributes.ContentState
   var switched = false
 
+  /// All that changes what the face shows, but for the minute, which iOS draws itself.
+  struct Shown: Equatable {
+    let kind: FeedTimerKind?
+    let state: FeedTimerAttributes.ContentState
+    let switched: Bool
+  }
+
+  var shown: Shown { Shown(kind: kind, state: state, switched: switched) }
+
   var elapsed: FeedTimerFormat { FeedTimerFormat(state: state) }
 
   private var side: Side? { kind == .nursing ? state.side : nil }

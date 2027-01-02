@@ -59,7 +59,7 @@ struct QuickLogConfiguration: WidgetConfigurationIntent {
   }
 }
 
-struct QuickLogWidgetEntry: WidgetKit.TimelineEntry {
+struct QuickLogWidgetEntry: WidgetKit.TimelineEntry, Equatable {
   let care: CareWidgetEntry
   let slots: [QuickLogWidgetLayout.Slot]
   var confirmation: QuickLogConfirmation?
@@ -144,6 +144,6 @@ private struct QuickLogWidgetView: View {
       slots: entry.slots, confirmation: entry.confirmation
     )
     .widgetFace(palette, margins: margins)
-    .containerBackground(palette.surfaceRaised, for: .widget)
+    .widgetSurface(palette.surfaceRaised, entry: entry)
   }
 }
