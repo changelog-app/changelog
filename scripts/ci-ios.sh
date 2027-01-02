@@ -195,6 +195,10 @@ failures() {
     if [[ -d "$RUNNER_TEMP/$bundle.xcresult" ]]; then
       xcrun xcresulttool export attachments --path "$RUNNER_TEMP/$bundle.xcresult" \
         --output-path "$RUNNER_TEMP/ci-ios-failure/$bundle" --only-failures
+      # A crashed test's only stack. The artifact takes text.
+      for crash in "$RUNNER_TEMP/ci-ios-failure/$bundle"/*.ips; do
+        if [[ -f "$crash" ]]; then mv "$crash" "$crash.txt"; fi
+      done
     fi
   done
 }

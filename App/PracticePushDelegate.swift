@@ -26,35 +26,38 @@ final class PracticePushDelegate: NSObject, UIApplicationDelegate {
     Report.note(.woken)
     let delivery = Delivery(completion)
     let work = Task {
-      let result = await PracticePushRuntime.shared.fetch()
+      delivery.result =
+        switch await PracticePushRuntime.shared.fetch() {
+        case .newData: .newData
+        case .noData: .noData
+        case .failed: .failed
+        }
       await AppReports.shared.sendsFromBackground()
-      switch result {
-      case .newData: delivery.finish(.newData)
-      case .noData: delivery.finish(.noData)
-      case .failed: delivery.finish(.failed)
-      }
+      delivery.finish()
     }
     delivery.deadline = Task {
       do { try await Task.sleep(for: .seconds(23)) } catch { return }
-      Report.problem(.finishInBackground)
+      // The log can be done, with only the reports still on their way.
+      if delivery.result == nil { Report.problem(.finishInBackground) }
       work.cancel()
-      delivery.finish(.failed)
+      delivery.finish()
     }
   }
 
   @MainActor
   private final class Delivery {
     var deadline: Task<Void, Never>?
+    var result: UIBackgroundFetchResult?
     private var completion: ((UIBackgroundFetchResult) -> Void)?
 
     init(_ completion: @escaping (UIBackgroundFetchResult) -> Void) { self.completion = completion }
 
-    func finish(_ result: UIBackgroundFetchResult) {
+    func finish() {
       guard let completion else { return }
       self.completion = nil
       deadline?.cancel()
       deadline = nil
-      completion(result)
+      completion(result ?? .failed)
     }
   }
 }

@@ -398,6 +398,19 @@ class ScreenshotExportTests(unittest.TestCase):
             self.assertIn("(scripts/screenshot-sets): timeline-light-2 is missing.", log)
         self.assertEqual(self.export([*names, "timeline-light-2"], PLANNED="timeline-light-2")[0], 0)
 
+    def test_crash_report_leaves_as_text(self):
+        # #994 run 53328485292: a unit test crashed, and its only stack stayed on the Mac.
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            (root / "QuickLogUnit.xcresult").mkdir()
+            (root / "xcrun").write_text('#!/bin/sh\nmkdir -p "$7" && touch "$7/A.ips" "$7/B.png"\n')
+            (root / "xcrun").chmod(0o755)
+            subprocess.run(["bash", str(SCRIPT), "failures", "test"], check=True,
+                           env=os.environ | {"PATH": f"{root}:{os.environ['PATH']}", "RUNNER_TEMP": directory,
+                                             "AREAS": self.AREAS})
+            self.assertEqual(sorted(p.name for p in (root / "ci-ios-failure/QuickLogUnit").iterdir()),
+                             ["A.ips.txt", "B.png"])
+
     def test_workflow_extracts_with_the_same_areas_it_ran(self):
         jobs = load_workflow(WORKFLOWS / "ci.yml")["jobs"]
         for shard in ("test", "screens"):

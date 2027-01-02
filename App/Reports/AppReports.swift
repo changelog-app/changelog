@@ -121,7 +121,8 @@ final class AppReports {
     try? await Task.sleep(for: phone.pause)
     guard !Task.isCancelled, read() == .agreed else { return false }
     await startSending()
-    guard !isOpen, answer == .agreed else { return false }
+    // Left while Sentry started: the next opening is the first one.
+    guard !isOpen, !Task.isCancelled, answer == .agreed else { return false }
     isOpen = true
     outbox.opened(hasOpened ? .warm : .cold, at: phone.now())
     hasOpened = true

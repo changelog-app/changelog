@@ -230,6 +230,18 @@ struct ReportPrivacyTests {
     #expect(!SentryStub.received.joined().contains(fixture.id))
   }
 
+  /// Sentry can't end while it starts. It does right after, and leaves nothing.
+  @Test func offWhileItStartsLeavesNothingRunning() async {
+    let fixture = Fixture()
+    defer { fixture.end() }
+    async let start: Void = fixture.start()
+    while !ReportGate.isOpen { await Task.yield() }
+    fixture.sender.stop()
+    await start
+    #expect(!SentrySDK.isEnabled)
+    #expect(!FileManager.default.fileExists(atPath: fixture.cache.path))
+  }
+
   @Test func switchingOffEndsAnUploadThatRuns() async throws {
     let fixture = Fixture(.slow)
     defer { fixture.end() }

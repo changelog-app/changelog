@@ -19,6 +19,8 @@ final class SentrySender: ReportSender {
   /// The yes to work for, nil when off.
   @MainActor private var wanted: UUID?
   @MainActor private var starting: Task<Void, Never>?
+  /// Sentry starts on another thread and shares things with its own end that it doesn't lock.
+  @MainActor private var isStarting = false
   private let filter = NSLock()
   nonisolated(unsafe) private var current: ReportFilter?
 
@@ -51,12 +53,16 @@ final class SentrySender: ReportSender {
     // A folder for each yes: Sentry remembers the ID it read in one for as long as the app runs.
     let home = folder.appending(path: new.id)
     // It reads and writes files first. Only its last part needs the main thread, and queues there by itself.
+    isStarting = true
     await Task.detached(priority: .utility) {
       Self.keepID(new.id, in: home)
       let options = Self.options(address: address, path: home.path, filter: new)
       options.urlSession = session
       SentrySDK.start(options: options)
     }.value
+    isStarting = false
+    // Switched off in between, maybe on again.
+    if wanted != consent.id { end() }
   }
 
   /// Sentry names whoever a session belongs to after this file, and would make up a second ID.
@@ -81,11 +87,15 @@ final class SentrySender: ReportSender {
     ReportGate.isOpen = false
     filter.withLock { current = nil }
     wanted = nil
-    if hasRun {
-      // The gate stops only what hasn't begun.
-      session.getAllTasks { for task in $0 { task.cancel() } }
-      SentrySDK.close()
-    }
+    // The gate stops only what hasn't begun.
+    if hasRun { session.getAllTasks { for task in $0 { task.cancel() } } }
+    // Else `run` does it once Sentry is up.
+    if !isStarting { end() }
+  }
+
+  /// Closes Sentry and deletes what it kept.
+  @MainActor private func end() {
+    if hasRun { SentrySDK.close() }
     let traces = [folder, Self.log]
     guard traces.contains(where: { (try? LocalErase.isAbsent($0)) != true }) else { return }
     let remove = { @Sendable in for url in traces { try? LocalErase.remove(url) } }

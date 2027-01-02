@@ -78,6 +78,22 @@ extension ReportAnswerTests {
     #expect(try await traces(fixture, reports) == timed)
   }
 
+  /// No session in the background, and the next opening is the first.
+  @Test func leftWhileItStartsIsNotOpened() async {
+    let fixture = Fixture()
+    defer { fixture.clean() }
+    let reports = fixture.launch()
+    reports.answer(true)
+    fixture.sender.holds = true
+    let opening = Task { await reports.opened { [] } }
+    while fixture.sender.starts.isEmpty { await Task.yield() }
+    opening.cancel()
+    reports.left()
+    fixture.sender.holds = false
+    #expect(await !opening.value)
+    #expect(await reports.opened { [] })
+  }
+
   @Test(arguments: [
     ("https://0123456789abcdef0123456789abcdef@o1.ingest.us.sentry.io/2", true),
     ("", false), ("$(CHANGELOG_SENTRY_DSN)", false),
