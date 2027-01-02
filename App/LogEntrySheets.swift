@@ -60,9 +60,9 @@ struct PumpEntrySheet: View {
   var body: some View {
     LogSheet(title: "Pump", store: store, canCancel: true) {
       AmountControl(amount: $draft.amount, fieldID: "pumpAmount")
-      LogTimeStepper.LogDurationControl(minutes: $draft.minutes)
+      LogTimeStepper.LogDurationControl(minutes: $draft.minutes, clears: true)
       LogTimeStepper(
-        store: store, field: .ended, selection: $draft.endTime, duration: draft.minutes,
+        store: store, field: .started, selection: $draft.start, duration: draft.minutes,
         issue: timeIssue)
     } actions: {
       TimelineView(.everyMinute) { _ in
@@ -70,7 +70,7 @@ struct PumpEntrySheet: View {
         SheetPrimaryButton(
           title: "Log pump", id: "savePump",
           enabled: store.phase == .ready && draft.amount.validation.hint == nil
-            && timeIssue(draft.endTime.date(at: now), now, nil) == nil
+            && timeIssue(draft.start.date(at: now), now, nil) == nil
         ) { submit() }
       }
     }
@@ -80,23 +80,16 @@ struct PumpEntrySheet: View {
     .onChange(of: draft.amount.unit) { unit = draft.amount.unit }
   }
 
-  private var duration: TimeInterval? { draft.minutes.map { TimeInterval($0 * 60) } }
-
-  private func timeIssue(_ date: Date, _ now: Date, _ through: Date?) -> String? {
-    let entry = Entry.pump(end: date, amount: draft.amount.validation.volume, duration: duration)
-    return store.logSessionIssue(for: entry, through: through, now: now)?.logSheetMessage
+  private func timeIssue(_ start: Date, _ now: Date, _ through: Date?) -> String? {
+    draft.pumpIssue(start, now, through, in: store)
   }
 
   private func submit() {
     let now = LogSheetClock.now
-    let date = draft.endTime.date(at: now)
-    guard timeIssue(date, now, nil) == nil else { return }
-    save(.pump(amount: draft.amount.validation.volume, duration: duration), at: date)
+    let start = draft.start.date(at: now)
+    guard timeIssue(start, now, nil) == nil else { return }
+    let event = draft.pump(startingAt: start)
     endTyping()
-  }
-
-  private func save(_ kind: CareEvent.Kind, at date: Date = Date()) {
-    let event = CareEvent(date: date, kind: kind)
     Task {
       if await store.save(event) || store.failures.contains(where: { $0.id == event.id }) {
         dismiss()

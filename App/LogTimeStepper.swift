@@ -113,7 +113,7 @@ struct LogTimeStepper: View {
 
   struct LogDurationControl: View {
     @Binding var minutes: Int?
-    /// Editing: one less than a minute is "Not set" again.
+    /// One less than a minute is "Not set" again.
     var clears = false
     @State private var maximum = 90
     @Environment(\.pebblePalette) private var palette
@@ -157,6 +157,8 @@ struct LogTimeStepper: View {
   let field: Field
   @Binding var selection: LogTimeSelection
   var duration: Int?
+  /// The start of a nursing timer, which runs on.
+  var isTimer = false
   var issue: (Date, Date, Date?) -> String? = { _, _, _ in nil }
   var headingAction: SheetHeading.Action?
   var openedWheel: () -> Void = {}
@@ -270,7 +272,10 @@ struct LogTimeStepper: View {
     guard offset.minutes + LogTimeOffset.stepMinutes <= LogTimeOffset.maximumMinutes else {
       return "Choose a time within the last 24 hours."
     }
-    return issue(offset.steppedEarlier.date(at: now), now, selection.date(at: now))
+    let shown = selection.date(at: now)
+    // A time that doesn't fit itself must leave every way out.
+    guard issue(shown, now, nil) == nil else { return nil }
+    return issue(offset.steppedEarlier.date(at: now), now, shown)
   }
 
   private func wheel(at now: Date) -> some View {
@@ -302,12 +307,15 @@ struct LogTimeStepper: View {
 
   private func detail(at date: Date) -> String {
     let clock = date.formatted(date: .omitted, time: .shortened)
-    if field == .started { return "Timer from \(clock)" }
+    if isTimer { return "Timer from \(clock)" }
     guard let duration else { return clock }
+    let length = Double(duration * 60)
     let formatter = DateIntervalFormatter()
     formatter.dateStyle = .none
     formatter.timeStyle = .short
-    return formatter.string(from: date.addingTimeInterval(-Double(duration * 60)), to: date)
+    return field == .started
+      ? formatter.string(from: date, to: date.addingTimeInterval(length))
+      : formatter.string(from: date.addingTimeInterval(-length), to: date)
   }
 }
 

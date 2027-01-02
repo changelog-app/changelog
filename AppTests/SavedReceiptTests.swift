@@ -33,7 +33,7 @@ struct SavedReceiptTests {
       (.nursingStart(side: .both), "Feed started; Both sides, at \(shown)"),
       (.nursingStart(side: nil), "Feed started; At \(shown)"),
       (.nursingStop(startID: UUID()), "Feed saved; Ended \(shown)"),
-      (.pump(amount: amount, duration: nil), "Pump saved, 90 mL; Ended \(shown)"),
+      (.pump(amount: amount, duration: nil), "Pump saved, 90 mL; Started \(shown)"),
       (.nursingSwitch(startID: UUID(), side: .right), "Switched to right; At \(shown)"),
       (
         .growth(GrowthMeasurement(weight: Weight(value: 4, unit: .kilograms))),
@@ -46,6 +46,14 @@ struct SavedReceiptTests {
       #expect("\(receipt.title); \(receipt.detail(entry: nil))" == text)
       #expect(receipt.announcement == "\(receipt.title).")
     }
+  }
+
+  @Test func aPumpSaysItsStartNotTheRingsTime() throws {
+    let amount = Volume(value: 90, unit: .milliliters)
+    let pump = CareEvent(date: now - 300, kind: .pump(amount: amount, duration: 600))
+    let receipt = try #require(SavedReceipt(pump, radialMinutes: 5, now: now))
+    #expect(receipt.detail(entry: nil) == "Started \(time(now - 900))")
+    #expect(receipt.announcement == "Pump saved, 90 mL, started 15 minutes ago.")
   }
 
   @Test func laterChangesHaveNoReceipt() {

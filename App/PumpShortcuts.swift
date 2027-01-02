@@ -23,6 +23,7 @@ struct LogPumpIntent: AppIntent {
   @Parameter(title: "Amount") var amount: Double?
   @Parameter(title: "Duration in minutes") var minutes: Int?
   @Parameter(title: "Ended") var ended: Date?
+  @Parameter(title: "Started") var started: Date?
 
   @MainActor
   func reply(env: ShortcutEnvironment, now: Date = .now) async -> String {
@@ -43,13 +44,43 @@ struct LogPumpIntent: AppIntent {
     if let minutes, !(1...90).contains(minutes) {
       return "Enter a duration from 1 to 90 minutes, or leave it blank."
     }
-    let date = ended ?? now
+    guard started == nil || ended == nil else { return "Give either Started or Ended." }
+    let date = started ?? ended ?? now
     guard (0...86_400).contains(now.timeIntervalSince(date)) else {
-      return "Choose an end time in the past 24 hours."
+      return "Choose \(started == nil ? "an end" : "a start") time in the past 24 hours."
     }
+    let amount = amount.map(env.volume)
+    let duration = minutes.map { TimeInterval($0 * 60) }
+    let startGiven = started != nil
+    let (end, issue) = try await read(env: env, access: access) { timeline in
+      // Without a length only the start is saved: the given one, or counted back from the end.
+      let moved =
+        startGiven
+        ? duration ?? 0
+        : duration == nil ? -60 * Double(Core.Summary(timeline: timeline).pumpCountBack) : 0
+      let end = date.addingTimeInterval(moved)
+      return (
+        end,
+        CorrectionValidator.logSessionIssue(
+          .pump(end: end, amount: amount, duration: duration), timeline: timeline, now: now)
+      )
+    }
+    if let issue { return issue.logSheetMessage(pumpLength: duration) }
     return try await env.saveVerified(
-      .pump(amount: amount.map(env.volume), duration: minutes.map { Double($0 * 60) }),
-      label: "Pump", noun: "pump", at: date, access: access)
+      .pump(amount: amount, duration: duration), label: "Pump", noun: "pump", at: end,
+      access: access)
+  }
+
+  @MainActor
+  private func read<Value: Sendable>(
+    env: ShortcutEnvironment, access: DemoModeStore.Access,
+    _ use: @escaping @Sendable (Timeline) -> Value
+  ) async throws -> Value {
+    do {
+      return try await env.withJournal(access) { use(Timeline(events: try $0.load())) }
+    } catch {
+      throw CareIntentError(message: NursingTimer.failure(error, env: env))
+    }
   }
 
   @MainActor

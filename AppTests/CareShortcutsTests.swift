@@ -190,6 +190,57 @@ struct CareShortcutsTests {
     }
   }
 
+  /// Minutes before now. A pump of 20 minutes, 10 hours ago, is the last one with a length.
+  struct PumpRow: Sendable {
+    var minutes: Int?
+    var ended: Int?
+    var started: Int?
+    var knowsLength = true
+    /// Stored end and seconds, or the refusal.
+    var end: Int?
+    var refusal: String?
+  }
+
+  private nonisolated static var overlap: String {
+    let start = pumpNow.addingTimeInterval(-620 * 60)
+    return "Overlaps the pump that started \(start.formatted(date: .omitted, time: .shortened))."
+  }
+  private nonisolated static let pumpNow = Date(timeIntervalSinceReferenceDate: 800_000_000)
+
+  @Test(arguments: [
+    PumpRow(end: 20), PumpRow(knowsLength: false, end: 15), PumpRow(ended: 30, end: 50),
+    PumpRow(minutes: 18, end: 0), PumpRow(minutes: 18, ended: 60, end: 60),
+    PumpRow(started: 30, end: 30), PumpRow(minutes: 10, started: 30, end: 20),
+    PumpRow(ended: 5, started: 30, refusal: "Give either Started or Ended."),
+    PumpRow(
+      minutes: 31, started: 30,
+      refusal: "A pump can't end in the future. Start earlier or shorten the duration."),
+    PumpRow(ended: 1500, refusal: "Choose an end time in the past 24 hours."),
+    PumpRow(started: 1500, refusal: "Choose a start time in the past 24 hours."),
+    PumpRow(ended: 590, refusal: overlap), PumpRow(started: 610, refusal: overlap),
+    PumpRow(minutes: 5, ended: 610, refusal: overlap),
+  ])
+  func pumpShortcutSavesOnlyWhatWasGiven(row: PumpRow) async throws {
+    try await Self.withEnvironment { env, _ in
+      let now = Self.pumpNow
+      func ago(_ minutes: Int) -> Date { now - Double(minutes * 60) }
+      if row.knowsLength {
+        try await env.journal.appendUnchecked(
+          CareEvent(date: ago(600), kind: .pump(amount: nil, duration: 1200)))
+      }
+      let before = try await env.journal.load().count
+      var intent = LogPumpIntent()
+      intent.minutes = row.minutes
+      intent.ended = row.ended.map(ago)
+      intent.started = row.started.map(ago)
+      #expect(await intent.reply(env: env, now: now) == row.refusal ?? "Pump saved.")
+      let added = try await env.journal.load().dropFirst(before)
+      #expect(added.map(\.date) == row.end.map { [ago($0)] } ?? [])
+      let kind = CareEvent.Kind.pump(amount: nil, duration: row.minutes.map { Double($0 * 60) })
+      #expect(added.allSatisfy { $0.kind == kind })
+    }
+  }
+
   @Test func stopTimerStopsNursingWithoutAsking() async throws {
     try await Self.withEnvironment { env, _ in
       #expect(await StopTimerIntent().reply(env: env) == "Nothing is running.")

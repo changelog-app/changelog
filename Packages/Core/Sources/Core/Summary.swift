@@ -18,9 +18,15 @@ public struct Summary: Equatable, Sendable {
   public private(set) var lastNursingSplit: NursingSplit?
   public private(set) var lastNursingEnd: Date?
   private(set) var lastFeedStart: Date?
+  /// The pump that started last.
   public private(set) var lastPump: TimelineEntry?
-
   public private(set) var lastPumpAmount: Volume?
+  /// Minutes of the newest pump with a length in `pumpLengths`.
+  public private(set) var lastPumpLength: Int?
+  /// How far to count back from a pump's end to its start while nobody gave a length.
+  public var pumpCountBack: Int { lastPumpLength ?? Self.defaultPumpLength }
+  public static let defaultPumpLength = 15
+  public static let pumpLengths = 1...90
   /// Every open session, all kinds, newest first. `openNursing` = newest feed.
   public private(set) var openSessions: [Timeline.Session] = []
 
@@ -52,20 +58,19 @@ public struct Summary: Equatable, Sendable {
   public init(timeline: Timeline) {
     entries = timeline.entries
     openSessions = timeline.openSessions
-    var lastAmountEnd: Date?
     for entry in timeline.entries {
       switch entry.value {
       case .bottle(let date, let amount, let milk) where lastBottle == nil:
         lastBottle = CareEvent(
           legacyID: entry.id, date: date, kind: .bottle(amount: amount, milk: milk))
         lastFeedStart = max(lastFeedStart ?? date, date)
-      case .pump(let end, let amount, _):
-        if let amount, lastAmountEnd.map({ $0 < end }) ?? true {
-          lastPumpAmount = amount
-          lastAmountEnd = end
+      case .pump(_, let amount, let duration):
+        lastPump = lastPump ?? entry
+        lastPumpAmount = lastPumpAmount ?? amount
+        let length = duration.flatMap { Int(exactly: ($0 / 60).rounded(.down)) }
+        if lastPumpLength == nil, let length, Self.pumpLengths.contains(length) {
+          lastPumpLength = length
         }
-        if case .pump(let previous, _, _) = lastPump?.value, previous >= end { continue }
-        lastPump = entry
       case .diaper(let date, let kind) where lastDiaper == nil:
         lastDiaper = CareEvent(legacyID: entry.id, date: date, kind: .diaper(kind))
       case .nursing(let start, let end, let side):

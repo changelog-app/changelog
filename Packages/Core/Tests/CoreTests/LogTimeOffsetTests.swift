@@ -44,6 +44,7 @@ struct LogTimeOffsetTests {
     let issue = CorrectionValidator.logSessionIssue(
       value, through: now, timeline: timeline, now: now)
     #expect(issue?.error == .overlapsPump)
+    #expect(issue?.conflictingStart == recentEnd.addingTimeInterval(-180))
     #expect(issue?.conflictingEnd == recentEnd)
   }
 }

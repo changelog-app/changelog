@@ -44,6 +44,14 @@ struct TimelineDayTests {
       TimelineDays.group(entries, now: date(14, 20), calendar: calendar).first?.isTonight == true)
   }
 
+  @Test func aPumpBelongsToTheDayItStarted() throws {
+    let pump = TimelineEntry(
+      id: UUID(), value: .pump(end: date(15, 0, 10), amount: nil, duration: 1200))
+    let days = TimelineDays.group([pump], now: date(15, 10), calendar: calendar)
+    #expect(days.map { $0.rows.map(\.id) } == [[], [pump.id]])
+    #expect(days.last?.window.contains(date(14, 23, 50)) == true)
+  }
+
   @Test func emptyCurrentDayAppearsOnlyWithHistory() throws {
     #expect(TimelineDays.group([], now: date(15, 10), calendar: calendar).isEmpty)
     let days = TimelineDays.group([bottle(date(14, 10))], now: date(15, 10), calendar: calendar)

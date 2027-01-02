@@ -20,7 +20,7 @@ extension QATourTests {
     checkWhenSheet("diaper", kind: "diaper", section: "When")
     checkWhenSheet("nursing-start", kind: "nursing", section: "Started")
     checkWhenSheet("nursing-past", kind: "nursing", section: "Ended", segment: "Past feed")
-    checkWhenSheet("pump", kind: "pump", section: "Ended")
+    checkWhenSheet("pump", kind: "pump", section: "Started")
     if mode != .ax5 { captureWhenStates() }
     if mode == .ax5 { return }
     for kind in ["Diaper", "Nursing"] {
@@ -57,7 +57,8 @@ extension QATourTests {
         launch(mode, arguments: arguments)
         try openLogPicker()
         try tapLogControl(app.buttons["logPicker.\(kind.lowercased())"])
-        try chooseFifteenMinutesAgo()
+        // A pump opens there: no length is known.
+        if kind != "Pump" { try chooseFifteenMinutesAgo() }
         try tapLogControl(app.buttons["save\(kind)"])
         if kind == "Diaper" {
           let saved = element("lastDiaper")
@@ -162,6 +163,10 @@ extension QATourTests {
 
       let earlier = app.buttons["whenEarlier"]
       let later = app.buttons["whenLater"]
+      if kind == "pump" {
+        try expectTime(value, startsWith: "15 minutes ago")
+        for _ in 0..<3 { try tapLogControl(later) }
+      }
       try expectTime(value, startsWith: "Now")
       try expect(earlier.exists, "Missing earlier button")
       try expect(later.exists, "Missing later button")

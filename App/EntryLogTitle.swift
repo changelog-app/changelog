@@ -17,15 +17,22 @@ extension CareEvent {
     }
   }
 
+  /// The time people see: a pump's event holds its end, they see its start.
+  var shownDate: Date {
+    guard case .pump(let amount, let duration) = kind else { return date }
+    return Entry.pump(end: date, amount: amount, duration: duration).date
+  }
+
   func saveAnnouncement(
     endedAt: Date? = nil, now: Date = Date()
   ) -> String {
     switch kind {
     case .stopUndone: return "Nursing resumed"
     case .bottle, .diaper, .nursingStart, .pump:
-      let minutes = (now.timeIntervalSince(endedAt ?? date) / 60).rounded()
+      let minutes = (now.timeIntervalSince(endedAt ?? shownDate) / 60).rounded()
       guard (1...Double(LogTimeOffset.maximumMinutes)).contains(minutes) else { return savedTitle }
-      return "\(savedTitle), \(LogTimeOffset(minutes: Int(minutes)).spokenLabel)"
+      let started = if case .pump = kind { "started " } else { "" }
+      return "\(savedTitle), \(started)\(LogTimeOffset(minutes: Int(minutes)).spokenLabel)"
     default: return savedTitle
     }
   }

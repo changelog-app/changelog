@@ -124,6 +124,51 @@ struct RadialQuickLogTests {
     #expect(choices().last?.label == "More" && choices().last?.limit != nil)
   }
 
+  /// The ring's time is when a pump was over. The start is counted back, and no length is made up.
+  @Test(arguments: [nil, 20])
+  func pumpRingCountsBackToTheStart(known: Int?) async throws {
+    let now = Date.now
+    let earlier = known.map {
+      CareEvent(date: now - 36_000, kind: .pump(amount: nil, duration: Double($0 * 60)))
+    }
+    try await EntryEditSessionTests.withStore([earlier].compactMap(\.self)) { store, journal, _ in
+      let choices = RadialSlot.pump.choices(store: store, unit: .milliliters, times: [15])
+      let back = Double(known ?? 15) * 60
+      for (minutes, title) in [
+        (0, choices[1].action), (15, "\(choices[1].action), ended 15 minutes ago"),
+      ] {
+        let event = choices[1].event(at: now, minutes: minutes)
+        #expect(abs(now.timeIntervalSince(event.date) - Double(minutes * 60) - back) < 0.01)
+        #expect(event.kind == choices[1].kind)
+        let actions = RadialSlot.pump.accessibleChoices(
+          choices, store: store, times: [15], now: now)
+        #expect(actions.contains { $0.title == title })
+      }
+      let event = choices[1].event(at: now, minutes: 15)
+      try #require(await store.save(event, radialMinutes: 15))
+      let started = (now - 900 - back).formatted(date: .omitted, time: .shortened)
+      #expect(store.receipt?.detail(entry: nil) == "Started \(started)")
+      #expect(store.receipt?.minutes == 15 + (known ?? 15))
+      let saved = try #require(try await journal.load().last)
+      #expect(saved.kind == .pump(amount: Volume(value: 90, unit: .milliliters), duration: nil))
+      #expect(store.summary?.lastPumpLength == known)
+    }
+  }
+
+  @Test func pumpRingNamesThePumpItOverlapsByItsStart() async throws {
+    let now = Date.now
+    let last = CareEvent(date: now - 300, kind: .pump(amount: nil, duration: 1200))
+    try await EntryEditSessionTests.withStore([last]) { store, _, _ in
+      let choices = RadialSlot.pump.choices(store: store, unit: .milliliters, times: [])
+      let start = (now - 1500).formatted(date: .omitted, time: .shortened)
+      #expect(
+        store.radialRejection(for: choices[1].event(at: now), now: now)
+          == "Overlaps the \(start) pump session")
+      #expect(
+        RadialSlot.pump.accessibleChoices(choices, store: store, times: [], now: now).isEmpty)
+    }
+  }
+
   @Test func undoBackdatedNursingStartThenStartAndStopWithTap() async throws {
     let directory = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
     defer { try? FileManager.default.removeItem(at: directory) }

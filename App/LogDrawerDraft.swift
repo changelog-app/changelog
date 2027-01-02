@@ -21,8 +21,11 @@ final class LogDrawerDraft: Identifiable {
   var minutes: Int?
   /// When it was, or when a feed started.
   var time = LogTimeSelection.now
-  /// When a feed or a pump ended.
+  /// When a feed ended.
   var endTime = LogTimeSelection.now
+  /// Pump: the start someone set. Nil: counted back, by the length or else by `countBack`.
+  private var chosenStart: LogTimeSelection?
+  private var countBack = Summary.defaultPumpLength
   var growth: GrowthDraft
   /// Growth and note: also an earlier date.
   var day = GrowthTime.now
@@ -59,6 +62,7 @@ final class LogDrawerDraft: Identifiable {
       milk = store.lastMilkType
     case .pump:
       amount = AmountDraft(last: store.summary?.lastPumpAmount, unit: unit)
+      countBack = store.summary?.pumpCountBack ?? countBack
     case .growth:
       if growth.measurement == GrowthMeasurement(), !growth.hasInvalidField {
         growth = Self.newGrowth(in: store)
@@ -66,6 +70,35 @@ final class LogDrawerDraft: Identifiable {
     case .diaper, .nursing, .note: break
     }
   }
+
+  // MARK: Pump
+
+  /// A start nobody set moves with the length, so that the pump ends now.
+  var start: LogTimeSelection {
+    get { chosenStart ?? .offset(LogTimeOffset(minutes: minutes ?? countBack)) }
+    set { chosenStart = newValue }
+  }
+
+  /// A pump is stored by its end. Without a length it has only its start.
+  func pump(startingAt start: Date) -> CareEvent {
+    CareEvent(
+      date: start.addingTimeInterval(length ?? 0),
+      kind: .pump(amount: amount.validation.volume, duration: length))
+  }
+
+  func pumpIssue(
+    _ start: Date, _ now: Date, _ through: Date? = nil, in store: QuickLogStore
+  ) -> String? {
+    // Not the event's date: rounded to milliseconds, a pump that ends now can end after now.
+    store.logSessionIssue(
+      for: .pump(
+        end: start.addingTimeInterval(length ?? 0), amount: amount.validation.volume,
+        duration: length),
+      through: through?.addingTimeInterval(length ?? 0), now: now
+    )?.logSheetMessage(pumpLength: length)
+  }
+
+  private var length: TimeInterval? { minutes.map { TimeInterval($0 * 60) } }
 
   private static func newGrowth(in store: QuickLogStore) -> GrowthDraft {
     GrowthDraft(

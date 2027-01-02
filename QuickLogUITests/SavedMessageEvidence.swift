@@ -124,7 +124,7 @@ extension QuickLogScreenshotTests {
     let line = element("recentLine", in: app)
     let before = line.screenshot().pngRepresentation
     tapWhenEnabled(app.buttons["bannerEdit"])
-    for _ in 0..<4 { tapWhenEnabled(app.buttons["endedEarlier"]) }
+    for _ in 0..<4 { tapWhenEnabled(app.buttons["startedEarlier"]) }
     let done = app.buttons["entryDone"]
     tapWhenEnabled(done)
     XCTAssertTrue(done.waitForNonExistence(timeout: Self.busyTimeout))

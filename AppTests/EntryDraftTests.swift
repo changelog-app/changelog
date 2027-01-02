@@ -32,7 +32,9 @@ struct EntryDraftTests {
     let more = Volume(value: 120, unit: .milliliters)
     #expect(pump.replacement == .pump(end: Self.date, amount: more, duration: 900))
     pump.minutes = 16
-    #expect(pump.replacement == .pump(end: Self.date, amount: more, duration: 960))
+    #expect(pump.replacement == .pump(end: Self.date + 60, amount: more, duration: 960))
+    pump.minutes = 15
+    #expect(pump.replacement == .pump(end: Self.date, amount: more, duration: 900))
 
     var bottle = Self.draft(.bottle(date: Self.date, amount: Self.amount, milk: .formula))
     bottle.date -= 60
@@ -45,16 +47,29 @@ struct EntryDraftTests {
       nursing.replacement == .nursing(start: Self.date, end: Self.date + 600, side: .right))
   }
 
-  @Test func aDurationKeepsItsSecondsAndMovesWithTheEnd() {
+  @Test func aDurationKeepsItsSecondsAndOnlyMovesTheEnd() {
     var pump = Self.draft(.pump(end: Self.date, amount: nil, duration: 7234))
+    let start = Self.date - 7234
     #expect(pump.minutes == 120)
-    pump.end -= 300
-    pump.minutes = 119
-    #expect(pump.replacement == .pump(end: Self.date - 300, amount: nil, duration: 7140))
-    pump.minutes = 120
+    #expect(pump.date == start)
+    pump.date -= 300
     #expect(pump.replacement == .pump(end: Self.date - 300, amount: nil, duration: 7234))
+    pump.minutes = 119
+    #expect(pump.replacement == .pump(end: start - 300 + 7140, amount: nil, duration: 7140))
+    #expect(pump.replacement.date == start - 300)
     pump.minutes = nil
+    #expect(pump.replacement == .pump(end: start - 300, amount: nil, duration: nil))
+    pump.date += 300
+    pump.minutes = 120
+    #expect(!pump.isChanged)
+  }
+
+  @Test func aPumpWithoutALengthIsItsStart() {
+    var pump = Self.draft(.pump(end: Self.date, amount: nil, duration: nil))
+    pump.date -= 300
     #expect(pump.replacement == .pump(end: Self.date - 300, amount: nil, duration: nil))
+    pump.minutes = 10
+    #expect(pump.replacement == .pump(end: Self.date + 300, amount: nil, duration: 600))
   }
 
   @Test func aFirstEndIsNowAndARecordedOneComesBack() {

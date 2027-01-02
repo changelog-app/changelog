@@ -4,6 +4,7 @@ import Foundation
 /// What every page says about something just logged, fixed when its save confirms.
 struct SavedReceipt: Equatable {
   let event: CareEvent
+  /// How long ago it was. A pump: how long ago it started.
   let minutes: Int
   /// Set for a past feed, whose `event` is its start.
   let end: Date?
@@ -16,9 +17,10 @@ struct SavedReceipt: Equatable {
     }
     self.event = event
     self.end = end
-    let age = (now.timeIntervalSince(end ?? event.date) / 60).rounded()
+    let age = (now.timeIntervalSince(end ?? event.shownDate) / 60).rounded()
     let shown = (1...Double(LogTimeOffset.maximumMinutes)).contains(age) ? Int(age) : 0
-    minutes = radialMinutes ?? shown
+    // A pump's ring says when it ended.
+    minutes = if case .pump = event.kind { shown } else { radialMinutes ?? shown }
   }
 
   var title: String {
@@ -32,13 +34,13 @@ struct SavedReceipt: Equatable {
   }
 
   func detail(entry: TimelineEntry?, spoken: Bool = false) -> String {
-    let time = (end ?? event.date).formatted(date: .omitted, time: .shortened)
+    let time = (end ?? event.shownDate).formatted(date: .omitted, time: .shortened)
     switch event.kind {
     case .bottle(let amount, _): return amount.map { "\(volume($0)) at \(time)" } ?? "At \(time)"
     case .nursingStart(let side) where end == nil:
       if side == .both { return "Both sides, at \(time)" }
       return side.map { "\($0.rawValue.capitalized) side, at \(time)" } ?? "At \(time)"
-    case .pump: return "Ended \(time)"
+    case .pump: return "Started \(time)"
     case .nursingStart, .nursingStop:
       guard let entry else { return "Ended \(time)" }
       let seconds = (end ?? event.date).timeIntervalSince(entry.value.date)
@@ -51,7 +53,10 @@ struct SavedReceipt: Equatable {
   }
 
   var announcement: String {
-    minutes == 0 ? "\(title)." : "\(title), \(DurationText.spoken(minutes: minutes)) ago."
+    guard minutes > 0 else { return "\(title)." }
+    let ago = "\(DurationText.spoken(minutes: minutes)) ago."
+    if case .pump = event.kind { return "\(title), started \(ago)" }
+    return "\(title), \(ago)"
   }
 
   var entryID: UUID {

@@ -233,6 +233,6 @@ extension CareEvent {
           ?? "Edit entry"
       }
     let separator = operation.hasSuffix(".") ? " " : ", "
-    return "\(operation)\(separator)\(date.formatted(date: .abbreviated, time: .shortened))"
+    return "\(operation)\(separator)\(shownDate.formatted(date: .abbreviated, time: .shortened))"
   }
 }

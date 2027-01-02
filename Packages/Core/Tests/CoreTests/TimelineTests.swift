@@ -58,7 +58,7 @@ private func correct(
   #expect(Summary(events: events + [correct(bottle, nil)]).lastBottle == second)
 }
 
-@Test func pumpTimelineUsesStartButTrayUsesEndAfterCorrectionsAndDeletion() {
+@Test func timelineAndLastPumpUseThePumpsStartAfterCorrectionsAndDeletion() {
   let long = CareEvent(date: time(300), kind: .pump(amount: nil, duration: 200))
   let recent = CareEvent(date: time(240), kind: .pump(amount: nil, duration: nil))
   let bottle = CareEvent(date: time(200), kind: .bottle(amount: nil, milk: .formula))
@@ -66,7 +66,7 @@ private func correct(
   let timeline = Timeline(events: events)
   #expect(timeline.entries.map(\.id) == [recent.id, bottle.id, long.id])
   #expect(timeline.entries.last?.value.date == time(100))
-  #expect(Summary(timeline: timeline).lastPump?.id == long.id)
+  #expect(Summary(timeline: timeline).lastPump?.id == recent.id)
   let volume = Volume(value: 3, unit: .fluidOunces)
   let revised = Entry.pump(end: time(150), amount: volume, duration: 20)
   events.append(correct(long, revised, after: events))
@@ -177,4 +177,41 @@ private func correct(
   #expect(Set(sections.map(\.id)).count == sections.count)
   #expect(sections.map(\.entries.count) == [2, 2, 2, 2, 1, 1])
   #expect(sections.flatMap(\.entries) == entries)
+}
+
+struct LastPumpTests {
+  private static let volume = Volume(value: 90, unit: .milliliters)
+
+  @Test(
+    arguments: [
+      ([], nil), ([nil], nil), ([754], 12), ([nil, 1200, 600], 20), ([5400], 90),
+      ([7200, 59, 1200], 20), ([7200], nil),
+    ] as [([TimeInterval?], Int?)])
+  func lengthIsTheNewestOneFromOneToNinetyMinutes(lengths: [TimeInterval?], minutes: Int?) {
+    let events = lengths.enumerated().map { index, length in
+      CareEvent(date: time(-20_000 * index), kind: .pump(amount: nil, duration: length))
+    }
+    let summary = Summary(events: events)
+    #expect(summary.lastPumpLength == minutes)
+    #expect(summary.pumpCountBack == minutes ?? 15)
+  }
+
+  @Test func newestStartWinsOverNewestEnd() {
+    let long = CareEvent(date: time(3600), kind: .pump(amount: nil, duration: 3600))
+    let late = CareEvent(date: time(1200), kind: .pump(amount: Self.volume, duration: 600))
+    let summary = Summary(events: [late, long])
+    #expect(summary.lastPump?.id == late.id)
+    #expect(summary.lastPumpAmount == Self.volume)
+    #expect(summary.lastPumpLength == 10)
+  }
+
+  @Test func ringOverlapNamesThePumpsStart() {
+    let timeline = Timeline(
+      events: [CareEvent(date: time(3600), kind: .pump(amount: nil, duration: 1200))])
+    let rejection = CorrectionValidator.shortcutError(
+      for: CareEvent(date: time(3000), kind: .pump(amount: nil, duration: nil)),
+      timeline: timeline, now: time(4000))
+    #expect(rejection?.error == .overlapsPump)
+    #expect(rejection?.boundary == time(2400))
+  }
 }

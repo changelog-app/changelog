@@ -98,7 +98,8 @@ struct NursingEntrySheet: View {
           store: store, field: .ended, selection: $draft.endTime, duration: draft.minutes,
           issue: timeIssue)
       } else {
-        LogTimeStepper(store: store, field: .started, selection: $draft.time, issue: timeIssue)
+        LogTimeStepper(
+          store: store, field: .started, selection: $draft.time, isTimer: true, issue: timeIssue)
       }
     } actions: {
       TimelineView(.everyMinute) { _ in
@@ -123,7 +124,7 @@ struct NursingEntrySheet: View {
       draft.past
       ? .nursing(start: date.addingTimeInterval(-duration), end: date, side: draft.side)
       : .nursing(start: date, end: nil, side: draft.side)
-    return store.logSessionIssue(for: entry, through: through, now: now)?.logSheetMessage
+    return store.logSessionIssue(for: entry, through: through, now: now)?.logSheetMessage()
   }
 
   private func submit() {
@@ -223,18 +224,5 @@ struct LogKindTile: View {
     }
     .buttonStyle(.plain)
     .accessibilityAddTraits(selected ? .isSelected : [])
-  }
-}
-
-extension SessionTimeValidation {
-  @MainActor
-  var logSheetMessage: String {
-    guard error == .overlapsNursing || error == .overlapsPump else {
-      return QuickLogStore.message(for: error)
-    }
-    let kind = error == .overlapsNursing ? "feed" : "pump"
-    guard let conflictingEnd else { return "A \(kind) is already running." }
-    let clock = conflictingEnd.formatted(date: .omitted, time: .shortened)
-    return "Earlier overlaps the \(kind) that ended \(clock)."
   }
 }
