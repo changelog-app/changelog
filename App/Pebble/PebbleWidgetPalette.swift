@@ -58,7 +58,7 @@ extension PebblePalette {
       stopFill: accent, stopLabel: stopLabel, destructiveText: app.destructiveText,
       estimateOutline: edge, radialScrim: app.radialScrim,
       radialChipOutline: app.radialChipOutline, tabInactive: app.tabInactive,
-      tabSelected: app.tabSelected,
+      tabSelected: app.tabSelected, tabSelectedFill: app.tabSelectedFill,
       mockGlassBar: app.mockGlassBar, clay: true)
   }
 }
