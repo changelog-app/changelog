@@ -321,6 +321,29 @@ enum GrowthTime: Equatable {
     }
   }
 
+  /// "Today", "Yesterday" or the weekday with month and day, by calendar day and never with a year.
+  /// `DateFormatter` has relative days too, but reads the real clock.
+  static func day(
+    of date: Date, at now: Date, calendar: Calendar, locale: Locale, spoken: Bool = false
+  ) -> String {
+    for daysAgo in 0...1 {
+      guard let day = calendar.date(byAdding: .day, value: -daysAgo, to: now),
+        calendar.isDate(date, inSameDayAs: day)
+      else { continue }
+      let formatter = RelativeDateTimeFormatter()
+      formatter.calendar = calendar
+      formatter.locale = locale
+      formatter.dateTimeStyle = .named
+      formatter.formattingContext = .beginningOfSentence
+      return formatter.localizedString(from: DateComponents(day: -daysAgo))
+    }
+    let style = Date.FormatStyle(locale: locale, calendar: calendar, timeZone: calendar.timeZone)
+    return date.formatted(
+      spoken
+        ? style.weekday(.wide).month(.wide).day()
+        : style.weekday(.abbreviated).month(.abbreviated).day())
+  }
+
   /// A fixed time only: `LogTimeStepper` steps a recent one.
   func stepped(earlier: Bool, at now: Date) -> Self {
     guard case .fixed(let date) = self, earlier || date < now else { return self }

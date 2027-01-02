@@ -1,0 +1,17 @@
+{
+  "area": "EntryEdit",
+  "minutes": 2.2,
+  "tests": [
+    "QuickLogScreenshotTests/testEditTimeLargeText"
+  ],
+  "light": [
+    "edit-time-xxxl-light",
+    "edit-time-xxxl-24h-light",
+    "edit-time-ax5-light"
+  ],
+  "dark": [
+    "edit-time-xxxl-dark",
+    "edit-time-xxxl-24h-dark",
+    "edit-time-ax5-dark"
+  ]
+}
