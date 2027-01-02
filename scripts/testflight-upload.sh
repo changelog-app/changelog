@@ -55,6 +55,11 @@ apps="$archive/Products/Applications"
 app="$apps/Changelog.app"
 for bundle in "$app"/Frameworks/* "$app"/PlugIns/*.appex "$app"; do
   [[ -e "$bundle" ]] || continue
+  # Sentry's library carries 8 MB for merging it into another binary, and Xcode copies them along (ADR 0029).
+  if [[ "$bundle" == *.framework ]]; then
+    library="${bundle##*/}"
+    xcrun strip -no_atom_info -x "$bundle/${library%.framework}" || echo "::warning::$library stays bigger than needed."
+  fi
   file="$(jq -r --arg name "${bundle##*/}" \
     'first(.[].buildSettings | select(.FULL_PRODUCT_NAME == $name) | .CODE_SIGN_ENTITLEMENTS // "") // ""' <<< "$settings")"
   codesign --force --sign - --timestamp=none ${file:+--entitlements "$file"} "$bundle"

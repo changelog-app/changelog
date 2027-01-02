@@ -56,7 +56,8 @@ Replay, screenshots, view hierarchy, touch tracking and feedback form aren't in 
 version and checksum: Sentry's package makes SwiftPM fetch all seven, 918 MB per CI Mac. Not in `Package.resolved`, no Dependabot:
 update version and checksum by hand, run `ReportPrivacyTests`, read the changelog for new automatic parts.
 
-**Cost.** App: about 2.6 MB more installed, 1 MB more to download. Launch: one more library to load, also without a yes. Sentry starts one
+**Cost.** App: 2.6 MB more installed, 1 MB more to download, measured in a release archive. Xcode would ship 8 MB more, data for
+merging the library into another binary: `testflight-upload.sh` strips it before signing. Launch: one more library to load, also without a yes. Sentry starts one
 second after Today can be used, file work off the main thread (4 to 12 ms in all on a Mac).
 
 **Symbols.** TestFlight job uploads them after the release with an organization token (`org:ci`). Step can't fail the job.
