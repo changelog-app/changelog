@@ -217,8 +217,6 @@ struct StopNursingSlot: View {
 
   private func stop() {
     let tapTime = RadialSlot.now
-    // As fast as from its ring.
-    AppReports.shared.tapped(.saveFromRing)
     Task { _ = await store.save(.nursingStop(startID: id), at: tapTime) }
   }
 }
