@@ -1,0 +1,112 @@
+/* Picked row (round 1, variant 1), reminder and Settings. Backdrops: real main captures, run 53173736243.
+   Chrome sets SF Pro Rounded tighter than iOS: letter-spacing below is measured against those captures. */
+@font-face { font-family: "SF Pro Rounded"; src: url(file:///System/Library/Fonts/SFNSRounded.ttf); font-weight: 100 900 }
+@font-face { font-family: "SF Pro Text"; src: url(file:///System/Library/Fonts/SFNS.ttf); font-weight: 100 900 }
+* { box-sizing: border-box }
+html, body { background: #fff }
+.light {
+  --rest: url(../baseline/recent-line-rest-light.png); --nursing: url(../baseline/recent-line-nursing-light.png);
+  --settings: url(../baseline/around-now-settings-light.png);
+  --icon: url(../../../../App/Assets.xcassets/AppIcon.appiconset/AppIcon.png);
+  --wall: linear-gradient(180deg, #7C93A3, #A89F95 55%, #C7A482); --note: rgba(255, 255, 255, .72); --note-text: #111;
+}
+.dark {
+  --rest: url(../baseline/recent-line-rest-dark.png); --nursing: url(../baseline/recent-line-nursing-dark.png);
+  --settings: url(../baseline/around-now-settings-dark.png);
+  --icon: url(../../../../App/Assets.xcassets/AppIcon.appiconset/AppIcon-dark.png), linear-gradient(#34353C, #15161A);
+  --wall: linear-gradient(180deg, #18212A, #2A2826 55%, #3B2B20); --note: #45403B; --note-text: #FFF;
+}
+main {
+  width: 880px; padding: 24px; display: grid; grid-template-columns: 402px 402px; gap: 20px 28px; align-items: start;
+  color: #1D1B18; font-family: var(--font-rounded);
+}
+figure, .column { margin: 0; display: grid; gap: 8px }
+.column { gap: 20px }
+figcaption { padding-left: 4px; color: #4A443B; font: 600 18px/24px var(--font-rounded); letter-spacing: .3px }
+.panel {
+  position: relative; width: 402px; height: var(--h); overflow: hidden; border-radius: 22px;
+  background: var(--background); color: var(--text-primary);
+}
+.panel::after { content: ""; position: absolute; inset: 0; border: 1px solid rgba(120, 100, 70, .28); border-radius: inherit }
+.phone { --h: 874px; border-radius: 40px }
+
+/* A piece of the capture: from x, y, w by h, at left, top. All in points. */
+.cut, .cover { position: absolute; left: var(--left); top: var(--top); width: var(--w); height: var(--h) }
+.cut { background: var(--shot) calc(-1 * var(--x)) calc(-1 * var(--y)) / 402px 874px no-repeat }
+.cover { background: var(--background) }
+.shot { position: absolute; inset: 0 0 auto; height: 874px; background: var(--shot) 0 0 / 402px 874px no-repeat }
+.rest { --shot: var(--rest); --from: 390px }
+.nurse { --shot: var(--nursing); --from: 383.667px }
+.settings { --shot: var(--settings) }
+.clock {
+  position: absolute; left: 49px; top: 22px; width: 50px; height: 22px; text-align: center;
+  background: var(--background); font: 600 17px/22px var(--font-text); letter-spacing: -.43px;
+}
+.light .clock { color: #000 } .dark .clock { color: #FFF }
+
+/* Six-hour line: bottle and pump trade places, so the last pump started at 12:45 PM. */
+.line { position: absolute; left: 0; top: var(--at); width: 402px; height: 120px }
+.line .cut { --y: calc(var(--from) + var(--top)) }
+.line .all { --left: 0px; --top: 0px; --w: 402px; --h: 120px; --x: 0px }
+.line .chip { --top: 10px; --w: 36px; --h: 37px } .line .stem { --top: 47px; --w: 1.333px; --h: 5px; --x: 138.667px }
+.line .cover { --top: 10px; --w: 37.667px; --h: 37.333px } .line .cover.stem { --top: 47px; --w: 3px; --h: 5px }
+
+/* The row: 64 pt at default text, ends 16 pt above the log buttons. */
+.row { position: absolute; left: 0; width: 402px; height: 64px; padding: 0 24px; display: flex; align-items: center; gap: 12px }
+.row div { flex: 1 1 0; display: flex; align-items: center; gap: 12px; white-space: nowrap }
+.row svg { flex: none; width: 28px; height: 28px; color: var(--log-button-glyph) }
+.row .chevron { width: 8px; height: 14px }
+.row p { margin: 0; flex: 1; display: grid; gap: 2px }
+.row small { color: var(--text-secondary); font: 400 13px/18px var(--font-rounded); letter-spacing: .46px }
+.row strong { font: 700 17px/22px var(--font-rounded); letter-spacing: .35px }
+.row em { color: var(--text-secondary); font: 500 16px/22px var(--font-rounded); letter-spacing: .36px }
+.row.one p { gap: 4px } .row.one span { font: 500 16px/21px var(--font-rounded); letter-spacing: .36px }
+.row b { font-weight: 700 }
+.row.large { height: 76px; flex-direction: column; align-items: stretch; justify-content: center; gap: 10px }
+.row.large div { flex: none; gap: 10px }
+.row.large span { font: 500 22px/28px var(--font-rounded); letter-spacing: .36px }
+/* A crop of the phone around the row. */
+.crop { --h: 112px } .crop .stage { position: absolute; left: 0; top: -527px; width: 402px; height: 874px }
+.crop.tall { --h: 124px } .crop.tall .stage { top: -515px }
+
+/* Settings */
+.band {
+  position: absolute; left: 0; top: var(--at); width: 402px; height: 30.33px; padding-left: 24px;
+  background: var(--surface-recessed); color: var(--text-secondary);
+  font: 600 12px/30px var(--font-rounded); letter-spacing: 1.05px; text-transform: uppercase;
+}
+.title {
+  position: absolute; left: 64px; top: var(--at); width: 294px; height: 56px; display: flex; justify-content: space-between;
+  font: 600 17px/56px var(--font-rounded); letter-spacing: .3px;
+}
+.title span { color: var(--text-secondary); font-weight: 400 }
+.sign { position: absolute; left: 29px; top: var(--at); width: 18px; height: 18px; color: var(--chip-glyph) }
+.sign.bell { left: 28px; width: 20px; height: 20px }
+.away { position: absolute; left: 365px; top: var(--at); width: 12px; height: 12px; color: var(--text-secondary) }
+.foot {
+  position: absolute; left: 24px; top: var(--at); width: 354px;
+  color: var(--text-secondary); font: 400 13px/18px var(--font-rounded); letter-spacing: .44px;
+}
+.part { position: absolute; left: 0; top: var(--place, 0px); width: 402px; height: 400px }
+.off {
+  position: absolute; left: 315px; top: 48.33px; width: 63px; height: 28px; border-radius: 14px;
+  background: var(--surface-recessed); border: 1.5px solid var(--day-line-estimate);
+}
+.off::before {
+  content: ""; position: absolute; left: .5px; top: .5px; width: 37px; height: 24px; border-radius: 12px;
+  background: var(--text-secondary);
+}
+.light .off::before { background: #FFF; border: 1px solid var(--day-line-estimate) }
+
+/* Lock Screen */
+.lock { --h: 304px; background: var(--wall); color: #FFF; text-align: center; font-family: var(--font-text) }
+.lock time { position: absolute; inset: 24px 0 auto; font-size: 21px; font-weight: 600; line-height: 26px; opacity: .92 }
+.lock time + time { top: 44px; font-size: 104px; line-height: 112px; letter-spacing: -2px; opacity: .94 }
+.note {
+  position: absolute; left: 12px; right: 12px; bottom: 24px; min-height: 72px; padding: 14px; display: flex; gap: 12px;
+  align-items: center; border-radius: 26px; background: var(--note); color: var(--note-text); text-align: left;
+  font: 400 15px/20px var(--font-text); letter-spacing: -.23px;
+}
+.note i { flex: none; width: 42px; height: 42px; border-radius: 10px; background: var(--icon); background-size: cover }
+.note p { margin: 0; flex: 1 } .note p:first-of-type b { font-weight: 600 }
+.note span { float: right; font-size: 13px; opacity: .6 }

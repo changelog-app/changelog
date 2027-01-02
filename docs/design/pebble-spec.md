@@ -7,6 +7,7 @@ Pebble is the UI design for Changelog, an iPhone baby-care tracker for two careg
 The tokens in `pebble-tokens.json` are the source of truth for values; this file explains how to use them. Mockups for checking by eye are in `mockups/`.
 
 Pumping, the bottle milk type and the two-by-two log buttons are in [`pump-addendum.md`](pump-addendum.md), which overrides this file where they differ.
+The pump reminder, its notification and the next pump beside the next feed are in [`pump-reminder-addendum.md`](pump-reminder-addendum.md) (approved 2027-01-01, not built yet). With the reminder on it overrides this file on the estimate row.
 Account in Settings (Account page, sign-in states, Delete account and Erase journal sheets) is in [`account-addendum.md`](account-addendum.md). Owner decision 2026-12-17 (#382 A): direction 1 "Plain page"; Account shows before sharing works, with honest copy.
 Home Screen widgets (Care times, Quick log) and the Timeline day line are in [`widgets-addendum.md`](widgets-addendum.md). Owner decision 2026-12-19: Day line variant B2 "Last 12 hours"; in the app, above each day in Today.
 
@@ -25,7 +26,7 @@ Target: iPhone only, iOS 27 or later, SwiftUI, Liquid Glass system bars. All siz
 4. **One Stop per screen, low in reach.** Stop nursing and Switch stand right above the tabs on every page, never in the grid or the summary ([bottom bar §C](bottom-bar-addendum.md#c-what-stays-reachable-pebble-11-1516)).
 5. **No color-only signals.** Write out attribution and estimates. Use labeled icons for sync exceptions.
 6. **Saved only after the local write succeeds.** No success banner or haptic before that.
-7. **Estimates are never alarms.** Draw them dashed and label them "Next feed estimate" (Lock Screen: gallery and VoiceOver only, §11). Never count down, change color or notify.
+7. **Estimates are never alarms.** Draw them dashed and label them "Next feed estimate" (Lock Screen: gallery and VoiceOver only, §11). Never count down, change color or notify. The one notification is the [pump reminder](pump-reminder-addendum.md), off until someone switches it on.
 
 ## 2. Modes
 
@@ -375,8 +376,9 @@ confirmation. Use the active Pebble palette throughout.
 - Dashed outline only. The off card is one button (`nextFeedEstimate`) at
   least 44 pt high. Tap anywhere on it to open Settings at Next feed estimate.
   Use the VoiceOver hint "Opens Settings" and move focus to the toggle.
-- Tap other states for [estimate details](feed-estimate-addendum.md). Never set an alarm or reminder.
+- Tap other states for [estimate details](feed-estimate-addendum.md). Never set an alarm or reminder for a feed.
 - Hide the box and dismiss details while nursing. When idle, show the off or no-feed copy below if needed.
+- With the [pump reminder](pump-reminder-addendum.md#a-what-does-the-row-show) on: feed left, pump right; the pump alone while nursing or with the estimate off.
 
 ### Stop and Switch (every page, only while a feed runs)
 - One tray right above the tabs, also on pages behind Settings: "Stop nursing" (`stopFill`, `stopLabel`, nursing glyph) left, Switch or "Set side" right.
@@ -603,6 +605,7 @@ All text uses text styles. At accessibility sizes (`dynamicTypeSize.isAccessibil
   local band, weight that band's median twice and the overall median once.
   Bands start at 06:00, 17:00 and 21:00. Keep "around" after the time
   passes, then "around now". No countdown or notifications.
+- **Pump reminder:** one local notification per pump, counted from its start, only if switched on ([rules](pump-reminder-addendum.md#b-when-does-it-come)).
 
 ## 17. Mockups
 

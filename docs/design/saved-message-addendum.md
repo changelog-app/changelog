@@ -7,7 +7,7 @@
 
 Float right above the topmost control:
 
-- **Today at rest:** right above the log buttons, over the estimate, or over the free space while nursing.
+- **Today at rest:** right above the log buttons, over the estimate, or over the free space or the [next pump](pump-reminder-addendum.md) while nursing.
 - **Trends, Settings and the pages behind it:** right above the [fixed bar](bottom-bar-addendum.md), or above Stop and Switch while nursing.
 - **Today, scrolled:** right above the bar or Stop, as there, once no log button is in that strip. Until then right above the log buttons.
 
