@@ -28,5 +28,6 @@ beyond selected backend dependencies.
 ## Non-goals
 
 Sleep tracking out of scope. Diaper size, color and consistency out of scope.
-Estimates not medical advice or alarms.
+Estimates not medical advice or alarms. The [pump reminder](design/pump-reminder-addendum.md) (approved, not
+built yet) is the only notification, off until someone switches it on.
 No advertising or unrelated third-party analytics SDKs.

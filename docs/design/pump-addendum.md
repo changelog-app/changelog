@@ -15,6 +15,7 @@ Mockups showing "Pumping", "Stop pumping" or the Pump menu are history.
 - **A pump entry** has a total amount (optional), a duration (optional) and an end time. No side.
 - **A bottle** gets an optional milk type, Breast milk or Formula, remembered per device. There is no "Mixed".
 - **Pumps are not feeds.** They don't count toward "feeds", don't feed the next-feed estimate and don't appear in Care times. Bottles of either milk type are feeds.
+- **Reminder:** optional, one local notification a set time after the last pump started, and the next pump on Today ([pump reminder](pump-reminder-addendum.md), owner 2027-01-01, not built yet).
 - **Out of scope:** diaper size, color and consistency.
 - **Layout B:** a 2 × 2 grid of capsules, with Stop nursing in Nursing's own slot.
 
