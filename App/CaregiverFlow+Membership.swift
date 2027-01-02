@@ -38,9 +38,9 @@ extension CaregiverFlow {
     }
   }
 
-  func choose(_ choice: JoinChoice, details answer: BirthDetailsAnswer? = nil) async {
+  func choose(_ choice: JoinChoice) async {
     guard let pendingReturn else { return }
-    await chooseAfterReturn(choice, pendingReturn, answer)
+    await chooseAfterReturn(choice, pendingReturn)
   }
 }
 

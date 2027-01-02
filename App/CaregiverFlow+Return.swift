@@ -108,22 +108,14 @@ extension CaregiverFlow {
     await refresh()
   }
 
-  func chooseAfterReturn(
-    _ choice: JoinChoice, _ pending: PendingLogReturn, _ answer: BirthDetailsAnswer?
-  ) async {
-    guard !busy, !account.isErasing, case .choice = page, let record else { return }
-    var decision: BirthDetailsDecision?
-    await run(Self.returnFailure) {
-      decision = try await self.details(for: choice, answer, record, self.scope())
-    }
-    guard let decision, !busy, case .choice(let shown) = page, self.record == record else { return }
+  func chooseAfterReturn(_ choice: JoinChoice, _ pending: PendingLogReturn) async {
+    guard !busy, !account.isErasing, case .choice(let shown) = page, record != nil else { return }
     startLoading()
     await run(Self.returnFailure) {
       let scope = try self.scope()
       var answered = pending
       answered.choice = choice
       answered.summary = shown
-      try await self.keepDetails(decision, record, scope)
       try self.save(answered, scope)
       try await self.load(scope, accepting: false)
     }

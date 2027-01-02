@@ -97,34 +97,23 @@
       }
     }
 
-    private func include(
-      in url: URL, seeing row: BirthDetailsRow = BirthDetailsRow()
-    ) async throws -> (journal: Journal, live: SyncSession) {
+    private func join(at url: URL) async throws -> (journal: Journal, live: SyncSession) {
       let journal = Journal(url: url, now: { [noon] in noon })
-      let join = UUID()
-      let scope = SyncScope(accountID: UUID(), logID: logID)
+      let (join, scope) = (UUID(), SyncScope(accountID: UUID(), logID: logID))
       try await journal.changeBirthDetails(.birthDate(birth))
-      let agreed = BirthDetailValues(birthDate: birth)
-      #expect(
-        try await !journal.includeBirthDetails(
-          BirthDetailValues(birthDate: later), seeing: row, joinID: join, scope: scope),
-        "Changed after the question")
-      #expect(
-        try await journal.includeBirthDetails(agreed, seeing: row, joinID: join, scope: scope))
       let live = try SyncSession.live(
         journal: journal, transport: store, scope: scope, caregiverID: join)
       await #expect(throws: SyncSessionError.realDataBlocked) { try await live.synchronize() }
       #expect(await store.detailRequests.isEmpty, "Sent before joining finished")
       try await journal.finishJoin(
         logID: logID, joinID: join, choice: .add, summary: journal.joinSummary(),
-        arrived: .init(lines: []),
-        scope: scope)
+        arrived: store.arrived, sendsDetails: true, scope: scope)
       return (journal, live)
     }
 
-    @Test func agreedValuesGoOutOnce() async throws {
+    @Test func joiningSendsThemOnce() async throws {
       try await withJournalFile { url in
-        let (_, live) = try await include(in: url)
+        let (_, live) = try await join(at: url)
         for _ in 0..<2 { try await live.synchronize() }
         #expect(await store.detailRequests.count == 1)
         #expect(await detailsOnServer == BirthDetailValues(birthDate: birth))
@@ -133,34 +122,24 @@
 
     @Test func logThatGotDetailsMeanwhileKeepsThem() async throws {
       try await withJournalFile { url in
-        let (journal, live) = try await include(in: url)
+        let (journal, live) = try await join(at: url)
         let theirs = BirthDetailValues(birthDate: later, sex: .male)
         try await store.setDetails(birthDate: later, sex: .male)
         for _ in 0..<2 { try await live.synchronize() }
         #expect(await detailsOnServer == theirs)
-        #expect(await store.sent.isEmpty, "Sent after the yes had expired")
+        #expect(await store.sent.isEmpty, "Sent over the log's own")
         #expect(try await journal.birthDetails().details.values == theirs)
       }
     }
 
-    @Test func skippingDropsAnEarlierAnswer() async throws {
+    /// What can't be opened may hold details already.
+    @Test func unreadableUploadBeforeTheFirstSendKeepsThemHere() async throws {
       try await withJournalFile { url in
-        let journal = Journal(url: url)
-        let (join, scope) = (UUID(), SyncScope(accountID: UUID(), logID: logID))
-        try await journal.changeBirthDetails(.birthDate(birth))
-        #expect(
-          try await journal.includeBirthDetails(
-            BirthDetailValues(birthDate: birth), seeing: BirthDetailsRow(), joinID: join,
-            scope: scope))
-        try await journal.skipBirthDetails(joinID: join, scope: scope)
-        try await journal.finishJoin(
-          logID: logID, joinID: join, choice: .add, summary: journal.joinSummary(),
-          arrived: .init(lines: []),
-          scope: scope)
-        try await SyncSession.live(
-          journal: journal, transport: store, scope: scope, caregiverID: join
-        ).synchronize()
+        let (journal, live) = try await join(at: url)
+        await store.add(nil)
+        for _ in 0..<2 { try await live.synchronize() }
         #expect(await store.detailRequests.isEmpty)
+        #expect(try await journal.birthDetails().details.values.isEmpty)
         #expect(try await journal.ownBirthDetails().values.birthDate == birth)
       }
     }
@@ -197,7 +176,7 @@
       }
     }
 
-    @Test func sharedDetailsStayAfterSharingAndNeverReachTheNextLog() async throws {
+    @Test func sharedDetailsStayAfterSharingAndReachNoLogByThemselves() async throws {
       try await withJournalFile { url in
         let theirs = BirthDetailValues(birthDate: later, sex: .male)
         try await store.setDetails(birthDate: later, sex: .male)

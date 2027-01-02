@@ -99,7 +99,7 @@ Never infer sign-in, account choice, file access or consent from a swipe. Keep e
 | Begin | Tap Start, Join or Bring directly. Start opens units. | New log on this phone |
 | Bring | Tap Huckleberry CSV or backup to open the picker | New-log path without import |
 | Units | Keep both visible selections and advance | Use both regional presets and advance |
-| Optional details | Apply choices and open Today | Open Today without adding details |
+| Optional details | Apply choices, then Today or the reports page | Same way on, without adding details |
 
 Join opens the existing [scanner](sharing-addendum.md) in one tap.
 Ask for camera access only there. Ask for Apple sign-in after scanning only if needed.
@@ -136,8 +136,8 @@ Birth date and sex start unset. Either can stay unset. Allow clearing each.
 Explain the optional fields: “Changelog uses birth date and sex to show growth percentiles in Trends.”
 Use [#884’s final wording](https://github.com/changelog-app/changelog/issues/884#issuecomment-8203638266) once approved.
 No percentile or judgment here. Omit fields already supplied by a joined or restored log.
-Never overwrite them on Skip. For shared logs, disclose server storage and visibility to everyone in the log.
-Use #884’s explicit confirmation naming the values before sending. Declining leaves shared values unchanged.
+Never overwrite them. For shared logs, say above the button that everyone in the log sees them. Open Today, or
+Continue before the reports page, saves without confirmation ([#982](https://github.com/changelog-app/changelog/issues/982)).
 
 ### The last page: crash and usage reports
 

@@ -119,10 +119,11 @@ Not a journal entry; the phone sorts it out. Up to 32 KiB, because `seen` grows 
 
 Every phone reads uploads in the same order. It runs the rules of [sync design §3.7](../sync-design.md#birth-date-and-sex) (`BirthDetailsServer`) over the changes in that order and gets the same result as every other phone.
 Clock cap = the upload's server time, the same for all. The log's values, decided IDs and the waiting change stay in one file (`birth-details.json`), written before the cursor moves. Reading a change twice does nothing: its ID is decided. A waiting change ends in the same write that decides it.
-Whether an "include" still counts is judged only once everything is read. A phone with an upload it couldn't open doesn't offer "include". An impossible value (date after the upload's UTC day + 1, unknown
+Create and Add send saved values without a question ([owner](https://github.com/changelog-app/changelog/issues/982#issuecomment-8297677383), 2027-01-01; choice A, from chat).
+Whether they still count is judged only once everything is read. A phone with an upload it couldn't open adds its entries and sends neither. An impossible value (date after the upload's UTC day + 1, unknown
 sex) is ignored.
 
-Accepted: if two phones include at once, the later value isn't used, but it is in its box. Someone in the log could dig it out, like a removed entry.
+Accepted: if two phones join with values at once, the later value isn't used, but it is in its box. Someone in the log could dig it out, like a removed entry.
 The same goes for every corrected or removed value: its upload stays until sharing ends. The app shows only the current one; anyone in the log, also who joins
 later, could find the old one. Owner decision ([#942](https://github.com/changelog-app/changelog/issues/942), choice A, from chat).
 
@@ -159,7 +160,7 @@ QR text: `CL1.` + base64url without padding of `0x01 | log ID (16) | key (32) | 
 - **Same person, new phone.** Sign in, the server names the log, the key comes from a code or from iCloud Keychain, then the return. The phone registers only once it has the key.
 - **Restored from a backup.** Such a phone finds its membership by its old recovery nonce, without the return offer. Same check, same waiting page. The membership file isn't in backups. So: no membership file
   → drop the sync checkpoint, read the log from the start, write the file last. Merge by ID makes that harmless, a crash in between starts over.
-- App killed in between: a key without a log is harmless and stays. A log without a reply is found by the recovery nonce, and its key is already here. It then asks about entries and birth details as after joining.
+- App killed in between: a key without a log is harmless and stays. A log without a reply is found by the recovery nonce, and its key is already here. It then asks about entries as after joining.
 
 ### Who logged it, after sharing again
 

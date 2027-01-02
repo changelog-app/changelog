@@ -1,7 +1,7 @@
 import XCTest
 
-/// Only the whole way shows it: the question before birth date and sex leave this iPhone can't be read or answered, or
-/// a drawer hides its buttons. Takes the idea's pictures.
+/// Only the whole way shows it: a drawer hides its buttons, or Settings doesn't say that everyone in the log sees birth
+/// date and sex. Takes the idea's pictures.
 extension QuickLogScreenshotTests {
   @MainActor
   func testBirthDetails() throws {
@@ -26,9 +26,6 @@ extension QuickLogScreenshotTests {
     openSettings("settingsCaregivers", in: app)
     tapWhenEnabled(app.buttons["caregiverCreate"])
     tapWhenEnabled(app.buttons["caregiverSubmit"])
-    reach(app.buttons["birthDetailsCancel"], in: app.scrollViews.element(boundBy: 0))
-    try board.add(app, in: self, "create-light")
-    tapWhenEnabled(app.buttons["birthDetailsInclude"])
     XCTAssertTrue(
       element("caregiverMemberSelf", in: app).waitForExistence(timeout: Self.busyTimeout))
     goBack(from: "Caregivers", in: app)
@@ -38,12 +35,6 @@ extension QuickLogScreenshotTests {
     try board.add(app, in: self, "settings-shared-light")
     try addDrawers(of: app, to: board)
     app.terminate()
-
-    for (name, log) in [("add", []), ("add-existing", ["-qaLogDetails", "both"])] {
-      let joining = try openAddQuestion(log: log)
-      try board.add(joining, in: self, "\(name)-light")
-      joining.terminate()
-    }
     try board.attach(to: self, named: "birth-details-setup-light")
   }
 
@@ -105,25 +96,6 @@ extension QuickLogScreenshotTests {
       if !confirm.exists { tapWhenEnabled(remove) }
       XCTAssertTrue(confirm.waitForExistence(timeout: Self.busyTimeout))
     }
-  }
-
-  @MainActor
-  private func openAddQuestion(log: [String]) throws -> XCUIApplication {
-    let app = try openCaregivers(
-      role: "join",
-      extra: [
-        "-qaNow", "2026-11-06T11:53", "-qaPercentiles", "three", "-qaCamera", "explain",
-      ] + log)
-    for id in ["caregiverJoin", "caregiverCameraContinue", "caregiverFakeScan"] {
-      tapWhenEnabled(app.buttons[id])
-    }
-    for id in ["caregiverSubmit", "caregiverAdd"] {
-      XCTAssertTrue(app.buttons[id].waitForExistence(timeout: Self.busyTimeout), id)
-      tapWhenEnabled(app.buttons[id])
-    }
-    XCTAssertTrue(
-      element("birthDetailsQuestion", in: app).waitForExistence(timeout: Self.busyTimeout))
-    return app
   }
 
   @MainActor

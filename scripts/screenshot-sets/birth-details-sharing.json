@@ -1,0 +1,27 @@
+{
+  "area": "BirthDetails",
+  "minutes": 4,
+  "tests": [
+    "QuickLogScreenshotTests/testBirthDetailsSharing"
+  ],
+  "light": [
+    "birth-sharing-add-light",
+    "birth-sharing-added-light",
+    "birth-sharing-added-settings-light",
+    "birth-sharing-create-light",
+    "birth-sharing-created-light",
+    "birth-sharing-created-settings-light",
+    "birth-sharing-introduction-light",
+    "birth-sharing-today-light"
+  ],
+  "dark": [
+    "birth-sharing-add-dark",
+    "birth-sharing-added-dark",
+    "birth-sharing-added-settings-dark",
+    "birth-sharing-create-dark",
+    "birth-sharing-created-dark",
+    "birth-sharing-created-settings-dark",
+    "birth-sharing-introduction-dark",
+    "birth-sharing-today-dark"
+  ]
+}

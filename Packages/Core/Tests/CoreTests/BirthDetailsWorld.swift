@@ -23,10 +23,11 @@ struct BirthDetailsWorld {
     /// The log's last line is there a second time.
     case again
     case relaunch(Int)
-    /// Before joining: the question, yes or no to what it showed, then the end of joining.
-    case ask(Int)
-    case include(Int)
-    case skip(Int)
+    /// Create or Add, with the log read: this phone's own values go along if the log has none.
+    case share(Int)
+    /// The same, but the app ends before joining has finished.
+    case shareCutOff(Int)
+    /// Joining that sends nothing of this phone's own: Archive, or a return nobody had to answer.
     case join(Int)
     /// Sharing ends on this phone. Joining again is a new stretch and reads from the start.
     case leave(Int)
@@ -41,7 +42,7 @@ struct BirthDetailsWorld {
     let removes: Bool
     /// Everything its author had seen of this field by then.
     let saw: Set<UUID>
-    /// The log's details the question showed, if a yes sent it.
+    /// The log's details when joining sent it.
     var agreed: BirthDetails?
     var arrived = 0
   }
@@ -58,8 +59,6 @@ struct BirthDetailsWorld {
     var joined: Bool
     var stored = StoredBirthDetails()
     var position = 0
-    var question: (values: BirthDetailValues, row: BirthDetailsRow)?
-    var yes: BirthDetailValues?
     var seen: [Field: Set<UUID>] = [:]
 
     var current: BirthDetailsEnrollment? { joined ? enrollment : nil }
@@ -75,7 +74,7 @@ struct BirthDetailsWorld {
   /// The server's row before the first upload and after each.
   private var rows = [BirthDetailsRow()]
   private var stragglers: [String] = []
-  /// Changes somebody made for the log, by sharing it or with a yes.
+  /// Changes somebody made for the log, by sharing it or by joining with it.
   private var meant: Set<UUID> = []
   var minute = 0
   var made: [UUID: Made] = [:]
@@ -97,8 +96,7 @@ struct BirthDetailsWorld {
       steps.append(.relaunch(index))
       if phone.position < log.count { steps += [.readOne(index), .readAll(index)] }
       if !phone.joined {
-        steps += [.ask(index), .skip(index), .join(index)]
-        if phone.question != nil { steps.append(.include(index)) }
+        steps += [.share(index), .shareCutOff(index), .join(index)]
       } else {
         if index == 0 { steps.append(.leave(index)) }
         if phone.waiting != nil { steps += [.send(index), .lose(index)] }
@@ -126,12 +124,11 @@ struct BirthDetailsWorld {
     case .again:
       if let last = log.last { store(last.line, last.changes) }
     case .relaunch(let index): try relaunch(index)
-    case .ask(let index):
-      try readAll(index)
-      phones[index].question = (phones[index].stored.own.values, phones[index].row)
-    case .include(let index): try include(index)
-    case .skip(let index): skip(index)
-    case .join(let index): join(index)
+    case .share(let index):
+      try share(index)
+      finishJoining(index)
+    case .shareCutOff(let index): try share(index)
+    case .join(let index): try join(index)
     case .leave(let index): leave(index)
     }
   }
@@ -168,7 +165,7 @@ struct BirthDetailsWorld {
     if case .change(let change) = line.birthDate { changes.insert(change.change.id) }
     if case .change(let change) = line.sex { changes.insert(change.change.id) }
     guard changes.isSubset(of: meant), !changes.isEmpty else {
-      throw Wrong(description: "A value left without a yes")
+      throw Wrong(description: "A value left that nobody shared")
     }
     let before = server.row.details
     store(line, changes)
@@ -247,18 +244,19 @@ struct BirthDetailsWorld {
     if phones[index].stored != before { throw Wrong(description: "The file lost something") }
   }
 
-  private mutating func include(_ index: Int) throws {
-    guard let (values, row) = phones[index].question else { return }
-    phones[index].question = nil
-    // Read further meanwhile: the app asks again.
-    guard row == phones[index].row else { return }
+  private mutating func share(_ index: Int) throws {
+    try readAll(index)
     var phone = phones[index]
-    let kept = phone.stored.include(
-      values, seeing: row, in: phone.enrollment, now: now + phone.clockAhead)
+    let (row, own) = (phone.row, phone.stored.own.values)
+    meant.subtract(Self.ids(phone.waiting))
+    phone.stored.join(phone.enrollment, sendsOwn: true, now: now + phone.clockAhead)
     phones[index] = phone
-    guard kept else { return }
-    if phone.row != rows[phone.position] { throw Wrong(description: "A yes lost the log's row") }
-    phones[index].yes = values
+    if phone.row != rows[phone.position] { throw Wrong(description: "Joining lost the log's row") }
+    let sent = BirthDetailValues(
+      birthDate: phone.waiting?.birthDate?.change.value, sex: phone.waiting?.sex?.change.value)
+    if sent != (row.details.values.isEmpty ? own : BirthDetailValues()) {
+      throw Wrong(description: "Joining sends something else than what is set")
+    }
     meant.formUnion(Self.ids(phone.waiting))
     for field in Field.allCases {
       see(row.details, field, index)
@@ -269,15 +267,14 @@ struct BirthDetailsWorld {
     }
   }
 
-  private mutating func skip(_ index: Int) {
-    phones[index].stored.skip(in: phones[index].enrollment)
-    phones[index].yes = nil
+  private mutating func join(_ index: Int) throws {
+    meant.subtract(Self.ids(phones[index].waiting))
+    phones[index].stored.join(phones[index].enrollment, sendsOwn: false, now: now)
+    if phones[index].waiting != nil { throw Wrong(description: "Sends without a tap") }
+    finishJoining(index)
   }
 
-  private mutating func join(_ index: Int) {
-    let phone = phones[index]
-    let changed = phone.yes.map { $0 != phone.stored.own.values } ?? false
-    if changed || !phone.stored.answerHolds(in: phone.enrollment) { skip(index) }
+  private mutating func finishJoining(_ index: Int) {
     phones[index].joined = true
     look(index)
   }

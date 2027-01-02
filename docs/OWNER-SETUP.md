@@ -656,14 +656,14 @@ only join devices you want in the log.
 1. On the first device, open Settings > Caregivers and tap **Create a shared log**.
    Everything already in its journal uploads, except entries you've deleted and a
    timer that's still running. If it has entries other people logged in an earlier
-   shared log, those go up too. If you saved a birth date or sex, the app asks
-   whether to include it before it creates the log.
+   shared log, those go up too. A birth date or sex you saved
+   goes along.
 2. Tap **Invite partner**, then **Show code**. On the second device, open Caregivers,
    tap **Join a partner's log** and scan the code.
 3. Choose **Add to the log** or **Archive on this iPhone** for the entries already on
    the second device. Archived entries stay there and you can export them later.
-   With **Add to the log** the app also asks about a birth date or sex saved on that
-   device, and never replaces the ones the log already has.
+   With **Add to the log**, a birth date or sex saved on that device goes along, unless
+   the log already has either. The log then keeps its own.
    Either way, that device shows the shared log from then on. If you leave or sign
    out and come back to the same log, you're asked again only when the device has
    something the log doesn't.

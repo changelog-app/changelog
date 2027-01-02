@@ -20,7 +20,7 @@ Encrypted, so the server can't read them:
 
 - Your entries, including notes. If you create a log, everything in your log goes in, except entries you've already deleted. That can include what other people entered in an earlier shared log. If you join one, the app asks about your older entries first. A running timer is sent once you stop it.
 - The name you type in. A nickname is fine.
-- Birth date and sex, if you say yes when the app asks or set them while you're sharing.
+- Birth date and sex, if you've added them.
 - A summary for the widgets on the other iPhones.
 
 Not encrypted, because the server needs them to work:

@@ -129,13 +129,10 @@ extension CaregiverFlow {
     guard !arrived.needsUpdate else { throw SyncFailure.needsUpdate }
     var pending = pending
     let receipt = try await savedAnswer(&pending, scope, joinID, syncScope, journal)
-    _ = try await journal.stageBirthDetails(arrived, joinID: joinID, scope: syncScope)
-    try check(scope)
-    let changed = try await dropChangedAnswer(&pending, value, scope)
     // Whoever started the log on this phone already said yes to every entry here.
-    let created = pending.created == true && isOwner && !changed
+    let created = pending.created == true && isOwner
     var answer: Answer?
-    if let receipt, !changed {
+    if let receipt {
       // The merge may have begun. Its own answer finishes it, unless the entries changed.
       answer = (receipt.choice, receipt.summary)
     } else if created {
@@ -147,7 +144,6 @@ extension CaregiverFlow {
         answer = (.add, missing)
       } else {
         try await ask(scope, pending, value, missing)
-        if changed { message = BirthDetailsQuestion.changedNote }
         return
       }
     }
@@ -181,12 +177,13 @@ extension CaregiverFlow {
     let journal = selectedJournal()
     try check(scope)
     invalidateUndo()
-    var (answer, pending) = (answer, pending)
+    var answer = answer
     while let next = answer {
       do {
         try await journal.finishJoin(
           logID: value.logID, joinID: value.joinID, choice: next.choice, summary: next.summary,
-          arrived: log.arrived, scope: binding(scope, value).scope)
+          arrived: log.arrived, sendsDetails: log.created || pending.choice == .add,
+          scope: binding(scope, value).scope)
         answer = nil
       } catch let change as JoinHistoryChanged {
         guard log.created || (change.latest.count == 0 && pending.byCode != true) else {
@@ -194,11 +191,6 @@ extension CaregiverFlow {
           return false
         }
         answer = (.add, change.latest)
-      } catch is BirthDetailsChanged {
-        _ = try await dropChangedAnswer(&pending, value, scope)
-        try await ask(scope, pending, value, try await journal.joinSummary())
-        message = BirthDetailsQuestion.changedNote
-        return false
       }
       try check(scope)
     }
@@ -236,22 +228,6 @@ extension CaregiverFlow {
     try check(scope)
     guard known == value.joinID else { throw MembershipError.forbidden }
     return arrived
-  }
-
-  /// Birth date or sex changed after "include", here or in the log: the whole choice is asked again.
-  private func dropChangedAnswer(
-    _ pending: inout PendingLogReturn, _ value: CaregiverMembershipRecord, _ scope: Scope
-  ) async throws -> Bool {
-    let journal = selectedJournal()
-    let syncScope = binding(scope, value).scope
-    let holds = try await journal.birthDetailsAnswerHolds(joinID: value.joinID, scope: syncScope)
-    try check(scope)
-    if holds { return false }
-    (pending.choice, pending.summary, pending.created) = (nil, nil, nil)
-    try scope.file.writeReturn(pending)
-    try await journal.dropBirthDetailsAnswer(joinID: value.joinID, scope: syncScope)
-    try check(scope)
-    return true
   }
 
   private func ask(

@@ -75,15 +75,14 @@
       #expect(summary.count == 2)
       #expect(server.calls.count { $0 == "add_upload" } == uploads)
       await owner.flow.choose(choice)
-      #expect((owner.flow.detailsQuestion != nil) == (choice == .add))
-      await owner.flow.answerDetails(including: false)
       #expect(owner.member != nil)
       for phone in [owner, guest, owner, guest] { try await phone.sync() }
       let there = try await guest.entries()
       #expect(there.contains(between.id) == (choice == .add))
       #expect(there.isSuperset(of: [kept.id, removed.id]))
       #expect(server.state.logs.values.first?.uploads.count == (choice == .add ? 2 : 1))
-      #expect(try await guest.journal.birthDetails().details.values.isEmpty)
+      let sex = try await guest.journal.birthDetails().details.values.sex
+      #expect(sex == (choice == .add ? .female : nil))
       let archived = try await owner.journal.archivedLogIDs()
       #expect(archived.count == (choice == .archive ? 1 : 0))
     }

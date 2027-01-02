@@ -107,7 +107,7 @@ struct CareWidgetRedactionTests {
   /// The in-app widget frame from QAHooks, redacted like a locked device.
   private func render(
     _ face: some View, _ family: WidgetFamily, redacted: Bool = true
-  ) throws -> Data {
+  ) throws -> [UInt8] {
     let width: CGFloat = family == .systemSmall ? 164 : 350
     let renderer = ImageRenderer(
       content: face.padding(16)
@@ -116,7 +116,10 @@ struct CareWidgetRedactionTests {
         .redacted(reason: redacted ? .privacy : []))
     renderer.scale = 2
     let image = try #require(renderer.cgImage)
-    let pixels = try #require(image.dataProvider?.data)
-    return pixels as Data
+    // Drawn, not read from `dataProvider`: its data can be nil (seen once in CI).
+    let pixels = try WidgetRaster.rgba(image)
+    let drawn = pixels.contains { $0 != 0 }
+    try #require(drawn, "Blank image: two of them would match")
+    return pixels
   }
 }

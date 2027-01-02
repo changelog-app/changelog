@@ -12,7 +12,6 @@
     "App/SharingPauseSection.swift"
   ],
   "light": [
-    "encrypted-birth-light",
     "encrypted-code-light",
     "encrypted-create-light",
     "encrypted-end-light",
@@ -30,7 +29,6 @@
     "encrypted-wrong-code-light"
   ],
   "dark": [
-    "encrypted-birth-dark",
     "encrypted-code-dark",
     "encrypted-create-dark",
     "encrypted-end-dark",

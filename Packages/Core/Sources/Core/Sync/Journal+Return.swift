@@ -50,7 +50,6 @@ extension Journal {
 
   /// - Parameter askAboutAll: Coming back then asks about everything the log lacks.
   func stopSharing(askAboutAll: Bool = false, where stops: (JoinReceipt) -> Bool) throws {
-    try dropOpenBirthDetailsAnswer(where: stops)
     let receipts = try joinReceipts().filter { stops($0.receipt) }
     guard !receipts.isEmpty else { return }
     // An unreadable journal counts as all new: that asks again instead of uploading unasked.
@@ -126,9 +125,8 @@ extension Journal {
       let missing = try summary(stopped)
       if missing.count > 0 { return .choose(missing) }
     }
-    if try !birthDetailsAnswerHolds(joinID: joinID, scope: scope) {
-      try skipBirthDetails(joinID: joinID, scope: scope)
-    }
+    if let arrived { try receiveBirthDetails(arrived, scope: scope, author: joinID) }
+    try joinBirthDetails(sendsOwn: false, joinID: joinID, scope: scope)
     // The journal may have been archived meanwhile. Read the log from the start.
     try clearCheckpoint(scope)
     try markStretch()

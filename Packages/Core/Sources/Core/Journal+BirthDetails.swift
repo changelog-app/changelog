@@ -1,8 +1,5 @@
 import Foundation
 
-/// A value differs from the ones the user agreed to send.
-public struct BirthDetailsChanged: Error {}
-
 extension Journal {
   private var birthDetailsURL: URL {
     url.deletingLastPathComponent().appendingPathComponent("birth-details.json")
@@ -68,73 +65,12 @@ extension Journal {
 
   // MARK: Sharing
 
-  /// Keeps the answer before joining finishes. Nothing leaves until `finishJoin` completed.
-  /// - Parameters:
-  ///   - values: The saved values the question showed.
-  ///   - row: The log's details at that time. Nil or changed values: nothing will be sent.
-  public func includeBirthDetails(
-    _ values: BirthDetailValues, seeing row: BirthDetailsRow, joinID: UUID, scope: SyncScope
-  ) throws -> Bool {
-    try requireSharing()
-    // An earlier shared log's details become this phone's own first.
-    try stopSharing { !$0.isAnswer(for: scope, as: joinID) }
-    guard try !hasJoined(joinID, scope) else { return false }
-    var stored = try storedBirthDetails()
-    guard stored.include(values, seeing: row, in: .init(scope, joinID), now: now()) else {
-      return false
-    }
-    try store(stored)
-    return true
-  }
-
-  /// Drops an answer before joining finished. This phone's own details stay.
-  public func skipBirthDetails(joinID: UUID, scope: SyncScope) throws {
-    try requireSharing()
-    guard try !hasJoined(joinID, scope) else { return }
-    try update { $0.skip(in: .init(scope, joinID)) }
-  }
-
-  /// An "include" while joining hasn't finished.
-  public func hasOpenBirthDetailsAnswer(joinID: UUID, scope: SyncScope) throws -> Bool {
-    try requireSharing()
-    return try !hasJoined(joinID, scope)
-      && storedBirthDetails().waiting(in: .init(scope, joinID)) != nil
-  }
-
-  /// False if this phone's own details or the log's row changed after "include" and joining hasn't
-  /// finished.
-  public func birthDetailsAnswerHolds(
-    joinID: UUID, scope: SyncScope
-  ) throws -> Bool {
-    try requireSharing()
-    return try hasJoined(joinID, scope)
-      || storedBirthDetails().answerHolds(in: .init(scope, joinID))
-  }
-
-  /// Reads the log's birth details before joining has finished, for the question about them. They
-  /// belong to this enrollment and show nowhere until then.
-  /// - Parameter arrived: Everything in the log.
-  public func stageBirthDetails(
-    _ arrived: ArrivedUploads, joinID: UUID, scope: SyncScope
-  ) throws -> BirthDetailsRow {
-    try requireSharing()
-    try stopSharing { !$0.isAnswer(for: scope, as: joinID) }
-    let enrollment = BirthDetailsEnrollment(scope, joinID)
-    try update { $0.apply(arrived, in: enrollment) }
-    return try storedBirthDetails().row(in: enrollment)
-  }
-
-  private func hasJoined(_ joinID: UUID, _ scope: SyncScope) throws -> Bool {
-    try joinAnswer(joinID: joinID, scope: scope)?.completed == true
-  }
-
-  /// Drops the answer and any unfinished Add it belongs to, so that both are asked again.
-  public func dropBirthDetailsAnswer(joinID: UUID, scope: SyncScope) throws {
-    try skipBirthDetails(joinID: joinID, scope: scope)
-    for (file, receipt) in try joinReceipts()
-    where receipt.isAnswer(for: scope, as: joinID) && !receipt.completed {
-      try FileManager.default.removeItem(at: file)
-    }
+  /// Decides what this phone's own details do in a log it joins, and replaces what an earlier try
+  /// decided. Call once the log is merged and before the receipt says completed: nothing can upload
+  /// until then.
+  func joinBirthDetails(sendsOwn: Bool, joinID: UUID, scope: SyncScope) throws {
+    let now = now()
+    try update { $0.join(.init(scope, joinID), sendsOwn: sendsOwn, now: now) }
   }
 
   /// Call only for a verified enrollment.
@@ -161,18 +97,6 @@ extension Journal {
     try update { $0.forgetLog(enrollment, keepingOwn: keepingOwn) }
   }
 
-  /// An "include" ends with the stretch it was given for, also if joining never got to a receipt.
-  func dropOpenBirthDetailsAnswer(where stops: (JoinReceipt) -> Bool) throws {
-    guard let enrollment = try storedBirthDetails().shared?.enrollment,
-      try !joinReceipts().contains(where: { BirthDetailsEnrollment($0.receipt) == enrollment }),
-      stops(
-        JoinReceipt(
-          logID: enrollment.logID, choice: .add, summary: nil, completed: false,
-          accountID: enrollment.accountID, enrollmentID: enrollment.id))
-    else { return }
-    try update { $0.stop(enrollment, joined: false) }
-  }
-
   /// Call before the receipt goes.
   func keepSharedBirthDetails(_ receipt: JoinReceipt) throws {
     guard let enrollment = BirthDetailsEnrollment(receipt) else { return }
@@ -189,7 +113,7 @@ extension StoredBirthDetails {
         apply(line, uploadedAt: upload.position.createdAt, in: enrollment)
       }
     }
-    if !arrived.isWhole { dropAnswer(in: enrollment) }
+    if !arrived.isWhole { dropFromJoining(in: enrollment) }
   }
 }
 

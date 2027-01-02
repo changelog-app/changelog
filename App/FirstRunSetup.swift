@@ -50,13 +50,12 @@ struct FirstRunUnits: View {
   }
 }
 
-/// Birth date and sex stay a draft until Open Today. Skip drops it.
+/// Birth date and sex stay a draft until Open Today or Continue. Skip drops it.
 struct FirstRunDetails: View {
   let progress: FirstRunProgress
   let store: QuickLogStore
   @State private var field: BirthDetailField?
   @State private var draft = BirthDetailEdit()
-  @State private var asks = false
   @Environment(\.dynamicTypeSize) private var typeSize
 
   var body: some View {
@@ -84,15 +83,6 @@ struct FirstRunDetails: View {
         next: (progress.isLast ? "Open Today" : "Continue", { open(values) }))
     }
     .sheet(item: $field) { BirthDetailSheet(store: store, field: $0, edit: $draft) }
-    .alert("Add \(values.names ?? "") to the shared log?", isPresented: $asks) {
-      Button("Add") { save(values) }
-      Button("Don’t add", role: .cancel) { progress.next() }
-    } message: {
-      Text(
-        BirthDetailField.allCases.compactMap { field in
-          field.text(values).map { "\(field.title): \($0)" }
-        }.joined(separator: "\n") + "\n\n" + BirthDetailsSettings.sharedNotice)
-    }
   }
 
   /// What a joined or restored log already has isn't asked for.
@@ -131,18 +121,8 @@ struct FirstRunDetails: View {
 
   private func open(_ values: BirthDetailValues) {
     if values.isEmpty { return progress.next() }
-    if store.birth.shared { asks = true } else { save(values) }
-  }
-
-  private func save(_ values: BirthDetailValues) {
     Task {
-      // A value that came with the log meanwhile stays.
-      if let date = values.birthDate, store.birth.values.birthDate == nil {
-        await store.changeBirthDetails(.birthDate(date))
-      }
-      if let sex = values.sex, store.birth.values.sex == nil {
-        await store.changeBirthDetails(.sex(sex))
-      }
+      await store.addBirthDetails(values)
       // Back or Skip in the meantime already went on.
       if progress.page == .details { progress.next() }
     }

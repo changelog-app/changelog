@@ -34,13 +34,13 @@
     }
 
     private func share(
-      _ journal: Journal, _ log: Log, _ start: Start = .create
+      _ journal: Journal, _ log: Log, _ start: Start = .create, sendsDetails: Bool = false
     ) async throws -> SyncSession {
       if start != .create { try await log.store.add([log.partners]) }
       try await journal.finishJoin(
         logID: log.scope.logID, joinID: mine, choice: start.choice,
         summary: journal.joinSummary(log.scope), arrived: log.store.arrived,
-        scope: log.scope)
+        sendsDetails: sendsDetails, scope: log.scope)
       let live = try session(journal, log)
       try await live.synchronize()
       return live
@@ -91,7 +91,7 @@
     }
 
     @Test(arguments: [false, true])
-    func birthDetailsNeedAYesForEachLog(_ yes: Bool) async throws {
+    func detailsOfTheFirstLogGoAlongIntoTheNext(sends: Bool) async throws {
       try await withJournalFile { url in
         let journal = Journal(url: url)
         try await journal.changeBirthDetails(.sex(.female))
@@ -100,18 +100,11 @@
         try await one.store.setDetails(birthDate: birth, sex: nil)
         _ = try await share(journal, one, .add)
         #expect(try await journal.birthDetails().details.values == theirs)
-        if yes {
-          #expect(
-            try await journal.includeBirthDetails(
-              theirs, seeing: BirthDetailsRow(), joinID: mine, scope: two.scope))
-          #expect(
-            try await journal.hasOpenBirthDetailsAnswer(joinID: mine, scope: two.scope))
-        }
-        _ = try await share(journal, two, .add)
+        _ = try await share(journal, two, .add, sendsDetails: sends)
         #expect(await one.store.detailRequests.isEmpty)
-        #expect(await two.store.detailRequests.count == (yes ? 1 : 0))
+        #expect(await two.store.detailRequests.count == (sends ? 1 : 0))
         #expect(
-          await two.store.details.details.values == (yes ? theirs : BirthDetailValues()))
+          await two.store.details.details.values == (sends ? theirs : BirthDetailValues()))
         #expect(try await journal.ownBirthDetails().values == theirs)
       }
     }

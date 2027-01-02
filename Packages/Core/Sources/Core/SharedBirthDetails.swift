@@ -6,7 +6,7 @@ public struct WaitingDetail<Value: Codable & Equatable & Sendable>: Codable, Equ
   /// The change this phone showed before, and all that one had replaced here unsent. The log lets
   /// the change replace any of them, whatever the clocks say.
   public let seen: [UUID]
-  /// Set by "include": counts only while the log's row is still the one the question was about.
+  /// Set while joining: counts only while the log's row is still the one this phone read then.
   public let agreedRevision: Int64?
 
   public init(change: BirthDetail<Value>, seen: [UUID] = [], agreedRevision: Int64? = nil) {
@@ -92,32 +92,22 @@ struct SharedBirthDetails: Codable, Equatable, Sendable {
     if let id = waiting.sex?.change.id, rules.decided.contains(id) { waiting.sex = nil }
   }
 
-  /// This phone has read the log to its end. Before that, a yes could still be in what is unread.
+  /// This phone has read the log to its end. Before that, what joining sent could still be in what
+  /// is unread.
   mutating func reachEnd() { dropExpired() }
 
-  /// Any yes is still about the row the question showed.
-  var answerHolds: Bool {
-    waiting.birthDate?.holds(for: row) != false && waiting.sex?.holds(for: row) != false
-  }
-
-  /// A yes covers one row. With another one the log has these values by now, or keeps its own.
+  /// What joining sends is for one row. With another one the log has these values by now, or keeps
+  /// its own.
   private mutating func dropExpired() {
     if waiting.birthDate?.holds(for: row) == false { waiting.birthDate = nil }
     if waiting.sex?.holds(for: row) == false { waiting.sex = nil }
   }
 
-  /// A yes said the log had none. With a part of it unread, nobody knows. Changes made while sharing
-  /// stay.
-  fileprivate mutating func dropAnswer() {
+  /// Joining sends only to a log without any. With a part of it unread, nobody knows. Changes made
+  /// while sharing stay.
+  fileprivate mutating func dropFromJoining() {
     if waiting.birthDate?.agreedRevision != nil { waiting.birthDate = nil }
     if waiting.sex?.agreedRevision != nil { waiting.sex = nil }
-  }
-
-  /// A new question starts over, what the log has decided stays.
-  fileprivate func asked(seeing row: BirthDetailsRow) -> Self {
-    var details = Self(enrollment: enrollment, row: row)
-    details.decided = decided
-    return details
   }
 }
 
@@ -169,41 +159,29 @@ struct StoredBirthDetails: Codable, Equatable, Sendable {
   }
 
   /// This phone couldn't read all of the log.
-  mutating func dropAnswer(in enrollment: BirthDetailsEnrollment) {
+  mutating func dropFromJoining(in enrollment: BirthDetailsEnrollment) {
     guard var details = shared(in: enrollment) else { return }
-    details.dropAnswer()
+    details.dropFromJoining()
     shared = details
   }
 
   // MARK: Joining and leaving
 
-  /// Keeps a yes. It waits like any change, and nothing leaves before joining has finished.
-  /// - Returns: False if the yes wasn't about these values, or the log has some already.
-  mutating func include(
-    _ values: BirthDetailValues, seeing row: BirthDetailsRow, in enrollment: BirthDetailsEnrollment,
-    now: Date
-  ) -> Bool {
-    guard own.values == values, !values.isEmpty, row.details.values.isEmpty else { return false }
-    var details = (shared(in: enrollment) ?? SharedBirthDetails(enrollment: enrollment))
-      .asked(seeing: row)
-    if let date = values.birthDate {
-      details.change(.birthDate(date), agreedRevision: row.revision, now: now)
+  /// Joining finishes, with the log read. What an earlier try left waiting goes.
+  /// - Parameter sendsOwn: This phone's own values wait like any change, unless the log has some.
+  mutating func join(_ enrollment: BirthDetailsEnrollment, sendsOwn: Bool, now: Date) {
+    var details = shared(in: enrollment) ?? SharedBirthDetails(enrollment: enrollment)
+    details.waiting = WaitingBirthDetails()
+    if sendsOwn, details.row.details.values.isEmpty {
+      let revision = details.row.revision
+      if let date = own.values.birthDate {
+        details.change(.birthDate(date), agreedRevision: revision, now: now)
+      }
+      if let sex = own.values.sex {
+        details.change(.sex(sex), agreedRevision: revision, now: now)
+      }
     }
-    if let sex = values.sex { details.change(.sex(sex), agreedRevision: row.revision, now: now) }
     shared = details
-    return true
-  }
-
-  /// Before joining has finished: no yes, or one about the values saved here now and the log's row as
-  /// it is now.
-  func answerHolds(in enrollment: BirthDetailsEnrollment) -> Bool {
-    guard let shared = shared(in: enrollment), !shared.waiting.isEmpty else { return true }
-    return shared.details.values == own.values && shared.answerHolds
-  }
-
-  /// What the log's uploads come to, also while joining hasn't finished. Shown nowhere then.
-  func row(in enrollment: BirthDetailsEnrollment) -> BirthDetailsRow {
-    shared(in: enrollment)?.row ?? BirthDetailsRow()
   }
 
   /// The log is read from its start again.
@@ -211,12 +189,6 @@ struct StoredBirthDetails: Codable, Equatable, Sendable {
     guard let details = shared(in: enrollment)?.details else { return }
     if !keepingOwn, !details.isUntouched { own = details }
     shared = nil
-  }
-
-  /// Before joining has finished: no yes, or not any more.
-  mutating func skip(in enrollment: BirthDetailsEnrollment) {
-    guard let details = shared(in: enrollment) else { return }
-    shared = details.decided == nil ? nil : details.asked(seeing: details.row)
   }
 
   /// The shared details stay like the entries and replace this phone's own as a set. A log that

@@ -29,6 +29,17 @@ extension QuickLogStore {
     await changeBirthDetails(change)
   }
 
+  /// From the introduction. A value that came with the log meanwhile stays.
+  func addBirthDetails(_ values: BirthDetailValues) async {
+    await loadBirthDetails()
+    if let date = values.birthDate, birth.values.birthDate == nil {
+      await changeBirthDetails(.birthDate(date))
+    }
+    if let sex = values.sex, birth.values.sex == nil {
+      await changeBirthDetails(.sex(sex))
+    }
+  }
+
   func changeBirthDetails(_ change: BirthDetailChange) async {
     do {
       try await journal.changeBirthDetails(change)

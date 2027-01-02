@@ -10,7 +10,7 @@ extension CaregiverFlow {
   static let updateMessage =
     "Update Changelog to keep sharing. New entries stay on this iPhone until then."
 
-  func submit(name: String, details answer: BirthDetailsAnswer? = nil) async {
+  func submit(name: String) async {
     if membershipFailure != nil {
       await refresh()
       return
@@ -30,13 +30,12 @@ extension CaregiverFlow {
       let nonce = self.recoveryKey(marker, scope.user, self.project)
       let membership = try scope.client.membership()
       let entered: LogMembership.Entered
-      var details: BirthDetailsDecision?
+      var created: Bool?
       switch self.page {
       case .create:
         guard LogName.checked(name) != nil else { throw MembershipError.invalidName }
-        details = try await self.decideDetails(answer, name: name, scope)
-        guard details != nil else { return }
         entered = try await membership.start(name: name, nonce: nonce)
+        created = true
       case .join:
         guard let code = self.scannedCode else { throw MembershipError.invalidInvite }
         entered = try await membership.join(code, name: name, nonce: nonce)
@@ -46,15 +45,10 @@ extension CaregiverFlow {
       try self.check(scope)
       let log = entered.log
       self.scannedCode = nil
-      if let details {
-        let value = CaregiverMembershipRecord(
-          logID: log.logID, joinID: log.caregiverID, keyCheck: log.keyCheck)
-        try await self.keepDetails(details, value, scope)
-      }
       try self.save(
         PendingLogReturn(
           logID: log.logID, keyCheck: log.keyCheck, joinID: log.caregiverID, byCode: true,
-          created: details == nil ? nil : true), scope)
+          created: created), scope)
       try await self.load(scope, accepting: false)
     }
   }

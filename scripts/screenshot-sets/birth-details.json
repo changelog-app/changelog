@@ -6,10 +6,8 @@
   ],
   "paths": [
     "App/BirthDetailSheet.swift",
-    "App/BirthDetailsConsent.swift",
     "App/BirthDetailsModel.swift",
-    "App/BirthDetailsSettings.swift",
-    "App/CaregiverFlow+Details.swift"
+    "App/BirthDetailsSettings.swift"
   ],
   "light": [
     "birth-details-setup-light"

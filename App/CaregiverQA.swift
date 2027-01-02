@@ -244,12 +244,6 @@
           id: Self.localEntryID(0), date: date, kind: .pumpStop(startID: peer), by: peer)
         try lines.append(QAEncryptedLog.line(conflict))
       }
-      if let details = QAPercentilesFixture.logDetails?.details {
-        var waiting = WaitingBirthDetails()
-        waiting.birthDate = details.birthDate.map { WaitingDetail(change: $0) }
-        waiting.sex = details.sex.map { WaitingDetail(change: $0) }
-        try lines.append(BirthDetailsLine.text(for: waiting))
-      }
       return lines.map { [$0] }
     }
 
