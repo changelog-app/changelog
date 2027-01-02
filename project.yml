@@ -5,6 +5,9 @@ options:
 packages:
   Core:
     path: Packages/Core
+  # Sentry without UIKit, pinned by version and checksum (ADR 0029). Never for the widget extension.
+  SentryBinary:
+    path: Packages/SentryBinary
   supabase-swift:
     url: https://github.com/supabase/supabase-swift.git
     exactVersion: 2.55.8
@@ -39,6 +42,7 @@ targets:
       - Shared/LogButtonDefaults.swift
     dependencies:
       - package: Core
+      - package: SentryBinary
       - package: supabase-swift
         product: Supabase
       - target: ChangelogWidgets
@@ -186,6 +190,12 @@ targets:
       - App/RadialSlot.swift
       - App/RadialSlotControl.swift
       - App/RecentLineForm.swift
+      - App/Reports/AppReports.swift
+      - App/Reports/AppReports+Live.swift
+      - App/Reports/NextPicture.swift
+      - App/Reports/ReportFilter.swift
+      - App/Reports/ReportSender.swift
+      - App/Reports/SentrySender.swift
       - App/RunningFeedTimer.swift
       - App/SavedMessage.swift
       - App/SavedReceipt.swift
@@ -241,6 +251,7 @@ targets:
         buildPhase: resources
     dependencies:
       - package: Core
+      - package: SentryBinary
       - package: supabase-swift
         product: Supabase
     settings:

@@ -1,0 +1,83 @@
+<!doctype html>
+<html class="light" lang="en"><meta charset="utf-8"><title>Pump reminder · row</title>
+<link rel="stylesheet" href="../pebble.css"><link rel="stylesheet" href="board.css">
+<body>
+<svg width="0" height="0" style="position:absolute">
+  <symbol id="bottle" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M10.3 5.6V4.2a1.7 1.7 0 0 1 3.4 0v1.4"/><rect x="7.8" y="5.6" width="8.4" height="3" rx="1"/><path d="M8.6 8.6h6.8v11a2.4 2.4 0 0 1-2.4 2.4h-2a2.4 2.4 0 0 1-2.4-2.4z"/><path d="M12.4 12.6h3M12.4 15.6h3"/></symbol>
+  <symbol id="pump" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><ellipse cx="6" cy="6" rx="4.8" ry="2.3" transform="rotate(-45 6 6)"/><path d="M4 9.5 10.6 12.6M9.5 4 12.6 10.6"/><path d="M12.6 10.6h4.6v2"/><path d="M10.6 12.6h8.6v6.6a2.6 2.6 0 0 1-2.6 2.6h-3.4a2.6 2.6 0 0 1-2.6-2.6z"/><path d="M10.6 16.8h8.6"/></symbol>
+  <symbol id="chevron" viewBox="0 0 8 14" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M1.2 1.2 6.8 7 1.2 12.8"/></symbol>
+  <symbol id="bell" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6.4 8.6A5.7 5.7 0 0 1 17.7 9.5c0 2.6.5 4.2 1.3 5.4M16.4 17.4H4.6c1.2-1.4 1.7-3.3 1.7-6M9.9 20.6a2.4 2.4 0 0 0 4.2 0M3.6 3.4l16.8 17.2"/></symbol>
+  <symbol id="away" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M1.5 10.5 10.3 1.7M3.6 1.6h6.8v6.8"/></symbol>
+</svg>
+<main>
+<figure><figcaption>At rest</figcaption><div class="panel phone rest">
+    <div class="shot"></div><b class="clock">3:00</b>
+    <i class="cover" style="--left:0px;--top:356px;--w:402px;--h:254px"></i>
+    <div class="line" style="--at:390px">
+      <i class="cut all"></i>
+      <i class="cover" style="--left:120.667px"></i><i class="cover stem" style="--left:138px"></i>
+      <i class="cover" style="--left:215.333px"></i><i class="cover stem" style="--left:232.667px"></i>
+      <i class="cut chip" style="--left:121.333px;--x:216px"></i><i class="cut stem" style="--left:138.667px"></i>
+      <i class="cut chip" style="--left:223.667px;--x:121.333px"></i><i class="cut stem" style="--left:241px"></i>
+    </div>
+    <section class="row" style="top:547px">
+      <div><svg><use href="#bottle"/></svg><p><small>Next feed around</small><strong>4:49&nbsp;PM</strong></p></div>
+      <div><svg><use href="#pump"/></svg><p><small>Next pump around</small><strong>3:45&nbsp;PM</strong></p></div>
+    </section>
+  </div></figure>
+<figure><figcaption>Nursing</figcaption><div class="panel phone nurse">
+    <div class="shot"></div><b class="clock">3:00</b>
+    <i class="cover" style="--left:0px;--top:339px;--w:402px;--h:275px"></i>
+    <div class="line" style="--at:376.167px">
+      <i class="cut all"></i>
+      <i class="cover" style="--left:120.667px"></i><i class="cover stem" style="--left:138px"></i>
+      <i class="cover" style="--left:215.333px"></i><i class="cover stem" style="--left:232.667px"></i>
+      <i class="cut chip" style="--left:121.333px;--x:216px"></i><i class="cut stem" style="--left:138.667px"></i>
+      <i class="cut chip" style="--left:223.667px;--x:121.333px"></i><i class="cut stem" style="--left:241px"></i>
+    </div>
+    <section class="row one" style="top:535px">
+      <svg><use href="#pump"/></svg><p><span>Next pump: around <b>3:45&nbsp;PM</b></span><small>Every 3h, from your setting.</small></p><svg class="chevron"><use href="#chevron"/></svg>
+    </section>
+  </div></figure>
+<figure><figcaption>Pump around now</figcaption><div class="panel crop rest"><div class="stage">
+    <div class="shot"></div><i class="cover" style="--left:0px;--top:505px;--w:402px;--h:121px"></i>
+    <section class="row" style="top:547px">
+      <div><svg><use href="#bottle"/></svg><p><small>Next feed around</small><strong>4:49&nbsp;PM</strong></p></div>
+      <div><svg><use href="#pump"/></svg><p><small>Next pump around</small><strong>now</strong></p></div>
+    </section>
+  </div></div></figure>
+<figure><figcaption>Next feed around now</figcaption><div class="panel crop rest"><div class="stage">
+    <div class="shot"></div><i class="cover" style="--left:0px;--top:505px;--w:402px;--h:121px"></i>
+    <section class="row" style="top:547px">
+      <div><svg><use href="#bottle"/></svg><p><small>Next feed around</small><strong>now</strong></p></div>
+      <div><svg><use href="#pump"/></svg><p><small>Next pump around</small><strong>3:45&nbsp;PM</strong></p></div>
+    </section>
+  </div></div></figure>
+<figure><figcaption>Feed estimate off</figcaption><div class="panel crop rest"><div class="stage">
+    <div class="shot"></div><i class="cover" style="--left:0px;--top:505px;--w:402px;--h:121px"></i>
+    <section class="row one" style="top:547px">
+      <svg><use href="#pump"/></svg><p><span>Next pump: around <b>3:45&nbsp;PM</b></span><small>Every 3h, from your setting.</small></p><svg class="chevron"><use href="#chevron"/></svg>
+    </section>
+  </div></div></figure>
+<figure><figcaption>No pump logged yet</figcaption><div class="panel crop rest"><div class="stage">
+    <div class="shot"></div><i class="cover" style="--left:0px;--top:505px;--w:402px;--h:121px"></i>
+    <section class="row" style="top:547px">
+      <div><svg><use href="#bottle"/></svg><p><small>Next feed around</small><strong>4:49&nbsp;PM</strong></p></div>
+      <div><svg><use href="#pump"/></svg><p><small>Next pump</small><em>after the first</em></p></div>
+    </section>
+  </div></div></figure>
+<figure><figcaption>Largest normal text</figcaption><div class="panel crop tall rest"><div class="stage">
+    <div class="shot"></div><i class="cover" style="--left:0px;--top:505px;--w:402px;--h:121px"></i>
+    <section class="row large" style="top:535px">
+      <div><svg><use href="#bottle"/></svg><span>Next feed: around <b>10:45&nbsp;PM</b></span></div>
+      <div><svg><use href="#pump"/></svg><span>Next pump: around <b>11:30&nbsp;PM</b></span></div>
+    </section>
+  </div></div></figure>
+<figure><figcaption>Largest normal text, pump around now</figcaption><div class="panel crop tall rest"><div class="stage">
+    <div class="shot"></div><i class="cover" style="--left:0px;--top:505px;--w:402px;--h:121px"></i>
+    <section class="row large" style="top:535px">
+      <div><svg><use href="#bottle"/></svg><span>Next feed: around <b>10:45&nbsp;PM</b></span></div>
+      <div><svg><use href="#pump"/></svg><span>Next pump: around <b>now</b></span></div>
+    </section>
+  </div></div></figure>
+</main></body></html>

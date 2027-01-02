@@ -39,7 +39,7 @@ struct LogBottleIntent: AppIntent {
   @MainActor
   func perform() async throws -> some IntentResult & ProvidesDialog {
     do {
-      let text = try await reply(env: .live)
+      let text = try await reply(env: .fromSiri())
       return .result(dialog: "\(text)")
     } catch let error as CareIntentError where error.message == ShortcutEnvironment.demoReply {
       return .result(dialog: "\(error.message)")

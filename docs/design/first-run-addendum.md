@@ -99,7 +99,7 @@ Never infer sign-in, account choice, file access or consent from a swipe. Keep e
 | Begin | Tap Start, Join or Bring directly. Start opens units. | New log on this phone |
 | Bring | Tap Huckleberry CSV or backup to open the picker | New-log path without import |
 | Units | Keep both visible selections and advance | Use both regional presets and advance |
-| Optional details | Apply choices and open Today | Open Today without adding details |
+| Optional details | Apply choices, then Today or the reports page | Same way on, without adding details |
 
 Join opens the existing [scanner](sharing-addendum.md) in one tap.
 Ask for camera access only there. Ask for Apple sign-in after scanning only if needed.
@@ -136,8 +136,18 @@ Birth date and sex start unset. Either can stay unset. Allow clearing each.
 Explain the optional fields: “Changelog uses birth date and sex to show growth percentiles in Trends.”
 Use [#884’s final wording](https://github.com/changelog-app/changelog/issues/884#issuecomment-8203638266) once approved.
 No percentile or judgment here. Omit fields already supplied by a joined or restored log.
-Never overwrite them. For shared logs, say above the button that everyone in the log sees them. Open Today saves, no
-confirmation ([#982](https://github.com/changelog-app/changelog/issues/982)).
+Never overwrite them. For shared logs, say above the button that everyone in the log sees them. Open Today, or
+Continue before the reports page, saves without confirmation ([#982](https://github.com/changelog-app/changelog/issues/982)).
+
+### The last page: crash and usage reports
+
+Owner 2027-01-01, from chat: a step of its own, near the end ([ADR 0029](../decisions/0029-crash-and-usage-reports.md)). Page 8, after the optional details, 7 without them.
+Only in a build that can send reports and while nobody has answered. “Open Today” on the page before becomes “Continue”.
+Two equal cards, neither filled: “Share” and “Don’t share”. Either opens Today. Back below, no Skip: “Don’t share” is as easy.
+What is never sent, where it goes and the privacy policy stand under the cards.
+
+People who update get the same page without segments and Back, over Settings, on their first tap on its tab. Never while a feed, backup or
+account action runs or something else is open, never on Today or Trends. Whoever accepted a shared log on page 1 skips setup and gets it there, too.
 
 ## F. Replay and access
 

@@ -279,7 +279,7 @@ class WorkflowInvariantsTest < Minitest::Test
     upload = release["steps"].find { |step| step["run"] == "bash scripts/testflight-upload.sh" }
     with_upload = ->(step) { release.merge("steps" => release["steps"].map { |s| s.equal?(upload) ? step : s }) }
     assert_empty check.call(release)
-    %w[SUPABASE_URL SUPABASE_PUBLISHABLE_KEY ASC_APP_ID].each do |name|
+    %w[SUPABASE_URL SUPABASE_PUBLISHABLE_KEY ASC_APP_ID SENTRY_DSN].each do |name|
       assert_equal "${{ vars.#{name} }}", upload["env"][name]
       refute_empty check.call(with_upload.call(upload.merge("env" => upload["env"].except(name))))
     end
@@ -290,6 +290,26 @@ class WorkflowInvariantsTest < Minitest::Test
     refute_empty check.call(release.merge("steps" => release["steps"] + [{ "env" => copy, "run" => "true" }]))
     refute_empty check.call(ci["jobs"]["ci-ios"].merge("env" => copy), "ci-ios")
     refute_empty policy(ci.merge("env" => { "COPY" => "${{ toJSON(vars) }}" }), I::CI)
+  end
+
+  def test_symbols_go_to_sentry_after_the_release_and_never_fail_it
+    ci = I.parse(File.read(File.expand_path("../#{I::CI}", __dir__))).transform_keys { |key| key == true ? "on" : key }
+    release = ci["jobs"]["testflight"]
+    check = ->(job, id = "testflight") { policy(ci.merge("jobs" => ci["jobs"].merge(id => job)), I::CI) }
+    symbols = release["steps"].find { |s| s["run"] == "bash scripts/upload-symbols.sh" }
+    with = ->(step) { release.merge("steps" => release["steps"].map { |s| s.equal?(symbols) ? step : s }) }
+    assert_empty check.call(release)
+    refute_empty check.call(with.call(symbols.except("continue-on-error")))
+    refute_empty check.call(with.call(symbols.merge("run" => "env")))
+    refute_empty check.call(with.call(symbols.merge("env" => symbols["env"].merge("KEY" => "${{ secrets.ASC_KEY_P8 }}"))))
+    refute_empty check.call(release.merge("steps" => [symbols, *(release["steps"] - [symbols])]))
+    key = I::DELETE_KEY
+    refute_empty check.call(release.merge("steps" => release["steps"] - [key]))
+    refute_empty check.call(release.merge("steps" => release["steps"] - [key] + [key]))
+    refute_empty check.call(release.merge("steps" => release["steps"].map { |s| s == key ? key.except("if") : s }))
+    token = { "env" => { "T" => "${{ secrets.SENTRY_AUTH_TOKEN }}" } }
+    refute_empty check.call(ci["jobs"]["ci-ios-test"].merge(token), "ci-ios-test")
+    refute_empty check.call(release.merge("steps" => release["steps"] + [token.merge("run" => "true")]))
   end
 
   def test_external_group_job_keeps_apples_key_in_one_fixed_step

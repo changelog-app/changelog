@@ -61,6 +61,7 @@ extension QuickLogStore {
     }
     let count = try await updateJournal(write)
     await loadBirthDetails()
+    AppReports.shared.use(.backup)
     return count
   }
 

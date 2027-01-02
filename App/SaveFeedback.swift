@@ -22,6 +22,7 @@ struct SaveFeedback: ViewModifier {
         await root.showSavedBanner()
       }
       .onChange(of: store.banner) { root.announceBannerFailure() }
+      .modifier(ReportsWatch(root: root))
   }
 }
 

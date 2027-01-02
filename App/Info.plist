@@ -21,6 +21,8 @@
 	<string>$(CHANGELOG_SYNC_URL)</string>
 	<key>ChangelogSyncKey</key>
 	<string>$(CHANGELOG_SYNC_KEY)</string>
+	<key>ChangelogReportsAddress</key>
+	<string>$(CHANGELOG_SENTRY_DSN)</string>
 	<key>UIBackgroundModes</key>
 	<array>
 		<string>remote-notification</string>

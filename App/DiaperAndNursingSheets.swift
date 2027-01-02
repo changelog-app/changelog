@@ -6,11 +6,16 @@ struct SheetPrimaryButton: View {
   let id: String
   let enabled: Bool
   var insetsLabel = false
+  /// Whether a tap logs something, for how long that takes.
+  var logs = true
   let action: () -> Void
   @Environment(\.pebblePalette) private var palette
 
   var body: some View {
-    Button(action: action) {
+    Button {
+      if logs { AppReports.shared.begin(.drawerSave) }
+      action()
+    } label: {
       label
         .font(Pebble.TypeStyle.logButtonLabel)
         .frame(maxWidth: .infinity, minHeight: Pebble.Size.SheetPrimary.height)

@@ -50,7 +50,7 @@ struct FirstRunUnits: View {
   }
 }
 
-/// Birth date and sex stay a draft until Open Today. Skip drops it.
+/// Birth date and sex stay a draft until Open Today or Continue. Skip drops it.
 struct FirstRunDetails: View {
   let progress: FirstRunProgress
   let store: QuickLogStore
@@ -79,7 +79,8 @@ struct FirstRunDetails: View {
         }
       }
       FirstRunActions(
-        back: progress.back, skip: progress.skip, next: ("Open Today", { open(values) }))
+        back: progress.back, skip: progress.skip,
+        next: (progress.isLast ? "Open Today" : "Continue", { open(values) }))
     }
     .sheet(item: $field) { BirthDetailSheet(store: store, field: $0, edit: $draft) }
   }
@@ -122,7 +123,8 @@ struct FirstRunDetails: View {
     if values.isEmpty { return progress.next() }
     Task {
       await store.addBirthDetails(values)
-      progress.finish()
+      // Back or Skip in the meantime already went on.
+      if progress.page == .details { progress.next() }
     }
   }
 }

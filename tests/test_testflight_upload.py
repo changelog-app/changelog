@@ -35,6 +35,8 @@ targets = json.loads(os.environ["TARGET_ENTITLEMENTS"])
 if "archive" in args:
     app = Path(args[args.index("-archivePath") + 1], "Products/Applications/Changelog.app")
     (app / "PlugIns/ChangelogWidgets.appex").mkdir(parents=True)
+    if os.environ.get("FRAMEWORK"):
+        (app / "Frameworks/Library.framework").mkdir(parents=True)
 elif "-showBuildSettings" in args:
     print(json.dumps([{"buildSettings": {"FULL_PRODUCT_NAME": name, "CODE_SIGN_ENTITLEMENTS": ent}}
                       for name, ent in targets.items() if "-alltargets" in args or name == "Changelog.app"]))
@@ -79,13 +81,14 @@ with open("calls", "a") as f: print(json.dumps(["codesign", *args]), file=f)
 sig = pathlib.Path(args[-1], "signature")
 if "-d" in args:
     sys.stdout.buffer.write(sig.read_bytes())
-else:
+elif "--entitlements" in args:
     sig.write_bytes(pathlib.Path(args[args.index("--entitlements") + 1]).read_bytes())
 '''
 XCRUN = r'''#!/usr/bin/env python3
 import json, os, sys
 from pathlib import Path
 with open("calls", "a") as f: print(json.dumps(["xcrun", *sys.argv[1:]]), file=f)
+if sys.argv[1] == "strip": sys.exit(int(os.environ.get("STRIP_EXIT", "0")))
 assert Path(os.environ["API_PRIVATE_KEYS_DIR"], "AuthKey_ABCDEFGHIJ.p8").is_file()
 assert Path(sys.argv[sys.argv.index("--upload-package") + 1]).is_file()
 if os.environ.get("FAIL_ALTOOL"):
@@ -172,7 +175,7 @@ class TestFlightUploadTests(unittest.TestCase):
             if self.curl_config:
                 self.assertNotIn(self.curl_config.split("Bearer ")[1].split('"')[0], output)
             calls = [json.loads(c) for c in (root / "calls").read_text().splitlines()]
-            uploads = [c for c in calls if c[0] == "xcrun"]
+            uploads = [c for c in calls if c[0] == "xcrun" and c[1] != "strip"]
             if result.returncode and not extra.get("FAIL_ALTOOL") or extra.get("SUPERSEDED_BY"):
                 self.assertEqual(uploads, [], output)
             else:
@@ -199,6 +202,28 @@ class TestFlightUploadTests(unittest.TestCase):
         self.assertIn("-onlyUsePackageVersionsFromResolvedFile", archive)
         self.assertEqual(len([c for c in calls if "-exportArchive" in c]), 1)
         self.assertEqual([Path(c[-1]).name for c in calls if "--force" in c], [WIDGET, APP])
+
+    def test_framework_loses_its_merge_data_before_it_is_signed(self):
+        for code in ("0", "1"):
+            with self.subTest(code=code):
+                status, output, calls, _ = self.run_upload(FRAMEWORK="yes", STRIP_EXIT=code)
+                self.assertEqual(status, 0, output)
+                steps = [(c[0], Path(c[-1]).name) for c in calls if c[1:2] == ["strip"] or "--force" in c]
+                self.assertEqual(steps[:2], [("xcrun", "Library"), ("codesign", "Library.framework")])
+                self.assertEqual("::warning::Library.framework" in output, code == "1")
+
+    def test_address_for_crash_reports_is_optional_and_never_stops_a_release(self):
+        # ADR 0029: empty or wrong → a build without crash reports, as before.
+        dsn = "https://0123456789abcdef0123456789abcdef@o1.ingest.us.sentry.io/2"
+        line = "CHANGELOG_SENTRY_DSN = https:/$()/0123456789abcdef0123456789abcdef@o1.ingest.us.sentry.io/2"
+        for value, on, warns in ((dsn, True, False), ("", False, False), ("https://example.com/2", False, True),
+                                 (dsn + "\nOTHER = more", False, True), (dsn + "/$(OTHER)", False, True)):
+            with self.subTest(value=value):
+                status, output, _, config = self.run_upload(SENTRY_DSN=value)
+                self.assertEqual(status, 0, output)
+                self.assertEqual(config.splitlines()[2:], [line] if on else [])
+                self.assertIn(f"Crash reports in this build: {'on, after a yes' if on else 'off'}", output)
+                self.assertEqual("::warning::SENTRY_DSN" in output, warns)
 
     def test_uploader_error_omits_authentication_arguments(self):
         status, output, _, _ = self.run_upload(FAIL_ALTOOL="1")

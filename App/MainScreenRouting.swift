@@ -25,6 +25,8 @@ final class MainScreenRouting {
   /// What Settings opened at, and a new number for each time a link opened it: the stack starts again there.
   private(set) var settings: (link: MainLink?, number: Int) = (nil, 0)
   private(set) var linksOpened = 0
+  /// Goes up with each tap on the tab of Settings. A link leads there for something else.
+  private(set) var settingsVisits = 0
   /// Goes up when a link leaves Settings: its sheets have to close.
   private(set) var sheetCloses = 0
   /// The newest link, while something runs that it must not interrupt.
@@ -41,10 +43,19 @@ final class MainScreenRouting {
 
   func select(_ next: MainPage) {
     if next == page, next == .today { showTop(animated: true) }
+    if next == .trends, page != .trends {
+      AppReports.shared.use(.trends)
+      AppReports.shared.begin(.trendsOpen)
+    }
+    if next == .settings, page != .settings { settingsVisits += 1 }
     page = next
   }
 
-  func add() { addRequests += 1 }
+  func add() {
+    AppReports.shared.use(.plus)
+    AppReports.shared.begin(.drawerOpen)
+    addRequests += 1
+  }
 
   func open(_ link: MainLink) {
     waiting = link
@@ -52,7 +63,9 @@ final class MainScreenRouting {
   }
 
   func open(_ url: URL) {
-    if url == CareWidgetFile.todayURL { open(.today) }
+    guard url == CareWidgetFile.todayURL else { return }
+    AppReports.shared.use(.widget)
+    open(.today)
   }
 
   /// The first run replaced the pages, maybe in the middle of an account action that can't report its end anymore.

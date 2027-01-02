@@ -4,6 +4,9 @@
 Today shows these details. The estimate math stays in [Pebble](pebble-spec.md)
 §§1, 10–11, 14–16 and [FeedEstimate.swift](../../Packages/Core/Sources/Core/FeedEstimate.swift).
 
+With the [pump reminder](pump-reminder-addendum.md) on (not built yet), the feed takes the left half of the row, without source line or
+chevron, and the Off state leaves the row to the pump. Sheet, math and the rest stay as below.
+
 ## A. See each gap in order
 
 On Today, show “Details ›” beside the basis. Tap anywhere on the card
