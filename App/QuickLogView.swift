@@ -8,13 +8,13 @@ struct QuickLogView: View {
   let radial: RadialInteraction
   let routing: MainScreenRouting
   let clearance: ListClearance
-  let note: NoteDraft
   @Environment(\.pebblePalette) private var palette
   @Environment(\.scenePhase) private var scenePhase
   @Environment(\.dynamicTypeSize) private var typeSize
   @Environment(\.accessibilityReduceMotion) private var reduceMotion
   @State private var sheet: QuickLogSheet?
   @State private var edits = EntryEditHost()
+  @State private var note = NoteDraft()
   @State private var restoreEstimateFocus = false
   @AccessibilityFocusState private var estimateCardFocused: Bool
   @State private var opensEstimateSettings = false
@@ -39,7 +39,7 @@ struct QuickLogView: View {
     .navigationBarTitleDisplayMode(.inline)
     .id(store.eraseGeneration)
     .toolbarVisibility(.hidden, for: .navigationBar)
-    .onChange(of: routing.addRequests[.today]) { sheet = .picker }
+    .onChange(of: routing.addRequests) { if routing.page == .today { sheet = .picker } }
     .onChange(of: LogDrawerSettings.running(in: store.summary), initial: true) { _, running in
       drawerSettings.track(running)
     }
@@ -51,6 +51,9 @@ struct QuickLogView: View {
       LogSheetRequest.shared.pending = nil
       restoreEstimateFocus = false
       sheet = nil
+    }
+    .onChange(of: store.eraseGeneration, initial: true) { _, generation in
+      note.forget(unless: generation)
     }
     .onChange(of: canShowEstimateDetails) {
       if !canShowEstimateDetails, case .estimateDetails = sheet { sheet = nil }
@@ -241,7 +244,7 @@ extension QuickLogView: Equatable {
   nonisolated static func == (lhs: Self, rhs: Self) -> Bool {
     lhs.store === rhs.store && lhs.flow === rhs.flow && lhs.hour == rhs.hour
       && lhs.radial === rhs.radial && lhs.routing === rhs.routing
-      && lhs.clearance === rhs.clearance && lhs.note === rhs.note
+      && lhs.clearance === rhs.clearance
   }
 }
 

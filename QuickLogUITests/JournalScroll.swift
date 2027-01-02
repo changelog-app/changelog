@@ -9,7 +9,7 @@ extension XCUIApplication {
   /// The three tabs and + at the bottom of every page.
   @MainActor
   var bottomBar: XCUIElement {
-    tabBars.firstMatch
+    descendants(matching: .any).matching(identifier: "bottomBar").firstMatch
   }
 
   /// Where a page starts: below its navigation bar, and below the clock on the three tabs, which have none.
