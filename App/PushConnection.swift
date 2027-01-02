@@ -74,7 +74,7 @@ extension PushDevices {
       directory: URL.applicationSupportDirectory, project: CaregiverIdentity.project,
       userID: member.user)
     guard let record = try file.read(), record.logID == member.log else { return nil }
-    return try LogKeychain(group: PhoneCredentials.keychainGroup)
-      .read(for: member.log, check: record.keyCheck).widgetValue.withUnsafeBytes { Data($0) }
+    return try LogKeychain().read(for: member.log, check: record.keyCheck)
+      .widgetValue.withUnsafeBytes { Data($0) }
   }
 }

@@ -45,7 +45,7 @@ struct LogKeychainTests {
     private func place(_ query: CFDictionary, _ call: Call) -> Bool? {
       let query = query as NSDictionary
       #expect(query[kSecClass] as? String == kSecClassGenericPassword as String)
-      #expect(query[kSecAttrAccessGroup] as? String == "test-private")
+      #expect(query[kSecAttrAccessGroup] == nil, "iOS refuses a group the signature doesn't allow")
       #expect(query[kSecAttrAccount] as? String == "00112233-4455-6677-8899-aabbccddeeff")
       let synced = query[kSecAttrService].flatMap { $0 as? String }.flatMap { Self.services[$0] }
       #expect(synced != nil)
@@ -67,7 +67,7 @@ struct LogKeychainTests {
   private let wrong = Data(1..<33)
 
   private func keychain(eraseUnfinished: Bool = false) -> LogKeychain {
-    LogKeychain(group: "test-private", calls: store.calls, eraseUnfinished: { eraseUnfinished })
+    LogKeychain(calls: store.calls, eraseUnfinished: { eraseUnfinished })
   }
 
   private func read(eraseUnfinished: Bool = false) -> Result<LogKey, LogKeychain.Failure> {

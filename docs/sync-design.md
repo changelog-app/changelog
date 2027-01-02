@@ -1242,6 +1242,7 @@ Deploy: `.github/workflows/supabase-deploy.yml`
   `codesign -d --entitlements -` must show production push and the shared App
   Group on app and widget. Only the app gets Sign in with Apple
   ([owner choice A](https://github.com/changelog-app/changelog/issues/281#issuecomment-7751067566)).
+  The app's default Keychain group must be its own.
   Upload the inspected IPA only if entitlements and bundled project settings match.
 
 ## 15. Real sharing
