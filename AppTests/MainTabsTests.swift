@@ -36,10 +36,9 @@ struct MainTabsTests {
     window.layoutIfNeeded()
     func settle() async throws { try await Task.sleep(for: .milliseconds(200)) }
     try await settle()
-    #expect(given.contains(.today))
-    routing.select(.trends)
-    try await settle()
-    #expect(given.contains(.trends))
+    // UIKit makes them all at once.
+    let all = Set(MainPage.allCases)
+    #expect(Set(given) == all)
 
     // As each save does it: + goes off and on.
     given = []
@@ -51,6 +50,6 @@ struct MainTabsTests {
 
     root.part += 1
     try await settle()
-    #expect(Set(given) == [.today, .trends])
+    #expect(Set(given) == all && given.count == all.count)
   }
 }
