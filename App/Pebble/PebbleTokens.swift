@@ -48,7 +48,6 @@ struct PebblePalette {
   let radialChipOutline: Color
   let tabInactive: Color
   let tabSelected: Color
-  let tabSelectedFill: Color
   let mockGlassBar: Color
   /// The Home Screen widgets' own colors: `PebbleWidgetPalette.swift`.
   var clay = false
@@ -87,7 +86,6 @@ struct PebblePalette {
     radialChipOutline: Color(rgb: 0x8A7457),
     tabInactive: Color(rgb: 0x62513C),
     tabSelected: Color(rgb: 0x2E2418),
-    tabSelectedFill: Color(rgb: 0x2E2418, opacity: 0.08),
     mockGlassBar: Color(rgb: 0xFFFDF9, opacity: 0.72))
 
   static let dark = Self(
@@ -114,7 +112,6 @@ struct PebblePalette {
     radialChipOutline: Color(rgb: 0x857560),
     tabInactive: Color(rgb: 0xC2B29C),
     tabSelected: Color(rgb: 0xF5EADB),
-    tabSelectedFill: Color(rgb: 0xFFF0DC, opacity: 0.10),
     mockGlassBar: Color(rgb: 0x2C282E, opacity: 0.62))
 }
 
@@ -156,6 +153,7 @@ enum Pebble {
     static let chipGlyphToday: CGFloat = 28
     static let chipGlyphTodayMax: CGFloat = 34
     static let chipGlyphTimeline: CGFloat = 18
+    static let statusBarFade: CGFloat = 18
   }
 }
 

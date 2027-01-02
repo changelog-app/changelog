@@ -212,11 +212,13 @@ a temporary broadcast channel and a dummy authorization code.
 `supabase/functions/_shared/apns.ts` signs APNs requests. Isolates share one
 provider JWT through `apns_token_cache` (`supabase/migrations/`).
 
-Today, Trends and Settings are the tabs ([bottom bar](design/bottom-bar-addendum.md)). + stands beside them: six-kind picker on Today,
-Add measurement on Trends, empty slot on Settings.
-`TabView` keeps each page's state; its own bar is hidden. `PinnedFooter` lies over all pages: Offline (Today), Stop and Switch, `BottomBar`
-(system glass). Reason: the system bar centers itself and gets wider or narrower with a bottom accessory, so no fixed place for +.
-`FooterSpace` measures the footer. Each page and each page behind Settings keeps clear with `clearOfFooter()`, which also reports where the page starts.
+Today, Trends and Settings are the tabs ([bottom bar](design/bottom-bar-addendum.md)). + = prominent tab: six-kind picker on Today
+and Settings, Add measurement on Trends.
+`MainTabs` wraps UIKit's `UITabBarController`: keeps each page's state, never selects +. `MainScreenRouting.choose` counts a tap on + as
+request of the open page. `SettingsLog` hosts Settings' Log at the root: a link rebuilds Settings, not the drawer. Each page = own
+`UIHostingController`; `Surroundings` hands over root environment values by name, new one → add it there.
+Names of + go on the bar's button views: SwiftUI's `Tab` loses them, UIKit passes no Voice Control names.
+`PinnedFooter` lies over all pages, on top of the bar: Offline (Today), Stop and Switch. `FooterSpace` measures the system's inset and the footer. Each page and each page behind Settings keeps clear with `clearOfFooter()`, which also reports where the page starts.
 `SavedMessageLayer` is a second root overlay beside `PinnedFooter`, under the ring: saved message low, failed saves at the top.
 No page has an inset or row for feedback, so none moves ([saved message](design/saved-message-addendum.md)).
 Today is one lazy `List` (`TimelineScreen`): banner, diaper band, estimate and log strip are its

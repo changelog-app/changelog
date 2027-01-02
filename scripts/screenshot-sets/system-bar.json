@@ -1,0 +1,19 @@
+{
+  "area": "SystemBar",
+  "minutes": 4,
+  "tests": [
+    "QuickLogScreenshotTests/testSystemBar"
+  ],
+  "paths": [
+    "App/MainTabs.swift",
+    "App/SettingsLog.swift"
+  ],
+  "light": [
+    "system-bar-light",
+    "system-bar-above-light"
+  ],
+  "dark": [
+    "system-bar-dark",
+    "system-bar-above-dark"
+  ]
+}

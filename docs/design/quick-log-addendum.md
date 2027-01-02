@@ -28,7 +28,7 @@ Extends [`pebble-spec.md`](pebble-spec.md), [`pump-addendum.md`](pump-addendum.m
 | D7 | Time ring on by default, with a switch in Settings (settings §8) | owner, chat 2026-12-19 |
 | D8 | Sheets: a WHEN **stepper**. Not chosen: a pill row, a segmented control | owner, chat 2026-12-19 |
 | D9 | Hidden buttons: rows keep their place; a hidden button's row partner spans the row, so a Stop never moves. Not chosen: refill in order, one row of tiles | owner, chat 2026-12-19 |
-| D10 | "+" at every scroll depth; first in Today's toolbar, now beside the tabs ([bottom bar §A](bottom-bar-addendum.md#a-when-does--appear-pebble-1011)). Not chosen: a slot among the log buttons, a floating button | owner, chat 2026-12-19 |
+| D10 | "+" at every scroll depth; first in Today's toolbar, now in the tab bar, also on Settings ([bottom bar §A](bottom-bar-addendum.md#a-when-does--appear-pebble-1011)). Not chosen: a slot among the log buttons, a floating button | owner, chat 2026-12-19 |
 | D11 | Hiding a button removes it from Today's log buttons and the Quick log widget's Settings defaults. "+" and Siri log every kind | owner, chat 2026-12-19; widget slots in [§5.4](#54-quick-log-widget-widgets-addendum-6) |
 | D12 | Rings, not floating circles: a band with notches; ring 2 concentric outside ring 1 | owner, chat 2026-12-19 |
 | D13 | Log sheets sized to content; Log sits right under the content | owner, chat 2026-12-19 |
@@ -305,11 +305,11 @@ The stacked rows (§15) drop hidden kinds; order unchanged. Pinned Stops follow 
 
 <img src="mockups/quick-log/plus-toolbar-light.png" width="170"> <img src="mockups/quick-log/plus-picker-light.png" width="170"> <img src="mockups/quick-log/plus-picker-night.png" width="170">
 
-- Glass circle beside the tabs ([bottom bar](bottom-bar-addendum.md); first picture shows the old place), `plus`, label "Log", identifier `logAnything`. Replaces Add note (`addNote`); Note moves into the picker.
+- The tab bar's prominent tab on Today and Settings ([bottom bar](bottom-bar-addendum.md); first picture shows the old place), `plus`, label "Log", identifier `logAnything`. Replaces Add note (`addNote`); Note moves into the picker.
 - **Picker:** a sheet sized to content (412), title "Log", leading close (`xmark`, "Cancel").
   - 3 × 2 raised tiles, 104 tall, radius 28, gap 12: Bottle, Diaper, Nursing / Pump, Growth, Note. Glyph 32 `logButtonGlyph` above `headline`.
   - Every kind, hidden or not (D11).
-  - Bottle → Bottle sheet; Diaper, Nursing, Pump → their sheets (4.2); Growth → `GrowthEntrySheet`; Note → `NoteEntrySheet`: text, WHEN, "Add note" at the bottom. Text not added is there again on the next new note, until the app quits or the phone is erased; its time is not kept.
+  - Bottle → Bottle sheet; Diaper, Nursing, Pump → their sheets (4.2); Growth → `GrowthEntrySheet`; Note → `NoteEntrySheet`: text, WHEN, "Add note" at the bottom. Text not added is there again on the next new note, from Today or Settings, until the app quits or the phone is erased; its time is not kept.
 - VoiceOver: "Log", hint "Choose what to log". Tiles read "Bottle", "Diaper", and so on.
 
 ### 6.1 Edit an entry (#882)

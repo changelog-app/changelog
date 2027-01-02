@@ -10,8 +10,9 @@ keep the tabs fixed on Settings, keep the six-hour line the same size while nurs
 | Main | <img src="mockups/bottom-bar/fixed-main-light.png" width="300" alt="Today, Trends and Settings in light mode"> | <img src="mockups/bottom-bar/fixed-main-dark.png" width="300" alt="Today, Trends and Settings in dark mode"> |
 | Fit and access | <img src="mockups/bottom-bar/fixed-cases-light.png" width="300" alt="Small phone, empty log, offline, nursing, AX5 and Log in light mode"> | <img src="mockups/bottom-bar/fixed-cases-dark.png" width="300" alt="Small phone, empty log, offline, nursing, AX5 and Log in dark mode"> |
 
-**Built:** own three tabs in system glass, system bar hidden. The system bar centers itself and changes its width with a
-bottom accessory, so tabs would move and cover +. `TabView` still keeps each page. Values: `bottomBar` in `pebble-tokens.json`.
+**Built ([#986](https://github.com/changelog-app/changelog/issues/986)):** Apple's tab bar, + as its prominent tab. Replaces the own bar from #946. Size, glass,
+selection and large text come from the system; only the tint is ours. The boards show the old bar. No bottom accessory: it changes the bar's width.
+UIKit's `UITabBarController`, not SwiftUI's `Tab`: that one drops the names of + after each update. Code: `App/MainTabs.swift`.
 
 Read across, then down. [Main captures](https://github.com/changelog-app/changelog/actions/runs/52867055003), synthetic logs, independent clocks.
 The boards join native bar, selection, gear and + crops. Use system glass in the app.
@@ -22,9 +23,9 @@ The boards join native bar, selection, gear and + crops. Use system glass in the
 
 ## A. When does + appear? ([Pebble §§10–11](pebble-spec.md#10-screens))
 
-Keep + beside the tabs at every scroll depth on Today and Trends. This replaces D10's toolbar placement
+Keep + beside the tabs at every scroll depth on all three tabs, also behind Settings. This replaces D10's toolbar placement
 in [Quick log §6](quick-log-addendum.md#6--to-log-anything-d10).
-On Today, + opens Log: Bottle, Diaper, Nursing, Pump, Growth and Note, regardless of which buttons show.
+On Today and Settings, + opens Log: Bottle, Diaper, Nursing, Pump, Growth and Note, regardless of which buttons show.
 Keep past entries, draft notes and running-session rules. An empty log needs no scroll.
 Tap + then Note or Growth. Never move a pressed, focused or radial target under a finger.
 
@@ -34,9 +35,9 @@ Remove the title row and toolbar buttons from all three roots. The selected tab 
 Start the summary, Trends categories or Account and sharing at the safe area. Keep child navigation and sheet controls.
 In light and dark, fade scrolling entries out softly before they reach the status bar clock.
 
-Use native tabs in order: Today, Trends, Settings. Place a separate round system + to their right with a gap.
-No selection, tab role or search behavior for +. Trends always opens Add measurement, even on Feeding.
-Settings has neither + nor Done. Leave the + slot empty without recentering the tabs.
+Use native tabs in order: Today, Trends, Settings. The system sets + apart to their right.
++ is a button: never selected, no page, no search. Trends always opens Add measurement, even on Feeding.
+Settings has no Done. Its + opens Log and leaves the open page alone. A link may change the page under Log; Log and its input stay.
 All three tabs stay in the same positions on every page. Presenting a sheet never changes the selected tab.
 
 Preserve [one list](main-screen-addendum.md) and [Bands](flat-addendum.md).
@@ -73,9 +74,9 @@ Keep Scan a code and Show a code for a new iPhone there. Neither belongs in Log.
 
 ## E. Access checks ([Pebble §15](pebble-spec.md#15-accessibility))
 
-Use native SwiftUI tabs and buttons with 44 pt minimum targets. VoiceOver names each page when it opens,
+Use native tabs and buttons with 44 pt minimum targets. VoiceOver names each page when it opens,
 including Today/Tonight, Trends and Settings without visible titles. Verify VoiceOver reads the tabs in order: Today, Trends,
-Settings, then Log or Add measurement when present. Only the active tab announces selection.
+Settings, then Log or Add measurement. Only the active tab announces selection.
 Keep “Offline, newer entries may be missing” and “Opens Caregivers”. Return focus to the opener on dismissal.
 Keep visible names for Voice Control, plus “Plus” for +. Check Switch Control reaches each action once.
 

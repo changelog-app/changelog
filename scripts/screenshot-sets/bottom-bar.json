@@ -5,7 +5,7 @@
     "QuickLogScreenshotTests/testBottomBarMain"
   ],
   "paths": [
-    "App/BottomBar.swift"
+    "App/PinnedFooter.swift"
   ],
   "light": [
     "bottom-bar-main-light"

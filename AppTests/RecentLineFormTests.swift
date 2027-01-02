@@ -30,15 +30,27 @@ struct RecentLineFormTests {
     #expect(form(674, rows: 3) == .small)
   }
 
-  /// Start adds Stop to the footer. The height that picks the line leaves it out.
+  /// Start adds Stop above the bar. The height that picks the line leaves it out.
   @Test func startAndStopKeepTheLine() {
-    var space = FooterSpace(page: 778)
-    space.footer = 49
+    var space = FooterSpace(page: 778, home: 34)
+    #expect(form(space.idleHeight) == nil, "The bar isn't measured yet")
+    space.inset = 83
     let idle = form(space.idleHeight)
-    space.footer = 125
+    space.controls = 76
+    #expect(space.footer == 125)
     #expect(idle == .full && form(space.idleHeight) == idle)
+    space.controls += 44
     space.offline = 44
     #expect(space.idleHeight == 685)
+  }
+
+  /// Another bar takes its room from the free space. Messages stand above all of it.
+  @Test func theMeasuredBarSetsTheRoom() {
+    let noIndicator = FooterSpace(controls: 76, page: 647, home: 0, inset: 49)
+    #expect(noIndicator.idleHeight == 598 && noIndicator.footer == 125)
+    let taller = FooterSpace(page: 778, home: 34, inset: 103)
+    #expect(taller.idleHeight == 709 && taller.footer == 69)
+    #expect(form(taller.idleHeight) == .full)
   }
 
   @Test func bothFormsKeepTwelvePointsOfAir() {

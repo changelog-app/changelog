@@ -25,8 +25,8 @@ struct TrendsScreen: View {
       .navigationBarTitleDisplayMode(.inline)
       .toolbarVisibility(.hidden, for: .navigationBar)
       .fadesUnderStatusBar()
-      .onChange(of: routing.addRequests) {
-        if routing.page == .trends { adding = .opening(.growth, over: adding, in: store) }
+      .onChange(of: routing.addRequests[.trends]) {
+        adding = .opening(.growth, over: adding, in: store)
       }
       .onGeometryChange(for: CGSize.self) {
         $0.size
