@@ -14,8 +14,8 @@ Replaces "No unrelated third-party analytics SDKs" in [PRODUCT](../PRODUCT.md#no
 
 ## Context
 Friends test the app. Owner sees no crash details, no speed on their iPhones and not which parts get used.
-App promises that only the iPhones in a log can read it ([ADR 0028](0028-encrypted-shared-logs.md)). Reports must not weaken that, not even
-indirectly. Our own server can't tell a feed from a diaper. Sentry can since 2027-01-02, only for people who said yes.
+App promises that only the iPhones in a log can read it ([ADR 0028](0028-encrypted-shared-logs.md)). Reports must not weaken that without a yes.
+Our own server can't tell a feed from a diaper. Sentry can since 2027-01-02, only for people who said yes.
 
 ## Decision
 

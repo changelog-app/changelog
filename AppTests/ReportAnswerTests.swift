@@ -198,7 +198,9 @@ struct ReportAnswerTests {
     try await Task.sleep(for: .milliseconds(200))
     #expect(fixture.sender.sent.count == sent)
     #expect(!FileManager.default.fileExists(atPath: fixture.folder.path))
-    #expect(fixture.launch().asks == erases, "Only an erased iPhone asks again")
+    // Not with another launch: its cleaning up would race with the next yes.
+    let isDeclined = try ReportFiles(directory: fixture.folder).isDeclined()
+    #expect(isDeclined != erases, "Only an erased iPhone asks again")
 
     reports.answer(true)
     await reports.opened { [] }

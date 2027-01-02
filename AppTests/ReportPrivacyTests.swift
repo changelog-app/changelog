@@ -103,6 +103,8 @@ struct ReportPrivacyTests {
     await fixture.start()
     fixture.say(.note(.page, [.page: .trends]))
     let sample = Self.event
+    // Else Sentry takes these for the steps before it.
+    sample.breadcrumbs = nil
     SentrySDK.capture(event: sample)
     try await Self.wait { SentryStub.received.contains { $0.contains("EXC_BAD_ACCESS") } }
     let event = try Self.item("EXC_BAD_ACCESS")
