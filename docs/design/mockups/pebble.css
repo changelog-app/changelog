@@ -66,6 +66,7 @@
   --radial-chip-outline: #8A7457;
   --tab-inactive: #62513C;
   --tab-selected: #2E2418;
+  --tab-selected-fill: rgba(46, 36, 24, 0.08);
   --mock-glass-bar: rgba(255, 253, 249, 0.72);
 }
 
@@ -93,6 +94,7 @@
   --radial-chip-outline: #857560;
   --tab-inactive: #C2B29C;
   --tab-selected: #F5EADB;
+  --tab-selected-fill: rgba(255, 240, 220, 0.1);
   --mock-glass-bar: rgba(44, 40, 46, 0.62);
 }
 

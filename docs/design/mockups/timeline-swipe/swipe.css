@@ -57,11 +57,10 @@ body { width: 402px; height: 874px; }
   width: fit-content;
   margin: 4px auto 0;
   padding: 0 28px;
-  background: rgba(46, 36, 24, 0.08);
+  background: var(--tab-selected-fill);
   border-radius: var(--radius-pill);
   font: 500 17px/44px var(--font-rounded);
 }
-.dark .undo { background: rgba(255, 240, 220, 0.1); }
 
 /* AX5, scrolled to Morning. Keep the real navigation and tab bars. */
 .ax5 .content { background: var(--background); }

@@ -20,7 +20,7 @@ extension QuickLogScreenshotTests {
 
     for (row, field, name) in [
       ("Nursing, ", "startedStepper", "nursing"), ("Diaper, ", "whenStepper", "diaper"),
-      ("Pump, ", "endedStepper", "pump"), ("Note: ", "whenStepper", "note"),
+      ("Pump, ", "startedStepper", "pump"), ("Note: ", "whenStepper", "note"),
       ("Weight ", "whenStepper", "growth"),
     ] {
       openEditTime(row, in: app)

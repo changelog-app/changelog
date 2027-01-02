@@ -50,6 +50,6 @@ extension EnvironmentValues {
   @Entry var listClearance: ListClearance?
   /// Of a page between the status bar and the footer, as if no feed ran.
   @Entry var idlePageHeight: CGFloat = 0
-  /// What Offline, Stop and Switch cover of a page. The bar below them insets it by itself.
+  /// What the pinned footer covers of a page.
   @Entry var footerHeight: CGFloat = 0
 }

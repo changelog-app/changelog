@@ -78,23 +78,13 @@ extension PebbleRoot {
   /// One of the three pages: clear of the footer, and named for VoiceOver although no title shows.
   func page<Content: View>(_ title: String, @ViewBuilder content: () -> Content) -> some View {
     content()
-      .environment(\.footerHeight, footerSpace.controls)
-      .background {
-        Color.clear
-          .onGeometryChange(for: CGFloat.self, of: \.safeAreaInsets.bottom) {
-            footerSpace.inset = $0
-          }
-          .ignoresSafeArea(.keyboard, edges: .bottom)
-      }
+      .toolbarVisibility(.hidden, for: .tabBar)
+      .environment(\.footerHeight, footerSpace.footer)
       .accessibilityElement(children: .contain)
       .accessibilityLabel(title)
   }
 
-  var isErasing: Bool { account.service?.isErasing == true }
-
-  var canAdd: Bool { store.phase == .ready && !isErasing }
-
-  var isLogBusy: Bool { isErasing || store.phase == .working }
+  var isLogBusy: Bool { account.service?.isErasing == true || store.phase == .working }
 
   /// The opened page has no visible title, and focus is wherever the link came from.
   func announcePage(_ hour: TimelineHour) {
