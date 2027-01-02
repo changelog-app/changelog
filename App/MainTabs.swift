@@ -49,6 +49,8 @@ private struct PlusNames {
 struct MainTabs<Page: View>: UIViewControllerRepresentable {
   let routing: MainScreenRouting
   let isErasing: Bool
+  /// What the root puts into the pages. Everything else they watch themselves.
+  let parts: [AnyHashable]
   @ViewBuilder let content: (MainPage) -> Page
 
   func makeCoordinator() -> MainTabsCoordinator { MainTabsCoordinator(choose: routing.choose) }
@@ -66,8 +68,15 @@ struct MainTabs<Page: View>: UIViewControllerRepresentable {
     var environment = context.environment
     // An open sheet disables what is behind it. Sheets of the pages must not inherit that.
     environment.isEnabled = !isErasing
+    let parts =
+      parts + [
+        isErasing, environment.pebbleMode, environment.scenePhase, environment.dynamicTypeSize,
+        environment.erasePhone != nil,
+      ]
+    // This also runs when only the bar changes, as with each save. New content draws every page and takes the keyboard
+    // and the input of a drawer that is open there.
+    context.coordinator.draw(parts) { AnyView(content($0).modifier(Surroundings(environment))) }
     controller.tabBar.tintColor = UIColor(environment.pebblePalette.tabSelected)
-    context.coordinator.draw { AnyView(content($0).modifier(Surroundings(environment))) }
     context.coordinator.show(routing.page, canAdd: routing.canAdd, isErasing: isErasing)
   }
 }
@@ -90,9 +99,11 @@ private struct Surroundings: ViewModifier {
       .environment(\.scenePhase, environment.scenePhase)
       .environment(\.dynamicTypeSize, environment.dynamicTypeSize)
       .environment(environment[PracticeLiveSync.self])
-      .environment(environment[PageTop.self])
-      #if DEBUG && targetEnvironment(simulator)
-        .environment(environment[QAPresentationState.self])
+      #if !CORE_APP_TESTS
+        .environment(environment[PageTop.self])
+          #if DEBUG && targetEnvironment(simulator)
+            .environment(environment[QAPresentationState.self])
+          #endif
       #endif
       .disabled(!environment.isEnabled)
   }
@@ -113,6 +124,7 @@ final class MainTabsCoordinator: NSObject, UITabBarControllerDelegate {
   private let choose: (MainTab) -> Void
   private var page = MainPage.today
   private var canAdd = false
+  private var parts: [AnyHashable] = []
   private var content: (MainPage) -> AnyView = { _ in AnyView(EmptyView()) }
   private var hosts: [MainPage: UIHostingController<AnyView>] = [:]
   private lazy var pages = MainPage.allCases.map { page in
@@ -127,24 +139,27 @@ final class MainTabsCoordinator: NSObject, UITabBarControllerDelegate {
 
   init(choose: @escaping (MainTab) -> Void) { self.choose = choose }
 
-  func draw(_ content: @escaping (MainPage) -> AnyView) {
-    self.content = content
+  func draw(_ parts: [AnyHashable], _ content: @escaping (MainPage) -> AnyView) {
+    guard parts != self.parts else { return }
+    (self.parts, self.content) = (parts, content)
     for (page, host) in hosts { host.rootView = content(page) }
   }
 
   func show(_ page: MainPage, canAdd: Bool, isErasing: Bool) {
     guard let controller else { return }
     self.page = page
-    add.title = page.add.title
-    add.accessibilityLabel = page.add.title
-    add.accessibilityIdentifier = page.add.identifier
+    if add.accessibilityIdentifier != page.add.identifier {
+      add.title = page.add.title
+      add.accessibilityLabel = page.add.title
+      add.accessibilityIdentifier = page.add.identifier
+    }
     // Changed in the same turn, + would stay dimmed.
     self.canAdd = canAdd
     Task { [weak self] in
-      guard let self else { return }
+      guard let self, add.isEnabled != self.canAdd else { return }
       add.isEnabled = self.canAdd
     }
-    for tab in pages { tab.isEnabled = !isErasing }
+    for tab in pages where tab.isEnabled == isErasing { tab.isEnabled = !isErasing }
     if controller.tabs.isEmpty {
       for tab in pages { tab.accessibilityIdentifier = tab.identifier }
       controller.setTabs(pages + [add], animated: false)
@@ -195,6 +210,7 @@ final class MainTabsCoordinator: NSObject, UITabBarControllerDelegate {
   }
 
   private func host(_ page: MainPage) -> UIViewController {
+    if let host = hosts[page] { return host }
     let host = UIHostingController(rootView: content(page))
     hosts[page] = host
     return host

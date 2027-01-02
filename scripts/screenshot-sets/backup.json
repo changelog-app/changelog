@@ -8,7 +8,8 @@
     "App/BackupMessages.swift",
     "App/BackupShareSheet.swift",
     "App/BackupView.swift",
-    "App/HuckleberryImport*.swift"
+    "App/HuckleberryImport*.swift",
+    "App/MainTabs.swift"
   ],
   "light": [
     "backup-light-export",

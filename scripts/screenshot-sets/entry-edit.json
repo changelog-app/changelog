@@ -7,6 +7,7 @@
   "paths": [
     "App/EntryEditSession.swift",
     "App/EntryEditSheet.swift",
+    "App/MainTabs.swift",
     "App/NoteEntrySheet.swift"
   ],
   "light": [

@@ -282,14 +282,26 @@ struct PebbleRoot: View {
     }
   }
 
+  /// All that `pageView` takes from here.
+  private func parts(_ hour: TimelineHour) -> [AnyHashable] {
+    [
+      hour.start, ObjectIdentifier(store), caregiverFlow.map(ObjectIdentifier.init),
+      footerSpace.controls, footerSpace.idleHeight, store.eraseGeneration, routing.settings.number,
+    ]
+  }
+
   private func tabs(_ hour: TimelineHour) -> some View {
-    MainTabs(routing: routing, isErasing: isErasing) { pageView($0, hour) }
+    MainTabs(routing: routing, isErasing: isErasing, parts: parts(hour)) { pageView($0, hour) }
       .ignoresSafeArea()
-      .onGeometryChange(for: FooterSpace.self) {
-        FooterSpace(page: $0.size.height, home: $0.safeAreaInsets.bottom)
-      } action: {
-        footerSpace.page = $0.page
-        footerSpace.home = $0.home
+      .background {
+        Color.clear
+          .onGeometryChange(for: FooterSpace.self) {
+            FooterSpace(page: $0.size.height, home: $0.safeAreaInsets.bottom)
+          } action: {
+            footerSpace.page = $0.page
+            footerSpace.home = $0.home
+          }
+          .ignoresSafeArea(.keyboard, edges: .bottom)
       }
       .overlay(alignment: .bottom) {
         PinnedFooter(
