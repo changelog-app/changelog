@@ -282,12 +282,17 @@ extension QuickLogScreenshotTests {
   private func places(in app: XCUIApplication) throws -> Places {
     let ids: Set = [
       "lastFeed", "runningFeed", "lastDiaper", "recentLine", "nextFeedEstimate", "logTray",
-      "timelineDay", "timelineRow", "trendsRange", "trendsHeadline", "pinnedTray", "bottomBar",
+      "timelineDay", "timelineRow", "trendsRange", "trendsHeadline", "pinnedTray", "tabBar",
     ]
     var places: Places = [:]
     var open: [any XCUIElementSnapshot] = [try app.snapshot()]
     while let element = open.popLast() {
-      let id = element.elementType == .switch ? "switch" : element.identifier
+      let id =
+        switch element.elementType {
+        case .switch: "switch"
+        case .tabBar: "tabBar"
+        default: element.identifier
+        }
       if ids.contains(id) || id == "switch", places[id] == nil { places[id] = element.frame }
       open += element.children.reversed()
     }

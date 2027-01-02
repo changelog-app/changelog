@@ -2,7 +2,7 @@ import XCTest
 import notify
 
 /// Pictures of the bottom bar (`docs/design/bottom-bar-addendum.md`), one panel for each state on the boards there.
-/// Only the real bar shows it: a tab moves with the page, + is covered, or no feed can be stopped from Settings.
+/// Only the real bar shows it: a tab or + moves with the page, + is covered, or no feed can be stopped from Settings.
 extension QuickLogScreenshotTests {
   private static let tabs = ["todayTab", "trendsTab", "settings"]
 
@@ -41,7 +41,7 @@ extension QuickLogScreenshotTests {
 
     openSettings(in: again)
     XCTAssertEqual(Self.tabs.map { again.buttons[$0].frame }, places)
-    for id in ["logAnything", "addMeasurement"] { XCTAssertFalse(again.buttons[id].exists, id) }
+    XCTAssertEqual(again.buttons["logAnything"].frame, add)
     try board.add(again, in: self, "Settings")
     openSettings("settingsLogButtons", in: again)
     let page = again.navigationBars["Log buttons"]
@@ -91,13 +91,13 @@ extension QuickLogScreenshotTests {
     XCTAssertTrue(empty.buttons["logPicker.note"].waitForExistence(timeout: Self.busyTimeout))
     try board.add(empty, in: self, "Log")
 
-    try captureOfflineFeed(on: board)
+    try captureNursingSettings(in: captureOfflineFeed(on: board), on: board)
     try board.attach(to: self, named: "bottom-bar-cases-light")
   }
 
   /// The next Stop in `app` fails. The page behind Settings says so at the largest text, with Retry and Discard.
   @MainActor
-  private func captureFailedStop(in app: XCUIApplication, on board: PanelBoard) throws {
+  func captureFailedStop(in app: XCUIApplication, on board: PanelBoard) throws {
     openSettings("settingsAccount", in: app)
     let page = app.navigationBars["Account"]
     XCTAssertTrue(page.waitForExistence(timeout: Self.busyTimeout))
@@ -119,7 +119,7 @@ extension QuickLogScreenshotTests {
   }
 
   @MainActor
-  private func captureOfflineFeed(on board: PanelBoard) throws {
+  func captureOfflineFeed(on board: PanelBoard) throws -> XCUIApplication {
     let app = try openCaregivers(
       role: "owner",
       extra: [
@@ -153,7 +153,12 @@ extension QuickLogScreenshotTests {
     XCTAssertTrue(feed.wait(for: \.isHittable, toEqual: true, timeout: Self.busyTimeout))
     try board.add(app, in: self, "largest text")
     notify_post("com.kivarsha.changelog.qa-text-size.large")
+    return app
+  }
 
+  @MainActor
+  private func captureNursingSettings(in app: XCUIApplication, on board: PanelBoard) throws {
+    let stop = app.buttons["stopNursing"]
     openSettings(in: app)
     XCTAssertTrue(settled(stop, enabled: true))
     try board.add(app, in: self, "Settings nursing")

@@ -145,10 +145,6 @@
       "radialChipOutline": "#8A7457",
       "tabInactive": "#62513C",
       "tabSelected": "#2E2418",
-      "tabSelectedFill": {
-        "hex": "#2E2418",
-        "opacity": 0.08
-      },
       "mockGlassBar": {
         "hex": "#FFFDF9",
         "opacity": 0.72
@@ -178,10 +174,6 @@
       "radialChipOutline": "#857560",
       "tabInactive": "#C2B29C",
       "tabSelected": "#F5EADB",
-      "tabSelectedFill": {
-        "hex": "#FFF0DC",
-        "opacity": 0.1
-      },
       "mockGlassBar": {
         "hex": "#2C282E",
         "opacity": 0.62
@@ -250,7 +242,7 @@
     "bannerMinHeight": 56,
     "message": { "height": 60, "button": 44, "buttonPadding": 12, "leading": 24, "trailing": 16, "gap": 8, "aboveLogButtons": 16, "aboveFooter": 11, "largeText": 104, "largeButton": 60, "largePadding": 6 },
     "bottomAccessoryHeight": 60,
-    "bottomBar": { "height": 62, "margin": 24, "gap": 12, "inset": 4, "add": 58, "plus": 24, "symbol": 18, "symbolHeight": 24, "label": 10, "sink": 13, "lift": 7, "fade": 18 },
+    "statusBarFade": 18,
     "accessoryButtonHeight": 46,
     "navButton": 44,
     "separator": 1

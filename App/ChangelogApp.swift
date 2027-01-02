@@ -88,6 +88,7 @@ struct PebbleRoot: View {
   @State private var radial = RadialInteraction()
   @State private var stopAccessibilityFocus = StopAccessibilityFocus()
   @State var account = AccountHolder()
+  @State private var note = NoteDraft()
   @State var lastFailureAnnouncement: String?
   #if DEBUG && targetEnvironment(simulator)
     @State private var qaReply: String?
@@ -252,54 +253,58 @@ struct PebbleRoot: View {
       footer: footerSpace.footer)
   }
 
+  @ViewBuilder private func pageView(_ page: MainPage, _ hour: TimelineHour) -> some View {
+    switch page {
+    case .today:
+      self.page(hour.pageTitle) {
+        navigation {
+          QuickLogView(
+            store: store, flow: caregiverFlow, hour: hour, radial: radial, routing: routing,
+            clearance: clearance, note: note
+          )
+          .equatable()
+          .radialHost(radial)
+        }
+        .environment(\.idlePageHeight, footerSpace.idleHeight)
+      }
+    case .trends:
+      self.page(page.title) {
+        navigation {
+          EachMinute(store: store) { TrendsScreen(store: store, now: $0, routing: routing) }
+        }
+        .id(store.eraseGeneration)
+      }
+    case .settings:
+      self.page(page.title) {
+        SettingsView(store: store, account: account, routing: routing)
+          .id(routing.settings.number)
+      }
+    }
+  }
+
   private func tabs(_ hour: TimelineHour) -> some View {
-    TabView(selection: Binding(get: { routing.page }, set: { routing.select($0) })) {
-      Tab(value: MainPage.today) {
-        page(hour.pageTitle) {
-          navigation {
-            QuickLogView(
-              store: store, flow: caregiverFlow, hour: hour, radial: radial, routing: routing,
-              clearance: clearance
-            )
-            .equatable()
-            .radialHost(radial)
-          }
-          .environment(\.idlePageHeight, footerSpace.idleHeight)
-        }
+    MainTabs(routing: routing, isErasing: isErasing) { pageView($0, hour) }
+      .ignoresSafeArea()
+      .onGeometryChange(for: FooterSpace.self) {
+        FooterSpace(page: $0.size.height, home: $0.safeAreaInsets.bottom)
+      } action: {
+        footerSpace.page = $0.page
+        footerSpace.home = $0.home
       }
-      Tab(value: MainPage.trends) {
-        page(MainPage.trends.title) {
-          navigation {
-            EachMinute(store: store) { TrendsScreen(store: store, now: $0, routing: routing) }
-          }
-          .id(store.eraseGeneration)
-        }
+      .overlay(alignment: .bottom) {
+        PinnedFooter(
+          store: store, routing: routing, flow: caregiverFlow, radial: radial, space: $footerSpace
+        )
+        .ignoresSafeArea(.keyboard, edges: .bottom)
       }
-      Tab(value: MainPage.settings) {
-        page(MainPage.settings.title) {
-          SettingsView(store: store, account: account, routing: routing)
-            .id(routing.settings.number)
-        }
-      }
-    }
-    .onGeometryChange(for: FooterSpace.self) {
-      FooterSpace(page: $0.size.height, hasHomeIndicator: $0.safeAreaInsets.bottom > 0)
-    } action: {
-      footerSpace.page = $0.page
-      footerSpace.hasHomeIndicator = $0.hasHomeIndicator
-    }
-    .overlay(alignment: .bottom) {
-      PinnedFooter(
-        store: store, routing: routing, flow: caregiverFlow, radial: radial, space: $footerSpace
-      )
-      .ignoresSafeArea(.keyboard, edges: .bottom)
-    }
-    .environment(pageTop)
-    .overlay { savedMessage }
-    .disabled(account.service?.isErasing == true)
-    .overlay { RadialOverlay(radial: radial) }
-    .modifier(LogBusyWatch(root: self))
-    .onChange(of: routing.sheetCloses) { UIApplication.shared.closeSheets() }
-    .onChange(of: routing.linksOpened) { announcePage(hour) }
+      .environment(pageTop)
+      .overlay { savedMessage }
+      .disabled(isErasing)
+      .overlay { RadialOverlay(radial: radial) }
+      .modifier(SettingsLog(store: store, routing: routing, note: note))
+      .modifier(LogBusyWatch(root: self))
+      .onChange(of: store.eraseGeneration, initial: true) { note.forget(unless: $1) }
+      .onChange(of: routing.sheetCloses) { UIApplication.shared.closeSheets() }
+      .onChange(of: routing.linksOpened) { announcePage(hour) }
   }
 }

@@ -87,6 +87,36 @@ struct MainScreenTests {
     #expect(routing.page == .trends && routing.topRequests == 1)
   }
 
+  @Test func plusAsksOnceAndStaysOnThePage() {
+    for page in MainPage.allCases {
+      let routing = MainScreenRouting()
+      routing.choose(.page(page))
+      let (top, visits) = (routing.topRequests, routing.settingsVisits)
+      routing.choose(.add)
+      #expect(routing.addRequests.isEmpty, "The log isn't ready, or it is being erased")
+      routing.canAdd = true
+      routing.choose(.add)
+      #expect(routing.addRequests == [page: 1] && routing.page == page)
+      #expect(routing.topRequests == top && routing.settingsVisits == visits)
+      #expect(routing.settings.number == 0 && routing.sheetCloses == 0)
+    }
+  }
+
+  @Test func logOnSettingsOutlivesALink() {
+    let routing = MainScreenRouting()
+    routing.choose(.page(.settings))
+    routing.settingsLogOpen = true
+    routing.open(.settings(.caregivers))
+    #expect(routing.page == .settings && routing.settings.link == .settings(.caregivers))
+    routing.open(.today)
+    #expect(routing.page == .today && routing.sheetCloses == 0)
+
+    routing.settingsLogOpen = false
+    routing.choose(.page(.settings))
+    routing.open(.today)
+    #expect(routing.sheetCloses == 1, "Another sheet of Settings closes")
+  }
+
   @Test func newestLinkWaitsWhileBusyAndOpensOnce() {
     let routing = MainScreenRouting()
     routing.settingsBusy = true
