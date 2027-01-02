@@ -21,7 +21,7 @@ extension QuickLogScreenshotTests {
     try shoot(app, named: "reports-first-run-light")
     tapWhenEnabled(app.buttons["reportsDecline"])
     assertEmptyLog(in: app)
-    openSettings("shareReports", switch: false, in: app)
+    checkReportsSwitch(isOn: false, in: app)
     app.terminate()
   }
 
@@ -40,7 +40,7 @@ extension QuickLogScreenshotTests {
     XCTAssertTrue(share.waitForExistence(timeout: Self.busyTimeout), "Nobody asked in Settings")
     try shoot(app, named: "reports-question-light")
     tapWhenEnabled(share)
-    openSettings("shareReports", switch: true, in: app)
+    checkReportsSwitch(isOn: true, in: app)
     try shoot(app, scroll: app.scrollViews["settingsScroll"], named: "reports-switch-light")
     app.terminate()
 
@@ -57,9 +57,9 @@ extension QuickLogScreenshotTests {
   }
 
   @MainActor
-  private func openSettings(_ id: String, switch isOn: Bool, in app: XCUIApplication) {
+  private func checkReportsSwitch(isOn: Bool, in app: XCUIApplication) {
     openSettings(in: app)
-    let (toggle, scroll) = (app.switches[id], app.scrollViews["settingsScroll"])
+    let (toggle, scroll) = (app.switches["shareReports"], app.scrollViews["settingsScroll"])
     reach(toggle, in: scroll)
     drag(scroll, from: 0.7, to: 0.4)
     XCTAssertLessThan(toggle.frame.maxY, app.dockTop, "The bar covers the switch")
