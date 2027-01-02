@@ -17,6 +17,9 @@ final class SentrySender: ReportSender {
   private var hasRun = false
   /// One for good. Sentry asks it for more while it closes, and would crash on one that has ended.
   private lazy var session = URLSession(configuration: Self.network(protocols))
+  /// The yes to work for, nil when off.
+  private var wanted: UUID?
+  private var starting: Task<Void, Never>?
 
   /// `protocols` let a test answer in place of Sentry's server.
   init(
@@ -27,7 +30,18 @@ final class SentrySender: ReportSender {
     self.protocols = protocols
   }
 
+  /// One start at a time. Off and on again within a moment, the older one could end last and bring back the deleted ID.
   func start(_ consent: ReportFiles.Consent, logSize: ReportDay.LogSize) async {
+    wanted = consent.id
+    let start = Task { [last = starting] in
+      await last?.value
+      if wanted == consent.id { await run(consent, logSize: logSize) }
+    }
+    starting = start
+    await start.value
+  }
+
+  private func run(_ consent: ReportFiles.Consent, logSize: ReportDay.LogSize) async {
     let filter = ReportFilter(consent, logSize: logSize)
     if hasRun { SentrySDK.close() }
     hasRun = true
@@ -84,6 +98,7 @@ final class SentrySender: ReportSender {
 
   func stop() {
     ReportGate.isOpen = false
+    wanted = nil
     if hasRun {
       // The gate stops only what hasn't begun.
       session.getAllTasks { for task in $0 { task.cancel() } }

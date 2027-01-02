@@ -903,6 +903,9 @@ jobs:
           SHA: ${{ steps.target.outputs.sha || github.sha }}
           BUILD: ${{ github.run_number }}
         run: echo "TestFlight build $BUILD has $SHA." >> "$GITHUB_STEP_SUMMARY"
+      - name: Delete the API key file
+        if: always()
+        run: rm -rf "$RUNNER_TEMP/asc"
       # Function names in crash reports (ADR 0029). Build is already out: this step never fails the job.
       - name: Upload debug symbols to Sentry
         if: steps.target.outputs.built == ''
@@ -912,6 +915,3 @@ jobs:
           SENTRY_AUTH_TOKEN: ${{ secrets.SENTRY_AUTH_TOKEN }}
           SENTRY_ORG: ${{ secrets.SENTRY_ORG }}
         run: bash scripts/upload-symbols.sh
-      - name: Delete the API key file
-        if: always()
-        run: rm -rf "$RUNNER_TEMP/asc"

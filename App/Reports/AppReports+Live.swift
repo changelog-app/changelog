@@ -7,7 +7,12 @@ extension AppReports {
   static var launch: ContinuousClock.Instant?
 
   /// First thing in the app's start. Counts from when iOS started the process.
-  static func launched() { launch = .now - (sinceProcessStart ?? .zero) }
+  static func launched() {
+    begun = .now
+    launch = begun - (sinceProcessStart ?? .zero)
+  }
+
+  private static var begun = ContinuousClock.now
 
   private static var sinceProcessStart: Duration? {
     // iOS can prepare the process long before anyone opens the app.
@@ -21,9 +26,10 @@ extension AppReports {
     return since > 0 ? .seconds(since) : nil
   }
 
-  /// Started in the background, for a push or a widget, and opened later: that time isn't a wait.
-  static func checkLaunch() {
-    if let launch, launch.duration(to: .now) > .seconds(5) { self.launch = nil }
+  /// Started in the background, for a push or a widget, and opened later: that time isn't a wait. Counts from our first
+  /// line, so a slow start of the process or a slow log still counts as slow.
+  static func checkLaunch(at now: ContinuousClock.Instant = .now) {
+    if begun.duration(to: now) > .seconds(5) { launch = nil }
   }
 
   private static var live: Phone {

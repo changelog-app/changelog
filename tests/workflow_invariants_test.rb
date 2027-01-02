@@ -303,6 +303,10 @@ class WorkflowInvariantsTest < Minitest::Test
     refute_empty check.call(with.call(symbols.merge("run" => "env")))
     refute_empty check.call(with.call(symbols.merge("env" => symbols["env"].merge("KEY" => "${{ secrets.ASC_KEY_P8 }}"))))
     refute_empty check.call(release.merge("steps" => [symbols, *(release["steps"] - [symbols])]))
+    key = I::DELETE_KEY
+    refute_empty check.call(release.merge("steps" => release["steps"] - [key]))
+    refute_empty check.call(release.merge("steps" => release["steps"] - [key] + [key]))
+    refute_empty check.call(release.merge("steps" => release["steps"].map { |s| s == key ? key.except("if") : s }))
     token = { "env" => { "T" => "${{ secrets.SENTRY_AUTH_TOKEN }}" } }
     refute_empty check.call(ci["jobs"]["ci-ios-test"].merge(token), "ci-ios-test")
     refute_empty check.call(release.merge("steps" => release["steps"] + [token.merge("run" => "true")]))

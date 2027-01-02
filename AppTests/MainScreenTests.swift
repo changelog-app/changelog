@@ -131,6 +131,16 @@ struct MainScreenTests {
     #expect(routing.sheetCloses == 1, "No sheet of Today closes")
   }
 
+  /// The question about reports waits for one.
+  @Test func onlyATapOnItsTabVisitsSettings() {
+    let routing = MainScreenRouting()
+    for link in [MainLink.estimate, .settings(.account), .today] { routing.open(link) }
+    for page in [MainPage.trends, .today] { routing.select(page) }
+    #expect(routing.settingsVisits == 0)
+    for page in [MainPage.settings, .settings] { routing.select(page) }
+    #expect(routing.settingsVisits == 1, "A second tap stays there")
+  }
+
   @Test func diaperBandCopy() throws {
     let now = Date(timeIntervalSince1970: 1_800_000_000)
     #expect(LastDiaperBand.Copy(diaper: nil, now: now, author: nil) == nil)

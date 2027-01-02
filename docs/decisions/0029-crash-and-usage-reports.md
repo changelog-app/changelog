@@ -20,11 +20,13 @@ slow screen and no used feature.
 One question, two equal buttons, never again. Switch: Settings > About > Share reports.
 
 - Before a yes: Sentry not started, no file, no ID, no request.
-- New people: last page of the introduction. Update: first tap on Settings while no feed runs. Never over Today or Trends.
+- New people: last page of the introduction. Update: first tap on Settings while no feed, backup or account action runs and nothing else is open.
+  Never over Today or Trends.
 - Off or Erase this iPhone: network gate closes first, running uploads end, then Sentry, then its folder and log, waiting days and ID go.
 - Yes lies in a folder outside backups. A no may travel in one: nobody who declined is asked again. Both are files:
   before the first unlock iOS shows settings as empty, and a no would look like no answer.
-- Build without `SENTRY_DSN` (every debug build, every CI build): no question, no switch.
+- Build without `SENTRY_DSN` (every debug build, every CI build): no question, no switch. After a build with one, the answer stays on the
+  iPhone, with its ID, waiting days and Sentry's files, and nothing runs: with the address back, nobody is asked twice.
 
 **One way out.** `App/Reports/ReportFilter.swift` builds each report again from a list of fields, each with the form its value must have.
 Rest is dropped. `ReportPrivacyTests` plants private values in every field of an event, in a crash file as iOS leaves it and in a
@@ -64,7 +66,8 @@ update version and checksum by hand, run `ReportPrivacyTests`, read the changelo
 merging the library into another binary: `testflight-upload.sh` strips it before signing. Launch: one more library to load, also without a yes. Sentry starts one
 second after Today can be used, file work off the main thread (4 to 12 ms in all on a Mac).
 
-**Symbols.** TestFlight job uploads them after the release with an organization token (`org:ci`). Step can't fail the job.
+**Symbols.** TestFlight job uploads them after the release with an organization token (`org:ci`). Step can't fail the job, and runs after
+Apple's key file is deleted: it starts Sentry's tool.
 
 ## In Sentry, by hand
 No storing of IP addresses, data scrubbing with defaults. Both on for project `changelog` since 2027-01-01.

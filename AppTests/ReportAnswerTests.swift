@@ -66,6 +66,29 @@ struct ReportAnswerTests {
     #expect(fixture.isUntouched)
   }
 
+  /// Never over a running feed, an open sheet or an unfinished action, and not before the log is there.
+  @Test func onlyAQuietMomentIsForAQuestion() {
+    let now = Date(timeIntervalSince1970: 1_780_000_000)
+    let start = CareEvent(date: now, kind: .nursingStart(side: .left))
+    let stop = CareEvent(date: now + 600, kind: .nursingStop(startID: start.id))
+    let (running, over) = (Summary(events: [start]), Summary(events: [start, stop]))
+    #expect(AppReports.isQuiet(over, isBusy: false, hasSheet: false))
+    #expect(!AppReports.isQuiet(running, isBusy: false, hasSheet: false))
+    #expect(!AppReports.isQuiet(over, isBusy: true, hasSheet: false))
+    #expect(!AppReports.isQuiet(over, isBusy: false, hasSheet: true))
+    #expect(!AppReports.isQuiet(nil, isBusy: false, hasSheet: false))
+  }
+
+  /// Opened long after a start in the background: no wait. A process that iOS started slowly: one.
+  @Test func aSlowLaunchCountsAndABackgroundStartDoesNot() {
+    AppReports.launched()
+    AppReports.launch = .now - .seconds(10)
+    AppReports.checkLaunch(at: .now + .seconds(4))
+    #expect(AppReports.launch != nil)
+    AppReports.checkLaunch(at: .now + .seconds(6))
+    #expect(AppReports.launch == nil)
+  }
+
   /// No address in the build: no question, no switch, and an answer changes nothing.
   @Test func withoutAnAddressNothingHappens() async throws {
     let fixture = Fixture()

@@ -223,6 +223,25 @@ struct ReportPrivacyTests {
     #expect(!FileManager.default.fileExists(atPath: SentrySender.log.path))
   }
 
+  /// More than once: which start ends last is luck.
+  @Test(arguments: 0..<8)
+  func offAndOnAtOnceLeavesOnlyTheNewID(_ round: Int) async throws {
+    let fixture = Fixture()
+    defer { fixture.end() }
+    async let first: Void = fixture.start()
+    // In the middle of the first start: the gate opens right before Sentry does.
+    while !ReportGate.isOpen { await Task.yield() }
+    fixture.sender.stop()
+    let second = ReportFiles.Consent(since: fixture.consent.since)
+    await fixture.sender.start(second, logSize: .more)
+    await first
+    SentrySDK.capture(event: Self.event)
+    try await Self.wait { SentryStub.received.contains { $0.contains("EXC_BAD_ACCESS") } }
+    let event = try Self.item("EXC_BAD_ACCESS")
+    #expect(event["user"] as? [String: String] == ["id": second.id.uuidString.lowercased()])
+    #expect(!SentryStub.received.joined().contains(fixture.consent.id.uuidString.lowercased()))
+  }
+
   @Test func switchingOffEndsAnUploadThatRuns() async throws {
     let fixture = Fixture(.slow)
     defer { fixture.end() }

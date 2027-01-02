@@ -37,6 +37,12 @@ final class AppReports {
   var asks: Bool { read() == .open }
   private var isOn: Bool { read() == .agreed }
 
+  /// Nobody is asked while a feed runs, something else is open, or a backup or account action isn't done.
+  static func isQuiet(_ summary: Summary?, isBusy: Bool, hasSheet: Bool) -> Bool {
+    guard let summary else { return false }
+    return summary.openNursing == nil && !isBusy && !hasSheet
+  }
+
   /// Not from a view's body: the first call changes `answer`.
   @discardableResult
   func read() -> Answer? {

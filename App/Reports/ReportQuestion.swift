@@ -86,6 +86,9 @@ struct ReportsAsk: ViewModifier {
   func body(content: Content) -> some View {
     content
       .onChange(of: root.routing.settingsVisits) {
+        let isQuiet = AppReports.isQuiet(
+          root.store.summary, isBusy: root.routing.isBusy,
+          hasSheet: UIApplication.shared.presentsSheet)
         if isQuiet, AppReports.shared.asks { asks = true }
       }
       .fullScreenCover(isPresented: $asks) {
@@ -94,12 +97,6 @@ struct ReportsAsk: ViewModifier {
           asks = false
         }
       }
-  }
-
-  /// Nobody is asked while a feed runs or something else is open.
-  private var isQuiet: Bool {
-    root.store.summary != nil && root.store.summary?.openNursing == nil && !root.isLogBusy
-      && !UIApplication.shared.presentsSheet
   }
 }
 

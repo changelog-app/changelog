@@ -46,6 +46,7 @@ module FactoryWorkflowInvariants
   PIN = %r{\A[a-z0-9_-]+/[a-z0-9_.-]+(?:/[a-z0-9_-]+)*@[0-9a-f]{40}\z}i
   REQUIRED = %w[ci-core ci-ios].freeze
   MAIN = "github.ref == 'refs/heads/main'"
+  DELETE_KEY = { "name" => "Delete the API key file", "if" => "always()", "run" => 'rm -rf "$RUNNER_TEMP/asc"' }.freeze
   TESTFLIGHT_VARS = %w[ASC_APP_ID SUPABASE_URL SUPABASE_PUBLISHABLE_KEY SENTRY_DSN].freeze
   # Owner 2026-12-22: the TestFlight job that gets a Mac builds the newest tested app commit on main. Only this pinned
   # picker may name it (main push runs, reachable from main, same proof gate; doubt → github.sha).
@@ -172,11 +173,12 @@ module FactoryWorkflowInvariants
         s = s.merge("env" => vars.except(*TESTFLIGHT_VARS))
       end
       raise ArgumentError, "unexpected TestFlight variable reference" if testflight_vars?(s)
-      # Sentry gets symbols after the release, or not at all: one fixed step that can't fail the job, without Apple's key.
+      # Sentry gets symbols after the release, or not at all: one fixed step that can't fail the job. It runs Sentry's tool,
+      # so Apple's key file is gone by then.
       next if (secrets(s) & %w[SENTRY_AUTH_TOKEN SENTRY_ORG]).empty?
       raise ArgumentError, "Sentry secrets outside the symbol upload" unless s["run"] == "bash scripts/upload-symbols.sh" &&
         s["continue-on-error"] == true && s["env"].keys.sort == %w[SENTRY_AUTH_TOKEN SENTRY_ORG] &&
-        steps.index(s) > steps.index { |step| step["run"] == "bash scripts/testflight-upload.sh" }
+        steps.index(DELETE_KEY)&.between?(steps.index(upload.first) + 1, steps.index(s) - 1)
     end
   end
 

@@ -146,8 +146,8 @@ Only in a build that can send reports and while nobody has answered. “Open Tod
 Two equal cards, neither filled: “Share” and “Don’t share”. Either opens Today. Back below, no Skip: “Don’t share” is as easy.
 What is never sent, where it goes and the privacy policy stand under the cards.
 
-People who update get the same page without segments and Back, over Settings, on their first tap on its tab. Never while a feed runs,
-never on Today or Trends. Whoever accepted a shared log on page 1 skips setup and gets it there, too.
+People who update get the same page without segments and Back, over Settings, on their first tap on its tab. Never while a feed, backup or
+account action runs or something else is open, never on Today or Trends. Whoever accepted a shared log on page 1 skips setup and gets it there, too.
 
 ## F. Replay and access
 
