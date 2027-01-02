@@ -105,7 +105,7 @@ jobs:
     permissions: {contents: read, issues: write}
     outputs:
       proceed: ${{ steps.drill.outputs.proceed }}
-      # Sweep = backup wake (cron or owner heartbeat comment on closed #147) or any dispatch, mostly Factory review's. Defined once in autonomy.py.
+      # Sweep = backup wake (cron) or any dispatch, mostly Factory review's. Defined once in autonomy.py.
       sweep: ${{ steps.drill.outputs.sweep }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -116,7 +116,6 @@ jobs:
           GH_REPO: ${{ github.repository }}
           EVENT: ${{ github.event_name }}
           RUN_ID: ${{ github.run_id }}
-          FACTORY_OWNER_LOGIN: ${{ vars.FACTORY_OWNER_LOGIN || 'kivarsha' }}
         run: python3 -m scripts.factory.autonomy wake
 
   assignment-plan:

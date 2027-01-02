@@ -17,14 +17,8 @@ from urllib.parse import quote
 from .canary import APP_LOGIN, CODEQL, JOBS, RED, UNBLOCKER, main_red, red_body, red_title
 from . import guardrail_report, parts
 from .. import ci_flow, ci_paths
-from .owner_identity import is_owner
 from .watchdog import BOT_ID, LOG, GitHubOperationError, api, read, timestamp, write_json
 
-# Owner 2026-12-22: #147 Factory status retired; lines go to the bot log (LOG, #84). The owner's daily heartbeat
-# Automation still edits its comment on closed #147 (owner decision 2026-12-13, option A): wake only.
-HEARTBEAT_ISSUE = 147
-# Owner decision 2026-12-13: daily owner Copilot Automation edits this comment on #147 as the backup wake.
-HEARTBEAT = "<!-- factory-heartbeat:v1 -->"
 DRILL = re.compile(r"<!-- factory-drill:v1:(\d{4}-W\d\d):(armed|skipped|recovered)(?::(\d+):([a-z_]+))? -->\Z")
 ERRORS = (OSError, KeyError, TypeError, ValueError, RuntimeError, IndexError, subprocess.SubprocessError)
 SHA, CI = r"[a-f0-9]{40}", ".github/workflows/ci.yml"
@@ -398,27 +392,13 @@ def drill_log(repo):
     return log
 
 
-def heartbeat(event, payload):
-    """Owner's heartbeat comment on closed #147 (created or edited). Only the owner can author it."""
-    issue, comment = payload.get("issue") or {}, payload.get("comment") or {}
-    return (event == "issue_comment" and payload.get("action") in ("created", "edited")
-            and issue.get("number") == HEARTBEAT_ISSUE and "pull_request" not in issue
-            and (comment.get("user") or {}).get("type") == "User" and is_owner(comment.get("user") or {})
-            and (comment.get("body") or "").startswith(HEARTBEAT))
-
-
-def backup(event, payload):
-    """Backup wake: Actions cron (unreliable) or the daily heartbeat."""
-    return event == "schedule" or heartbeat(event, payload)
-
-
 def wake(repo, event, run_id, now, payload=None):
     """Skip one event-triggered run per ISO week; a backup wake must recover the sweep."""
     key = week(now)
-    spare = backup(event, payload or {})
+    spare = event == "schedule"
     # Review and planner-retry runs wake the controller with the Actions token: automatic, not a manual restart.
     bot = event == "workflow_dispatch" and ((payload or {}).get("sender") or {}).get("id") == BOT_ID
-    event = "heartbeat" if heartbeat(event, payload or {}) else "bot_dispatch" if bot else event
+    event = "bot_dispatch" if bot else event
     log = drill_log(repo).get(key, {})
 
     def note(stage, text, extra=""):
@@ -450,7 +430,7 @@ def main(argv):
         except ERRORS:
             proceed = True  # Never let the drill stop the controller.
         # One definition of a sweep wake for every controller job.
-        sweep = proceed and (backup(event, payload) or event == "workflow_dispatch")
+        sweep = proceed and event in ("schedule", "workflow_dispatch")
         with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as output:
             print(f"proceed={str(proceed).lower()}\nsweep={str(sweep).lower()}", file=output)
         return

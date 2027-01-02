@@ -133,19 +133,16 @@ from the factory on that item, never more. If work stops moving for four hours, 
 leaves a note on that issue or pull request without mentioning you. Its own
 logs and the weekly digest go to the closed #84 issue, which you can ignore.
 
-GitHub's scheduled runs aren't firing right now, so a Copilot Automation
-called **Factory heartbeat (user)** wakes the factory once a day at 14:00 UTC.
-It belongs to your account rather than the repository and runs on your
-Copilot seat. It does one thing: it updates its own comment on the closed
-Factory status issue (#147) with the current time, and that edit starts a full
-controller sweep. You can
-view, pause or delete it from your Copilot Automations. It acts as you, so
-pause it if its comment ever shows anything other than the heartbeat line.
+Almost everything that happens here wakes the factory, like a new idea, a comment or
+a finished check. GitHub's timer also starts it every few hours, late and at
+no fixed time: the last twelve of these runs up to January 2, 2027 came 4.5 to 8.3
+hours apart. The Copilot Automation on your account that woke it once a day is
+gone since that day.
 
 The repository limits comments to collaborators until 2027-06-11. Renew that
-limit before it expires, because the heartbeat reads comments on #147.
+limit before it expires.
 
-If the heartbeat stops and no other event reaches the controller, no card can
+If the timer stops and no other event reaches the controller, no card can
 arrive. Look at the latest **Factory controller** run before you read a quiet
 inbox as a healthy queue.
 

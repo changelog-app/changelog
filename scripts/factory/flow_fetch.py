@@ -32,7 +32,7 @@ IDEA = re.compile(r"(?m)^### Problem\s*$")
 DESIGN_TASK = re.compile(r"<!-- factory-design:v1:([1-9]\d*) -->")
 # Comments the factory posts with the owner's token end with one of these markers (a quote elsewhere doesn't count).
 AUTOMATION = re.compile(r"<!-- factory-(?:watchdog:(?:nudge|conflict)|review-fix|diagnose-fix|copilot-retry|batch|"
-                        r"dependabot-launch|design-(?:feedback|approved|final|fix)|repair:(?:parked|unparked)|heartbeat|"
+                        r"dependabot-launch|design-(?:feedback|approved|final|fix)|repair:(?:parked|unparked)|"
                         r"input):v\d[^>]*-->\s*\Z")
 # Bot comments that ask the owner something on the item.
 ASK = re.compile(r"<!-- factory-(?:decision:v3|design-round:v1|design-ask:v1|dependabot-decision:v3):")
