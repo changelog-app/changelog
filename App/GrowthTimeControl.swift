@@ -84,6 +84,7 @@ struct SheetReason: View {
   }
 }
 
+/// The time big, its day small below it.
 private struct GrowthFixedTime: View {
   let store: QuickLogStore
   let field: LogTimeStepper.Field
@@ -93,6 +94,7 @@ private struct GrowthFixedTime: View {
   let heading: SheetHeading.Action
   let choosing: Bool
   let choose: () -> Void
+  @Environment(\.calendar) private var calendar
   @Environment(\.locale) private var locale
   @Environment(\.dynamicTypeSize) private var typeSize
   @Environment(\.pebblePalette) private var palette
@@ -101,16 +103,17 @@ private struct GrowthFixedTime: View {
 
   var body: some View {
     TimelineView(.everyMinute) { _ in
-      let latest = date >= LogSheetClock.shown(store)
+      let now = LogSheetClock.shown(store)
+      let latest = date >= now
       let stacked = typeSize.isAccessibilitySize
       VStack(alignment: .leading, spacing: 0) {
         SheetHeading(title: field.rawValue.uppercased(), action: heading)
         let layout =
           stacked ? AnyLayout(VStackLayout(spacing: 8)) : AnyLayout(HStackLayout(spacing: 6))
         layout {
-          if stacked { value }
+          if stacked { value(at: now) }
           LogTimeStepButton(field: field, earlier: true, disabled: false) { step(earlier: true) }
-          if !stacked { value }
+          if !stacked { value(at: now) }
           LogTimeStepButton(field: field, earlier: false, disabled: latest) {
             step(earlier: false)
           }
@@ -123,16 +126,19 @@ private struct GrowthFixedTime: View {
     }
   }
 
-  private var value: some View {
-    let day = date.formatted(.dateTime.month(.abbreviated).day().locale(locale))
-    let year = date.formatted(.dateTime.year().locale(locale))
+  private func value(at now: Date) -> some View {
     let clock = date.formatted(date: .omitted, time: .shortened)
+    let day = GrowthTime.day(of: date, at: now, calendar: calendar, locale: locale)
+    let spokenDay = GrowthTime.day(
+      of: date, at: now, calendar: calendar, locale: locale, spoken: true)
     return Button(action: choose) {
       VStack(spacing: 4) {
-        Text(day)
+        Text(clock)
           .font(.system(size: valueSize, weight: .bold, design: .rounded))
           .monospacedDigit()
-        Text("\(year) · \(clock)")
+          .lineLimit(typeSize.isAccessibilitySize ? nil : 1)
+          .minimumScaleFactor(typeSize.isAccessibilitySize ? 1 : 0.8)
+        Text(day)
           .font(.subheadline.weight(.semibold))
           .foregroundStyle(palette.textSecondary)
       }
@@ -144,7 +150,7 @@ private struct GrowthFixedTime: View {
     }
     .buttonStyle(.plain)
     .accessibilityLabel(field.rawValue)
-    .accessibilityValue(date.formatted(date: .long, time: .shortened))
+    .accessibilityValue("\(clock), \(spokenDay)")
     .accessibilityHint(reason ?? (choosing ? "Hide calendar" : "Choose a date and time"))
     .accessibilityAdjustableAction { direction in
       switch direction {

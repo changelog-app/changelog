@@ -319,7 +319,7 @@ Same drawer and controls as logging. Titles: Edit bottle, Edit diaper, Edit feed
 - **Closing saves:** Done, swipe down, tap outside, VoiceOver escape. One write, "Changes saved" with Undo for 8 s. Unchanged, or only mL ↔ fl oz switched: no write, no message.
 - **Wrong value:** reason under its control. Closing saves nothing and says "Change not saved." plus the reason. Done stays on.
 - **Bottom:** Done like the Log button. 8 below it Delete, same size, neutral fill, `destructiveText`. Delete drops unsaved changes, removes at once, offers "Undo".
-- **Times:** date control of [Earlier date](growth-entry-addendum.md#d-earlier-date-1112-16), any day. Untouched times keep their seconds.
+- **Times:** date control of [Earlier date](growth-entry-addendum.md#d-earlier-date-1112-16), any day: time big, day small below. Untouched times keep their seconds. VoiceOver value: time, then day in full words, “9:06 PM, Yesterday” or “9:06 PM, Thursday, December 31”.
 - **Feed:** STARTED, SIDE, "Still running" / "Ended", ENDED. "Ended" first picks now, or the recorded end.
 - **Pump:** amount, DURATION, ENDED. Moving the end keeps the duration. − at 1 min → "Not set". A stored duration over 90 min stays; + stops there.
 - Kind can't be changed: delete and log again.

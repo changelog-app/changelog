@@ -1,0 +1,29 @@
+{
+  "area": "EntryEdit",
+  "minutes": 3.2,
+  "tests": [
+    "QuickLogScreenshotTests/testEditTime"
+  ],
+  "light": [
+    "edit-time-today-light",
+    "edit-time-yesterday-light",
+    "edit-time-nursing-light",
+    "edit-time-diaper-light",
+    "edit-time-pump-light",
+    "edit-time-note-light",
+    "edit-time-growth-light",
+    "edit-time-older-light",
+    "edit-time-older-growth-light"
+  ],
+  "dark": [
+    "edit-time-today-dark",
+    "edit-time-yesterday-dark",
+    "edit-time-nursing-dark",
+    "edit-time-diaper-dark",
+    "edit-time-pump-dark",
+    "edit-time-note-dark",
+    "edit-time-growth-dark",
+    "edit-time-older-dark",
+    "edit-time-older-growth-dark"
+  ]
+}

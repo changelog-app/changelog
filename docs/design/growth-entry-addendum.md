@@ -56,7 +56,10 @@ grams and centimeters, no rounding on save, no changes to storage, sync, export 
 Place [Bottle WHEN](quick-log-addendum.md#41-when-stepper-d8) below the three readings.
 Start at Now, step five minutes, tap for precise time. Keep the rolling 24-hour limit for relative entry.
 For Growth only, replace Quick log D1 with [Earlier date](https://github.com/changelog-app/changelog/issues/838#issuecomment-8175610704).
-Open the native graphical date and time picker through now in place, under WHEN. Each choice counts at once: no Done, no sheet of its own. Second tap on the heading or a tap on empty space closes it; wheel and calendar never show together. After selection show month and day over year and local time.
+Open the native graphical date and time picker through now in place, under WHEN. Each choice counts at once: no Done, no sheet of its own. Second tap on the heading or a tap on empty space closes it; wheel and calendar never show together. After selection show local time big, day small below it: “9:06 PM” over “Yesterday” (#984).
+Day: “Today”, “Yesterday”, else short weekday, month, day (“Thu, Dec 31”). By calendar day, in region order. Never a year; the calendar shows it.
+Time stays on one line up to xxxLarge. AX sizes wrap. VoiceOver: [Quick log §6.1](quick-log-addendum.md#61-edit-an-entry-882).
+Details mockups above show the old order (date over year and time). This text wins.
 Change date reopens it. Step from the selected instant across day boundaries. Never advance past now or move a fixed time at save.
 
 ### E. Imperial display (§§6, 10, 14)
