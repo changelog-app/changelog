@@ -12,6 +12,7 @@
     "App/LogEntrySheets.swift",
     "App/LogPicker.swift",
     "App/LogTimeStepper.swift",
+    "App/MainTabs.swift",
     "App/QAGrowthFixture.swift",
     "App/QuickLogGlyph.swift",
     "App/SavedReceipt.swift",

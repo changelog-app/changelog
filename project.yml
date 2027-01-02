@@ -160,6 +160,7 @@ targets:
       - App/LogBottleIntent.swift
       - App/LogDrawerDraft.swift
       - App/MainScreenRouting.swift
+      - App/MainTabs.swift
       - App/OffWhileSaving.swift
       - App/OpenQuickLogIntents.swift
       - App/Pebble
