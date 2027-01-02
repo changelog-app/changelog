@@ -78,12 +78,36 @@ struct ReportsToggle: View {
   }
 }
 
-/// Tells the reports what happens on screen, and asks. Reads the store by itself: a save doesn't draw the root again.
+/// Asks in Settings. Inside the root's colors and font, which the question takes over.
+struct ReportsAsk: ViewModifier {
+  let root: PebbleRoot
+  @State private var asks = false
+
+  func body(content: Content) -> some View {
+    content
+      .onChange(of: root.routing.settingsVisits) {
+        if isQuiet, AppReports.shared.asks { asks = true }
+      }
+      .fullScreenCover(isPresented: $asks) {
+        ReportQuestionCover {
+          AppReports.shared.answer($0)
+          asks = false
+        }
+      }
+  }
+
+  /// Nobody is asked while a feed runs or something else is open.
+  private var isQuiet: Bool {
+    root.store.summary != nil && root.store.summary?.openNursing == nil && !root.isLogBusy
+      && !UIApplication.shared.presentsSheet
+  }
+}
+
+/// Tells the reports what happens on screen. Reads the store by itself: a save doesn't draw the root again.
 struct ReportsWatch: ViewModifier {
   let root: PebbleRoot
   private let reports = AppReports.shared
   private let firstRun = FirstRunProgress.shared
-  @State private var asks = false
 
   init(root: PebbleRoot) { self.root = root }
 
@@ -113,13 +137,6 @@ struct ReportsWatch: ViewModifier {
       .onChange(of: root.routing.page) { _, page in
         if page == .trends { reports.end(.trendsOpen) } else { reports.drop(.trendsOpen) }
       }
-      .onChange(of: root.routing.settingsVisits) { if isQuiet, reports.asks { asks = true } }
-      .fullScreenCover(isPresented: $asks) {
-        ReportQuestionCover {
-          reports.answer($0)
-          asks = false
-        }
-      }
   }
 
   private var state: [ReportDay.Feature] {
@@ -127,12 +144,6 @@ struct ReportsWatch: ViewModifier {
     if root.caregiverFlow?.liveMembership != nil { state.append(.sharing) }
     if SettingsPreferences().estimateEnabled { state.append(.estimate) }
     return state
-  }
-
-  /// Nobody is asked while a feed runs or something else is open.
-  private var isQuiet: Bool {
-    root.store.summary != nil && root.store.summary?.openNursing == nil && !root.isLogBusy
-      && !UIApplication.shared.presentsSheet
   }
 }
 

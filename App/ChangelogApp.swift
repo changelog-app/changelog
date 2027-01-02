@@ -141,6 +141,7 @@ struct PebbleRoot: View {
           FirstRunView(progress: firstRun, store: store, flow: caregiverFlow)
         } else {
           tabs(TimelineHour(containing: now, calendar: .current))
+            .modifier(ReportsAsk(root: self))
         }
       }
       .fontDesign(.rounded)
