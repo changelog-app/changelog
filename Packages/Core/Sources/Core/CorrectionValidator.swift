@@ -16,10 +16,14 @@ public enum CorrectionError: Error, Equatable, Sendable {
 
 public struct SessionTimeValidation: Equatable, Sendable {
   public let error: CorrectionError
+  public let conflictingStart: Date?
   public let conflictingEnd: Date?
 
-  init(_ error: CorrectionError, conflictingEnd: Date? = nil) {
+  init(
+    _ error: CorrectionError, conflictingStart: Date? = nil, conflictingEnd: Date? = nil
+  ) {
     self.error = error
+    self.conflictingStart = conflictingStart
     self.conflictingEnd = conflictingEnd
   }
 }
@@ -91,7 +95,9 @@ public enum CorrectionValidator {
       guard let other = interval(entry.value), span.conflict == other.conflict,
         point ? other.contains(event.date) : span.overlaps(other)
       else { continue }
-      return BackdateRejection(error: span.conflict, boundary: other.end ?? other.start)
+      // A pump is known by its start, a feed by its end.
+      let end = span.conflict == .overlapsPump ? nil : other.end
+      return BackdateRejection(error: span.conflict, boundary: end ?? other.start)
     }
     return nil
   }
@@ -193,7 +199,10 @@ public enum CorrectionValidator {
         return span.overlaps(other)
       }
       .max(by: { ($0.end ?? .distantFuture) < ($1.end ?? .distantFuture) })
-      .map { SessionTimeValidation(span.conflict, conflictingEnd: $0.end) }
+      .map {
+        SessionTimeValidation(
+          span.conflict, conflictingStart: $0.start, conflictingEnd: $0.end)
+      }
   }
 
   static func interval(_ value: Entry) -> SessionInterval? {

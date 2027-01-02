@@ -70,6 +70,8 @@ struct EntryLogTitleTests {
     #expect(
       feed.saveAnnouncement(endedAt: end, now: now)
         == "Feed saved, 15 minutes ago")
+    let pump = CareEvent(date: now - 300, kind: .pump(amount: nil, duration: 600))
+    #expect(pump.saveAnnouncement(now: now) == "Pump saved, started 15 minutes ago")
   }
 
   @Test func historicalAmountsFollowCurrentUnitInVisualAndSpokenTitles() {

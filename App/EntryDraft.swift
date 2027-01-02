@@ -22,9 +22,9 @@ struct EntryDraft {
   let kind: Kind
   let original: TimelineEntry
   private var opening: Entry?
-  /// When it was, or when a feed started.
+  /// When it was, or when a feed or a pump started.
   var date: Date
-  /// When a feed or a pump ended.
+  /// When a feed ended. A pump's recorded end.
   var end: Date
   private(set) var isRunning = false
   private var hasEnd = false
@@ -81,7 +81,7 @@ struct EntryDraft {
     case .bottle: .bottle(date: date, amount: amount.validation.volume, milk: milk)
     case .diaper: .diaper(date: date, kind: diaper)
     case .nursing: .nursing(start: date, end: isRunning ? nil : end, side: side)
-    case .pump: .pump(end: end, amount: amount.validation.volume, duration: duration)
+    case .pump: .pump(end: pumpEnd, amount: amount.validation.volume, duration: duration)
     case .growth: .growth(date: date, measurement: growth.measurement)
     case .note: .note(date: date, text: NoteText.normalized(note) ?? "")
     }
@@ -96,6 +96,15 @@ struct EntryDraft {
   private var duration: TimeInterval? {
     minutes == recordedMinutes ? recordedDuration : minutes.map { TimeInterval($0 * 60) }
   }
+
+  /// Exactly the recorded end until someone changes the start or the length.
+  private var pumpEnd: Date {
+    date == original.value.date && minutes == recordedMinutes
+      ? end : date.addingTimeInterval(duration ?? 0)
+  }
+
+  /// Set if the draft's pump has a length.
+  var pumpLength: TimeInterval? { kind == .pump ? duration : nil }
 
   // MARK: Nursing
 

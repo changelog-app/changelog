@@ -54,4 +54,20 @@ struct LogTimeSelectionTests {
     #expect(result.selection == current)
     #expect(result.limit?.error == .overlapsPump)
   }
+
+  @Test(arguments: [-3600.0, -60])
+  func aTimeThatDoesNotFitLocksNoPick(pick: TimeInterval) {
+    let prior = CareEvent(
+      date: now.addingTimeInterval(-300), kind: .pump(amount: nil, duration: 1200))
+    let timeline = Timeline(events: [prior], now: now)
+    let inside = LogTimeSelection.offset(LogTimeOffset(minutes: 15))
+    let choice = now.addingTimeInterval(pick)
+    let result = inside.choosingClockTime(choice, at: now) { date, through in
+      CorrectionValidator.logSessionIssue(
+        .pump(end: date, amount: nil, duration: nil), through: through, timeline: timeline, now: now
+      )
+    }
+    #expect(result.selection == .clock(choice))
+    #expect(result.limit == nil)
+  }
 }

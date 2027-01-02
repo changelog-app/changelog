@@ -107,7 +107,7 @@ struct EntryEditSheet: View {
   @ViewBuilder private func pump(_ issue: EntryDraft.Issue?) -> some View {
     amount
     LogTimeStepper.LogDurationControl(minutes: $session.draft.minutes, clears: true)
-    time(.ended, $session.draft.end, issue, at: .time)
+    time(.started, $session.draft.date, issue, at: .time)
   }
 
   private func growth(_ issue: EntryDraft.Issue?) -> some View {

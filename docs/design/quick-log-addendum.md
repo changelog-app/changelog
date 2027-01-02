@@ -74,7 +74,7 @@ opens the sheet or stops the timer. A recognized hold cancels the tap. Button id
 | Diaper | Wet, Dirty, Mixed | 5min, 15min, 30min | Diaper now | Diaper at now − Δ |
 | Bottle | Last amount with a smaller and larger choice, or three [custom shortcuts](bottle-step-addendum.md) | 5min, 15min, 30min | Bottle, chosen amount, last milk type, now | Same at now − Δ |
 | Nursing | Left, Both, Right | 5min, 15min, 30min | Timer starts now | Timer starts at now − Δ |
-| Pump | Last pumped amount with one step less and more, like Bottle ([#807](https://github.com/changelog-app/changelog/issues/807)). None yet: 60, 90, 120 mL (2.5, 3, 3.5 fl oz). No custom shortcuts | 5min, 15min, 30min | Finished pump, chosen amount, ended now | Same, ended now − Δ |
+| Pump | Last pumped amount with one step less and more, like Bottle ([#807](https://github.com/changelog-app/changelog/issues/807)). None yet: 60, 90, 120 mL (2.5, 3, 3.5 fl oz). No custom shortcuts | 5min, 15min, 30min | Finished pump, chosen amount, ended now. Saves only its start: last length counted back ([pump §7](pump-addendum.md#7-pump-sheet)) | Same, ended now − Δ |
 | Stop nursing | 5min, 15min, 30min | none | Stop with end at now − Δ | n/a |
 
 - **Left sits left, Right sits right** on the nursing ring.
@@ -195,8 +195,8 @@ func point(_ o: CGPoint, _ r: CGFloat, _ deg: Double) -> CGPoint {
 Run `CorrectionValidator` rules before showing a ring:
 - **Nursing start** at now − Δ must not overlap another nursing session (`.overlapsNursing`). Night mockup: the last feed ended 3:04 AM, so 15min (2:57) and 30min (2:42) are disabled.
 - **Stop** at now − Δ must be after the session start and its last side switch (`.endBeforeStart`).
-- **Pump** ended at now − Δ must not overlap another pump (`.overlapsPump`).
-- Readout for a disabled segment: "Overlaps the 3:04 AM feed" / "Before the 2:33 PM start".
+- **Pump** ended at now − Δ: its counted-back start must not lie in another pump (`.overlapsPump`).
+- Readout for a disabled segment: "Overlaps the 3:04 AM feed" / "Overlaps the 2:11 PM pump session" (its start) / "Before the 2:33 PM start".
 
 ## 4. Log sheets
 
@@ -208,14 +208,14 @@ Same shell as the amount stepper (pump §9). Sheet mockups predate D21 and still
 
 | Part | Spec |
 |---|---|
-| Section label | `sectionHeader` 13: "WHEN" (instant kinds), "STARTED" (timer start), "ENDED" (finished feed or pump) |
+| Section label | `sectionHeader` 13: "WHEN" (instant kinds), "STARTED" (timer start, pump), "ENDED" (finished feed) |
 | Row | Recessed, radius 34, height 84, padding 14 |
 | Buttons | Raised 56 pt circles, `minus` / `plus` 22 with a "5" (10 Bold) under the glyph. Left − moves 5 min earlier; right + moves 5 min later. `.buttonRepeatBehavior(.enabled)` |
 | Value | "15min ago", 28 Bold rounded, `textPrimary`, `.monospacedDigit()`. "Now" at 0. Above an hour: "1h 5min ago" |
-| Detail | Under the value, `subheadline.weight(.semibold)`, `textSecondary`: "2:26 PM" / "Timer from 2:36 PM" / "2:11 to 2:26 PM" (pump: end − duration to end). Refresh each minute (`TimelineView(.everyMinute)`) |
-| Default | Now. + is off (opacity 0.38) at Now |
+| Detail | Under the value, `subheadline.weight(.semibold)`, `textSecondary`: "2:26 PM" / "Timer from 2:36 PM" / "2:11 to 2:26 PM" (pump or past feed with a length; pump without: its start). Refresh each minute (`TimelineView(.everyMinute)`) |
+| Default | Now. Pump: counted back by the last length ([pump §7](pump-addendum.md#7-pump-sheet)). + is off (opacity 0.38) at Now |
 | Any time | Tap the value: inline wheel `DatePicker(.hourAndMinute)` under the row, last 24 hours, not in the future. The value gets the selected-chip style (`chipFill`, 1.5 pt `chipGlyph`) while the wheel shows. Wheel times off the 5-minute grid are fine. Tap on value or empty space closes it |
-| Limits | − turns off when the next step would pass 24 h or a validation limit (section 3.10). The wheel stops before an overlap. Show the reason below the row with `exclamationmark.circle`: "Earlier overlaps the feed that ended 3:04 AM." |
+| Limits | − turns off when the next step would pass 24 h or a validation limit (section 3.10). The wheel stops before an overlap. Shown time doesn't fit itself: both stay usable within 24 h. Show the reason below the row with `exclamationmark.circle`: "Earlier overlaps the feed that ended 3:04 AM." |
 | Δ base | Stepper offsets use save time − Δ. Wheel picks keep the chosen clock time |
 | Step | Fixed 5 min (D14) |
 
@@ -226,7 +226,7 @@ Same shell as the amount stepper (pump §9). Sheet mockups predate D21 and still
 | Diaper (new) | KIND tiles (Wet, Dirty, Mixed; raised, 96 tall, radius 26, glyph 30), WHEN. Starts on Mixed |
 | Bottle (pump §8) | MILK, AMOUNT stepper, WHEN |
 | Nursing (new) | Segmented "Start timer" / "Past feed". Start: SIDE tiles (Left, Right, Both; none = no side), STARTED. Starts on "Start timer" with the next side: opposite of the last one used, none after Both, no side or no feed. Past: SIDE, DURATION row (pump §7), ENDED |
-| Pump (pump §7; button, "+" and widget) | AMOUNT, DURATION row, ENDED |
+| Pump (pump §7; button, "+" and widget) | AMOUNT, DURATION row, STARTED |
 | Growth ([addendum](growth-entry-addendum.md)) | Metric / Imperial, WEIGHT, LENGTH, HEAD CIRCUMFERENCE, WHEN with Earlier date |
 | Note | Unchanged date picker (D1) |
 
@@ -321,7 +321,7 @@ Same drawer and controls as logging. Titles: Edit bottle, Edit diaper, Edit feed
 - **Bottom:** Done like the Log button. 8 below it Delete, same size, neutral fill, `destructiveText`. Delete drops unsaved changes, removes at once, offers "Undo".
 - **Times:** date control of [Earlier date](growth-entry-addendum.md#d-earlier-date-1112-16), any day. Untouched times keep their seconds.
 - **Feed:** STARTED, SIDE, "Still running" / "Ended", ENDED. "Ended" first picks now, or the recorded end.
-- **Pump:** amount, DURATION, ENDED. Moving the end keeps the duration. − at 1 min → "Not set". A stored duration over 90 min stays; + stops there.
+- **Pump:** amount, DURATION, STARTED. Moving the start keeps the duration; a new duration moves only the end. − at 1 min → "Not set". A stored duration over 90 min stays; + stops there.
 - Kind can't be changed: delete and log again.
 - **Identifiers:** `entryDone`, `entryDelete`, `entryUndo`, `entryAmount`, `noteText`, `diaperKind.<value>`, `nursingSide.<value>`, `startedStepper`, `endedStepper`.
 
@@ -336,8 +336,8 @@ All saves go through `QuickLogStore.save(_:at:)` / `save(_ event:)`. No new `Car
 | Bottle sheet | `.bottle(amount:, milk:)` (existing) | Log − Δ, or the chosen time |
 | Nursing ring or start sheet | `.nursingStart(side:)` | release − Δ |
 | Nursing past-feed sheet | `.nursingStart(side:)` at end − duration, then `.nursingStop(startID:)` at end | D18 |
-| Pump ring | `.pump(amount: chosenAmount, duration: nil)` | end = release − Δ |
-| Pump sheet | `.pump(amount:, duration:)` (existing) | end = Log − Δ, or the chosen time |
+| Pump ring | `.pump(amount: chosenAmount, duration: nil)` | start = release − Δ − last length |
+| Pump sheet | `.pump(amount:, duration:)` (existing) | start + duration; no duration: the start |
 | Stop ring | `.nursingStop(startID:)` | release − Δ |
 | Message Undo (new entry, growth, note) | `.correction(entryID: id, replacement: nil)`; open starts per D18 | now |
 | Message Undo (stop) | `.stopUndone(stopID:)` (existing) | now |
@@ -358,13 +358,13 @@ All saves go through `QuickLogStore.save(_:at:)` / `save(_ event:)`. No new `Car
     - Diaper: "Log wet diaper", "Log dirty diaper", "Log mixed diaper".
     - Bottle: "Log 120 milliliters, formula" per enabled amount (milk = last used).
     - Nursing: "Start left side", "Start right side", "Start both sides".
-    - Pump: "Log pump, 90 milliliters" per amount.
+    - Pump: "Log pump, 90 milliliters" per amount, with a time "…, ended 15 minutes ago".
     - Stop nursing: "Stop, ended 5 minutes ago" per valid shortcut.
   - Radial phase: named actions include the same 5, 15 and 30 minute options.
     Any other time: the WHEN stepper in the sheet (§4).
 - **Voice Control:** names unchanged. "Long press Diaper" opens the ring but can't drag; "Show actions" lists the actions above.
 - **WHEN stepper:** VoiceOver focuses one adjustable element. Label "When" ("Started", "Ended"), value "15 minutes ago, 2:26 PM". Swipe up for 5 min later; swipe down for 5 min earlier. Double-tap to open the wheel. A limit is read as a hint: "Earlier overlaps the feed that ended 3:04 AM". Outside VoiceOver, the buttons retain their directional labels: "5 minutes earlier" and "5 minutes later".
-- **Announcements** after commit: the banner text plus the time ("Wet diaper saved, 15 minutes ago").
+- **Announcements** after commit: the banner text plus the time ("Wet diaper saved, 15 minutes ago"; "Pump saved, 90 mL, started 15 minutes ago").
 
 ### Dynamic Type
 
@@ -447,8 +447,8 @@ Add with the implementation: `tests/test_pebble_tokens.py` requires the `color` 
 |---|---|
 | Readout | "Wet diaper · now", "Wet diaper · 15min ago", "120 mL formula · 15min ago", "Left side · started 5min ago", "Pump, 120 mL · ended 15min ago", "Stop nursing · ended 5min ago", "Cancel · nothing logged", "Overlaps the 3:04 AM feed", "Before the 2:33 PM start" |
 | Ring | "Wet", "Dirty", "Mixed", "Left", "Both", "Right", "60", "90", "120", "150", "5min", "15min", "30min", "1h 30min". Volume units stay in the readout. |
-| Message | "Wet diaper saved" / "At 2:26 PM, 15min ago"; "Bottle saved, formula" / "120 mL at 2:26 PM"; "Feed started" / "Left side, at 2:36 PM"; "Pump saved, 120 mL" / "Ended 2:26 PM"; "Feed saved" / "Ended 2:36 PM, 3min"; "Undo", "Edit" |
-| Stepper | "WHEN", "STARTED", "ENDED", "Now", "15min ago", "1h 5min ago", "2:26 PM", "Timer from 2:36 PM", "2:11 to 2:26 PM", "Earlier overlaps the feed that ended 3:04 AM.", "Earlier is before the 2:33 PM start." |
+| Message | "Wet diaper saved" / "At 2:26 PM, 15min ago"; "Bottle saved, formula" / "120 mL at 2:26 PM"; "Feed started" / "Left side, at 2:36 PM"; "Pump saved, 120 mL" / "Started 2:11 PM"; "Feed saved" / "Ended 2:36 PM, 3min"; "Undo", "Edit" |
+| Stepper | "WHEN", "STARTED", "ENDED", "Now", "15min ago", "1h 5min ago", "2:26 PM", "Timer from 2:36 PM", "2:11 to 2:26 PM", "Earlier overlaps the feed that ended 3:04 AM.", "Overlaps the pump that started 2:11 PM.", "Earlier is before the 2:33 PM start." |
 | Sheets | "Diaper", "KIND", "Log diaper"; "Nursing", "Start timer", "Past feed", "SIDE", "Start nursing", "Log feed"; "Pump", "Log pump" |
 | Picker | "Log", "Bottle", "Diaper", "Nursing", "Pump", "Growth", "Note" |
 | Today | No storage wording (#446). Idle card: "At 1:21 PM." |
@@ -484,7 +484,7 @@ All in `mockups/quick-log/`.
 | `radial-more-{light,night}.png` | Left and right edges, Stop ring, cancel, time ring off, AX5 |
 | `radial-diaper-ring2-{light,night}.png`, `radial-bottle-ring2-{light,night}.png` | Ring 2 active, full size |
 | `radial-compare.png` | T1, T2, T3 side by side (D20) |
-| `sheets-{light,night}.png`, `sheets-stepper-states.png` | Sheets with the WHEN stepper; stepper states. Bottle and Pump predate the amount row's removal; Pump's start sheet is gone (#807) |
+| `sheets-{light,night}.png`, `sheets-stepper-states.png` | Sheets with the WHEN stepper; stepper states. Bottle and Pump predate the amount row's removal; Pump's start sheet is gone (#807); Pump still shows ENDED, now STARTED (#985) |
 | `sheet-diaper-{light,night}.png` | Diaper sheet, full size |
 | `menu-diaper-{light,night}.png`, `menu-nursing-{light,night}.png` | History: menus with "Earlier…", gone since #831 |
 | `drawer-{light,night}.png`, `drawer-widget-{light,night}.png` | Hidden buttons; Quick log widget |

@@ -68,6 +68,7 @@ struct LogDrawerDraftTests {
         draft.minutes = 25
         draft.time = earlier
         draft.endTime = earlier
+        draft.start = earlier
         draft.day = day
         draft.fill(from: store, unit: .milliliters)
         #expect(draft.milk == .breastMilk)
@@ -77,6 +78,7 @@ struct LogDrawerDraftTests {
         #expect(draft.minutes == 25)
         #expect(draft.time == earlier)
         #expect(draft.endTime == earlier)
+        #expect(draft.start == earlier)
         #expect(draft.day == day)
       }
     }

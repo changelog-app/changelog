@@ -8,7 +8,7 @@ extension QuickLogStore {
     CorrectionValidator.validate(
       entryID: id, replacement: replacement, timeline: timeline, now: Date(),
       replacingNursingSplit: replacingNursingSplit
-    ).map(Self.message)
+    ).map { Self.message(for: $0) }
   }
 
   func correctionObservations(
@@ -96,7 +96,9 @@ extension QuickLogStore {
         entryID: draft.original.id, replacement: draft.replacement, timeline: timeline, now: now,
         replacingNursingSplit: draft.replacesNursingSplit)
     else { return nil }
-    return .init(place: draft.place(of: error, now: now), reason: Self.message(for: error))
+    return .init(
+      place: draft.place(of: error, now: now),
+      reason: Self.message(for: error, pumpLength: draft.pumpLength))
   }
 
   /// Saves the draft as one change, with Undo. Nothing changed: nothing is written. Needs a store that isn't busy.
@@ -148,5 +150,24 @@ extension Entry {
       case .pump(end, let amount?, duration) = edit
     else { return nil }
     return amount
+  }
+}
+
+extension SessionTimeValidation {
+  @MainActor
+  func logSheetMessage(pumpLength: TimeInterval? = nil) -> String {
+    switch error {
+    case .overlapsNursing:
+      guard let conflictingEnd else { return "A feed is already running." }
+      return "Earlier overlaps the feed that ended \(clock(conflictingEnd))."
+    case .overlapsPump:
+      guard let conflictingStart else { return QuickLogStore.message(for: error) }
+      return "Overlaps the pump that started \(clock(conflictingStart))."
+    default: return QuickLogStore.message(for: error, pumpLength: pumpLength)
+    }
+  }
+
+  private func clock(_ date: Date) -> String {
+    date.formatted(date: .omitted, time: .shortened)
   }
 }

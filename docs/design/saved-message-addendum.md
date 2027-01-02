@@ -21,6 +21,7 @@ Measure again only for a new message, on another page, or when Stop and Switch a
 | Cases | <img src="mockups/saved-message/low-cases-light.png" width="300" alt="Five buttons, Trends, Settings, AX5 nursing, removal and failure in light mode"> | <img src="mockups/saved-message/low-cases-dark.png" width="300" alt="Five buttons, Trends, Settings, AX5 nursing, removal and failure in dark mode"> |
 
 Read across: before, saved, expired. Rows: Today, 375 × 667 pt QA frame, nursing.
+Boards still say "Ended" for a pump. Since #985 it says "Started 2:11 PM" ([quick log §11](quick-log-addendum.md#11-copy)).
 The extra pump mark between 1 PM and now appears with the receipt and stays after expiry.
 Cases, in pairs: five buttons and Trends; Log buttons behind Settings and AX5 nursing; removal and failure.
 Synthetic [main captures](https://github.com/changelog-app/changelog/actions/runs/53072798601), independent clocks.

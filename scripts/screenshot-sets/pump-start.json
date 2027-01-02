@@ -1,0 +1,27 @@
+{
+  "area": "LogSheets",
+  "minutes": 2.5,
+  "tests": [
+    "QuickLogScreenshotTests/testPumpStart"
+  ],
+  "light": [
+    "pump-start-drawer-light",
+    "pump-start-length-light",
+    "pump-start-future-light",
+    "pump-start-edit-light",
+    "pump-start-edit-future-light",
+    "pump-start-overlap-light",
+    "pump-start-message-light",
+    "pump-start-ring-light"
+  ],
+  "dark": [
+    "pump-start-drawer-dark",
+    "pump-start-length-dark",
+    "pump-start-future-dark",
+    "pump-start-edit-dark",
+    "pump-start-edit-future-dark",
+    "pump-start-overlap-dark",
+    "pump-start-message-dark",
+    "pump-start-ring-dark"
+  ]
+}

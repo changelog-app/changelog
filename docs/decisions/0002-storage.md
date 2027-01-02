@@ -58,6 +58,9 @@ read journals containing pump events.
 No pump timer since [#807](https://github.com/changelog-app/changelog/issues/807) (approved plan; owner answer A: such an entry is shared like any other).
 A pump still running at the update gets one appended correction: finished at its start, no amount or duration.
 Line too long, or saved clock over 24 h ahead → a stop at the start. Original lines stay.
+People see and enter a pump's start since #985 ([owner](https://github.com/changelog-app/changelog/issues/985#issuecomment-8299289237), chat 2027-01-01).
+Storage keeps end + duration: last version and this one show the same pump at the same moment, nothing is rewritten.
+Estimated length never saved (owner's choice B, same chat): no entered length → `date` is the start, `duration` nil.
 
 ## Widget snapshot
 [Recorded choice A on #359](https://github.com/changelog-app/changelog/issues/359#issuecomment-7796461196)

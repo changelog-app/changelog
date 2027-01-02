@@ -5,6 +5,9 @@ Extends [`pebble-spec.md`](pebble-spec.md). Section numbers (§) refer to that f
 **No pumping timer since [#807](https://github.com/changelog-app/changelog/issues/807)**: Pump works like Bottle. Tap, enter, save.
 Mockups showing "Pumping", "Stop pumping" or the Pump menu are history.
 
+**A pump's time is its start since #985** ([owner](https://github.com/changelog-app/changelog/issues/985#issuecomment-8299289237), choice B in chat 2027-01-01). Nothing is saved that nobody entered:
+without a length only the start. Storage keeps end + length (§14).
+
 <img src="mockups/pump/quicklog-light-idle.png" width="170"> <img src="mockups/pump/quicklog-night-idle.png" width="170"> <img src="mockups/pump/quicklog-light-nursing.png" width="170">
 
 ## 1. Decisions (owner)
@@ -12,7 +15,7 @@ Mockups showing "Pumping", "Stop pumping" or the Pump menu are history.
 - **Pump** is a first-class Quick log action, logged once finished. It never starts, stops or counts a timer.
 - **Only nursing runs a timer.** A pump can be logged while nursing runs.
 - **Older entries stay.** Pumps timed by older versions keep time, duration and amount. One still running at the update becomes a finished pump at its start, without amount or duration, editable. Its Lock Screen card ends when the app next runs.
-- **A pump entry** has a total amount (optional), a duration (optional) and an end time. No side.
+- **A pump entry** has a total amount (optional), a duration (optional) and a start time. No side.
 - **A bottle** gets an optional milk type, Breast milk or Formula, remembered per device. There is no "Mixed".
 - **Pumps are not feeds.** They don't count toward "feeds", don't feed the next-feed estimate and don't appear in Care times. Bottles of either milk type are feeds.
 - **Reminder:** optional, one local notification a set time after the last pump started, and the next pump on Today ([pump reminder](pump-reminder-addendum.md), owner 2027-01-01, not built yet).
@@ -52,7 +55,7 @@ Behavior:
 - **Tray:** gone since the [one main screen](main-screen-addendum.md), which shows only the last diaper. Before: the latest Nursing, Bottle, Pump and Diaper entries in that order, minus any kind shown in a card above:
   - 3 rows, nursing or idle.
   - Fewer if a kind has no entries yet.
-  - Pump row title: "Pump, 110 mL, 15min". Subtitle: "1h 6min ago, by you", measured from the end time (owner chat, 2026-12-21).
+  - Pump row title: "Pump, 110 mL, 15min". Subtitle: "1h 6min ago, by you", measured from the end time (owner chat, 2026-12-21; before #985).
 - **With nursing running,** the record rows can start below the fold. Scroll to read them above the dock. Don't shrink the timer card to fit.
 - **Estimate:** hidden while nursing runs. Scroll to read the full estimate above the dock.
 
@@ -97,7 +100,19 @@ Rule: **never stop a session by guessing.** Every reply comes after the save com
 | `StopNursingIntent` "Stop nursing" | "Nursing isn't running." | Stops it |
 | `StopTimerIntent` "Stop timer" | "Nothing is running." | Stops it, no question |
 
-"Log a pump" stays. "Start pumping" and "Stop pumping" are gone (#807).
+**"Log a pump"** (`LogPumpIntent`) takes optional Amount, Duration, Ended, Started. Reply stays "Pump saved."
+
+| Given | Saved |
+|---|---|
+| Duration, with Ended or nothing | Ended, or now, with that length |
+| Started + Duration | Start, with that length. End in the future: refused |
+| Started, no Duration | Only the start |
+| Ended or nothing, no Duration | Only the start: last length counted back, as in §7 |
+| Started + Ended | Refused: "Give either Started or Ended." |
+
+Time overlaps another pump → refused with the reason, also a counted-back one. Never shortened or moved.
+
+"Start pumping" and "Stop pumping" are gone (#807).
 
 - **Replies** (`IntentDialog`):
   - "Nursing stopped. 14 min."
@@ -113,8 +128,13 @@ Shared: [quick-log §4.3](quick-log-addendum.md#43-sized-to-content-d13) governs
 - **Close:** a leading 44 pt glass circle with `xmark` (label "Cancel").
 - **Amount control:** see section 9. Starts at last pumped amount, shown in the selected unit. None yet, or over the unit's limit: "Not set".
   - Fill once, when the journal is ready. Refresh, sync, or unit switch never refills a changed or emptied amount.
-- **DURATION:** Recessed row, radius 30, min height 68. Starts at "Not set". The first + sets 10 min. Step 1 min, range 1 to 90, with repeating 44 pt buttons.
-- **ENDED:** Use the [time stepper and inline wheel](quick-log-addendum.md#41-when-stepper-d8). Start time is end time minus duration.
+- **DURATION:** Recessed row, radius 30, min height 68. Starts at "Not set", also when an older pump has a length. The first + sets 10 min. − at 1 min → "Not set". Step 1 min, range 1 to 90, with repeating 44 pt buttons.
+- **STARTED:** Use the [time stepper and inline wheel](quick-log-addendum.md#41-when-stepper-d8).
+  - Begins at now minus the last entered length: newest pump by start with one, whole minutes, 1 to 90 (`Summary.lastPumpLength`).
+    None: 15 minutes.
+  - Start untouched + length → pump ends now, start moves. Length cleared → counted-back start again.
+  - Start set by hand → stays.
+  - Can't end in the future. Prefilled start can overlap the last pump: −, + and wheel stay usable, "Log pump" is off until it fits.
 - **Primary:** "Log pump" (`stopFill` capsule, height 60, label `logButtonLabel` in `stopLabel`). It's enabled with or without an amount.
 - **On commit:** dismiss, show "Pump saved, 90 mL" with Undo and Edit on Today ([quick log §3.8](quick-log-addendum.md#38-after-a-save-on-today-banner-with-undo-and-edit)), "Pump saved" elsewhere, and fire `.success`.
 - Available while nursing runs.
@@ -163,7 +183,8 @@ The edit drawer accepts an unchanged legacy amount, even above the limit, so oth
 | Bottle sheet | "Bottle", "MILK", "Breast milk", "Formula", "AMOUNT", "WHEN", "Log bottle" |
 | Malformed or nonpositive amount | "Enter an amount greater than zero, or leave it blank." |
 | Over-limit amount, selected unit | "Enter up to 500 mL, or leave it blank." / "Enter up to 16 fl oz, or leave it blank." |
-| Pump sheet, log | "Pump", "DURATION", "Duration", "Not set", "ENDED", "Now", "Log pump" |
+| Pump sheet, log | "Pump", "DURATION", "Duration", "Not set", "STARTED", "15min ago", "Log pump" |
+| Pump doesn't fit | "A pump can't end in the future. Start earlier or shorten the duration." / "Overlaps the pump that started 2:11 PM." |
 | Pump sheet, add amount | "Pump", "Add amount" |
 | Banners | "Pump saved", "Pump amount saved", "Already stopped by Partner at 3:10 AM", "Undo", "Couldn't save the pump" / "Your entry is kept on this screen." / "Retry" / "Discard" |
 | Announcements | "Nursing resumed" |
@@ -221,7 +242,7 @@ case pumpStart                                        // older versions only; st
 case pumpStop(startID: UUID)                          // older versions; written only when a conversion line is too long
 case stopUndone(stopID: UUID)                         // "Undo": reopens the session that stop closed
 case pumpAmount(stopID: UUID, amount: Volume)         // "Add amount"; append-only like nursingSwitch; latest wins
-case pump(amount: Volume?, duration: TimeInterval?)   // event date = end time
+case pump(amount: Volume?, duration: TimeInterval?)   // event date = end time; without a duration, the start people see
 ```
 
 - **Open sessions:** nursing only on screen. An open pump start of this phone converts before load ([ARCHITECTURE](../ARCHITECTURE.md)); starting nursing while it runs is refused.

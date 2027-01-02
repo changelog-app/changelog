@@ -97,8 +97,10 @@ extension QuickLogStore {
     CorrectionValidator.logSessionIssue(entry, through: through, timeline: timeline, now: now)
   }
 
-  static func message(for error: CorrectionError) -> String {
+  static func message(for error: CorrectionError, pumpLength: TimeInterval? = nil) -> String {
     switch error {
+    case .inFuture where pumpLength != nil:
+      "A pump can't end in the future. Start earlier or shorten the duration."
     case .endBeforeStart: "The session can't end before it starts."
     case .inFuture: "Choose a time that isn't in the future."
     case .overlapsNursing: "This feed overlaps another nursing session."

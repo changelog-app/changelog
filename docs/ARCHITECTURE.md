@@ -74,6 +74,9 @@ Pump has no timer ([#807](https://github.com/changelog-app/changelog/issues/807)
 upload, and restore does the same: each visible unfinished pump of this phone gets one correction, a finished pump at its shown
 start without amount or duration. No room in the line, or this phone's saved clock over 24 h ahead (journal checks would wait for the correction) → a stop at that
 start. Running = as the app shows it, clock quarantine ignored: else an edit made then is undone. Old lines stay and still decode.
+A pump's time is its start ([#985](https://github.com/changelog-app/changelog/issues/985#issuecomment-8299289237)): people see and enter the start, `.pump` stores the end
+plus the length ([ADR 0002](decisions/0002-storage.md)). `TimelineEntry` and `CareEvent.shownDate` turn it back. `Summary.pumpCountBack`, the last entered length or 15 minutes,
+serves drawer, ring and Siri. No length entered → none saved, the event holds the start (choice B, chat 2027-01-01).
 Unfinished pumps from a shared log wait in the sync checkpoint, unconverted. Practice journal: never converted, restore refused.
 `Journal.loadWithNewerEntries` returns readable events and the update notice
 state from one replay. `QuickLogStore` refreshes both even when catch-up

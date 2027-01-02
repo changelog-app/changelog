@@ -317,7 +317,7 @@ extension QuickLogStore {
         case .pumpAmount, .stopUndone:
           show(.rejected("This session changed. Check Today."), id: event.id)
         case .pump:
-          show(.rejected("Check the amount, duration and end time."), id: event.id)
+          show(.rejected("Check the amount, duration and start time."), id: event.id)
         default:
           if wasPending { show(.rejected("This session changed. Check Today."), id: event.id) }
         }

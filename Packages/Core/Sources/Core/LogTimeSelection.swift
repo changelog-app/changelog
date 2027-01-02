@@ -27,7 +27,8 @@ public enum LogTimeSelection: Equatable, Sendable {
     LogTimeOffset(minutes: LogTimeOffset.maximumMinutes).date(at: now)...now
   }
 
-  /// Limit an earlier wheel pick to the last minute reachable without crossing a session.
+  /// Limit an earlier wheel pick to the last minute reachable without crossing a session. A time that doesn't fit
+  /// itself limits nothing: any pick may be the way out.
   public func choosingClockTime<Limit>(
     _ choice: Date, at now: Date, issue: (Date, Date?) -> Limit?
   ) -> (selection: Self, limit: Limit?) {
@@ -35,10 +36,10 @@ public enum LogTimeSelection: Equatable, Sendable {
     let target = min(range.upperBound, max(range.lowerBound, choice))
     let current = date(at: now)
     let through = target < current ? current : nil
-    guard let limit = issue(target, through) else { return (.clock(target), nil) }
-    guard target < current, range.contains(current), issue(current, nil) == nil else {
-      return (self, limit)
+    guard let limit = issue(target, through), issue(current, nil) == nil else {
+      return (.clock(target), nil)
     }
+    guard target < current, range.contains(current) else { return (self, limit) }
     let distance = Int(current.timeIntervalSince(target) / 60)
     var valid = 0
     var invalid = distance + 1

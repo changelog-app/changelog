@@ -34,6 +34,8 @@ enum RadialSlot {
     let action: String
     let kind: CareEvent.Kind
     var minutes = 0
+    /// Minutes from a pump's start to its end, which is what the ring's time says.
+    var countBack = 0
     var lastUsed = false
     var limit: String?
 
@@ -41,7 +43,8 @@ enum RadialSlot {
     func minutes(outer: Int?) -> Int { outer ?? minutes }
 
     func event(at now: Date, minutes override: Int? = nil) -> CareEvent {
-      CareEvent(date: now.addingTimeInterval(-60 * Double(override ?? minutes)), kind: kind)
+      CareEvent(
+        date: now.addingTimeInterval(-60 * Double((override ?? minutes) + countBack)), kind: kind)
     }
   }
 
@@ -69,7 +72,9 @@ enum RadialSlot {
       bottleChoices(unit, stored: bottleAmounts, store: store)
     case .pump:
       amountChoices(
-        unit, last: store.summary?.lastPumpAmount, title: { "Pump, \($0)" },
+        unit, last: store.summary?.lastPumpAmount,
+        countBack: store.summary?.pumpCountBack ?? Summary.defaultPumpLength,
+        title: { "Pump, \($0)" },
         kind: { .pump(amount: $0, duration: nil) })
     case .stopNursing(let id):
       stops(.nursingStop(startID: id), times: times)
@@ -89,7 +94,7 @@ enum RadialSlot {
   }
 
   private func amountChoices(
-    _ unit: VolumeUnit, last: Volume?, stored: String = "",
+    _ unit: VolumeUnit, last: Volume?, stored: String = "", countBack: Int = 0,
     title: (String) -> String, kind: (Volume?) -> CareEvent.Kind
   ) -> [Choice] {
     let ring = BottleAmountRing(
@@ -114,7 +119,7 @@ enum RadialSlot {
       return Choice(
         id: "\(name.lowercased()).\(index)", label: label,
         title: title("\(label) \(unit.displayName)"),
-        action: "Log \(spoken)", kind: kind(volume),
+        action: "Log \(spoken)", kind: kind(volume), countBack: countBack,
         lastUsed: ring.lastUsed == value)
     }
   }
@@ -146,9 +151,9 @@ enum RadialSlot {
       return offsets.compactMap { (minutes: Int) -> AccessibleChoice? in
         guard store.radialRejection(for: choice.event(at: now, minutes: minutes), now: now) == nil
         else { return nil }
-        let title =
-          isStop || minutes == 0
-          ? choice.action : "\(choice.action), \(DurationText.spoken(minutes: minutes)) ago"
+        let ago =
+          "\(choice.countBack > 0 ? "ended " : "")\(DurationText.spoken(minutes: minutes)) ago"
+        let title = isStop || minutes == 0 ? choice.action : "\(choice.action), \(ago)"
         return AccessibleChoice(title: title, choice: choice, minutes: minutes)
       }
     }
