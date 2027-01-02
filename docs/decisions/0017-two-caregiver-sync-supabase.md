@@ -125,7 +125,7 @@ No separate Delete shared log anymore.
 [Owner direction](https://github.com/changelog-app/changelog/issues/883#issuecomment-8203263547) of 2026-12-29 and his recorded answer A on the plan of [#883](https://github.com/changelog-app/changelog/issues/883):
 an account that is an active member right now gets its log on a new phone with one tap,
 without a code. Same caregiver identity, name and role. Anyone inside that Apple Account
-can read and extend the log; the owner accepts this.
+can read and extend the log; the owner accepts this. Since [ADR 0028](0028-encrypted-shared-logs.md) they need the log's key too.
 
 Three additive functions answer only for `auth.uid()` with a linked Apple identity. Used
 codes prove former membership; no new list of former members. Somebody else's log still needs a code.
@@ -137,6 +137,7 @@ Rejected: a network monitor for retries. A 10-second retry of an accepted return
 [#884](https://github.com/changelog-app/changelog/issues/884): a shared log can have one birth date and one sex, in a row of their own
 (`birth_details`), changed through `put_birth_details`. Not entries: older builds keep syncing and backing up.
 Rules: [sync design §3.7](../sync-design.md#birth-date-and-sex).
+Since [ADR 0028](0028-encrypted-shared-logs.md#birth-date-and-sex): no row, only inside encrypted uploads.
 
 - Separate consent. The Add or Create answer for entries doesn't cover them. No answer sends nothing.
 - A log's own values are never replaced by those of a joining phone.
@@ -159,6 +160,7 @@ coordinator. [ADR 0028](0028-encrypted-shared-logs.md) counts the same way.
 ## Consequences
 - Supabase and its cloud host can read entries. A wrong access rule or a takeover
   of the owner's Supabase or GitHub account exposes the log. RLS tests run in CI.
+  Ended by [ADR 0028](0028-encrypted-shared-logs.md#what-the-server-holds) for logs started since 2027-01-01.
 - A merged pull request deploys functions and migrations without review and can
   read all data with the secret key. Migrations must be additive; owner accepts
   the residual risk.

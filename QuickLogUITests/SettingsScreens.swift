@@ -16,6 +16,12 @@ extension QuickLogScreenshotTests {
     openSettings(in: app)
     let scroll = app.scrollViews["settingsScroll"]
     try shoot(app, scroll: scroll, named: "settings-light")
+    let policy = element("privacyPolicy", in: app)
+    reach(policy, in: scroll)
+    drag(scroll, from: 0.7, to: 0.4)
+    XCTAssertLessThan(policy.frame.maxY, app.dockTop, "The bar covers the privacy policy")
+    try shoot(app, scroll: scroll, named: "settings-about-light")
+    scroll.swipeDown()
     openSettings("erase-phone", in: app)
     confirmErase(in: app)
     let warning = element("firstRunText", in: app)

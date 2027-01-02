@@ -1,6 +1,6 @@
 {
   "area": "Settings",
-  "minutes": 1.9,
+  "minutes": 2.0,
   "tests": [
     "QuickLogScreenshotTests/testErasePhone"
   ],
@@ -27,10 +27,12 @@
   ],
   "light": [
     "settings-light",
+    "settings-about-light",
     "settings-erase-light"
   ],
   "dark": [
     "settings-dark",
+    "settings-about-dark",
     "settings-erase-dark"
   ]
 }

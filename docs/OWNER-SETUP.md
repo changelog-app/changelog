@@ -413,13 +413,14 @@ until step 4, so leave that step until you want the first build to go out.
    no group under **External Testing** yet, create one. Invite your friends
    there by email. Apple also offers a public link, but anyone who gets hold of
    that link can join. The factory never reads or changes the list of testers.
-2. Read the privacy policy your friends will get. If they share a log, their
-   entries are stored in your Supabase project.
+2. Read the [privacy policy](PRIVACY.md) your friends will get. If they share a log,
+   their entries are stored in your Supabase project, encrypted so that you can't read
+   them.
 3. Open **Test Information**. Fill in the Beta App Description, the Feedback
    Email and the review contact's first name, last name, phone and email.
-   Without them Apple won't review a build. Add the address of the privacy
-   policy, and turn off **Sign-in required**, because the app works without an
-   account.
+   Without them Apple won't review a build. Under Privacy Policy URL, enter
+   `https://github.com/changelog-app/changelog/blob/main/docs/PRIVACY.md`.
+   Turn off **Sign-in required**, because the app works without an account.
 4. In GitHub, open **Settings > Environments > testflight > Environment
    variables** and add `TESTFLIGHT_EXTERNAL_GROUP` with the exact name of the
    group. The name shows up in public logs, so don't use a person's name.
@@ -571,11 +572,29 @@ Completed December 15, 2026. Use these steps if you replace a project or App ID.
    `group.com.kivarsha.changelog` to both. Enable Sign in with Apple only on
    the app. The widget doesn't sign anyone in.
 
-For the sync release, open **App Store Connect > Apps > Changelog > App
-Privacy**. Declare Health & Fitness data and Identifiers > User ID. From the
-version with growth percentiles on, also declare the baby's birth date and sex:
-**Other Data > Other Data Types**. All of them are linked to the user and used
-only for App Functionality. None is used for tracking. Adding the signing capabilities alone doesn't send journal entries.
+Adding the signing capabilities alone doesn't send journal entries.
+
+#### What to declare under App Privacy
+
+Open **App Store Connect > Apps > Changelog > App Privacy**. For the privacy policy, enter
+`https://github.com/changelog-app/changelog/blob/main/docs/PRIVACY.md`.
+Then declare three kinds of data:
+
+| In App Store Connect | What it is |
+|---|---|
+| Identifiers > User ID | The ID from Apple and the random IDs the server gives an account |
+| Identifiers > Device ID | The addresses for push messages and a random ID for each iPhone |
+| Usage Data > Other Usage Data | When something was sent, by which account and roughly how big it was |
+
+For each one, choose App Functionality as the only purpose. All three are linked to the
+user's identity, and none is used for tracking. `App/PrivacyInfo.xcprivacy` in the app lists
+the same three.
+
+Leave out health data, names, notes, birth date and sex, and remove them if you declared them
+before. They only leave an iPhone encrypted, and
+[Apple](https://developer.apple.com/app-store/app-privacy-details/) counts data as collected
+when it's stored in a readable form. Supabase also keeps the IP address of each sign-in, which
+falls under Device ID.
 
 ### O3. Before idea 8: sign-in settings in Supabase
 
@@ -622,7 +641,8 @@ again, one of you starts a log and the other scans its code. The old copy on the
 encrypted. It's deleted 30 days after the update.
 
 A new iPhone gets the key from iCloud Keychain, or from a code on another iPhone in the log. If
-every iPhone with the log and every backup is gone, nobody can get it back.
+every iPhone with the log and every backup is gone, the log only comes back if iCloud
+Keychain was on.
 
 ### If sync stops after a quiet week
 

@@ -140,10 +140,15 @@ struct SettingsValueMenu<Value: Hashable, Content: View>: View {
 
 struct SettingsChevron: View {
   var menu = false
+  var leavesApp = false
   @Environment(\.pebblePalette) private var palette
 
+  private var symbol: String {
+    leavesApp ? "arrow.up.right" : menu ? "chevron.up.chevron.down" : "chevron.right"
+  }
+
   var body: some View {
-    Image(systemName: menu ? "chevron.up.chevron.down" : "chevron.right")
+    Image(systemName: symbol)
       .font(.system(size: 15, weight: .semibold))
       .foregroundStyle(palette.textSecondary)
       .accessibilityHidden(true)

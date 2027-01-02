@@ -49,7 +49,7 @@ Settings is the third tab ([bottom bar](bottom-bar-addendum.md)): no title row, 
 | CUSTOMIZE | Log buttons, Time shortcuts, Bottle amount shortcuts, [Live Activity](live-activity-addendum.md#a-settings) | none |
 | UNITS | Bottle volume, Growth units | none |
 | DATA | Export backup; Restore backup and Import from Huckleberry (only while sync is off); Erase this iPhone | Erase busy and result text, when present |
-| ABOUT | Version, Account, Sync (problems only), Last backup (when known), Copy diagnostics, [Show introduction again](first-run-addendum.md#f-replay-and-access) | "Diagnostics copied." after copying; source and terms of the growth standards |
+| ABOUT | Version, Account, Sync (problems only), Last backup (when known), Copy diagnostics, [Show introduction again](first-run-addendum.md#f-replay-and-access), Privacy policy | "Diagnostics copied." after copying; source and terms of the growth standards |
 
 Spacing, on a 4 pt grid:
 
@@ -89,6 +89,7 @@ One component, `SettingsRow`, for every row on the page and its subpages:
 | Kind | Used by | Spec |
 |---|---|---|
 | Disclosure | Account, Caregivers, Log buttons, Time shortcuts, Export, Restore, Import, Show introduction again | `chevron.right`, 15 pt Semibold, `textSecondary`. Row is a `NavigationLink` with `PebbleButtonStyle` press feedback; Show introduction again opens a full-screen cover |
+| Link | Privacy policy | `arrow.up.right`, 15 pt Semibold, `textSecondary`. Row is a `Link` with the same press feedback; opens the browser |
 | Switch | Sync, Show next feed estimate, Time ring, each log button, Live Activity | `PebbleSwitchStyle` (section 5) |
 | Value menu | Feed interval | `Picker(.menu)` whose label is the whole row. Trailing value in `.body`, `textSecondary`, then `chevron.up.chevron.down` 15 pt Semibold, gap 5 |
 | Two-option toggle | Bottle volume, Growth units | Section 5 |
@@ -97,7 +98,7 @@ One component, `SettingsRow`, for every row on the page and its subpages:
 | None | Erase this iPhone, Copy diagnostics | Action rows. Erase opens the existing confirmation dialog |
 | Switch + handle | Log buttons page | Switch, 16 gap, `line.3.horizontal` 22 in `textSecondary` (hit area 44 × 44) |
 
-Chips (SF Symbols): Account `person.crop.circle`, Caregivers `person.2`, Sync `arrow.triangle.2.circlepath`, Show next feed estimate `clock`, Feed interval `timer`, Log buttons `rectangle.grid.2x2`, Time shortcuts `clock.arrow.circlepath`, Bottle volume custom `glyph-bottle`, Growth units `ruler`, Export `square.and.arrow.up`, Restore `folder`, Import `square.and.arrow.down`, Erase `trash`, Version `info.circle`, About Account `person.crop.circle`, About Sync `arrow.triangle.2.circlepath`, Last backup `clock`, Copy diagnostics `doc.on.doc`. Log button rows use the four custom glyphs (§9).
+Chips (SF Symbols): Account `person.crop.circle`, Caregivers `person.2`, Sync `arrow.triangle.2.circlepath`, Show next feed estimate `clock`, Feed interval `timer`, Log buttons `rectangle.grid.2x2`, Time shortcuts `clock.arrow.circlepath`, Bottle volume custom `glyph-bottle`, Growth units `ruler`, Export `square.and.arrow.up`, Restore `folder`, Import `square.and.arrow.down`, Erase `trash`, Version `info.circle`, About Account `person.crop.circle`, About Sync `arrow.triangle.2.circlepath`, Last backup `clock`, Copy diagnostics `doc.on.doc`, Show introduction again `hand.wave`, Privacy policy `hand.raised`. Log button rows use the four custom glyphs (§9).
 
 ## 5. Controls
 
@@ -164,6 +165,7 @@ A raised capsule, height 44 (`pillHeight`), padding 16 leading, 12 trailing, `pi
 | Last backup | `lastBackupShared` (new) | Info value | "16 Dec, 9:12 PM" | Only when `lastBackupSharedAt` exists |
 | Copy diagnostics | `copyDiagnostics` | None | After copy: trailing "Copied" in `textSecondary` | Disabled until the account service loads. Report fields unchanged; add nothing |
 | Show introduction again | `showIntroduction` | Disclosure | none | Full screen, four pages. Done or Skip returns to this row. Writes nothing |
+| Privacy policy | `privacyPolicy` | Link | none | Opens [`docs/PRIVACY.md`](../PRIVACY.md) on GitHub. No policy text in the app. Works without an account |
 
 ### Erase this iPhone
 
@@ -295,6 +297,7 @@ Test at AX5 on the smallest supported iPhone.
 | Info row | Title | Value | One element (`.combine`). Last backup label: "Last backup shared" |
 | Erase this iPhone | Title | | Button, hint "Asks before erasing" |
 | Copy diagnostics | Title | | Button. Announce "Diagnostics copied." (unchanged) |
+| Privacy policy | Title | | Link, hint "Opens in your browser" |
 | Log button row | Button name | System on/off | Actions "Move up", "Move down". Hidden rows read "off" |
 | Shortcut row | "Shortcut 1" | "5 minutes ago" | Pop-up button |
 | Time ring | "Time ring" | System on/off | Hint "Hold a log button to pick a time" |
@@ -313,6 +316,7 @@ Test at AX5 on the smallest supported iPhone.
 | `erase-phone`, `erase-phone-result` | Erase row and its result | Unchanged IDs; moved to Data |
 | `versionFooter`, `diagnosticsAccount`, `copyDiagnostics` | About rows | Unchanged IDs; version is now a row |
 | `showIntroduction` | About row, opens the introduction | New (#885) |
+| `privacyPolicy` | About row, opens the privacy policy | New |
 | `syncEnabled`, `diagnosticsSync`, `lastBackupShared` | Sync switch, About sync and backup rows | New |
 | `settingsLogButtons`, `settingsTimeShortcuts` | Customize rows | New |
 | `logButtonBottle`, `logButtonDiaper`, `logButtonNursing`, `logButtonPump`, `logButtonGrowth` | Log buttons page rows | New |
@@ -354,7 +358,7 @@ No new colors. The switch reuses existing tokens (section 5). The implementation
 | Customize | "Log buttons", "Time shortcuts", "5, 15, 30 min ago. Ring on." |
 | Log buttons page | "Preview", "Shown on Today", "Hidden", "Growth never appears on the Quick log widget. Other buttons you hide leave it too. You can still log everything with +." |
 | Time shortcuts page | "Shortcuts", "Shortcut 1", "5 min ago", "Used by the time ring. Sorted shortest first.", "Long-press", "Time ring", "Hold a log button to pick a time" |
-| About | "Version", "Account", "Sync" (problems only), "Last backup", "Copy diagnostics", "Copied" |
+| About | "Version", "Account", "Sync" (problems only), "Last backup", "Copy diagnostics", "Copied", "Show introduction again", "Privacy policy" |
 
 Partner Off reuses #408 Leave copy. Owner Off uses [End sharing](sharing-addendum.md#turning-off).
 

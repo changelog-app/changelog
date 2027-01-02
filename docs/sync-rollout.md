@@ -124,7 +124,7 @@ Owner setup: O2. blocked_by: none.
   ([owner choice A](https://github.com/changelog-app/changelog/issues/281#issuecomment-7751067566)).
 - Updates the `testflight` invariants and `docs/OWNER-SETUP.md`.
 - App Privacy notes: health and fitness data plus user ID, linked, app
-  functionality only.
+  functionality only. Another list since encryption: [owner setup](OWNER-SETUP.md#what-to-declare-under-app-privacy).
 
 Amendments to the [#281 implementation plan](https://github.com/changelog-app/changelog/issues/281#issuecomment-7750924172):
 

@@ -292,7 +292,7 @@ Later formats: new version byte. Phones that don't know it ask for an update.
 
 ## What this can't protect against
 
-For the privacy policy:
+Basis of the [privacy policy](../PRIVACY.md), the text people get:
 
 > The people who run the server can see which accounts share a log, when each of you saves something, roughly how much at once, and your devices' push addresses. From the times they
 > can guess when you are awake. They can't see what you saved, your names, or your baby's birth date and sex.
