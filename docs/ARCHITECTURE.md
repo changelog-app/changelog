@@ -1200,7 +1200,8 @@ each bundle with its target entitlements, signs at
 export with cloud-managed Apple Distribution via App Store Connect API key
 (no registered devices needed), then inspects the exported IPA. App and widget
 need production push and the shared App Group; only the app needs Sign in with
-Apple. The app's bundled sync settings must match the release environment.
+Apple. The app's default Keychain group must be its own, and its Info.plist may name no other
+([ADR 0028](decisions/0028-encrypted-shared-logs.md)). The app's bundled sync settings must match the release environment.
 CI uploads that IPA, build number = run number. Internal testers get it as before; `testFlightInternalTestingOnly` false
 since 2026-12-31, else no external group takes it. altool app ID: optional
 `vars.ASC_APP_ID`, else App Store Connect API `GET /v1/apps?filter[bundleId]=` with the same key

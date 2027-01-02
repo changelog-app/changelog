@@ -52,7 +52,9 @@ Terms: **key** = one log's secret. **Box** = data only the key opens. **Upload**
 | `com.kivarsha.changelog.widget` (exists, App Group): one more field, the widget value | `AfterFirstUnlockThisDeviceOnly` | No |
 
 - Both key items: the app's own [access group](https://developer.apple.com/documentation/security/sharing-access-to-keychain-items-among-a-collection-of-apps)
-  (`ChangelogKeychainGroup`, as the session). No new entitlement.
+  (the session's too). No call names it: iOS uses the first group the signature allows, and the release check stops if
+  that isn't the app's own. Before 2027-01-02 an Info.plist value named it. Release archives are unsigned, so it had no team
+  prefix, and iOS refused every call with that name on real iPhones (`errSecMissingEntitlement`). No new entitlement.
 - The widget value is never sent. `WidgetCredentials.Access.key` stays what it is: random per device, sent as `x-widget-key`. Two fields, never mixed up. The extension never gets the log key.
 - Siri, Quick log and background uploads run in the app process (`allowedExecutionTargets: .main`). After the first unlock they read the key while the phone is locked.
 - Two copies, because the synced one can go away: signing out of iCloud

@@ -60,7 +60,6 @@ final class LogTestPhone: Sendable {
 
   var keychain: LogKeychain {
     LogKeychain(
-      group: "test",
       calls: .init(
         copy: { [self] query in
           call(failed: (errSecInteractionNotAllowed, nil)) { items in

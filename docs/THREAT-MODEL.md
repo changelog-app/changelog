@@ -386,7 +386,7 @@ proof of enforcement.
   widget reload cannot restore the journal. A copied widget key may still work
   until server revocation.
 - Shared log keys ([ADR 0028](decisions/0028-encrypted-shared-logs.md)). Two Keychain
-  items per log, both in the app's private group, out of the widget's reach:
+  items per log, both in the app's private group (iOS's default, never named), out of the widget's reach:
   - `com.kivarsha.changelog.logkey`: this iPhone only, after first unlock, never synced.
   - `com.kivarsha.changelog.logkey.icloud`: iCloud Keychain, after first unlock. Never deleted by the app. Replaced
     only by a key that fits the log's `key_check`.

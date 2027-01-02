@@ -21,11 +21,12 @@ struct LogKeychain {
       }
     }
 
-    /// Without the last attribute the system leaves synced items out.
-    func query(group: String) -> [String: Any] {
+    /// Names no access group: the default is the app's own, out of the widget's reach. Without the
+    /// last attribute the system leaves synced items out.
+    var query: [String: Any] {
       [
         kSecClass as String: kSecClassGenericPassword, kSecAttrService as String: service,
-        kSecAttrAccessGroup as String: group, kSecAttrSynchronizable as String: self == .iCloud,
+        kSecAttrSynchronizable as String: self == .iCloud,
       ]
     }
   }
@@ -62,7 +63,6 @@ struct LogKeychain {
     case notReadable(OSStatus)
   }
 
-  let group: String
   var calls = Calls.system
   /// A write during an unfinished erase could bring the key back.
   var eraseUnfinished: () -> Bool = { PhoneErase.blocked }
@@ -138,7 +138,7 @@ struct LogKeychain {
   }
 
   private func item(for logID: UUID, in place: Place) -> [String: Any] {
-    var query = place.query(group: group)
+    var query = place.query
     query[kSecAttrAccount as String] = logID.uuidString.lowercased()
     return query
   }

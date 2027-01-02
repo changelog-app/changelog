@@ -20,6 +20,9 @@ APP_GROUP = "group.com.kivarsha.changelog"
 GROUP = "com.apple.security.application-groups"
 APPLE = "com.apple.developer.applesignin"
 PUSH = "aps-environment"
+KEYCHAIN = "keychain-access-groups"
+IDENTIFIER = "application-identifier"
+OWN = "ABCDEFGHIJ.com.kivarsha.changelog"
 APP_ID = "987654321"
 
 # Simulate Xcode's separate archive and distribution signatures. Mutations apply only at export.
@@ -62,6 +65,7 @@ elif "-exportArchive" in args:
         for sig in app.rglob("signature"):
             if sig.parent.name == os.environ.get("OMIT_BUNDLE"): continue
             ents = plistlib.loads(sig.read_bytes())
+            if sig.parent == app: ents["application-identifier"] = f"{options['teamID']}.com.kivarsha.changelog"
             update(ents, json.loads(os.environ["ENT_CHANGES"]).get(sig.parent.name, {}))
             z.writestr("Payload/" + str(sig.relative_to(app.parent)), plistlib.dumps(ents))
         if os.environ.get("EXTRA_EXTENSION"):
@@ -229,6 +233,25 @@ class TestFlightUploadTests(unittest.TestCase):
                 status, output, _, _ = self.run_upload(ent={bundle: {key: wrong}})
                 self.assertNotEqual(status, 0)
                 self.assertIn(bundle, output)
+
+    def test_keychain_group_outside_the_signature_blocks_upload(self):
+        # Builds up to 3634: the unsigned archive left the team prefix out, and iOS refused every Keychain call.
+        for ent, info in (
+            ({}, {"ChangelogKeychainGroup": "com.kivarsha.changelog"}), ({}, {"ChangelogKeychainGroup": ""}),
+            ({IDENTIFIER: None}, {}), ({IDENTIFIER: "com.kivarsha.changelog"}, {}),
+            ({IDENTIFIER: "ABCDEFGHIJ.com.kivarsha.changelog.other"}, {}),
+            ({KEYCHAIN: ["ABCDEFGHIJ.shared", OWN]}, {}),
+        ):
+            with self.subTest(ent=ent, info=info):
+                status, output, _, _ = self.run_upload(ent={APP: ent}, info=info)
+                self.assertNotEqual(status, 0)
+                self.assertRegex(output, "::error::Changelog.app .* Keychain group.* Upload stopped")
+        for ent, info in (({}, {}), ({KEYCHAIN: [OWN, "ABCDEFGHIJ.shared"]}, {"ChangelogKeychainGroup": OWN})):
+            with self.subTest(ent=ent, info=info):
+                status, output, _, _ = self.run_upload(ent={APP: ent}, info=info)
+                self.assertEqual(status, 0, output)
+                self.assertIn("Keychain: the signature allows the app's own group, <team>.com.kivarsha.changelog,", output)
+                self.assertNotIn("ABCDEFGHIJ", output)
 
     def test_bad_release_inputs_stop_before_generation(self):
         for name, value in (

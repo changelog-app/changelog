@@ -109,11 +109,25 @@ def check_signature(bundle, *, push=False, apple=False):
         stop(f"{bundle.name} lacks Default Sign in with Apple")
     if not apple and entitlement in entitlements:
         stop(f"{bundle.name} unexpectedly requests Sign in with Apple")
+    return entitlements
+
+
+def check_keychain(entitlements, info):
+    # iOS allows the signature's Keychain groups, then its application identifier, then App Groups. A call that names
+    # no group uses the first. Any other name is refused: builds up to 3634 named theirs without the team prefix.
+    own = entitlements.get("application-identifier")
+    if not isinstance(own, str) or not re.fullmatch(r"[A-Z0-9]{10}\." + re.escape(BUNDLE_ID), own):
+        stop("Changelog.app is signed without its own Keychain group")
+    if [*entitlements.get("keychain-access-groups", []), own][0] != own:
+        stop("Changelog.app is signed with another default Keychain group")
+    if info.get("ChangelogKeychainGroup", own) != own:
+        stop("Changelog.app names a Keychain group its signature doesn't allow")
+    print(f"Keychain: the signature allows the app's own group, <team>.{BUNDLE_ID}, and iOS uses it by default.")
 
 
 def upload(ipa, payload):
     app = payload / "Changelog.app"
-    check_signature(app, push=True, apple=True)
+    entitlements = check_signature(app, push=True, apple=True)
     widget = app / "PlugIns/ChangelogWidgets.appex"
     check_signature(widget, push=True)
     for extension in (app / "PlugIns").glob("*.appex"):
@@ -122,6 +136,7 @@ def upload(ipa, payload):
 
     with (app / "Info.plist").open("rb") as file:
         info = plistlib.load(file)
+    check_keychain(entitlements, info)
     if (info.get("ChangelogSyncURL"), info.get("ChangelogSyncKey")) != sync_settings():
         stop("Exported sync configuration does not match the testflight environment")
     bundle = info.get("CFBundleIdentifier")
