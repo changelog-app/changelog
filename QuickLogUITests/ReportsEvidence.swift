@@ -59,8 +59,10 @@ extension QuickLogScreenshotTests {
   @MainActor
   private func openSettings(_ id: String, switch isOn: Bool, in app: XCUIApplication) {
     openSettings(in: app)
-    let toggle = app.switches[id]
-    reach(toggle, in: app.scrollViews["settingsScroll"])
+    let (toggle, scroll) = (app.switches[id], app.scrollViews["settingsScroll"])
+    reach(toggle, in: scroll)
+    drag(scroll, from: 0.7, to: 0.4)
+    XCTAssertLessThan(toggle.frame.maxY, app.dockTop, "The bar covers the switch")
     XCTAssertTrue(toggle.waitForValue(isOn ? "1" : "0"), "The switch says something else")
   }
 }
