@@ -52,7 +52,12 @@ enum CareJournal {
       .appending(path: "CareJournal/events.jsonl"))
 
   static func prepareForEdits(_ journal: isolated Journal) throws {
-    if journal === shared { try journal.upgradeGrowthStorage() }
+    if journal === shared {
+      do { try journal.upgradeGrowthStorage() } catch {
+        Report.problem(.upgradeJournal, error)
+        throw error
+      }
+    }
     try journal.finishOpenPumps()
   }
 }
@@ -93,8 +98,9 @@ enum CareLog {
         (amount, milk), at: date, journal: journal, publisher: publisher, author: author)
     } catch {
       let available = await protectedDataAvailable()
-      return needsFirstUnlock(error, protectedDataAvailable: available)
-        ? .needsFirstUnlock : .notConfirmed
+      let locked = needsFirstUnlock(error, protectedDataAvailable: available)
+      if !locked { Report.problem(.saveEntry, error, words: [.kind: .bottle]) }
+      return locked ? .needsFirstUnlock : .notConfirmed
     }
   }
 
@@ -106,7 +112,8 @@ enum CareLog {
     let choice = try bottle.milk ?? Core.Summary(events: journal.load()).lastMilkType
     try journal.append(
       CareEvent(date: date, kind: .bottle(amount: bottle.amount, milk: choice), by: author))
-    _ = try? load(journal: journal, publisher: publisher)
+    Report.note(.saved, [.kind: .bottle, .change: .added])
+    _ = Report.attempt(.readJournal) { try load(journal: journal, publisher: publisher) }
     return .saved
   }
 
@@ -116,7 +123,10 @@ enum CareLog {
   ) throws -> CareEvent? {
     try CareJournal.prepareForEdits(journal)
     let stop = try journal.stopObserved(nursingID: nursingID, at: date, author: author)
-    if stop != nil { _ = try? load(journal: journal, publisher: publisher) }
+    if let stop {
+      Report.note(.saved, stop.words)
+      _ = Report.attempt(.readJournal) { try load(journal: journal, publisher: publisher) }
+    }
     return stop
   }
 
@@ -125,9 +135,11 @@ enum CareLog {
     journal: isolated Journal, publisher: SnapshotPublisher, localWrite: CareEvent? = nil
   ) throws -> RestoredSnapshot {
     let log = try RestoredSnapshot(reading: journal)
-    publisher.publish(log)
-    if journal === CareJournal.shared {
-      publisher.publishTimers(log.history.events, localWrite: localWrite)
+    Report.timed(.handToWidgets) {
+      publisher.publish(log)
+      if journal === CareJournal.shared {
+        publisher.publishTimers(log.history.events, localWrite: localWrite)
+      }
     }
     return log
   }
@@ -142,6 +154,7 @@ enum CareLog {
     } catch {
       let available = await protectedDataAvailable()
       let locked = needsFirstUnlock(error, protectedDataAvailable: available)
+      if !locked { Report.problem(.saveEntry, error, words: event.words) }
       return (locked ? .needsFirstUnlock : .notConfirmed, nil)
     }
   }
@@ -163,7 +176,12 @@ enum CareLog {
       if case .alreadyStopped(let author, let end) = outcome {
         return (.alreadyStopped(by: author, at: end), nil)
       }
-      return (.saved, try? load(journal: journal, publisher: publisher, localWrite: event))
+      Report.note(.saved, event.words)
+      // Saved, whatever becomes of the reading after it.
+      let log = Report.attempt(.readJournal) {
+        try load(journal: journal, publisher: publisher, localWrite: event)
+      }
+      return (.saved, log)
     } catch {
       return (try refusal(of: event, error, in: journal), nil)
     }

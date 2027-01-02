@@ -211,6 +211,7 @@ struct AccountScreen: View {
       } catch is CancellationError {
         notice = action.cancellation
       } catch {
+        Report.problem(action.step, error)
         notice = action.failure
       }
       if notice?.kind == .failure { failureCount += 1 }

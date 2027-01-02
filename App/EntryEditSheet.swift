@@ -12,7 +12,10 @@ struct EntryEditSheet: View {
 
   var body: some View {
     let issue = session.issue
-    LogSheet(title: title, store: store, canCancel: false, savesOnClose: true) {
+    LogSheet(
+      title: title, store: store, canCancel: false, savesOnClose: true,
+      kind: ReportWord(rawValue: session.draft.kind.rawValue)
+    ) {
       switch session.draft.kind {
       case .bottle:
         MilkTypeControl(milk: $session.draft.milk)

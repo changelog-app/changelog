@@ -9,7 +9,7 @@ struct BottleEntrySheet: View {
   @Environment(\.dismiss) private var dismiss
 
   var body: some View {
-    LogSheet(title: "Bottle", store: store, canCancel: true) {
+    LogSheet(title: "Bottle", store: store, canCancel: true, kind: .bottle) {
       if draft.isFilled {
         MilkTypeControl(milk: $draft.milk)
         AmountControl(amount: $draft.amount, fieldID: "bottleAmount")
@@ -58,7 +58,7 @@ struct PumpEntrySheet: View {
   @Environment(\.dismiss) private var dismiss
 
   var body: some View {
-    LogSheet(title: "Pump", store: store, canCancel: true) {
+    LogSheet(title: "Pump", store: store, canCancel: true, kind: .pump) {
       AmountControl(amount: $draft.amount, fieldID: "pumpAmount")
       LogTimeStepper.LogDurationControl(minutes: $draft.minutes, clears: true)
       LogTimeStepper(
@@ -112,6 +112,8 @@ struct LogSheet<Content: View, Actions: View>: View {
   var cancelLabel: LocalizedStringKey = "Cancel"
   /// Editing: closing saves, also while the store is busy. An older refusal says nothing about this drawer.
   var savesOnClose = false
+  /// The entry's, for reports.
+  var kind: ReportWord?
   @ViewBuilder let content: () -> Content
   @ViewBuilder let actions: () -> Actions
   @Environment(\.pebblePalette) private var palette
@@ -128,6 +130,8 @@ struct LogSheet<Content: View, Actions: View>: View {
   private var requestedHeight: CGFloat {
     ceil(Size.header + contentHeight + footerHeight + Size.bottomAboveSafeArea)
   }
+
+  private var words: [ReportField: ReportWord] { kind.map { [.kind: $0] } ?? [:] }
 
   private var fits: Bool {
     !typeSize.isAccessibilitySize && contentHeight > 0
@@ -187,7 +191,11 @@ struct LogSheet<Content: View, Actions: View>: View {
     .presentationDetents(fits ? [.height(requestedHeight)] : [.large])
     .presentationDragIndicator(.visible)
     .presentationBackground(palette.sheetBackground)
-    .onAppear { AppReports.shared.end(.drawerOpen) }
+    .onAppear {
+      AppReports.shared.end(.openDrawer, words)
+      Report.note(.drawerOpened, words)
+    }
+    .onDisappear { Report.note(.drawerClosed, words) }
     .interactiveDismissDisabled(!savesOnClose && store.phase == .working)
     .accessibilityAction(.escape) {
       if savesOnClose || store.phase != .working { dismiss() }

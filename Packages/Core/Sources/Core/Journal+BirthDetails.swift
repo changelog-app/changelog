@@ -37,8 +37,10 @@ extension Journal {
 
   /// The shared log's details while this phone shares one, otherwise its own.
   public func birthDetails() throws -> (details: BirthDetails, shared: Bool) {
-    let enrollment = try activeEnrollment()
-    return (try storedBirthDetails().shown(in: enrollment), enrollment != nil)
+    try Report.timed(.readDetails) {
+      let enrollment = try activeEnrollment()
+      return (try storedBirthDetails().shown(in: enrollment), enrollment != nil)
+    }
   }
 
   /// This phone's own details, whatever log it shares.

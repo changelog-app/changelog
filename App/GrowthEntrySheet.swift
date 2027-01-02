@@ -9,7 +9,7 @@ struct GrowthEntrySheet: View {
   @FocusState private var focus: GrowthFocus?
 
   var body: some View {
-    LogSheet(title: "Growth", store: store, canCancel: true) {
+    LogSheet(title: "Growth", store: store, canCancel: true, kind: .growth) {
       VStack(alignment: .leading, spacing: 0) {
         GrowthEntryFields(draft: $draft.growth, focus: $focus)
         GrowthTimeControl(store: store, time: $draft.day)

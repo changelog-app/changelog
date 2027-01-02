@@ -16,7 +16,10 @@ extension QuickLogStore {
   var hasPendingPastFeed: Bool { failures.contains { pastFeedStops[$0.id] != nil } }
 
   func loadBirthDetails() async {
-    guard let read = try? await journal.birthDetails() else { return }
+    let read: (details: BirthDetails, shared: Bool)
+    do { read = try await journal.birthDetails() } catch {
+      return Report.problem(.readJournal, error)
+    }
     let state = BirthDetailsState(
       values: read.details.values, shared: read.shared, saveFailed: birth.saveFailed,
       wasRead: true)
@@ -46,6 +49,7 @@ extension QuickLogStore {
       birth.saveFailed = false
       if syncEnabled { live?.localSave() }
     } catch {
+      Report.problem(.saveDetails, error)
       birth.saveFailed = true
     }
     await loadBirthDetails()

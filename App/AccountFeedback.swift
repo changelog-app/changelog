@@ -1,3 +1,4 @@
+import Core
 import SwiftUI
 
 struct AccountNotice: Equatable {
@@ -46,6 +47,15 @@ enum AccountAction {
     case .recoverySignOut: try await account.finishDeletionLocally(eraseThisIPhone: false)
     case .finishLocally(let erase, _):
       try await account.finishDeletionLocally(eraseThisIPhone: erase)
+    }
+  }
+
+  /// How reports name it.
+  var step: ReportProblem {
+    switch self {
+    case .signIn: .signIn
+    case .signOut, .recoverySignOut: .signOut
+    case .delete, .finishLocally: .deleteAccount
     }
   }
 

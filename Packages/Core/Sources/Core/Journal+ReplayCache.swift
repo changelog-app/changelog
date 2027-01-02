@@ -8,18 +8,33 @@ extension Journal {
     let history: Replay
   }
 
+  /// The whole file, as often as someone asks.
+  func contents() throws -> Data {
+    try Report.timed(.readJournal) {
+      let bytes = try Data(contentsOf: url)
+      Report.size(.bytes, bytes.count)
+      return bytes
+    }
+  }
+
   /// Same result as `replay`, but decodes only lines after the bytes it already knows. Any other
   /// difference decodes the whole file again. A later line's `bytes` don't share `data`'s indices.
   func replayed(_ data: Data) throws -> Replay {
     reads += 1
+    return try Report.timed(.decodeJournal) { try decoded(data) }
+  }
+
+  private func decoded(_ data: Data) throws -> Replay {
     guard let cache = replayCache, data.prefix(cache.bytes.count) == cache.bytes else {
       replayCache = nil
       let history = try Self.replay(data)
+      Report.size(.lines, history.lines.count)
       replayCache = ReplayCache(bytes: data.prefix(history.offset), history: history)
       return history
     }
     // A copy: a slice would keep the whole file's buffer alive for each saved line.
     let added = try Self.replay(Data(data.dropFirst(cache.bytes.count)))
+    Report.size(.lines, added.lines.count)
     guard added.offset > 0 else { return cache.history }
     var history = cache.history
     history.events += added.events
@@ -37,6 +52,14 @@ extension Journal {
 
   /// Same result as `Timeline(events:)`. Folds only entries with events added since the last call.
   public func timeline(of events: [CareEvent]) -> Timeline {
+    Report.timed(.foldJournal) {
+      let timeline = folded(events)
+      Report.size(.entries, timeline.entries.count)
+      return timeline
+    }
+  }
+
+  private func folded(_ events: [CareEvent]) -> Timeline {
     var timeline: Timeline?
     if let cache = foldCache, events.starts(with: cache.events) {
       let added = Array(events.dropFirst(cache.events.count))

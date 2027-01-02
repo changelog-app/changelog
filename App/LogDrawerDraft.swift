@@ -47,7 +47,7 @@ final class LogDrawerDraft: Identifiable {
     _ kind: Kind, over open: LogDrawerDraft?, in store: QuickLogStore
   ) -> LogDrawerDraft {
     if let open, open.kind == kind, open.eraseGeneration == store.eraseGeneration { return open }
-    return LogDrawerDraft(kind, in: store)
+    return Report.timed(.prepareDrawer) { LogDrawerDraft(kind, in: store) }
   }
 
   /// Once, as soon as the entries are there. The controls are disabled until then.

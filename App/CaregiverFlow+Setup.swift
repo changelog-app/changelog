@@ -25,7 +25,10 @@ extension CaregiverFlow {
       return
     }
     let code: LogKeyCode
-    do { code = try LogKeyCode(text: text) } catch { return reject(Self.refusal(of: error)) }
+    do { code = try LogKeyCode(text: text) } catch {
+      Report.problem(.takeKey, error)
+      return reject(Self.refusal(of: error))
+    }
     if let record { return await take(code, for: record) }
     if let pending = pendingReturn { return await take(code, for: pending) }
     scannedCode = code
@@ -90,7 +93,7 @@ extension CaregiverFlow {
 
   /// This phone shares, or did until its key went.
   func take(_ code: LogKeyCode, for record: CaregiverMembershipRecord) async {
-    await run("Couldn’t save the key on this iPhone. Try again.") {
+    await run("Couldn’t save the key on this iPhone. Try again.", as: .takeKey) {
       let scope = try self.scope()
       try self.save(code, of: record.logID, check: record.keyCheck, scope)
     }
@@ -99,7 +102,7 @@ extension CaregiverFlow {
   }
 
   private func take(_ code: LogKeyCode, for pending: PendingLogReturn) async {
-    await run(Self.returnFailure) {
+    await run(Self.returnFailure, as: .loadSharedLog) {
       let scope = try self.scope()
       try self.save(code, of: pending.logID, check: pending.keyCheck, scope)
       self.startLoading()

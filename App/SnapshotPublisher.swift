@@ -209,19 +209,29 @@ struct SnapshotPublisher: Sendable {
       }
     }
     guard let projection else { return }
-    let settings = preferences()
-    let snapshot = WidgetSnapshot(
-      summary: projection.summary, generatedAt: generatedAt, preference: settings.estimate,
-      calendar: .current, volumeUnit: settings.volumeUnit, readsAll: projection.readsAll)
-    do {
+    Report.whole(.updateWidgets) { writeAll(projection, generatedAt) }
+  }
+
+  private func writeAll(_ projection: Projection, _ generatedAt: Date) {
+    let (phone, snapshot) = Report.timed(.buildWidgetData) {
+      let settings = preferences()
+      let snapshot = WidgetSnapshot(
+        summary: projection.summary, generatedAt: generatedAt, preference: settings.estimate,
+        calendar: .current, volumeUnit: settings.volumeUnit, readsAll: projection.readsAll)
       let phone = PhoneWidgetState(
         summary: projection.summary, revision: projection.revision,
         estimate: settings.estimate, volumeUnit: settings.volumeUnit)
-      let confirmed = try writeFiles(phone, snapshot) ? tap : nil
-      CareWidgetFile.confirmation(
-        confirmed.map(CareWidgetFile.ConfirmationUpdate.tap) ?? .clear, in: confirmationContainer)
-      reload()
+      return (phone, snapshot)
+    }
+    do {
+      try Report.timed(.writeWidgetData) {
+        let confirmed = try writeFiles(phone, snapshot) ? tap : nil
+        CareWidgetFile.confirmation(
+          confirmed.map(CareWidgetFile.ConfirmationUpdate.tap) ?? .clear, in: confirmationContainer)
+      }
+      Report.timed(.askForReload) { reload() }
     } catch {
+      Report.problem(.updateWidgets, error)
       // The widget is derived data. A failed write must not change the journal result.
       if CareWidgetFile.confirmation(.clear, in: confirmationContainer) != nil { reload() }
     }

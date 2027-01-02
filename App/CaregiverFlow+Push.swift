@@ -40,10 +40,13 @@ extension CaregiverFlow {
       liveMembership == nil, !busy, record == nil, !sharingEnded, !accountChanged
     else { return }
     do {
-      let scope = try scope()
-      if let cached = try scope.file.read() { try await resumeMembership(scope, cached) }
+      try await Report.timed(.restoreSharing) {
+        let scope = try scope()
+        if let cached = try scope.file.read() { try await resumeMembership(scope, cached) }
+      }
       if currentUser == user { unreadableWidgetUser = nil }
     } catch {
+      Report.problem(.restoreSharing, error)
       if currentUser == user { unreadableWidgetUser = user }
       throw error
     }

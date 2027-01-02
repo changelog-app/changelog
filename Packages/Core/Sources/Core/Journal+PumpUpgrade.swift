@@ -7,7 +7,7 @@ extension Journal {
     guard !pumpsFinished else { return }
     // An erased journal must not come back.
     guard FileManager.default.fileExists(atPath: url.path) else { return }
-    let bytes = try Data(contentsOf: url)
+    let bytes = try contents()
     let history = try replayed(bytes)
     let finished = finishedPumps(in: history)
     if !finished.events.isEmpty {

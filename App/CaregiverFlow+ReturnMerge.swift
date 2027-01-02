@@ -47,6 +47,7 @@ extension CaregiverFlow {
       guard currentUser == scope.user, record == nil,
         let pending = try scope.file.readReturn()
       else { throw error }
+      Report.problem(.loadSharedLog, error)
       page = .home
       logReturn.accepted = pending.joinID != nil
       logReturn.problem = SyncFailure.reason(error)

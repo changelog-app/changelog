@@ -1,3 +1,4 @@
+import Core
 import Foundation
 import Security
 
@@ -12,6 +13,7 @@ enum PhoneCredentials {
   static func erase(delete: (CFDictionary) -> OSStatus) throws {
     for query in queries {
       let status = delete(query)
+      Report.keychain(.deleteKeys, status, fine: errSecItemNotFound)
       guard status == errSecSuccess || status == errSecItemNotFound else {
         throw AccountRequestError.unavailable
       }

@@ -7,48 +7,62 @@ import SentryWithoutUIKit
 struct ReportFilter: Sendable {
   let id: String
   let since: Date
-  let logSize: ReportDay.LogSize
-  let calendar: Calendar
 
-  init(
-    _ consent: ReportFiles.Consent, logSize: ReportDay.LogSize,
-    calendar: Calendar = .autoupdatingCurrent
-  ) {
+  init(_ consent: ReportFiles.Consent) {
     id = consent.id.uuidString.lowercased()
     since = consent.since
-    self.logSize = logSize
-    self.calendar = calendar
   }
 
-  // MARK: Crashes and hangs
+  // MARK: Crashes, hangs and problems
 
   func event(_ event: Event) -> Event? {
+    // What the app times goes out as a `ReportEnvelope`. Sentry has nothing of its own to time.
+    guard !(event is Transaction), event.type == nil else { return nil }
     // iOS hands over what it noticed before the yes, too.
     guard let time = event.timestamp, time >= since, let failures = event.exceptions,
       !failures.isEmpty
     else { return nil }
     let clean = Event(level: event.level)
     clean.eventId = event.eventId
-    // The day on this iPhone. Where that begins before UTC's, the day before: Sentry replaces a time still to come with
-    // the second it got the report.
-    clean.timestamp = min(ReportDay.date(of: time, calendar: calendar), Self.day(time))
+    clean.timestamp = time
     clean.platform = "cocoa"
     clean.environment = Self.environment
     clean.releaseName = Self.text(event.releaseName, .release)
     clean.dist = Self.text(event.dist, .digits)
     clean.user = User(userId: id)
-    clean.tags = ["log_size": logSize.rawValue]
+    clean.breadcrumbs = event.breadcrumbs?.compactMap(crumb)
     clean.sdk = [
       "name": "sentry.cocoa", "version": Self.text(event.sdk?["version"], .version) ?? "0",
       "settings": ["infer_ip": "never"],
     ]
     clean.context = context(event.context ?? [:])
+    if let problem = Self.text(failures.first?.type, .problem) {
+      describe(problem, event, in: clean)
+      return clean
+    }
     let images = event.debugMeta?.compactMap(image) ?? []
     let code = Code(images)
     clean.exceptions = failures.map { failure($0, code) }
     clean.threads = event.threads?.map { thread($0, code) }
     clean.debugMeta = images
     return clean
+  }
+
+  /// A step that didn't work, as the app noticed it. Where the code was says nothing: it is reported from elsewhere.
+  private func describe(_ problem: String, _ event: Event, in clean: Event) {
+    let cause = Self.text(event.exceptions?.first?.value, .cause) ?? ReportCause.other
+    let failure = Exception(value: cause, type: problem)
+    failure.mechanism = Mechanism(type: "generic")
+    failure.mechanism?.handled = true
+    clean.exceptions = [failure]
+    // One issue for each cause of each problem.
+    clean.fingerprint = [problem, cause]
+    let names = [
+      Self.cause, Self.request, Self.times, ReportField.kind.rawValue, ReportField.change.rawValue,
+    ]
+    clean.tags = names.reduce(into: [:]) { tags, name in
+      tags[name] = Self.said[name].flatMap { Self.text(event.tags?[name], $0) }
+    }
   }
 
   private func context(_ all: [String: [String: Any]]) -> [String: [String: Any]] {
@@ -143,107 +157,5 @@ struct ReportFilter: Sendable {
     clean.imageVmAddress = Self.text(image.imageVmAddress, .address)
     clean.codeFile = Self.file(image.codeFile)
     return clean
-  }
-
-  // MARK: Speed and features
-
-  static let used = "app.used"
-  static let speed = "app.speed."
-
-  /// What a day says about itself. Sentry fills in the app that runs now, maybe a newer one.
-  enum Noted {
-    static let app = "day.app"
-    static let system = "day.system"
-    static let logSize = "day.log_size"
-    static let all = ["sentry.release": app, "os.version": system, "log_size": logSize]
-  }
-
-  func metric(_ metric: SentryMetric) -> SentryMetric? {
-    let speeds = ReportDay.Speed.allCases.map { Self.speed + $0.rawValue }
-    guard metric.name == Self.used || speeds.contains(metric.name) else { return nil }
-    var clean = metric
-    clean.timestamp = Self.day(metric.timestamp)
-    clean.spanId = nil
-    clean.attributes = Self.attributes.reduce(into: [:]) { result, attribute in
-      let source = Noted.all[attribute.key] ?? attribute.key
-      guard case .string(let value) = metric.attributes[source] else { return }
-      result[attribute.key] = Self.text(value, attribute.value).map { .string($0) }
-    }
-    clean.attributes["user.id"] = .string(id)
-    clean.attributes["sentry.environment"] = .string(Self.environment)
-    return clean
-  }
-
-  private static let attributes: [String: Form] = [
-    "feature": .oneOf(ReportDay.Feature.allCases.map(\.rawValue)), "of_day": .oneOf(OfDay.all),
-    "log_size": .oneOf(ReportDay.LogSize.allCases.map(\.rawValue)),
-    "sentry.release": .release, "sentry.sdk.name": .oneOf(["sentry.cocoa"]),
-    "sentry.sdk.version": .version, "os.name": .word, "os.version": .version,
-    "device.model": .model, "device.family": .word,
-  ]
-
-  enum OfDay {
-    static let usual = "usual"
-    static let slowest = "slowest"
-    static let all = [usual, slowest]
-  }
-
-  // MARK: Forms
-
-  static let environment = "production"
-
-  enum Form {
-    case release, version, digits, word, model, address, uuid, failure, numbers, file
-    case oneOf([String])
-
-    fileprivate func fits(_ text: String) -> Bool {
-      switch self {
-      case .oneOf(let values): values.contains(text)
-      case .release:
-        text.wholeMatch(of: /com\.kivarsha\.changelog@[0-9.]{1,12}\+[0-9]{1,10}/) != nil
-      case .version: text.wholeMatch(of: /[0-9]{1,4}(\.[0-9]{1,4}){0,3}/) != nil
-      case .digits: text.wholeMatch(of: /[0-9]{1,10}/) != nil
-      case .word:
-        Self.words.contains(text) || text.wholeMatch(of: /[0-9]{2}[A-Z][0-9]{1,5}[a-z]?/) != nil
-      case .model: text.wholeMatch(of: /(iPhone|iPad)[0-9]{1,3},[0-9]{1,3}|simulator/) != nil
-      case .address: text.wholeMatch(of: /0x[0-9a-f]{1,16}/) != nil
-      case .uuid: UUID(uuidString: text) != nil
-      case .failure:
-        text.wholeMatch(
-          of:
-            /EXC_[A-Z_]{1,30}|SIG[A-Z]{2,6}|MX[A-Za-z]{1,40}|NS[A-Za-z]{1,40}Exception|C\+\+ Exception/
-        ) != nil
-      case .numbers:
-        text.wholeMatch(of: /MXHangDiagnostic hangDuration:[0-9.,]{1,12} ?[a-z]{1,4}\.?/) != nil
-          || text.wholeMatch(
-            of:
-              /MachException Type:(nil|[0-9]{1,6}) Code:(nil|-?[0-9]{1,12}) Signal:(nil|[0-9]{1,3})/
-          ) != nil
-      // A system library or ours. Nobody's text ends up as the name of a loaded file.
-      case .file: text.wholeMatch(of: /[A-Za-z0-9_.+\-]{1,80}/) != nil
-      }
-    }
-
-    private static let words: Set<String> = [
-      "iOS", "iPhone", "iPad", "arm64", "arm64e", "x86_64", "macho", "mach", "signal",
-      "nsexception",
-      "cpp_exception", "MXCrashDiagnostic", "mx_hang_diagnostic",
-    ]
-  }
-
-  static func text(_ value: Any?, _ form: Form) -> String? {
-    guard let text = value as? String, form.fits(text) else { return nil }
-    return text
-  }
-
-  /// The path holds the ID of this installation's folder.
-  private static func file(_ path: String?) -> String? {
-    text(path?.split(separator: "/").last.map(String.init), .file)
-  }
-
-  static func day(_ time: Date) -> Date {
-    var calendar = Calendar(identifier: .gregorian)
-    calendar.timeZone = .gmt
-    return calendar.startOfDay(for: time)
   }
 }

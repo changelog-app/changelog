@@ -15,7 +15,9 @@ extension CaregiverFlow {
       await refresh()
       return
     }
-    await runMembershipCheck("Couldn’t set up sharing. Your entries are safe on this iPhone.") {
+    await runMembershipCheck(
+      "Couldn’t set up sharing. Your entries are safe on this iPhone.", as: .startSharing
+    ) {
       let scope = try self.scope()
       guard try scope.file.read() == nil, try scope.file.readReturn() == nil, self.record == nil
       else { throw MembershipError.forbidden }
@@ -23,6 +25,7 @@ extension CaregiverFlow {
       do {
         marker = try await self.prepareSharing(self.selectedJournal())
       } catch JournalError.verificationFailed {
+        self.fails(.startSharing, JournalError.verificationFailed)
         self.message = "Couldn’t verify the journal update. Sharing hasn’t started. Try again."
         return
       }

@@ -1,6 +1,8 @@
 import Foundation
 @preconcurrency import SentryWithoutUIKit
 
+@testable import Core
+
 /// A crash with something private in every field that can hold it.
 extension ReportPrivacyTests {
   /// What must never leave, each in a place where Sentry, iOS or a mistake of ours could put it.
@@ -13,6 +15,8 @@ extension ReportPrivacyTests {
     static let path =
       "/var/mobile/Containers/Data/Application/\(id)/Library/CareJournal/events.jsonl"
     static let register = "0x656d614e74736554"
+    /// Nothing secret about it: when something was said.
+    static let time = Date(timeIntervalSince1970: 1_798_891_234)
     static let all = [
       name, "woke up", "120 mL", id, id.lowercased(), key, "planted", "supabase.co", "CareJournal",
       register, "Europe/Berlin", "de_DE",
@@ -35,6 +39,71 @@ extension ReportPrivacyTests {
     user.ipAddress = "203.0.113.7"
     user.data = ["note": Planted.note]
     return user
+  }
+
+  /// Fields with our names and someone's words.
+  static var fields: [String: Any] {
+    [
+      "problem": Planted.note, "cause": "NSCocoaErrorDomain 4 \(Planted.note)",
+      "request": Planted.address, "page": Planted.name, "result": Planted.id, "note": Planted.note,
+      "kind": Planted.note, "change": Planted.name,
+    ]
+  }
+
+  static func crumb(_ category: String) -> Breadcrumb {
+    let crumb = Breadcrumb(level: .info, category: category)
+    (crumb.message, crumb.type, crumb.origin) = (Planted.note, Planted.name, Planted.name)
+    for (name, text) in fields { crumb.setData(value: text, key: name) }
+    return crumb
+  }
+
+  /// One of our own, if what it says came from the error's message.
+  static var problem: Event {
+    let problem = event
+    problem.exceptions?[0].type = ReportProblem.saveKey.rawValue
+    problem.tags = fields.compactMapValues { $0 as? String }
+    problem.breadcrumbs = [crumb(ReportNote.syncEnded.rawValue)]
+    return problem
+  }
+
+  /// A save of 260 milliseconds: 160 of them in steps, and an entry of 187 bytes.
+  static var timing: ReportTiming {
+    ReportTiming(
+      id: UUID(), trace: .saveFromRing, start: Planted.time, seconds: 0.26,
+      steps: [
+        .init(
+          name: .writeEntry, parent: nil, start: 0.02, end: 0.18, isMain: false,
+          sizes: [.bytes: 187]),
+        .init(name: .readBack, parent: 0, start: 0.1, end: 0.15, isMain: true),
+      ], sizes: [:], words: [.lowPower: .yes, .heat: .fair])
+  }
+
+  /// As Sentry's sampler hands it over, with more than it should have.
+  static var profile: [String: Any] {
+    [
+      "profile": [
+        "samples": [
+          ["elapsed_since_start_ns": "0", "thread_id": "259", "stack_id": 0 as NSNumber],
+          [
+            "elapsed_since_start_ns": "9000000", "thread_id": "771", "stack_id": 0 as NSNumber,
+            "queue_address": Planted.register, "note": Planted.note,
+          ],
+          ["elapsed_since_start_ns": Planted.note, "thread_id": "259", "stack_id": 0 as NSNumber],
+        ],
+        "stacks": [[0 as NSNumber, 1 as NSNumber]],
+        "frames": [
+          ["instruction_addr": "0x0000000100004000", "function": Planted.note],
+          ["instruction_addr": Planted.register],
+        ],
+        "thread_metadata": [
+          "259": ["name": "main", "priority": 31 as NSNumber] as [String: Any],
+          "771": ["name": Planted.name, "label": Planted.note],
+        ],
+      ] as [String: Any],
+      "debug_meta": ["images": [["code_file": Planted.path]]],
+      "transaction": ["name": Planted.note],
+      "device": ["model": Planted.name],
+    ]
   }
 
   static var event: Event {
@@ -156,7 +225,10 @@ extension ReportPrivacyTests {
         "release": "com.kivarsha.changelog@1.0+77", "tags": ["name": Planted.name],
         "extra": ["note": Planted.note],
         "user": ["id": Planted.id, "email": "planted@example.com"],
-        "breadcrumbs": [["category": "http", "data": ["url": Planted.address]]],
+        "breadcrumbs": [
+          ["category": "http", "data": ["url": Planted.address]],
+          ["category": "page", "message": Planted.note, "data": ["page": Planted.name]],
+        ],
         "context": ["culture": ["timezone": "Europe/Berlin"], "log": ["entry": Planted.note]],
       ] as [String: Any],
     ]

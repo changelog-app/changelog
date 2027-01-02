@@ -210,6 +210,8 @@ would have to compare numbers on two phones. Plus key generations, races and pho
 Stays readable: account (Apple's ID for this app), who is in which log since when and as what, one caregiver ID per account, invites (hash, expiry, used by), device IDs, push tokens and push times,
 time, uploader and size step of each upload. Supabase's request logs: address, time, path.
 
+Amended 2027-01-02 (owner): reports to Sentry, only after a yes, name the kind of each saved entry and its time ([ADR 0029](0029-crash-and-usage-reports.md)). Server still can't tell.
+
 Shape check in the table: version byte `0x01` and one of the fixed sizes (content + 29 bytes). Keeps a JSON line out. It can't prove that a box is encrypted; tests on the app do that.
 Limits per account count rows and bytes, never content ([sync design §12](../sync-design.md#12-free-plan-behavior-and-limits)). 2 KiB per save: about 20 MB per family and year in uploads (25 saves a day), plus table overhead.
 

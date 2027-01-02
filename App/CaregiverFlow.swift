@@ -50,6 +50,7 @@ final class CaregiverFlow {
   var sharingSwitch: SharingSwitch?
   private var needsRefresh = false
   @ObservationIgnored private var currentOperation: Task<Void, any Error>?
+  @ObservationIgnored private var stepFailed = false
   var checkingMembership = false
   var membershipFailure: MembershipFailure?
   private(set) var revision: UInt = 0
@@ -102,7 +103,7 @@ final class CaregiverFlow {
     }
     guard currentUser != nil else {
       // A session can also disappear by itself. Entries logged from now on need a new answer.
-      if account.state == .signedOut { try? await selectedJournal().stopSharing() }
+      if account.state == .signedOut { await endSharingHere() }
       if case .opening = page { page = .home }
       return
     }
@@ -253,11 +254,26 @@ extension CaregiverFlow {
     }
   }
 
-  func run(_ failure: String, _ operation: @escaping @MainActor () async throws -> Void) async {
+  private func endSharingHere() async {
+    do { try await selectedJournal().stopSharing() } catch { Report.problem(.endSharing, error) }
+  }
+
+  /// A failure that `run` doesn't see: its operation says what to do about it and returns.
+  func fails(_ step: ReportProblem, _ error: any Error) {
+    stepFailed = true
+    Report.problem(step, error)
+  }
+
+  /// - Parameter step: How reports name it.
+  func run(
+    _ failure: String, as step: ReportProblem = .updateSharing,
+    _ operation: @escaping @MainActor () async throws -> Void
+  ) async {
     guard !busy, !account.isErasing else { return }
     revision &+= 1
     busy = true
     message = nil
+    stepFailed = false
     let task = Task {
       try Task.checkCancellation()
       try await operation()
@@ -270,10 +286,14 @@ extension CaregiverFlow {
     }
     guard currentOperation == task else { return }
     switch result {
-    case .success: break
+    case .success:
+      if !stepFailed, let word = ReportWord(sharing: step) {
+        Report.note(.sharing, [.sharing: word, .result: .done])
+      }
     case .failure(is CancellationError):
       message = "Canceled."
     case .failure(let error):
+      Report.problem(step, error)
       if let refusal = Self.codeRefusal(error) {
         reject(refusal)
       } else {

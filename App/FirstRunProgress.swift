@@ -83,12 +83,31 @@ final class FirstRunProgress: Identifiable {
 
   func decide() {
     guard let phone else { return }
-    asksReports = phone.asksReports()
-    let decision = FirstRunGate.decide(
-      blocked: phone.blocked(), state: { try phone.file.read() ?? due }, log: phone.log)
+    var unread: (any Error)?
+    let decision = Report.timed(.checkIntroduction) {
+      FirstRunGate.decide(
+        blocked: phone.blocked(),
+        state: {
+          do { return try phone.file.read() ?? due } catch {
+            unread = error
+            throw error
+          }
+        }, log: phone.log)
+    }
     state = FirstRunState()
     switch decision {
-    case .undecided: screen = .undecided
+    case .resume, .fresh, .warning: asksReports = phone.asksReports()
+    default: break
+    }
+    switch decision {
+    case .undecided:
+      // Before the first unlock it can't be read, and that is no problem.
+      if let unread {
+        Report.problem(.decideIntroduction, unread)
+      } else {
+        Report.problem(.decideIntroduction)
+      }
+      screen = .undecided
     case .today: screen = .today
     case .markFinished:
       // Unsaved, it is decided again next time, with the same answer.
@@ -120,6 +139,7 @@ final class FirstRunProgress: Identifiable {
     due = waiting
     try? phone.file.write(waiting)
     do { try phone.forgetSession() } catch {
+      Report.problem(.clearOldSession, error)
       screen = .undecided
       return false
     }
@@ -134,7 +154,7 @@ final class FirstRunProgress: Identifiable {
 
   func acceptWarning() {
     guard case .warning = screen else { return }
-    do { try startOver(warning: nil) } catch { return }
+    do { try startOver(warning: nil) } catch { return Report.problem(.saveIntroduction, error) }
     decide()
   }
 
@@ -209,7 +229,7 @@ final class FirstRunProgress: Identifiable {
     guard isShown else { return }
     if let phone {
       // Unsaved, the pages could come back at the next launch. They must not hold anyone up now.
-      try? phone.file.write(FirstRunState(finished: true))
+      Report.attempt(.saveIntroduction) { try phone.file.write(FirstRunState(finished: true)) }
     }
     screen = .today
   }
@@ -217,7 +237,7 @@ final class FirstRunProgress: Identifiable {
   private func show(_ page: Page, forward: Bool = true) {
     self.forward = forward
     state.page = page
-    try? phone?.file.write(state)
+    Report.attempt(.saveIntroduction) { try phone?.file.write(state) }
     screen = .page(page)
   }
 }

@@ -90,8 +90,12 @@ struct TrendsScreen: View {
     let period = navigation.period(now: now, calendar: calendar, since: growth.since)
     let day = navigation.selectedDay(now: now, calendar: calendar, since: growth.since)
     let category = navigation.category
-    let days = (day.map { [$0] } ?? period.days).filter {
-      !trends.entries(category, on: $0).isEmpty
+    let days = Report.timed(.calculateTrends) {
+      let days = (day.map { [$0] } ?? period.days).filter {
+        !trends.entries(category, on: $0).isEmpty
+      }
+      Report.size(.days, days.count)
+      return days
     }
     if category == .growth {
       growthSummary(trends, period: period, day: day)
@@ -161,13 +165,18 @@ private final class TrendsCache {
     if let log, self.calendar == calendar, self.details == details, self.entries == entries {
       return log
     }
-    let trends = Trends(entries: entries, calendar: calendar)
+    let trends = Report.timed(.groupTrends) {
+      Report.size(.entries, entries.count)
+      return Trends(entries: entries, calendar: calendar)
+    }
     let complete = details.birthDate != nil && details.sex != nil
-    let log = Log(
-      trends: trends,
-      percentiles: (complete ? PercentileText.table : nil).flatMap {
+    let percentiles = Report.timed(.calculateTrends) {
+      (complete ? PercentileText.table : nil).flatMap {
         GrowthPercentiles(table: $0, details: details, entries: entries, calendar: calendar)
-      },
+      }
+    }
+    let log = Log(
+      trends: trends, percentiles: percentiles,
       since: [details.birthDate?.start(in: calendar), trends.firstMeasurement]
         .compactMap(\.self).min(),
       number: (self.log?.number ?? 0) + 1)

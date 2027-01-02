@@ -117,7 +117,7 @@ public actor Journal {
       defer { try? writer.close() }
       try writer.synchronize()
     }
-    let history = try replayed(Data(contentsOf: url))
+    let history = try replayed(contents())
     if let event, history.events.contains(where: { $0.id == event.id && $0 != event }) {
       throw JournalError.verificationFailed
     }
@@ -128,14 +128,15 @@ public actor Journal {
   @discardableResult
   public func append(_ event: CareEvent, expecting value: Entry? = nil) throws -> AppendOutcome {
     try prepareFile()
-    let bytes = try Data(contentsOf: url)
+    let bytes = try contents()
     let history = try replayed(bytes)
     guard !history.events.contains(where: { $0.id == event.id }) else {
       throw JournalError.duplicateEvent
     }
-    if let outcome = try validate(event, expecting: value, events: history.events) {
-      return outcome
+    let refused = try Report.timed(.checkEntry) {
+      try validate(event, expecting: value, events: history.events)
     }
+    if let refused { return refused }
     let stamped = stamp([event], history: history)
     try write(stamped.events, after: bytes, at: history.offset)
     checkpoint(stamped)
@@ -149,17 +150,18 @@ public actor Journal {
     else { throw JournalError.invalidNursingTransition }
     guard start.date < stop.date else { throw JournalError.invalidCorrection(.endBeforeStart) }
     try prepareFile()
-    let bytes = try Data(contentsOf: url)
+    let bytes = try contents()
     let history = try replayed(bytes)
     guard start.id != stop.id,
       !history.events.contains(where: { $0.id == start.id || $0.id == stop.id })
     else { throw JournalError.duplicateEvent }
-    let currentTime = now()
-    let timeline = timeline(of: history.events, now: currentTime)
-    let issue = CorrectionValidator.logSessionIssue(
-      .nursing(start: start.date, end: stop.date, side: side),
-      timeline: timeline, now: CareEvent.roundedDate(currentTime))
-    if let issue { throw JournalError.invalidCorrection(issue.error) }
+    try Report.timed(.checkEntry) {
+      let time = now()
+      let issue = CorrectionValidator.logSessionIssue(
+        .nursing(start: start.date, end: stop.date, side: side),
+        timeline: timeline(of: history.events, now: time), now: CareEvent.roundedDate(time))
+      if let issue { throw JournalError.invalidCorrection(issue.error) }
+    }
     let stamped = stamp([start, stop], history: history)
     try write(stamped.events, after: bytes, at: history.offset)
     checkpoint(stamped)
@@ -167,7 +169,7 @@ public actor Journal {
 
   public func skippedLineCount() throws -> Int {
     try prepareFile()
-    return try replayed(Data(contentsOf: url)).skipped
+    return try replayed(contents()).skipped
   }
 
   /// Stops only the feed observed by the caller. Nil if it no longer runs.
@@ -175,7 +177,7 @@ public actor Journal {
     nursingID id: UUID, at date: Date, author: UUID? = nil
   ) throws -> CareEvent? {
     try prepareFile()
-    let bytes = try Data(contentsOf: url)
+    let bytes = try contents()
     let history = try replayed(bytes)
     let open = timeline(of: history.events, now: now()).openSessions
     guard open.contains(where: { $0.id == id && $0.kind == .nursing }) else { return nil }
@@ -208,26 +210,31 @@ public actor Journal {
     _ lines: Data, decodingTo events: [CareEvent], after bytes: Data, at offset: Int,
     atomically: Bool
   ) throws {
-    // A multi-event write must not leave only part of the batch on disk.
-    if atomically {
-      var options: Data.WritingOptions = .atomic
-      #if os(iOS)
-        options.insert(.completeFileProtectionUntilFirstUserAuthentication)
-      #endif
-      try (bytes.prefix(offset) + lines).write(to: url, options: options)
+    try Report.timed(.writeEntry) {
+      // A multi-event write must not leave only part of the batch on disk.
+      if atomically {
+        var options: Data.WritingOptions = .atomic
+        #if os(iOS)
+          options.insert(.completeFileProtectionUntilFirstUserAuthentication)
+        #endif
+        try (bytes.prefix(offset) + lines).write(to: url, options: options)
+      }
+      if atomically { Report.size(.bytes, offset + lines.count) }
+      let writer = try FileHandle(forWritingTo: url)
+      defer { try? writer.close() }
+      if !atomically {
+        if offset < bytes.count { try writer.truncate(atOffset: UInt64(offset)) }
+        try writer.seek(toOffset: UInt64(offset))
+        try writer.write(contentsOf: lines)
+      }
+      try writer.synchronize()
     }
-    let writer = try FileHandle(forWritingTo: url)
-    defer { try? writer.close() }
-    if !atomically {
-      if offset < bytes.count { try writer.truncate(atOffset: UInt64(offset)) }
-      try writer.seek(toOffset: UInt64(offset))
-      try writer.write(contentsOf: lines)
-    }
-    try writer.synchronize()
 
-    let stored = try readBack(url, UInt64(offset))
-    guard stored == lines, (try? Self.replay(stored).events) == events else {
-      throw JournalError.verificationFailed
+    try Report.timed(.readBack) {
+      let stored = try readBack(url, UInt64(offset))
+      guard stored == lines, (try? Self.replay(stored).events) == events else {
+        throw JournalError.verificationFailed
+      }
     }
   }
 
@@ -345,11 +352,13 @@ extension Journal {
   }
 
   func prepareFile() throws {
-    try prepareDirectory()
-    if !FileManager.default.fileExists(atPath: url.path) {
-      try Self.createEmptyFile(at: url)
+    try Report.timed(.prepareJournal) {
+      try prepareDirectory()
+      if !FileManager.default.fileExists(atPath: url.path) {
+        try Self.createEmptyFile(at: url)
+      }
+      try Self.verifyProtection(at: url)
     }
-    try Self.verifyProtection(at: url)
   }
 
   static func verifyProtection(at url: URL) throws {

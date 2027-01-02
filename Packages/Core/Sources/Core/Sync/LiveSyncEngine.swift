@@ -103,13 +103,15 @@ actor LiveSyncEngine {
     try checkActive()
     do {
       if !sharingEnded {
-        let status = try await transport.membership(scope: scope)
+        let status = try await Report.timed(.checkMembership) {
+          try await transport.membership(scope: scope)
+        }
         try checkActive()
         guard status != .pending else { throw SyncFailure.unauthorized }
         sharingEnded = status == .none
       }
       if !sharingEnded {
-        try await transport.checkKey(scope: scope)
+        try await Report.timed(.checkKey) { try await transport.checkKey(scope: scope) }
         try checkActive()
         return true
       }
@@ -134,8 +136,14 @@ actor LiveSyncEngine {
     } catch {
       try checkActive()
       catchUpFailed = true
-      return SyncFailure.classify(error, fallback: .invalidResponse)
+      return explained(error)
     }
+  }
+
+  /// What isn't about the network or the server happened in the journal, and its name ends here.
+  private func explained(_ error: any Error) -> SyncFailure {
+    if !(error is SyncFailure || error is URLError) { Report.problem(.mergeEntries, error) }
+    return SyncFailure.classify(error, fallback: .invalidResponse)
   }
 
   func runPass(
@@ -154,10 +162,18 @@ actor LiveSyncEngine {
     }
     try checkActive()
     lastError = failure
-    if failure == nil { try await withJournal { [scope] in try $0.recordSync(scope) } }
+    if failure == nil {
+      try await Report.timed(.saveSyncState) {
+        try await withJournal { [scope] in try $0.recordSync(scope) }
+      }
+    }
     return try await snapshot()
   }
 
+}
+
+/// The steps of a pass.
+extension LiveSyncEngine {
   private struct Sent {
     let upload: OutgoingUpload
     let answer: UploadAnswer
@@ -165,14 +181,19 @@ actor LiveSyncEngine {
 
   /// Each upload once. What didn't arrive goes up again in a later pass, under the same ID.
   private func send(_ eligible: Set<UUID>?, sent: inout [Sent]) async throws -> SyncFailure? {
-    let waiting = try await withJournal { [scope, author] in
-      try $0.scopedPending(scope, author: author, only: eligible)
+    let waiting = try await Report.timed(.findUnsent) {
+      try await withJournal { [scope, author] in
+        try $0.scopedPending(scope, author: author, only: eligible)
+      }
     }
     guard !waiting.entries.isEmpty else { return nil }
     var ids = Set(waiting.entries.joined().flatMap(Journal.sentIDs))
     do {
-      let packed = try await transport.pack(
-        waiting.entries, unreadable: waiting.unreadable, scope: scope)
+      let packed = try await Report.timed(.encrypt) {
+        Report.size(.entries, waiting.entries.count)
+        return try await transport.pack(
+          waiting.entries, unreadable: waiting.unreadable, scope: scope)
+      }
       try checkActive()
       if !packed.kept.isEmpty {
         let kept = Set(packed.kept.joined().flatMap(Journal.sentIDs))
@@ -190,7 +211,9 @@ actor LiveSyncEngine {
             isAlone ? journal.widgetContent(scope, sending: sending) : nil
           )
         }
-        let answer = try await transport.send(upload, seen: seen, widget: widget, scope: scope)
+        let answer = try await Report.timed(.upload) {
+          try await transport.send(upload, seen: seen, widget: widget, scope: scope)
+        }
         try checkActive()
         if !answer.wasThere { arrivals[upload.id] = Date() }
         sent.append(Sent(upload: upload, answer: answer))
@@ -200,7 +223,7 @@ actor LiveSyncEngine {
     } catch {
       try checkActive()
       failed.formUnion(ids)
-      return SyncFailure.classify(error, fallback: .invalidResponse)
+      return explained(error)
     }
   }
 
@@ -224,7 +247,11 @@ actor LiveSyncEngine {
 
   private func catchUp() async throws {
     let start = try await withJournal { [scope] in try $0.scopedState(scope).cursor }
-    let arrived = try await transport.read(scope: scope, after: start)
+    let arrived = try await Report.timed(.download) {
+      let arrived = try await transport.read(scope: scope, after: start)
+      Report.size(.uploads, arrived.uploads.count)
+      return arrived
+    }
     try checkActive()
     var cursor = start
     for upload in arrived.uploads {
@@ -234,8 +261,10 @@ actor LiveSyncEngine {
         skew.record(serverTime: upload.position.createdAt, arrival: arrival)
       }
     }
-    _ = try await withJournal { [scope, author] in
-      try $0.mergeScoped(arrived, scope: scope, author: author)
+    _ = try await Report.timed(.merge) {
+      try await withJournal { [scope, author] in
+        try $0.mergeScoped(arrived, scope: scope, author: author)
+      }
     }
     if arrived.needsUpdate { throw SyncFailure.needsUpdate }
   }
@@ -246,7 +275,10 @@ actor LiveSyncEngine {
         let owed = try await withJournal { [scope] in try $0.owedBox(scope) }
         owesBox = owed != nil
         guard let (upload, content) = owed else { return nil }
-        if try await transport.putWidgetBox(content, through: upload, scope: scope) == .done {
+        let answer = try await Report.timed(.sendWidgetData) {
+          try await transport.putWidgetBox(content, through: upload, scope: scope)
+        }
+        if answer == .done {
           try checkActive()
           try await withJournal { [scope] in try $0.finishBox(upload, scope) }
           owesBox = false

@@ -265,10 +265,7 @@ extension BackupContent {
     message = nil
     blocked = nil
     Task {
-      defer {
-        busy = nil
-        isWorking = false
-      }
+      defer { (busy, isWorking) = (nil, false) }
       do {
         #if DEBUG && targetEnvironment(simulator)
           if QAHooks.enabled, UserDefaults.standard.bool(forKey: "qaSlowBackup") {
@@ -281,6 +278,7 @@ extension BackupContent {
         blocked = await refusal?.notice()
         if let blocked { AccessibilityNotification.Announcement(blocked.message).post() }
       } catch {
+        Report.problem(operation.step, error)
         report(operation.message(for: error))
       }
     }
@@ -300,6 +298,7 @@ extension BackupContent {
       archives = try await journal.archivedLogIDs()
       archiveJournal = journal
     } catch {
+      Report.problem(.makeBackup, error)
       report("Couldn’t read the list of archived entries on this iPhone.")
     }
   }
@@ -343,7 +342,9 @@ extension BackupContent {
   private func finishShare(_ outcome: BackupShareOutcome) {
     share = nil
     switch outcome {
-    case .failed: report("Couldn’t share the backup. Try again.")
+    case .failed:
+      Report.problem(.shareBackup)
+      report("Couldn’t share the backup. Try again.")
     case .shared:
       SettingsPreferences.recordBackupShare(completed: true, failed: false)
       AppReports.shared.use(.backup)

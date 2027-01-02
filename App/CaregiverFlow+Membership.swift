@@ -9,12 +9,12 @@ extension CaregiverFlow {
   }
 
   func signIn() async {
-    await run("Couldn’t sign in. Try again.") { try await self.account.signIn() }
+    await run("Couldn’t sign in. Try again.", as: .signIn) { try await self.account.signIn() }
     if currentUser != nil { await refresh() }
   }
 
   func makeInvite() async {
-    await run("Couldn’t create an invite. Try again.") {
+    await run("Couldn’t create an invite. Try again.", as: .makeInvite) {
       let scope = try self.scope()
       guard case .owner = self.page, let record = self.record else {
         throw MembershipError.forbidden
@@ -75,7 +75,7 @@ extension CaregiverFlow {
           }
         } catch LogMembership.Failure.catchUpFailed {
           throw LogMembership.Failure.catchUpFailed
-        } catch {}
+        } catch { Report.problem(.endSharing, error) }
       case (.remove(let target), .owner)
       where self.roster?.contains(where: { $0.removalTarget == target }) == true:
         try? await scope.client.remove(target.id, joinID: target.joinID, from: record.logID)
@@ -204,7 +204,7 @@ extension CaregiverFlow {
     if busy {
       try await endSharing(scope, old)
     } else {
-      await run("Couldn’t finish ending sharing. Refresh to try again.") {
+      await run("Couldn’t finish ending sharing. Refresh to try again.", as: .endSharing) {
         try await self.endSharing(scope, old)
       }
     }
@@ -243,7 +243,7 @@ extension CaregiverFlow {
       guard unchanged() else { return }
       membershipFailure = nil
       if status == .none {
-        await run("Couldn’t finish ending sharing. Refresh to try again.") {
+        await run("Couldn’t finish ending sharing. Refresh to try again.", as: .endSharing) {
           try await self.endSharing(scope, old)
         }
       } else {
@@ -252,6 +252,7 @@ extension CaregiverFlow {
       if unchanged(), message == failure { message = nil }
     } catch {
       if unchanged() {
+        Report.problem(.checkSharing, error)
         membershipFailure = .check(SyncFailure.reason(error))
         message = failure
       }

@@ -65,6 +65,15 @@ enum BackupOperation: String {
   case readFile = "Reading backup…"
   case restore = "Restoring backup…"
 
+  /// How reports name it.
+  var step: ReportProblem {
+    switch self {
+    case .readJournal, .prepareShare: .makeBackup
+    case .readFile: .readBackup
+    case .restore: .restoreBackup
+    }
+  }
+
   var failure: String {
     switch self {
     case .readJournal: "Couldn’t read your journal to make a backup."

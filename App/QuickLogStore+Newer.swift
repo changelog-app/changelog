@@ -22,8 +22,9 @@ struct RestoredSnapshot: Sendable {
     self.history = history
     let timeline = timeline ?? Timeline(events: history.events)
     self.timeline = timeline
-    summary = Summary(timeline: timeline)
-    observedIDs = Timeline.observedIDs(in: history.events)
+    (summary, observedIDs) = Report.timed(.summarizeJournal) {
+      (Summary(timeline: timeline), Timeline.observedIDs(in: history.events))
+    }
   }
 }
 
@@ -100,7 +101,8 @@ extension QuickLogStore {
     publisher: SnapshotPublisher
   ) -> RestoredSnapshot? {
     // An intervening shortcut already published a newer snapshot on this actor.
-    guard let read = try? journal.loadWithNewerEntries(), read.events == merged
+    let latest = Report.attempt(.readJournal) { try journal.loadWithNewerEntries() }
+    guard let read = latest, read.events == merged
     else { return nil }
     let snapshot = RestoredSnapshot(read, journal: journal)
     publisher.publish(snapshot)

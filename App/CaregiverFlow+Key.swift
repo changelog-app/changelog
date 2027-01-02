@@ -143,6 +143,7 @@ extension CaregiverFlow {
     }
     let code: LogKeyCode
     do { code = try LogKeyCode(text: text) } catch {
+      Report.problem(.takeKey, error)
       return say(Self.refusal(of: error), about: log)
     }
     guard code.key.logID == log.id, code.key.check == log.keyCheck else {
@@ -151,10 +152,11 @@ extension CaregiverFlow {
     logReturn.notice = nil
     var refusal: String?
     let sharing = record != nil
-    await run(Self.returnFailure) {
+    await run(Self.returnFailure, as: .loadSharedLog) {
       let scope = try self.scope()
       guard self.isWaiting(log) else { throw MembershipError.forbidden }
       do { try self.save(code, of: log.id, check: log.keyCheck, scope) } catch {
+        self.fails(.takeKey, error)
         refusal = Self.explanation(error)
         return
       }

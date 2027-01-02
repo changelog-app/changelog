@@ -27,8 +27,9 @@ struct ReportQuestion: View {
         .padding(.horizontal, Pebble.Spacing.screenMargin)
         FirstRunNote(
           text: """
-            Reports never contain your entries, notes or names, or what time you logged something. \
-            They go to Sentry, a company that collects them for me in the United States.
+            Reports never contain amounts, notes or names. They show when you use the app and what \
+            kind of entry you save. They go to Sentry, a company that collects them for me in the \
+            United States.
             """
         )
         .padding(.vertical, 16)
@@ -111,33 +112,53 @@ struct ReportsWatch: ViewModifier {
   func body(content: Content) -> some View {
     let store = root.store
     let active = root.scenePhase == .active
-    let isOpen = active && store.summary != nil && !firstRun.isShown
+    // A log that can't be read is no reason to keep quiet about it.
+    let isRead = store.summary != nil || store.phase == .unavailable
+    let isOpen = active && isRead && !firstRun.isShown
     content
-      .onChange(of: active, initial: true) { _, active in
-        if active { AppReports.checkLaunch() } else { reports.dropAll() }
-      }
+      .onChange(of: root.scenePhase, initial: true) { _, new in moves(to: new) }
       .onChange(of: firstRun.isShown, initial: true) { _, shown in
-        if shown { AppReports.launch = nil }
+        if shown { reports.drop(.openApp) }
       }
       .onChange(of: isOpen, initial: true) { _, isOpen in
-        guard isOpen, let launch = AppReports.launch else { return }
-        AppReports.launch = nil
-        reports.begin(.firstScreen, at: launch)
-        reports.end(.firstScreen)
+        guard isOpen else { return }
+        if store.summary == nil { reports.drop(.openApp) } else { reports.end(.openApp) }
+      }
+      .onChange(of: store.phase) { old, new in
+        if old == .working, new == .ready { reports.end(.comeBack) }
       }
       .task(id: [isOpen, reports.answer == .agreed]) {
         guard isOpen else { return }
-        await reports.opened { (store.entries.count, state) }
+        guard await reports.opened({ state }) else { return }
+        Report.note(.permissions, ReportPermissions.now)
+        if PhoneErase.blocked { Report.problem(.finishErase) }
       }
       .onChange(of: store.savedCount) { reports.entryShows() }
-      .onChange(of: store.failedCount) { reports.drop(.ringSave, .drawerSave) }
+      .onChange(of: store.failedCount) {
+        reports.drop(.saveFromRing, .saveFromDrawer)
+        Report.note(.notSaved)
+      }
       .onChange(of: root.routing.page) { _, page in
-        if page == .trends { reports.end(.trendsOpen) } else { reports.drop(.trendsOpen) }
+        let words: [MainPage: ReportWord] = [
+          .today: .today, .trends: .trends, .settings: .settings,
+        ]
+        Report.note(.page, [.page: words[page] ?? .today])
+        if page == .trends { reports.end(.openTrends) } else { reports.drop(.openTrends) }
       }
   }
 
-  private var state: [ReportDay.Feature] {
-    var state: [ReportDay.Feature] = []
+  private func moves(to new: ScenePhase) {
+    switch new {
+    case .active:
+      AppReports.isLaidOut()
+      reports.comesToScreen(isLate: AppReports.isLate())
+    case .background: reports.left()
+    default: reports.dropAll()
+    }
+  }
+
+  private var state: [ReportFeature] {
+    var state: [ReportFeature] = []
     if root.caregiverFlow?.liveMembership != nil { state.append(.sharing) }
     if SettingsPreferences().estimateEnabled { state.append(.estimate) }
     return state
@@ -147,16 +168,23 @@ struct ReportsWatch: ViewModifier {
 /// How smoothly the list scrolls, for reports.
 struct ScrollSpeed: ViewModifier {
   @State private var watch = ScrollWatch()
+  @Environment(\.scenePhase) private var scenePhase
 
   func body(content: Content) -> some View {
     content
       .onScrollPhaseChange { _, phase in
         if phase == .idle {
-          if let late = watch.end() { AppReports.shared.add(.listScroll, late) }
-        } else if AppReports.shared.answer == .agreed {
-          watch.begin()
+          AppReports.shared.scrolled(watch.end())
+        } else if AppReports.shared.answer == .agreed, scenePhase == .active {
+          if watch.begin() { AppReports.shared.scrolls() }
         }
       }
-      .onDisappear { _ = watch.end() }
+      .onChange(of: scenePhase) { _, phase in if phase != .active { stop() } }
+      .onDisappear { stop() }
+  }
+
+  private func stop() {
+    watch.stop()
+    AppReports.shared.scrolled(nil)
   }
 }

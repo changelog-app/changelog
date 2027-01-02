@@ -126,8 +126,12 @@ struct ShortcutEnvironment {
     } catch let error as CareIntentError {
       throw error
     } catch {
-      return CareLog.needsFirstUnlock(error, protectedDataAvailable: protectedDataAvailable())
-        ? .needsFirstUnlock : .notConfirmed
+      let locked = CareLog.needsFirstUnlock(
+        error, protectedDataAvailable: protectedDataAvailable())
+      if !locked {
+        Report.problem(.saveEntry, error, words: CareEvent(date: date, kind: kind).words)
+      }
+      return locked ? .needsFirstUnlock : .notConfirmed
     }
     if case .saved = result { try await finishSave(store, access: access) }
     return result
@@ -230,7 +234,7 @@ extension QuickLogStore {
 
   func queueSync() {
     guard let session else {
-      if syncEnabled { live?.localSave() }
+      if syncEnabled { Report.timed(.scheduleUpload) { live?.localSave() } }
       return
     }
     // Freeze eligibility before yielding. A later append may land but fail its read-back.
@@ -295,9 +299,12 @@ extension QuickLogStore {
         phase = .ready
         return
       }
+      Report.goes()
       try await CareJournal.prepareForEdits(journal)
       try await session?.prepare()
+      Report.isBack()
     } catch {
+      Report.problem(.openJournal, error)
       unavailable()
       return
     }
@@ -326,15 +333,18 @@ extension QuickLogStore {
   func load(
     recovering pending: [CareEvent] = [], publish: Bool = false, scope: RemovalScope? = nil
   ) async -> Bool {
+    Report.goes()
     do {
       let snapshot = try await Self.scopedSnapshot(
         journal: journal, pending: pending, publisher: publish ? publisher : nil,
         pairedStops: pastFeedStops, removalWrite: removalWrite(scope))
+      Report.isBack()
       guard isCurrent(scope) else { return false }
       project(snapshot)
       await loadBirthDetails()
       return true
     } catch {
+      if !(error is StaleRemoval) { Report.problem(.readJournal, error) }
       // Keep the last known summary (including the timer) behind disabled controls.
       if isCurrent(scope) { unavailable() }
       return false

@@ -113,7 +113,7 @@ extension Journal {
   func checkpoint(_ stamped: Stamped) {
     guard var state = stamped.state, state.clock != stamped.clock.last else { return }
     (state.wall, state.counter) = (stamped.clock.last.wall, stamped.clock.last.counter)
-    try? save(state)
+    Report.timed(.markForSync) { Report.attempt(.saveSyncState) { try save(state) } }
   }
 
   /// max(persisted, newest non-quarantined stamp in the journal): a crash between the journal
@@ -175,7 +175,7 @@ extension Journal {
     _ lines: [String], scoped: Bool = false, adding local: [CareEvent] = []
   ) throws -> MergedRecords {
     try prepareFile()
-    let bytes = try scoped ? verifiedJournalBytes() : Data(contentsOf: url)
+    let bytes = try scoped ? verifiedJournalBytes() : contents()
     let history = try replayed(bytes)
     let state = try readState()
     var merged = sort(lines, into: history, clock: clock(for: history, state: state))

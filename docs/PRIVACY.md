@@ -1,8 +1,8 @@
 # Changelog privacy policy
 
-Last changed: January 1, 2027
+Last changed: January 2, 2027
 
-Changelog keeps your log on your iPhone. If you share it, your iPhone encrypts every entry before it leaves, and only the iPhones in that log can read it. I can't. The app has no ads, it doesn't follow you across other apps or websites, and I don't sell data. "I" means the developer, [@kivarsha](https://github.com/kivarsha) on GitHub.
+Changelog keeps your log on your iPhone. If you share it, your iPhone encrypts every entry before it leaves, and only the iPhones in that log can read it. I can't. Only if you say yes to crash and usage reports, they tell me when you saved an entry and what kind it was. The app has no ads, it doesn't follow you across other apps or websites, and I don't sell data. "I" means the developer, [@kivarsha](https://github.com/kivarsha) on GitHub.
 
 ## What stays on your iPhone
 
@@ -35,19 +35,21 @@ The server is in the eastern United States and run by Supabase. [Supabase's term
 
 ## Crash and usage reports, if you say yes
 
-The app asks once whether it may send reports about itself. Until you say yes, it sends none and doesn't even start the code for it. If you say no, everything else works the same. You can change your answer any time in Settings, under About: "Share reports".
+The app asks once whether it may send reports about itself. If you said yes in an earlier version, it asks again, because reports now say more. Until you say yes, it sends none and doesn't start the code that sends them. If you say no, everything else works the same. You can change your answer any time in Settings, under About: "Share reports".
 
-If you say yes, I get:
+If you say yes, I get these, usually within seconds:
 
-- Crashes and hangs: what kind it was and where in the app's code it happened.
-- Speed: how long the app takes to open, to show a drawer, to show an entry you just logged and to open Trends, how smoothly it scrolls and how long it froze. For each of these, a few numbers a day.
-- Features: which of these you used that day: Trends, Growth, the ring, the drawers, the + button, widgets, Siri, sharing, the next feed estimate, backups.
+- Crashes and hangs: what kind it was and where in the app's code it happened. That place can show what you were doing, for example if the app crashes in the bottle drawer.
+- Problems the app notices: which step failed, such as saving an entry, syncing or reading the log's key, and the error code.
+- Speed: how long the app takes to open, to show a drawer, to show an entry you just logged, to open Trends, to sync and to update the widgets, how smoothly it scrolls and how long it froze. I see how long each of these took, and which step took how long. Reports also say how much data a step handled, as a rounded size, never what was in it. They can also say which of the app's functions were running.
+- Features: when you use Trends, Growth, the ring, the drawers, the + button, widgets, Siri, sharing, the next feed estimate or backups.
+- What the app was doing, so that I can see what led to a problem: that you opened or left it and how long it was open, that you went to Today, Trends or Settings, opened or closed a drawer, or saved, changed or deleted an entry, and what kind it was, that it synced or did a step of sharing and how that ended, and what you allow it in iOS, such as using the camera.
 
-Each report also has the day, the versions of the app and of iOS, your iPhone model, and roughly how long your log is: under 500 entries, under 3,000, or more. And it has a random ID that the app makes up for these reports. I use it to tell whether ten crashes happened on ten iPhones or on one. It isn't connected to your account or your log.
+Each report has the time it happened, the versions of the app and of iOS, and your iPhone model. Some also say whether Low Power Mode was on, how hot the iPhone was and roughly when you last opened the app. And each has a random ID that the app makes up for these reports. I use it to tell whether ten crashes happened on ten iPhones or on one. It isn't connected to your account or your log. My server knows when you sent something to a shared log, so someone with both could match the times and tell what kind of entry it was. I don't do that.
 
-Reports never contain your entries, notes or names, your baby's birth date or sex, or anything on your screen. They don't say what you logged or at what time, only things like "used the ring that day".
+Reports show when you used the app, when you saved an entry and what kind it was, such as a bottle or a diaper. If you share your log, they also show when new entries arrived from the others. They never contain amounts, notes or names, your baby's birth date or sex, or anything on your screen.
 
-The reports go to [Sentry](https://sentry.io/privacy/), a company that collects them for me, and are stored in the United States. To receive a report, Sentry's server sees your IP address, as any website does. I've set it not to store the address. It does store when a report arrived. Sentry keeps the numbers about speed and features for 30 days and crash reports for 90 days at most.
+The reports go to [Sentry](https://sentry.io/privacy/), a company that collects them for me, and are stored in the United States. To receive a report, Sentry's server sees your IP address, as any website does. I've set it not to store the address or a city worked out from it. Reports that can't be sent, for example without internet, wait on your iPhone until the app runs again. Sentry keeps speed, features and what the app was doing for 30 days, and everything else for 90 days at most.
 
 If you turn it off, the app stops right away and deletes the random ID and any report that is still waiting on your iPhone. Sentry still has the earlier ones until their time is up. Erasing this iPhone in Settings does the same. Your yes isn't in iPhone backups, so a new iPhone asks again.
 
@@ -71,7 +73,7 @@ All this depends on the app doing what I say here. [Its code is public](https://
 | Everything on this iPhone | Settings, Erase this iPhone | Your account, the shared log, other phones, older backups, and the log's key in your iCloud Keychain |
 | The server's copy of a log you created | Settings, Caregivers, End sharing for everyone | The copy on each phone |
 | Reports waiting on this iPhone, and their random ID | Settings, About, turn off Share reports | What Sentry already has, for 90 days at most |
-| Your account and the shared logs you created | Settings, Account, Delete account | The log on your iPhone, unless you choose to erase it too. Entries you added to someone else's log stay there without your name. |
+| Your account and the shared logs you created | Settings, Account, Delete account | The log on your iPhone, unless you choose to erase it too. Entries you added to someone else's log stay there without your name. Your account's random ID stays on them. |
 
 A shared log stays on the server until the person who created it ends sharing or deletes their account. Deleting the app does neither. The server has no backups. Its technical logs are kept for one day.
 

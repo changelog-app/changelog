@@ -166,6 +166,7 @@ targets:
       - App/MembershipClient.swift
       - App/LiveMembershipClient.swift
       - App/PracticeLiveSync.swift
+      - App/PracticeLiveSync+Times.swift
       - App/PracticeWidgetPublication.swift
       - App/PhoneErase.swift
       - App/PhoneCredentials.swift
@@ -193,8 +194,15 @@ targets:
       - App/Reports/AppReports.swift
       - App/Reports/AppReports+Live.swift
       - App/Reports/NextPicture.swift
+      - App/Reports/ReportEnvelope.swift
       - App/Reports/ReportFilter.swift
+      - App/Reports/ReportFilter+Live.swift
+      - App/Reports/ReportForm.swift
+      - App/Reports/ReportNetwork.swift
+      - App/Reports/ReportOutbox.swift
+      - App/Reports/ReportProfiler.swift
       - App/Reports/ReportSender.swift
+      - App/Reports/SentryOptions.swift
       - App/Reports/SentrySender.swift
       - App/RunningFeedTimer.swift
       - App/SavedMessage.swift

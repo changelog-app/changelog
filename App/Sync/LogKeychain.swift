@@ -1,3 +1,4 @@
+import Core
 import Foundation
 import Security
 
@@ -20,6 +21,8 @@ struct LogKeychain {
       case .iCloud: kSecAttrAccessibleAfterFirstUnlock
       }
     }
+
+    fileprivate var saving: ReportProblem { self == .phone ? .saveKey : .copyKeyToICloud }
 
     /// Names no access group: the default is the app's own, out of the widget's reach. Without the
     /// last attribute the system leaves synced items out.
@@ -95,7 +98,11 @@ struct LogKeychain {
         if update(key, in: .phone) == errSecItemNotFound { _ = add(key, to: .phone) }
       }
     }
-    guard look(in: .phone, for: key.logID, check: key.check) == .fits(key) else { throw .notSaved }
+    guard look(in: .phone, for: key.logID, check: key.check) == .fits(key) else {
+      Report.problem(.saveKey)
+      throw .notSaved
+    }
+    Report.note(.sharing, [.sharing: .key, .result: .done])
   }
 
   /// Puts this iPhone's key into iCloud Keychain if the one there is missing or doesn't fit. Changes
@@ -116,7 +123,8 @@ struct LogKeychain {
   private func look(in place: Place, for logID: UUID, check: Data) -> Copy {
     var query = item(for: logID, in: place)
     query[kSecReturnData as String] = true
-    let (status, bytes) = calls.copy(query as CFDictionary)
+    let (status, bytes) = Report.timed(.readKey) { calls.copy(query as CFDictionary) }
+    Report.keychain(.readKey, status, fine: errSecItemNotFound)
     if status == errSecItemNotFound { return .missing }
     guard status == errSecSuccess, let bytes else { return .notReadable(status) }
     guard let key = LogKey(logID: logID, bytes: bytes), key.check == check else { return .other }
@@ -128,13 +136,18 @@ struct LogKeychain {
     var item = item(for: key.logID, in: place)
     item[kSecValueData as String] = key.bytes
     item[kSecAttrAccessible as String] = place.accessible
-    return calls.add(item as CFDictionary)
+    let status = calls.add(item as CFDictionary)
+    Report.keychain(place.saving, status, fine: errSecDuplicateItem)
+    return status
   }
 
   private func update(_ key: LogKey, in place: Place) -> OSStatus {
     guard !eraseUnfinished() else { return errSecNotAvailable }
     let change = [kSecValueData as String: key.bytes]
-    return calls.update(item(for: key.logID, in: place) as CFDictionary, change as CFDictionary)
+    let status = calls.update(
+      item(for: key.logID, in: place) as CFDictionary, change as CFDictionary)
+    Report.keychain(place.saving, status, fine: errSecItemNotFound)
+    return status
   }
 
   private func item(for logID: UUID, in place: Place) -> [String: Any] {

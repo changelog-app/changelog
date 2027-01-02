@@ -80,6 +80,7 @@ extension CaregiverFlow {
     await run("Couldn’t update sharing. Refresh to check it.") {
       let scope = try self.scope()
       do { try await step(scope) } catch {
+        if !(error is Stop) { Report.problem(.endSharing, error) }
         try self.check(scope)
         failure = error
       }

@@ -144,6 +144,7 @@ Continue before the reports page, saves without confirmation ([#982](https://git
 Owner 2027-01-01, from chat: a step of its own, near the end ([ADR 0029](../decisions/0029-crash-and-usage-reports.md)). Page 8, after the optional details, 7 without them.
 Only in a build that can send reports and while nobody has answered. “Open Today” on the page before becomes “Continue”.
 Two equal cards, neither filled: “Share” and “Don’t share”. Either opens Today. Back below, no Skip: “Don’t share” is as easy.
+Asked again when the question changes (2027-01-02, live reports), except after a no.
 What is never sent, where it goes and the privacy policy stand under the cards.
 
 People who update get the same page without segments and Back, over Settings, on their first tap on its tab. Never while a feed, backup or
