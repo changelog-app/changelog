@@ -608,10 +608,10 @@ configured. Never include matched content in reports.
   Only the app links the pinned Supabase SDK. Its publishable key is public;
   row-level security must protect journal data. Never bundle a service-role key.
 - Sentry: owner decisions 2027-01-01 and, for live reports, 2027-01-02 ([ADR 0029](decisions/0029-crash-and-usage-reports.md)). New data holder, United States, only for people who said yes.
-  Gets crashes, hangs, failed steps with error codes, traces with rounded sizes, feature use, when an entry was saved or arrived, each with its time,
-  and a random installation ID. Never entries, names, IDs, keys, message texts, registers or kinds of entries: allow list with a form per value, tests read
-  the real SDK's bytes and compare the reports of each kind. Running timers are never mentioned. Times make the ID linkable for whoever reads Sentry and
-  Supabase, both the owner's: accepted, in the policy. Sentry still sees the IP address of a request (neither it nor a city is stored). DSN is public: anyone can send junk to the project, nobody can read with it.
+  Gets crashes, hangs, failed steps with error codes, traces with rounded sizes, feature use, when an entry of which kind was saved and when one arrived,
+  each with its time, and a random installation ID. Never what an entry says, names, IDs, keys, message texts or registers: allow list with a form per
+  value, tests read the real SDK's bytes. So for people who said yes, the kind of entry leaves the iPhone unencrypted, to Sentry only. Times make the ID
+  and the kind of an upload linkable for whoever reads Sentry and Supabase, both the owner's: accepted, in the policy. Sentry still sees the IP address of a request (neither it nor a city is stored). DSN is public: anyone can send junk to the project, nobody can read with it.
   Takeover of the owner's Sentry account shows reports, no entries. Binary SDK, pinned by checksum: its code runs inside the app after a yes and
   could read what the app reads, so update only by hand. `SENTRY_AUTH_TOKEN` (`org:ci`) and `SENTRY_ORG`: environment `testflight`, `main` only, one fixed step
   after the release, without Apple's key. That step runs Sentry's CLI, pinned by checksum, and keeps its output out of the public log.

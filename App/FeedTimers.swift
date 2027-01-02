@@ -127,6 +127,7 @@ enum FeedTimers {
           observed.withLock { $0.append(created) }
         } catch {
           // A denied/background request cannot undo the save.
+          Report.problem(.startLiveActivity, error)
         }
       }
     }

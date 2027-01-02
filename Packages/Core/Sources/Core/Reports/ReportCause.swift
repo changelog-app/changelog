@@ -62,7 +62,6 @@ public struct ReportCause: Hashable, Sendable {
     }
     let value = Mirror(reflecting: error).children.first
     let name = value?.label ?? String(describing: error)
-    // What a refusal without its name holds would name it again.
     guard codes.contains(name) else { return (Link(domain: type, code: other), nil) }
     return (Link(domain: type, code: name), value?.value as? any Error)
   }
@@ -108,6 +107,8 @@ public struct ReportCause: Hashable, Sendable {
         ("LogKeyCode.Failure", "old"), ("LogKeyCode.Failure", "newerVersion"),
         ("LogKeyCode.Failure", "wrongLength"), ("LogKeyCode.Failure", "damaged"),
         ("MembershipError", "invalidName"), ("MembershipError", "invalidInvite"),
+        // Switched off in Settings, or started while the app wasn't on the screen.
+        ("ActivityAuthorizationError", "denied"), ("ActivityAuthorizationError", "visibility"),
       ].map { Link(domain: $0.0, code: $0.1) })
 
   /// iOS's own. Each has numbers for codes.
@@ -117,12 +118,24 @@ public struct ReportCause: Hashable, Sendable {
     "com.apple.AuthenticationServices.AuthorizationError",
   ]
 
-  /// Ours, and those of the library that signs in. A refusal that names a kind of entry is only `other`.
+  /// Ours, those of the library that signs in and of Live Activities.
   public static let own: [String: Set<String>] = [
     "JournalError": [
       "invalidLocation", "protectionUnavailable", "duplicateEvent", "verificationFailed",
       "corrupted",
-      "lineTooLong", "unsupportedHistory", "restoreConflict",
+      "lineTooLong", "unsupportedHistory", "restoreConflict", "invalidNursingTransition",
+      "invalidGrowth", "invalidNote", "invalidPumpTransition", "invalidStopUndo",
+      "invalidCorrection",
+    ],
+    "CorrectionError": [
+      "endBeforeStart", "inFuture", "overlapsNursing", "overlapsPump", "unknownEntry",
+      "entryChanged", "kindMismatch", "invalidGrowth", "invalidNote", "nursingSplitStart",
+      "nursingSplitEnd",
+    ],
+    "ActivityAuthorizationError": [
+      "attributesTooLarge", "denied", "globalMaximumExceeded", "malformedActivityIdentifier",
+      "missingProcessIdentifier", "persistenceFailure", "reconnectNotPermitted",
+      "targetMaximumExceeded", "unentitled", "unsupported", "unsupportedTarget", "visibility",
     ],
     "SyncFailure": [
       "offline", "unavailable", "authentication", "unauthorized", "invalidResponse", "limitReached",

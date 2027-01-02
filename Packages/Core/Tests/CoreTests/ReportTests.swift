@@ -5,14 +5,12 @@ import Testing
 
 /// What reports can say, before any of it reaches Sentry.
 struct ReportTests {
-  /// Two digits, and never one entry: a line's length would tell a feed from a diaper.
   @Test(arguments: [
-    (ReportSize.bytes, 0, 0), (.bytes, 96, 100_000), (.bytes, 99_999, 100_000),
-    (.bytes, 123_456, 120_000), (.bytes, 1_260_000, 1_300_000), (.bytesSent, 4_400, 100_000),
-    (.bytesSent, 66_000, 100_000), (.bytesReceived, 187, 100_000),
-    (.lines, 1, 10), (.lines, 2, 10),
-    (.lines, 14, 10), (.entries, 1_234, 1_200), (.entries, 995, 1000),
-    (.uncoveredMilliseconds, 7, 7), (.uncoveredMilliseconds, 1_234, 1_200),
+    (ReportSize.bytes, 0, 0), (.bytes, 96, 96), (.bytes, 1_449, 1_400), (.bytes, 123_456, 120_000),
+    (.bytesSent, 4_460, 4_500), (.bytesReceived, 99_900, 100_000), (.lines, 1, 10),
+    (.lines, 14, 10),
+    (.entries, 995, 1000), (.entries, 1_234, 1_200), (.days, 7, 7), (.uncoveredMilliseconds, 7, 7),
+    (.uncoveredMilliseconds, 1_234, 1_200),
   ])
   func sizesAreRough(_ size: ReportSize, _ value: Int, _ said: Int) {
     #expect(size.rounded(value) == said)
@@ -22,9 +20,9 @@ struct ReportTests {
   @Test func onlyAListedCauseIsSaid() {
     let cause = { (error: any Error) in ReportCause(error).text }
     #expect(cause(JournalError.verificationFailed) == "JournalError verificationFailed")
-    // These would name the kind of entry.
-    #expect(cause(JournalError.invalidNursingTransition) == "JournalError other")
-    #expect(cause(JournalError.invalidCorrection(.overlapsPump)) == "JournalError other")
+    #expect(
+      cause(JournalError.invalidCorrection(.overlapsPump))
+        == "JournalError invalidCorrection, CorrectionError overlapsPump")
     #expect(cause(HuckleberryError.malformed(line: 412)) == "HuckleberryError malformed")
     struct Stray: Error { let note = "woke up twice" }
     #expect(ReportCause(Stray()).text == "other")
@@ -46,6 +44,21 @@ struct ReportTests {
       #expect(ReportCause.isKnown(cause.text))
     }
   #endif
+
+  /// A kind and what was done, whatever the entry says.
+  @Test func anEntryIsItsKind() {
+    let id = UUID()
+    let note = Entry.note(date: .now, text: "woke up twice")
+    let words: [(CareEvent.Kind, [ReportField: ReportWord])] = [
+      (.bottle(amount: Volume(value: 120, unit: .milliliters)), [.kind: .bottle, .change: .added]),
+      (.nursingStart(side: .left), [.kind: .nursing, .change: .started]),
+      (.nursingSwitch(startID: id, side: .right), [.kind: .nursing, .change: .switched]),
+      (.nursingStop(startID: id), [.kind: .nursing, .change: .stopped]),
+      (.correction(entryID: id, replacement: note), [.kind: .note, .change: .edited]),
+      (.correction(entryID: id, replacement: nil), [.change: .removed]),
+    ]
+    for (kind, said) in words { #expect(CareEvent(date: .now, kind: kind).words == said) }
+  }
 
   @Test(arguments: [
     ("NSOSStatusErrorDomain -34018", true), ("SyncFailure unavailable, HTTP 503", true),

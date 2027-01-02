@@ -47,7 +47,7 @@ struct DiaperEntrySheet: View {
   @Environment(\.dismiss) private var dismiss
 
   var body: some View {
-    LogSheet(title: "Diaper", store: store, canCancel: true) {
+    LogSheet(title: "Diaper", store: store, canCancel: true, kind: .diaper) {
       LogKindTiles(title: "KIND") {
         ForEach(DiaperKind.allCases, id: \.self) { option in
           LogKindTile(
@@ -80,7 +80,7 @@ struct NursingEntrySheet: View {
   @Environment(\.dismiss) private var dismiss
 
   var body: some View {
-    LogSheet(title: "Nursing", store: store, canCancel: true) {
+    LogSheet(title: "Nursing", store: store, canCancel: true, kind: .nursing) {
       NursingLogMode(past: $draft.past)
       LogKindTiles(title: "SIDE") {
         ForEach(Side.allCases, id: \.self) { option in

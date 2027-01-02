@@ -1,8 +1,7 @@
 import Foundation
 
 // Everything a crash or usage report can name. What isn't here doesn't leave the iPhone: `ReportFilter` drops it
-// (ADR 0029). Never a name that tells what was logged: no kind of entry, no drawer by its name, nothing about the Live
-// Activity, which only a feed has.
+// (ADR 0029). An entry's kind may be in it, never what it says.
 
 /// Counted each time.
 public enum ReportFeature: String, CaseIterable, Sendable {
@@ -96,22 +95,12 @@ public enum ReportSize: String, CaseIterable, Sendable {
   /// What no step covers.
   case uncoveredMilliseconds = "uncovered_ms"
 
-  /// Two digits. Whatever one entry can cause is the same lowest step: a line's length would tell a feed from a diaper,
-  /// two lines at once a feed with its end, and a larger upload a long note. What is small is never why it was slow.
+  /// Two digits. Lines and entries at least in tens, and some are never none.
   public func rounded(_ value: Int) -> Int {
     guard value > 0 else { return 0 }
-    let lowest =
-      switch self {
-      // 500 of the longest emoji fill an upload of 66 KB.
-      case .bytes, .bytesSent, .bytesReceived: 100_000
-      case .lines, .entries, .days, .uploads: 10
-      case .lateMilliseconds, .uncoveredMilliseconds: 1
-      }
-    guard value > lowest else { return lowest }
-    var step = 1
+    var step = self == .lines || self == .entries ? 10 : 1
     while value / step >= 100 { step *= 10 }
-    if lowest == 10 { step = max(step, 10) }
-    return (value + step / 2) / step * step
+    return max(step, (value + step / 2) / step * step)
   }
 }
 
@@ -121,6 +110,7 @@ public enum ReportProblem: String, CaseIterable, Sendable {
   case upgradeJournal = "upgrade journal"
   case readJournal = "read journal"
   case saveEntry = "save entry"
+  case saveDetails = "save details"
   case mergeEntries = "merge entries"
   case saveSyncState = "save sync state"
 
@@ -152,6 +142,7 @@ public enum ReportProblem: String, CaseIterable, Sendable {
   case getPushAddress = "get push address"
   case registerPush = "register for push"
   case updateWidgets = "update widgets"
+  case startLiveActivity = "start Live Activity"
 
   case makeBackup = "make backup"
   case readBackup = "read backup"
@@ -216,6 +207,8 @@ public enum ReportField: String, CaseIterable, Sendable {
   case heat
   /// Whether iOS looked at the running code meanwhile, which slows it a little.
   case profiled
+  /// Of an entry or its drawer
+  case kind, change
   case page, result, sharing, camera
   case backgroundRefresh = "background_refresh"
   case liveActivities = "live_activities"
@@ -231,6 +224,8 @@ public enum ReportWord: String, CaseIterable, Sendable {
   case longer, never
   case nominal, fair, serious, critical
   case today, trends, settings, introduction
+  case bottle, diaper, nursing, pump, growth, note
+  case added, started, switched, stopped, resumed, edited, removed
   case allowed, denied, restricted
   case notAsked = "not asked"
   // How a pass or a step of sharing ended

@@ -164,7 +164,7 @@ final class QuickLogStore {
   }
 
   private func savePastFeed(start: CareEvent, stop: CareEvent, recovering: Bool) async -> Bool {
-    AppReports.shared.saves()
+    AppReports.shared.saves([.kind: .nursing, .change: .added])
     phase = .working
     show(nil)
     Report.goes()
@@ -181,7 +181,7 @@ final class QuickLogStore {
       }
       return await finish(result, for: start)
     } catch {
-      Report.problem(.saveEntry, error)
+      Report.problem(.saveEntry, error, words: [.kind: .nursing])
       return await finish(.notConfirmed, for: start)
     }
   }
@@ -214,7 +214,7 @@ final class QuickLogStore {
       queueSync()
       return true
     } catch {
-      Report.problem(.saveEntry, error)
+      Report.problem(.saveEntry, error, words: event.words)
       guard checkRemovalResult(scope, id: id) else { return false }
       unavailable()
       explainUndoFailure(event)
@@ -365,7 +365,6 @@ extension QuickLogStore {
   }
 
   func confirm(_ event: CareEvent, offerUndo: Bool = true) {
-    if timeline.isUnsaid(event) { Report.hush() }
     if syncEnabled { recordSyncSave(event.id, paired: pastFeedStops[event.id]?.id) }
     if offerUndo { updateUndo(for: event) }
     confirmedRadial = pendingRadialMinutes[event.id].map { (event.id, $0) }

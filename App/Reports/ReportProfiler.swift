@@ -2,12 +2,9 @@ import Core
 import Foundation
 @preconcurrency import SentryWithoutUIKit
 
-/// Looks a hundred times a second which functions run while the app or Trends opens. Sentry takes that for free only
-/// until its trial ends, so from then on nothing looks anymore (ADR 0029).
-///
-/// Functions have names, and those of a drawer, a save or a running feed name the kind of entry. So drawers, saves and
-/// the sync after them aren't looked at, and what was seen while a timer ran or a drawer was open is thrown away. Half
-/// of the rest isn't looked at either, so that a missing profile doesn't tell of a timer.
+/// Looks a hundred times a second which functions run while something is timed. Sentry takes that for free only until
+/// its trial ends, so from then on nothing looks anymore (ADR 0029). One time in five nothing looks either: the
+/// difference is what looking costs.
 final class ReportProfiler: @unchecked Sendable {
   /// January 15, 2027, midnight UTC.
   static let end = Date(timeIntervalSince1970: 1_799_971_200)
@@ -27,42 +24,26 @@ final class ReportProfiler: @unchecked Sendable {
     static let none = Sampler(start: { _ in 0 }, collect: { _, _, _ in nil }, discard: { _ in })
   }
 
-  static let covered: Set<ReportTrace> = [.openApp, .comeBack, .openTrends]
-
   private let sampler: Sampler
   private let now: () -> Date
   private let toss: () -> Bool
   private let lock = NSLock()
   private var running: [UUID: UInt64] = [:]
-  /// Nil until the log was read.
-  private var hides: Bool?
 
   init(
     _ sampler: Sampler = .none, now: @escaping () -> Date = { .now },
-    toss: @escaping () -> Bool = { .random() }
+    toss: @escaping () -> Bool = { Int.random(in: 0..<5) > 0 }
   ) {
     (self.sampler, self.now, self.toss) = (sampler, now, toss)
   }
 
-  /// Whether a timer runs. What was seen up to now is thrown away then.
-  func hide(_ hides: Bool) {
-    lock.withLock { self.hides = hides }
-    if hides { stop() }
-  }
-
-  func start(_ id: UUID, _ trace: ReportTrace) {
-    guard Self.covered.contains(trace), now() < Self.end, toss(),
-      lock.withLock({ hides }) != true
-    else { return }
+  func start(_ id: UUID) {
+    guard now() < Self.end, toss() else { return }
     let start = sampler.start(id)
     lock.withLock { running[id] = start }
   }
 
   func collect(_ timing: ReportTiming) -> ReportProfile? {
-    guard lock.withLock({ hides }) == false else {
-      discard(timing.id)
-      return nil
-    }
     guard let start = lock.withLock({ running.removeValue(forKey: timing.id) }) else { return nil }
     return sampler.collect(timing.id, start, clock_gettime_nsec_np(CLOCK_UPTIME_RAW))
       .flatMap(ReportProfile.init)

@@ -6,11 +6,10 @@ public enum ReportItem: Equatable, Sendable {
   case began(UUID, ReportTrace)
   case dropped(UUID)
   case timed(ReportTiming)
-  case problem(ReportProblem, ReportCause, ReportRequest?)
+  case problem(ReportProblem, ReportCause, ReportRequest?, [ReportField: ReportWord] = [:])
   case note(ReportNote, [ReportField: ReportWord])
   /// The server did what it was asked.
   case answered(ReportRequest)
-  case hush
 }
 
 /// What the app says about itself, from any thread. Without a listener nothing happens: in tests, in the widget
@@ -29,10 +28,6 @@ public enum Report {
     say(.note(note, fields))
   }
 
-  /// Something was saved that nobody may hear of: `Entry.isUnsaid`. For a moment that goes for all saves, passes and
-  /// widgets.
-  public static func hush() { say(.hush) }
-
   // MARK: Problems
 
   public static func problem(_ problem: ReportProblem) {
@@ -42,12 +37,14 @@ public enum Report {
   /// - Parameters:
   ///   - request: What the server was asked for.
   ///   - status: What it answered.
+  ///   - words: The entry it was about, if there is one.
   public static func problem(
-    _ problem: ReportProblem, _ error: any Error, request: ReportRequest? = nil, status: Int? = nil
+    _ problem: ReportProblem, _ error: any Error, request: ReportRequest? = nil, status: Int? = nil,
+    words: [ReportField: ReportWord] = [:]
   ) {
     // Not needed anymore is no failure.
     guard !(error is CancellationError), (error as? URLError)?.code != .cancelled else { return }
-    say(.problem(problem, ReportCause(error, status: status), request))
+    say(.problem(problem, ReportCause(error, status: status), request, words))
   }
 
   /// A Keychain call's answer, if it is one that nobody expects.

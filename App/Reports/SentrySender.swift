@@ -118,9 +118,10 @@ extension SentrySender {
         ReportFilter.used, value: 1,
         options: .init(attributes: ["feature": feature.rawValue], timestamp: said.time))
     case .timed(let timing): send(timing, said.profile)
-    case .problem(let problem, let cause, let request):
+    case .problem(let problem, let cause, let request, let words):
       var fields = [ReportFilter.problem: problem.rawValue, ReportFilter.cause: cause.text]
       fields[ReportFilter.request] = request?.rawValue
+      for (field, word) in words { fields[field.rawValue] = word.rawValue }
       note(.problem, fields, at: said.time, isFailure: !cause.isEveryday)
       if times > 0 { report(problem, cause, fields, times, at: said.time) }
     case .note(let note, let fields):
@@ -128,7 +129,7 @@ extension SentrySender {
       self.note(note, Dictionary(uniqueKeysWithValues: fields), at: said.time)
     case .answered(let request):
       note(.answered, [ReportFilter.request: request.rawValue], at: said.time)
-    case .began, .dropped, .hush: break
+    case .began, .dropped: break
     }
   }
 

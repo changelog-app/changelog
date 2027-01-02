@@ -46,6 +46,7 @@ extension ReportPrivacyTests {
     [
       "problem": Planted.note, "cause": "NSCocoaErrorDomain 4 \(Planted.note)",
       "request": Planted.address, "page": Planted.name, "result": Planted.id, "note": Planted.note,
+      "kind": Planted.note, "change": Planted.name,
     ]
   }
 

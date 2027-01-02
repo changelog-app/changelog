@@ -6,14 +6,16 @@ and decided: question is a step of its own in the first run; people who update g
 
 **Live since 2027-01-02.** Owner, from chat: "It should all be realtime, why is there a delay?", then "thats fine - telemetry should be realtime -
 and we should log anything that would help us identify issues", and "we need much more gradnular breakdowns". Replaces this record's first rules
-(only the day, sent on a later day, no count, no spans, no sessions, no logs). Old yes doesn't carry over: everyone is asked again, a no stays a no.
+(only the day, sent on a later day, no count, no spans, no sessions, no logs). Later that day, after the privacy section: "function names giving away what was
+logged is fine - please profile that as well - lets try to get as much diagnostic info as possible, we're in the dogfooding mode, privacy text is fine".
+So the kind of entry may be in reports. What an entry says stays out. Old yes doesn't carry over: everyone is asked again, a no stays a no.
 
 Replaces "No unrelated third-party analytics SDKs" in [PRODUCT](../PRODUCT.md#non-goals), for this one SDK.
 
 ## Context
 Friends test the app. Owner sees no crash details, no speed on their iPhones and not which parts get used.
 App promises that only the iPhones in a log can read it ([ADR 0028](0028-encrypted-shared-logs.md)). Reports must not weaken that, not even
-indirectly: our own server can't tell a feed from a diaper, so Sentry must not either.
+indirectly. Our own server can't tell a feed from a diaper. Sentry can since 2027-01-02, only for people who said yes.
 
 ## Decision
 
@@ -43,29 +45,18 @@ were read once on a local server: it named the iPhone's languages, now `*`.
 |---|---|
 | Kind of crash, addresses in our code, names of loaded binaries, length of a hang | Error messages, registers, memory, file paths |
 | Step that failed, domain and code of the error, HTTP status, which request | Message, address of the request, anything from the answer |
-| Trace: steps with start, length, main thread or not | Which drawer, which kind of entry |
-| Rounded sizes: bytes, lines, entries, days, uploads | One entry's length, exact numbers |
+| Trace: steps with start, length, main thread or not, functions that ran | Names of things people typed |
+| Kind of entry, and that it was added, started, switched, stopped, resumed, edited or removed; which drawer | Amount, milk, side, note, measurement, birth date, sex |
+| Sizes in two digits: bytes, lines, entries, days, uploads | Exact numbers of entries |
 | Time of each, cold or warm start, rough time since the last opening | Time zone, language |
 | Low Power Mode, heat, app and iOS version, iPhone model | Device name, free space, battery level |
-| Feature used, page shown, drawer opened or closed, entry saved, pass with its result, permissions | Screen content; that a timer was started or a measurement saved |
+| Feature used, page shown, drawer opened or closed, entry saved, pass with its result, permissions | Screen content |
 | Random ID of this installation | Log, account and entry IDs, keys, codes, IP address, city |
 
 Registers go because a short Swift text fits into two of them. Addresses outside a loaded binary go because they can be text, too.
 
-**Never the kind, also not by comparing.** With real times, small differences would tell:
-
-- Running timer isn't uploaded, so "saved" without an upload means a feed began. Start, side switch and their undo say nothing:
-  `Report.hush` drops saves, passes and widget updates for 10 seconds. Looks like a drawer that was closed again. Siri and widget don't count a start.
-- Measurements the same: on Trends nothing else can be saved. There the drawer and + go unmentioned, too.
-- Birth date and sex that can't be saved: `save entry`, no name of its own. Refusal with a kind in its name: `other`, without what it holds.
-- Stop on Today counts as ring, Stop on the Lock Screen as widget.
-- Steps and sizes of a save are the same for every kind: `ReportKindTests`, `everySaveOfTheStoreLooksTheSame`. New kind or new step → extend them.
-  Whatever one entry can cause is one lowest step: 100,000 bytes, sent, received or in the journal (500 of the longest emoji make an
-  upload of 66 KB), and 10 lines, entries, days or uploads. Above: two digits.
-- Left: how many milliseconds a save took. And a crash or hang names its place in the code, which can be one kind's drawer. Policy says so.
-
 **Times can be matched.** Our server knows when an account sent something, Sentry when an entry was saved. Whoever reads both could tell whose
-installation ID it is. Policy says so, and that the owner doesn't. Nothing in the repo joins them, keep it so.
+installation ID it is, and of each upload what kind of entry was in it. Policy says so, and that the owner doesn't. Nothing in the repo joins them, keep it so.
 
 **Limits.** Free plan: 5,000 errors a month. Same failure: 3 reports a day, 10 minutes apart, with its count; 20 a day per iPhone in all, kept on disk.
 Everyday causes (offline, locked iPhone, used-up code) only as a log. Traces: 6 a minute and 60 an hour per name. Notes: 20 and 200.
@@ -77,10 +68,9 @@ count for what the person waits for. `uncovered_ms` is what no step covers. Trac
 **Sessions.** One is a time on the screen. Without UIKit the SDK can't see that, so the app starts, ends and flushes. Sentry would name a session after an
 ID of its own: its `INSTALLATION` file gets the reports' ID first.
 
-**Profiles until 2027-01-15, 00:00 UTC.** Free only in the trial, so `ReportProfiler.end` stops them without a new build. Functions of the app's start, coming back and
-opening Trends, about 100 samples a second. Not drawers, saves and passes: functions there name the kind of entry (coordinator asked for them, rule above wins).
-Same reason: thrown away if a timer ran or a drawer was open at any moment of it, and half of the rest isn't made, so that a missing one says nothing. Trace says `profiled`.
-Addresses only, names come from the symbols at Sentry. After that date: iOS's own diagnostics of slow starts (`MXAppLaunchDiagnostic`).
+**Profiles until 2027-01-15, 00:00 UTC.** Free only in the trial, so `ReportProfiler.end` stops them without a new build. Every trace, about 100 samples a second;
+one in five without, so that `profiled` yes and no show what looking costs. Addresses only, names come from the symbols at Sentry. After that date:
+iOS's own diagnostics of slow starts (`MXAppLaunchDiagnostic`).
 
 **City.** Sentry writes `user.geo` on every step of a trace, and the project's rule covers only the trace itself. An empty `geo` from the app stops it.
 Checked 2027-01-02 in the test project: no city and no IP address in traces, logs, numbers and problems.
@@ -109,6 +99,5 @@ Test data goes to project `changelog-test`, never to `changelog`.
 - Something new to send → `ReportFilter` and its test, this table, policy, `App/PrivacyInfo.xcprivacy`, App Privacy in App Store Connect.
 - Crash before Today shows has no report from Sentry's own handler. MetricKit's comes with the next start that gets that far.
 - Widget extension has no Sentry and can't report. App's side of the widgets does.
-- Live Activity that can't start isn't reported: only a feed has one.
 - [Kept](https://docs.sentry.io/security-legal-pii/security/data-retention-periods/) 30 days; crashes and problems 90 days for what arrives while the account is in its trial, 30 after. Sessions aren't in Sentry's table.
 - Remove again: delete `App/Reports`, `Packages/SentryBinary`, their lines in `project.yml`, the question's page, `SENTRY_DSN` and the upload step.

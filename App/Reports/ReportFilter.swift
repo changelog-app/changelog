@@ -57,7 +57,10 @@ struct ReportFilter: Sendable {
     clean.exceptions = [failure]
     // One issue for each cause of each problem.
     clean.fingerprint = [problem, cause]
-    clean.tags = [Self.cause, Self.request, Self.times].reduce(into: [:]) { tags, name in
+    let names = [
+      Self.cause, Self.request, Self.times, ReportField.kind.rawValue, ReportField.change.rawValue,
+    ]
+    clean.tags = names.reduce(into: [:]) { tags, name in
       tags[name] = Self.said[name].flatMap { Self.text(event.tags?[name], $0) }
     }
   }

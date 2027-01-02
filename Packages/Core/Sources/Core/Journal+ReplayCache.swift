@@ -71,15 +71,14 @@ extension Journal {
     return folded
   }
 
-  /// Same result as `Timeline(events:now:)`: the clock matters only to a quarantined correction. No step of its own in
-  /// reports: only some kinds of entry need it to be checked.
+  /// Same result as `Timeline(events:now:)`: the clock matters only to a quarantined correction.
   func timeline(of events: [CareEvent], now: Date) -> Timeline {
     let nowMs = CareEvent.milliseconds(now)
     let quarantined = events.contains { event in
       guard case .correction = event.kind, let nowMs else { return false }
       return HybridClock.isQuarantined(event.hlc, nowMs: nowMs)
     }
-    return quarantined ? Timeline(events: events, now: now) : folded(events)
+    return quarantined ? Timeline(events: events, now: now) : timeline(of: events)
   }
 
   /// An erased journal must not stay in memory.

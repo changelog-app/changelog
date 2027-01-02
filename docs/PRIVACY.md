@@ -2,7 +2,7 @@
 
 Last changed: January 2, 2027
 
-Changelog keeps your log on your iPhone. If you share it, your iPhone encrypts every entry before it leaves, and only the iPhones in that log can read it. I can't. The app has no ads, it doesn't follow you across other apps or websites, and I don't sell data. "I" means the developer, [@kivarsha](https://github.com/kivarsha) on GitHub.
+Changelog keeps your log on your iPhone. If you share it, your iPhone encrypts every entry before it leaves, and only the iPhones in that log can read it. I can't. Only if you say yes to crash and usage reports, they tell me when you saved an entry and what kind it was. The app has no ads, it doesn't follow you across other apps or websites, and I don't sell data. "I" means the developer, [@kivarsha](https://github.com/kivarsha) on GitHub.
 
 ## What stays on your iPhone
 
@@ -41,13 +41,13 @@ If you say yes, I get these, usually within seconds:
 
 - Crashes and hangs: what kind it was and where in the app's code it happened. That place can show what you were doing, for example if the app crashes in the bottle drawer.
 - Problems the app notices: which step failed, such as saving an entry, syncing or reading the log's key, and the error code.
-- Speed: how long the app takes to open, to show a drawer, to show an entry you just logged, to open Trends, to sync and to update the widgets, how smoothly it scrolls and how long it froze. I see how long each of these took, and which step took how long. Reports also say how much data a step handled, as a rounded size, never what was in it. When you open the app, come back to it or open Trends, they can also say which of the app's functions were running.
+- Speed: how long the app takes to open, to show a drawer, to show an entry you just logged, to open Trends, to sync and to update the widgets, how smoothly it scrolls and how long it froze. I see how long each of these took, and which step took how long. Reports also say how much data a step handled, as a rounded size, never what was in it. They can also say which of the app's functions were running.
 - Features: when you use Trends, Growth, the ring, the drawers, the + button, widgets, Siri, sharing, the next feed estimate or backups.
-- What the app was doing, so that I can see what led to a problem: that you opened or left it and how long it was open, that you went to Today, Trends or Settings, opened or closed a drawer or saved an entry, that it synced or did a step of sharing and how that ended, and what you allow it in iOS, such as using the camera.
+- What the app was doing, so that I can see what led to a problem: that you opened or left it and how long it was open, that you went to Today, Trends or Settings, opened or closed a drawer, or saved, changed or deleted an entry, and what kind it was, that it synced or did a step of sharing and how that ended, and what you allow it in iOS, such as using the camera.
 
-Each report has the time it happened, the versions of the app and of iOS, and your iPhone model. Some also say whether Low Power Mode was on, how hot the iPhone was and roughly when you last opened the app. And each has a random ID that the app makes up for these reports. I use it to tell whether ten crashes happened on ten iPhones or on one. It isn't connected to your account or your log. My server knows when you sent something to a shared log, so someone with both could match the times. I don't do that.
+Each report has the time it happened, the versions of the app and of iOS, and your iPhone model. Some also say whether Low Power Mode was on, how hot the iPhone was and roughly when you last opened the app. And each has a random ID that the app makes up for these reports. I use it to tell whether ten crashes happened on ten iPhones or on one. It isn't connected to your account or your log. My server knows when you sent something to a shared log, so someone with both could match the times and tell what kind of entry it was. I don't do that.
 
-Reports don't say what you logged. They do show when you used the app and when you saved an entry. If you share your log, they also show when new entries arrived from the others. They never contain your entries, notes or names, your baby's birth date or sex, or anything on your screen.
+Reports show when you used the app, when you saved an entry and what kind it was, such as a bottle or a diaper. If you share your log, they also show when new entries arrived from the others. They never contain amounts, notes or names, your baby's birth date or sex, or anything on your screen.
 
 The reports go to [Sentry](https://sentry.io/privacy/), a company that collects them for me, and are stored in the United States. To receive a report, Sentry's server sees your IP address, as any website does. I've set it not to store the address or a city worked out from it. Reports that can't be sent, for example without internet, wait on your iPhone until the app runs again. Sentry keeps speed, features and what the app was doing for 30 days, and everything else for 90 days at most.
 

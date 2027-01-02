@@ -4,7 +4,7 @@ import Observation
 
 /// An entry open for editing, field by field. What nobody touches is saved as it was, also its seconds.
 struct EntryDraft {
-  enum Kind { case bottle, diaper, nursing, pump, growth, note }
+  enum Kind: String { case bottle, diaper, nursing, pump, growth, note }
 
   enum NursingSideChoice: Hashable {
     case recorded

@@ -128,7 +128,9 @@ struct ShortcutEnvironment {
     } catch {
       let locked = CareLog.needsFirstUnlock(
         error, protectedDataAvailable: protectedDataAvailable())
-      if !locked { Report.problem(.saveEntry, error) }
+      if !locked {
+        Report.problem(.saveEntry, error, words: CareEvent(date: date, kind: kind).words)
+      }
       return locked ? .needsFirstUnlock : .notConfirmed
     }
     if case .saved = result { try await finishSave(store, access: access) }

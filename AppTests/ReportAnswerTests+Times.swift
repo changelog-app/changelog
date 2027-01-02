@@ -26,16 +26,20 @@ extension ReportAnswerTests {
     defer { fixture.clean() }
     let reports = await opened(fixture)
     // An edit without such a tap, and a button that saved nothing.
-    reports.saves()
+    reports.saves([.kind: .bottle])
     reports.entryShows()
     reports.tapped(.saveFromDrawer)
     reports.entryShows()
     #expect(try await traces(fixture, reports) == [])
     reports.tapped(.saveFromRing)
-    reports.saves()
+    reports.saves([.kind: .bottle])
     reports.entryShows()
     #expect(try await traces(fixture, reports) == [.saveFromRing])
     #expect(fixture.sender.items.contains(.used(.ring)))
+    let kinds = fixture.sender.items.compactMap {
+      if case .timed(let timing) = $0 { timing.words[.kind] } else { nil }
+    }
+    #expect(kinds == [.bottle])
     #expect(!fixture.sender.items.contains(.used(.drawer)))
   }
 
@@ -84,85 +88,19 @@ extension ReportAnswerTests {
     #expect((AppReports.address(in: ["ChangelogReportsAddress": address]) != nil) == counts)
   }
 
-  /// A running timer isn't uploaded. "Saved" without an upload, or a pass and a widget without "saved", would say so.
-  @Test func aStartedTimerLooksLikeAClosedDrawer() async throws {
+  /// Looking at it begins with the finger, and ends without a result when the app leaves.
+  @Test func onlyAScrollThatEndsIsTimed() async throws {
     let fixture = Fixture()
     defer { fixture.clean() }
     let reports = await opened(fixture)
-    reports.outbox.settle()
-    let before = fixture.sender.items.count
-    func timed(_ trace: ReportTrace) -> ReportItem {
-      .timed(
-        ReportTiming(
-          id: UUID(), trace: trace, start: fixture.now, seconds: 0.2, steps: [], sizes: [:],
-          words: [:]))
-    }
-    func save(_ hushes: Bool) {
-      for item: ReportItem in [.note(.drawerOpened, [:])] + (hushes ? [.hush] : []) + [
-        timed(.updateWidgets), .note(.saved, [:]), .used(.drawer), timed(.saveFromDrawer),
-        .note(.drawerClosed, [:]), .note(.syncStarted, [:]),
-      ] { reports.outbox.add(item, fixture.now) }
-      fixture.now += 11
-      reports.outbox.add(.note(.syncEnded, [.result: .done]), fixture.now)
-      reports.outbox.settle()
-    }
-    save(true)
-    #expect(
-      Array(fixture.sender.items.dropFirst(before)) == [
-        .note(.drawerOpened, [:]), .note(.drawerClosed, [:]),
-      ])
-    let after = fixture.sender.items.count
-    save(false)
-    #expect(fixture.sender.items.count == after + 8)
-  }
-
-  /// Only measurements are added on Trends.
-  @Test func aDrawerOnTrendsGoesUnmentioned() async {
-    let fixture = Fixture()
-    defer { fixture.clean() }
-    let reports = await opened(fixture)
-    reports.outbox.settle()
-    let before = fixture.sender.items.count
-    let page = { (page: ReportWord) in ReportItem.note(.page, [.page: page]) }
-    let drawer: [ReportItem] = [
-      .used(.plus), .note(.drawerOpened, [:]), .note(.notSaved, [:]), .note(.drawerClosed, [:]),
-    ]
-    for item in [page(.trends)] + drawer + [page(.today)] + drawer {
-      reports.outbox.add(item, fixture.now)
-    }
-    reports.outbox.settle()
-    #expect(
-      Array(fixture.sender.items.dropFirst(before)) == [page(.trends), page(.today)] + drawer)
-  }
-
-  /// From the tap to the screen, through the store that the buttons use.
-  @Test func everySaveOfTheStoreLooksTheSame() async throws {
-    var looks: [String: [String]] = [:]
-    let now = Date(timeIntervalSinceNow: -600)
-    let saves: [(String, @MainActor (QuickLogStore) async -> Bool)] = [
-      ("diaper", { await $0.save(.diaper(.wet), at: now) }),
-      ("bottle", { await $0.save(.bottle(amount: nil), at: now) }),
-      ("note", { await $0.save(.note("woke up twice"), at: now) }),
-      ("pump", { await $0.save(.pump(amount: nil, duration: 900), at: now) }),
-      ("past feed", { await $0.savePastFeed(side: .left, duration: 600, endingAt: now) }),
-    ]
-    for (kind, save) in saves {
-      let root = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
-      defer { try? FileManager.default.removeItem(at: root) }
-      let store = QuickLogStore(
-        journal: Journal(url: root.appending(path: "events.jsonl")), publisher: .discarding)
-      await store.refresh()
-      let times = StepTimes(.saveFromDrawer)
-      let isSaved = await StepTimes.$place.withValue(.init(times: times, step: nil)) {
-        await save(store)
-      }
-      #expect(isSaved, "\(kind)")
-      // How long the main thread was busy is luck.
-      looks[kind] = times.result().steps.filter { $0.name != .waitForMain }
-        .map { "\($0.name.rawValue) \($0.isMain)" }
-    }
-    let plain = try #require(looks["diaper"])
-    #expect(plain.contains("write entry false"))
-    for (kind, look) in looks { #expect(look == plain, "\(kind)") }
+    reports.scrolls()
+    reports.scrolled(nil)
+    reports.scrolls()
+    reports.left()
+    reports.scrolled(12)
+    #expect(try await traces(fixture, reports) == [])
+    reports.scrolls()
+    reports.scrolled(12)
+    #expect(try await traces(fixture, reports) == [.scroll])
   }
 }

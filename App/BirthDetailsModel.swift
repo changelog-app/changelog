@@ -49,8 +49,7 @@ extension QuickLogStore {
       birth.saveFailed = false
       if syncEnabled { live?.localSave() }
     } catch {
-      // By the name of every other save: this one is only for the birth date and sex.
-      Report.problem(.saveEntry, error)
+      Report.problem(.saveDetails, error)
       birth.saveFailed = true
     }
     await loadBirthDetails()

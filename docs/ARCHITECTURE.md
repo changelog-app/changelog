@@ -65,7 +65,7 @@ flowchart LR
 | App view | Responsibility |
 |---|---|
 | `App/SettingsView.swift` | Pebble Settings tab. Customize stores time and per-unit Bottle amount shortcuts in local defaults. Log button order and visibility use App Group defaults for the Quick log widget. None enter journal backups or `WidgetSnapshot`. About shows version, sync status when available, last backup shared and local-only diagnostics. |
-| `App/Reports` | Crash and usage reports to Sentry, off until a yes ([ADR 0029](decisions/0029-crash-and-usage-reports.md)). `AppReports`: answer, what is timed. `ReportOutbox`: order, limits, silence around timers, off the main thread. `SentrySender`: only file that starts the SDK. `ReportFilter`, `ReportEnvelope`: only ways out. `ReportsWatch`: tells it what shows. `ReportsAsk`: asks over Settings, inside the root's colors. Core holds `Report` (called from any thread, does nothing without a listener), `StepTimes`, the list of names and `ReportFiles`, no SDK. |
+| `App/Reports` | Crash and usage reports to Sentry, off until a yes ([ADR 0029](decisions/0029-crash-and-usage-reports.md)). `AppReports`: answer, what is timed. `ReportOutbox`: order and limits, off the main thread. `SentrySender`: only file that starts the SDK. `ReportFilter`, `ReportEnvelope`: only ways out. `ReportsWatch`: tells it what shows. `ReportsAsk`: asks over Settings, inside the root's colors. Core holds `Report` (called from any thread, does nothing without a listener), `StepTimes`, the list of names and `ReportFiles`, no SDK. |
 
 App records bottles with optional milk type, a nursing timer,
 side switches, past feeds, pumps with amount and duration, diapers, measurements, notes and corrections.

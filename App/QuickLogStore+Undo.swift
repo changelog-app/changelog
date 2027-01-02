@@ -79,7 +79,7 @@ extension QuickLogStore {
     } catch {
       let locked = CareLog.needsFirstUnlock(
         error, protectedDataAvailable: await CareLog.protectedDataAvailable())
-      if !locked { Report.problem(.saveEntry, error) }
+      if !locked { Report.problem(.saveEntry, error, words: event.words) }
       return (locked ? .needsFirstUnlock : .notConfirmed, nil)
     }
   }
@@ -210,7 +210,7 @@ extension QuickLogStore {
   }
 
   func commitSave(_ event: CareEvent) async -> Bool {
-    AppReports.shared.saves()
+    AppReports.shared.saves(event.words)
     savingID = event.id
     defer { savingID = nil }
     let scope = removalScopes[event.id]

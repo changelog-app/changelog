@@ -476,8 +476,8 @@ January 2, 2027 is asked again, because reports now say more.
 In Sentry you'll find crashes, hangs and problems under **Issues**. **Explore > Traces** shows
 each slow moment with its steps, for example `open app` or `save from ring`. **Explore > Logs**
 shows what happened before a problem. **Explore > Metrics** has the averages: `app.speed.` for
-speed, `app.used` for features. Until January 15, 2027, about half of the traces for opening
-the app and Trends also have a profile, which shows the functions that were running.
+speed, `app.used` for features. Until January 15, 2027, four of five traces also have a
+profile, which shows the functions that were running.
 
 To stop, delete the variable `SENTRY_DSN`. The next build sends nothing and no longer shows the
 question or the switch. Builds people already have keep sending until they update, unless you
@@ -632,7 +632,7 @@ Then declare seven kinds of data:
 | Diagnostics > Crash Data | Crashes and hangs, from people who said yes |
 | Diagnostics > Performance Data | How fast the app is, from people who said yes |
 | Diagnostics > Other Diagnostic Data | Problems the app noticed and what happened before them, from people who said yes |
-| Usage Data > Product Interaction | Which features were used and when, from people who said yes |
+| Usage Data > Product Interaction | Which features were used and which kind of entry was saved, and when, from people who said yes |
 
 The first three are linked to the user's identity, and their only purpose is App
 Functionality. The last four go to Sentry and aren't linked to anyone. Choose App
@@ -643,7 +643,8 @@ seven.
 Leave out health data, names, notes, birth date and sex, and remove them if you declared them
 before. They only leave an iPhone encrypted, and
 [Apple](https://developer.apple.com/app-store/app-privacy-details/) counts data as collected
-when it's stored in a readable form. Supabase also keeps the IP address of each sign-in, which
+when it's stored in a readable form. Reports name the kind of an entry and nothing else of it,
+which Product Interaction covers. Supabase also keeps the IP address of each sign-in, which
 falls under Device ID.
 
 ### O3. Before idea 8: sign-in settings in Supabase

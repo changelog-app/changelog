@@ -40,9 +40,7 @@ struct QuickLogIntent: AppIntent {
     #if WIDGET_EXTENSION
       throw CocoaError(.fileWriteNoPermission)
     #else
-      // Nothing in reports tells that a timer was started.
-      let env = action == .startNursing ? ShortcutEnvironment.live : .fromWidget()
-      try await save(env: env) { try CareWidgetFile.selection()?.mode }
+      try await save(env: .fromWidget()) { try CareWidgetFile.selection()?.mode }
     #endif
   }
 

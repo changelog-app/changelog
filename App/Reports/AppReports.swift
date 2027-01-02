@@ -27,6 +27,7 @@ final class AppReports {
   @ObservationIgnored private let profiler: ReportProfiler
   @ObservationIgnored private var consent: ReportFiles.Consent?
   @ObservationIgnored private var running: [ReportTrace: StepTimes] = [:]
+  @ObservationIgnored private var scrolling: StepTimes?
   @ObservationIgnored private var tap: (trace: ReportTrace, at: ContinuousClock.Instant)?
   @ObservationIgnored private var handed: ContinuousClock.Instant?
   @ObservationIgnored private var start: Task<Void, Never>?
@@ -199,30 +200,30 @@ final class AppReports {
     guard phone.now() < ReportProfiler.end else { return }
     DispatchQueue.global(qos: .userInitiated).async { [profiler, files = phone.files] in
       guard (try? files.consent()) != nil else { return }
-      profiler.start(times.id, times.trace)
+      profiler.start(times.id)
     }
   }
-
-  /// A running feed has functions that name it.
-  func hidesCode(_ hides: Bool) { profiler.hide(hides) }
 
   /// A tap that should save something. Counts only if the store then saves.
   func tapped(_ trace: ReportTrace) { tap = (trace, .now) }
 
-  func saves() {
+  /// - Parameter words: The entry's.
+  func saves(_ words: [ReportField: ReportWord]) {
     defer { tap = nil }
     guard let tap, tap.at.duration(to: .now) < .seconds(2) else { return }
     // One save at a time. One that never showed must not count with the next.
     drop(.saveFromRing, .saveFromDrawer)
-    begin(tap.trace, at: tap.at)
+    let times = begin(tap.trace, at: tap.at)
+    for (field, word) in words { times?.set(field, word) }
   }
 
   /// The screens have what they need, and draw it next.
   func handsOver() { if !running.isEmpty { handed = .now } }
 
   /// The next picture shows it.
-  func end(_ trace: ReportTrace) {
+  func end(_ trace: ReportTrace, _ words: [ReportField: ReportWord] = [:]) {
     guard let times = running.removeValue(forKey: trace) else { return }
+    for (field, word) in words { times.set(field, word) }
     if let handed { times.add(.updateScreens, from: handed) }
     handed = nil
     let now = ContinuousClock.now
@@ -245,11 +246,11 @@ final class AppReports {
   func dropAll() {
     for trace in running.keys where trace != .openApp || wasOnScreen { drop(trace) }
     (tap, handed) = (nil, nil)
+    scrolled(nil)
   }
 
   /// An entry shows. Counts for the way it was logged, if one of these two was.
   func entryShows() {
-    say(.note(.saved, [:]))
     let ways: [(ReportTrace, ReportFeature)] = [(.saveFromRing, .ring), (.saveFromDrawer, .drawer)]
     for (trace, feature) in ways where running[trace] != nil {
       use(feature)
@@ -257,9 +258,18 @@ final class AppReports {
     }
   }
 
-  func scrolled(_ late: Int, for seconds: Double) {
+  func scrolls() {
     guard listens else { return }
-    let times = StepTimes(.scroll, at: .now - .seconds(seconds))
+    let times = StepTimes(.scroll)
+    scrolling = times
+    say(.began(times.id, .scroll))
+  }
+
+  /// - Parameter late: Milliseconds a second. Nil: too short to say, or the app left.
+  func scrolled(_ late: Int?) {
+    guard let times = scrolling else { return }
+    scrolling = nil
+    guard let late else { return outbox.add(.dropped(times.id), phone.now()) }
     var timing = times.result()
     timing.sizes[.lateMilliseconds] = late
     say(.timed(timing))

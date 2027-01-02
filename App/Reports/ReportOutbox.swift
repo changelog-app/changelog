@@ -23,11 +23,6 @@ final class ReportOutbox: @unchecked Sendable {
   private var traces = ReportPace(aMinute: 6, anHour: 60)
   private var notes = ReportPace(aMinute: 20, anHour: 200)
   private var counts = ReportPace(aMinute: 30, anHour: 600)
-  /// The last save that nobody may hear of.
-  private var hushed = Date.distantPast
-  private var hidesPass = false
-  private var drawers = 0
-  private var isOnTrends = false
 
   init(isShut: Bool, profiler: ReportProfiler = ReportProfiler()) {
     self.isShut = isShut
@@ -97,17 +92,9 @@ final class ReportOutbox: @unchecked Sendable {
 
   private func take(_ said: ReportSaid) {
     var said = said
-    look(at: said)
-    if isHushed(said) {
-      if case .timed(let timing) = said.item { profiler.discard(timing.id) }
-      return
-    }
     switch said.item {
-    case .hush:
-      hushed = said.time
-      return
-    case .began(let id, let trace):
-      if case .open = state, drawers == 0 { profiler.start(id, trace) }
+    case .began(let id, _):
+      if case .open = state { profiler.start(id) }
       return
     case .dropped(let id): return profiler.discard(id)
     case .timed(var timing):
@@ -122,46 +109,6 @@ final class ReportOutbox: @unchecked Sendable {
     case .waiting(let others) where others.count < Self.most: state = .waiting(others + [said])
     case .open(let sender, let files): hand(said, to: sender, files)
     default: break
-    }
-  }
-
-  private func look(at said: ReportSaid) {
-    switch said.item {
-    case .note(.page, let fields): isOnTrends = fields[.page] == .trends
-    case .note(.drawerOpened, _):
-      drawers += 1
-      profiler.stop()
-    case .note(.drawerClosed, _): drawers = max(0, drawers - 1)
-    default: break
-    }
-  }
-
-  /// Long enough for the pass a save starts, also from the Lock Screen.
-  private static let hush = 10.0
-
-  /// What a save does, next to one that nobody may hear of. It looks like a drawer that was closed again. On Trends the
-  /// drawer, too: it can only be the one for measurements.
-  private func isHushed(_ said: ReportSaid) -> Bool {
-    if isOnTrends {
-      switch said.item {
-      case .note(.drawerOpened, _), .note(.drawerClosed, _), .note(.notSaved, _), .used(.plus):
-        return true
-      case .timed(let timing) where timing.trace == .openDrawer: return true
-      default: break
-      }
-    }
-    let isNear = said.time >= hushed && said.time < hushed + Self.hush
-    switch said.item {
-    case .note(.saved, _), .used(.ring), .used(.drawer): return isNear
-    case .note(.syncStarted, _):
-      hidesPass = isNear
-      return isNear
-    case .note(.syncEnded, _): return hidesPass
-    case .timed(let timing):
-      guard [.saveFromRing, .saveFromDrawer, .sync, .updateWidgets].contains(timing.trace)
-      else { return false }
-      return said.time >= hushed && timing.start < hushed + Self.hush
-    default: return false
     }
   }
 
@@ -181,7 +128,7 @@ final class ReportOutbox: @unchecked Sendable {
           isNoted ? lastOpened : Self.since(memory.opened, until: timing.start)
       }
       said.item = .timed(timing)
-    case .problem(let problem, let cause, _):
+    case .problem(let problem, let cause, _, _):
       // What is everyday is only noted, each time.
       guard notes.take(problem.rawValue, at: said.time) else { return }
       guard !cause.isEveryday else { return sender.send(said, times: 0) }
@@ -192,7 +139,7 @@ final class ReportOutbox: @unchecked Sendable {
       guard notes.take(note.rawValue, at: said.time) else { return }
     case .answered(let request):
       guard Self.isRare(request), notes.take(request.rawValue, at: said.time) else { return }
-    case .began, .dropped, .hush: return
+    case .began, .dropped: return
     }
     sender.send(said, times: 1)
   }

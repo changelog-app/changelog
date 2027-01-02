@@ -99,7 +99,7 @@ enum CareLog {
     } catch {
       let available = await protectedDataAvailable()
       let locked = needsFirstUnlock(error, protectedDataAvailable: available)
-      if !locked { Report.problem(.saveEntry, error) }
+      if !locked { Report.problem(.saveEntry, error, words: [.kind: .bottle]) }
       return locked ? .needsFirstUnlock : .notConfirmed
     }
   }
@@ -112,6 +112,7 @@ enum CareLog {
     let choice = try bottle.milk ?? Core.Summary(events: journal.load()).lastMilkType
     try journal.append(
       CareEvent(date: date, kind: .bottle(amount: bottle.amount, milk: choice), by: author))
+    Report.note(.saved, [.kind: .bottle, .change: .added])
     _ = Report.attempt(.readJournal) { try load(journal: journal, publisher: publisher) }
     return .saved
   }
@@ -122,7 +123,8 @@ enum CareLog {
   ) throws -> CareEvent? {
     try CareJournal.prepareForEdits(journal)
     let stop = try journal.stopObserved(nursingID: nursingID, at: date, author: author)
-    if stop != nil {
+    if let stop {
+      Report.note(.saved, stop.words)
       _ = Report.attempt(.readJournal) { try load(journal: journal, publisher: publisher) }
     }
     return stop
@@ -133,7 +135,6 @@ enum CareLog {
     journal: isolated Journal, publisher: SnapshotPublisher, localWrite: CareEvent? = nil
   ) throws -> RestoredSnapshot {
     let log = try RestoredSnapshot(reading: journal)
-    if let localWrite, log.timeline.isUnsaid(localWrite) { Report.hush() }
     Report.timed(.handToWidgets) {
       publisher.publish(log)
       if journal === CareJournal.shared {
@@ -153,7 +154,7 @@ enum CareLog {
     } catch {
       let available = await protectedDataAvailable()
       let locked = needsFirstUnlock(error, protectedDataAvailable: available)
-      if !locked { Report.problem(.saveEntry, error) }
+      if !locked { Report.problem(.saveEntry, error, words: event.words) }
       return (locked ? .needsFirstUnlock : .notConfirmed, nil)
     }
   }
@@ -175,11 +176,7 @@ enum CareLog {
       if case .alreadyStopped(let author, let end) = outcome {
         return (.alreadyStopped(by: author, at: end), nil)
       }
-      switch event.kind {
-      // Before the reading, which can fail. `load` knows about the other kinds.
-      case .nursingStart, .nursingSwitch, .stopUndone, .growth: Report.hush()
-      default: break
-      }
+      Report.note(.saved, event.words)
       // Saved, whatever becomes of the reading after it.
       let log = Report.attempt(.readJournal) {
         try load(journal: journal, publisher: publisher, localWrite: event)

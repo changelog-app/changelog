@@ -219,7 +219,7 @@ public actor Journal {
         #endif
         try (bytes.prefix(offset) + lines).write(to: url, options: options)
       }
-      Report.size(.bytes, lines.count)
+      Report.size(.bytes, atomically ? offset + lines.count : lines.count)
       let writer = try FileHandle(forWritingTo: url)
       defer { try? writer.close() }
       if !atomically {

@@ -9,7 +9,7 @@ struct NoteEntrySheet: View {
   @Environment(\.dismiss) private var dismiss
 
   var body: some View {
-    LogSheet(title: "Note", store: store, canCancel: true) {
+    LogSheet(title: "Note", store: store, canCancel: true, kind: .note) {
       NoteTextControl(
         text: $draft.text, reason: draft.isEmpty ? nil : EntryDraft.noteIssue(draft.text))
       GrowthTimeControl(store: store, time: $drawer.day)

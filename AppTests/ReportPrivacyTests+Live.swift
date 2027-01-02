@@ -11,14 +11,15 @@ extension ReportPrivacyTests {
     defer { fixture.end() }
     await fixture.start()
     fixture.say(
-      .problem(.askServer, ReportCause(SyncFailure.unavailable, status: 503), .startLog))
+      .problem(
+        .askServer, ReportCause(SyncFailure.unavailable, status: 503), .startLog, [.kind: .bottle]))
     try await Self.wait { SentryStub.received.contains { $0.contains("fingerprint") } }
     let event = try Self.item("fingerprint")
     let cause = "SyncFailure unavailable, HTTP 503"
     #expect(event["fingerprint"] as? [String] == ["ask server", cause])
     #expect(
       event["tags"] as? [String: String] == [
-        "cause": cause, "request": "start_log", "times": "1",
+        "cause": cause, "request": "start_log", "times": "1", "kind": "bottle",
       ])
     #expect(event["threads"] == nil && event["debug_meta"] == nil)
     let values = (event["exception"] as? [String: Any])?["values"] as? [[String: Any]]
@@ -62,7 +63,7 @@ extension ReportPrivacyTests {
     #expect(spans[0]["parent_span_id"] as? String == root["span_id"] as? String)
     #expect(spans[1]["parent_span_id"] as? String == spans[0]["span_id"] as? String)
     #expect(
-      (spans[0]["data"] as? [String: Int]) == ["bytes": 100_000], "Not the length of an entry")
+      (spans[0]["data"] as? [String: Int]) == ["bytes": 190])
   }
 
   /// What the sampler hands over, with something private in each field. Only addresses in loaded code go on.
@@ -85,9 +86,8 @@ extension ReportPrivacyTests {
     defer { fixture.end() }
     await fixture.start()
     let profiler = ReportProfiler(.sentry, now: { ReportProfiler.end - 1 }, toss: { true })
-    profiler.hide(false)
     var timing = Self.timing
-    profiler.start(timing.id, .openApp)
+    profiler.start(timing.id)
     var sum = 0.0
     let until = ContinuousClock.now + .milliseconds(400)
     while ContinuousClock.now < until { sum += Double.random(in: 0...1).squareRoot() }
@@ -120,42 +120,13 @@ extension ReportPrivacyTests {
       starts += 1
       return 0
     }
-    ReportProfiler(sampler, now: { ReportProfiler.end }, toss: { true }).start(UUID(), .openApp)
+    ReportProfiler(sampler, now: { ReportProfiler.end }, toss: { true }).start(UUID())
     #expect(starts == 0)
-    let profiler = ReportProfiler(
-      sampler, now: { ReportProfiler.end - 1 }, toss: { true })
-    for trace in ReportTrace.allCases { profiler.start(UUID(), trace) }
-    #expect(starts == 3, "Functions of a drawer, a save or a pass after it name what was logged")
-  }
-
-  /// Its functions would tell that a feed runs, and a missing profile alone must not.
-  @Test func whileATimerRunsNothingWasLookedAt() {
-    nonisolated(unsafe) let seen = Self.profile
-    var sampler = ReportProfiler.Sampler.none
-    sampler.collect = { _, _, _ in seen }
-    let profiler = ReportProfiler(
-      sampler, now: { ReportProfiler.end - 1 }, toss: { true })
-    for (hides, isThere) in [(true, false), (false, true)] {
-      profiler.hide(hides)
-      profiler.start(Self.timing.id, .openApp)
-      #expect((profiler.collect(Self.timing) != nil) == isThere)
-    }
-    // Only in between.
-    profiler.start(Self.timing.id, .openApp)
-    profiler.hide(true)
-    profiler.hide(false)
-    #expect(profiler.collect(Self.timing) == nil)
-    var tosses = 0
-    sampler.start = { _ in 7 }
-    let some = ReportProfiler(
-      sampler, now: { ReportProfiler.end - 1 },
-      toss: {
-        tosses += 1
-        return false
-      })
-    some.hide(false)
-    some.start(Self.timing.id, .openApp)
-    #expect(tosses == 1 && some.collect(Self.timing) == nil)
+    ReportProfiler(sampler, now: { ReportProfiler.end - 1 }, toss: { true }).start(UUID())
+    #expect(starts == 1)
+    // Some go without, so that the others show what looking costs.
+    ReportProfiler(sampler, now: { ReportProfiler.end - 1 }, toss: { false }).start(UUID())
+    #expect(starts == 1)
   }
 
   /// Sentry counts crash-free sessions from these. They name the reports' own ID and no second one.

@@ -27,8 +27,9 @@ struct ReportQuestion: View {
         .padding(.horizontal, Pebble.Spacing.screenMargin)
         FirstRunNote(
           text: """
-            Reports never contain your entries, notes or names. They show when you use the app, but \
-            not what you log. They go to Sentry, a company that collects them for me in the United States.
+            Reports never contain amounts, notes or names. They show when you use the app and what \
+            kind of entry you save. They go to Sentry, a company that collects them for me in the \
+            United States.
             """
         )
         .padding(.vertical, 16)
@@ -116,9 +117,6 @@ struct ReportsWatch: ViewModifier {
     let isOpen = active && isRead && !firstRun.isShown
     content
       .onChange(of: root.scenePhase, initial: true) { _, new in moves(to: new) }
-      .onChange(of: store.summary.map { $0.openNursing != nil }, initial: true) { _, runs in
-        if let runs { reports.hidesCode(runs) }
-      }
       .onChange(of: firstRun.isShown, initial: true) { _, shown in
         if shown { reports.drop(.openApp) }
       }
@@ -176,12 +174,17 @@ struct ScrollSpeed: ViewModifier {
     content
       .onScrollPhaseChange { _, phase in
         if phase == .idle {
-          if let (late, seconds) = watch.end() { AppReports.shared.scrolled(late, for: seconds) }
+          AppReports.shared.scrolled(watch.end())
         } else if AppReports.shared.answer == .agreed, scenePhase == .active {
-          watch.begin()
+          if watch.begin() { AppReports.shared.scrolls() }
         }
       }
-      .onChange(of: scenePhase) { _, phase in if phase != .active { watch.stop() } }
-      .onDisappear { watch.stop() }
+      .onChange(of: scenePhase) { _, phase in if phase != .active { stop() } }
+      .onDisappear { stop() }
+  }
+
+  private func stop() {
+    watch.stop()
+    AppReports.shared.scrolled(nil)
   }
 }
